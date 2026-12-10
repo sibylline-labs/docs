@@ -1,0 +1,119 @@
+---
+title: Formal Gates
+description: Pre-code proof, SHA-bound gate receipts on Linear issues, tier-1 surface merge checks, and passkey-attenuated Mandate trust.
+sidebar:
+  order: 0
+  group:
+    label: Formal Gates
+  label: Overview
+---
+
+**Your agents can open a pull request in minutes. Formal Gates decides which ones are allowed to merge.**
+
+Scaling autonomous code generation without formal verification does not multiply engineering output — it accelerates **review bankruptcy**. Subtle assumption bugs, unreviewed cross-service dependencies, state-machine escapes, and silent auth regressions land in pull requests faster than human reviewers can inspect diffs.
+
+<CopyPrompt text="Read https://docs.sibylline.group/gates/quickstart/index.md and walk me through setting up Formal Gates: sign in with eris, pull my org's policy, add .claude/surfaces.yml and the gates workflow to this repository, and make the check required." />
+
+**Formal Gates** turns verification from ad-hoc review prose into a machine-enforced control loop anchored in your **Linear** workspace and **GitHub** repositories:
+
+- **Pre-code proof:** `premise-gate`, `plan-review`, `define-future`, `sdk-check`, and `state-machine-gate` intercept flawed premises and architectural drift *before* implementation begins.
+- **Commit-pinned receipts:** Every gate run records a SHA-bound `gate-receipt@v2` comment on the governing Linear issue (with gzipped artifact copies, inline logs, and private screenshot/video digests), stored in an isolated per-organization `GatesTenant` Durable Object. If the artifact changes afterwards, `eris gate check` reports `drift`.
+- **Centralized org doctrine:** Workspace admins define postures, gate modes, remediation bounds, and unwaivable `U2`/`U3` user-impact floors in a single hosted policy synced automatically by `@sibylline-labs/eris`.
+- **Surface-scoped CI checks:** `sibylline-labs/gates-action@v1` runs `eris gate ci` (strictly read-only `GET` requests) on your runner to enforce work profiles, monotonic governance checks, and tier-1 surface unlock bars. Your source code never leaves your runner.
+- **Passkey-attenuated authority:** For organizations with **Mandate** *(Early Access)*, WebAuthn P-256 (`ES256`) passkeys sign root mandates and delegate narrowing child handles (`mnd_<orgId>_<secret>`) down subagent call trees, while **Operator Asks** (`ask@1`) route human-only decisions through Dash and Slack.
+
+## End-to-End Architecture
+
+<pre class="mermaid">{`flowchart LR
+  subgraph Policy["Org Policy & Repo Registry"]
+    Doc["Hosted Doctrine Bundle<br/>doctrine.md · profiles.yaml"]
+    Surf[".claude/surfaces.yml<br/>Tier-1 Surfaces & Unlock Bars"]
+  end
+
+  subgraph Machine["Developer Machine / Coding Agent"]
+    Pull["eris doctrine pull<br/>~/.eris/doctrine/[orgId]/"]
+    CLI["eris doctrine · eris gate · eris surface<br/>Artifact Hash + Secret Scan"]
+    Pull --> CLI
+  end
+
+  subgraph Cloud["Olympus Cloud (US Tenant DOs)"]
+    GatesDO["GatesTenant DO<br/>Receipt Store · Policy Versions"]
+    MandateDO["Mandate & Asks DOs<br/>ES256 Passkeys · ask@1 Decisions"]
+  end
+
+  subgraph Records["System of Record"]
+    Linear["Linear Issue (ABC-123)<br/>SHA-Bound gate-receipt@v2/v3"]
+    GitHub["GitHub PR Check<br/>sibylline-labs/gates-action@v1"]
+  end
+
+  Doc -->|"Signed-in bearer sync"| Pull
+  CLI -->|"POST /v1/gates/receipts"| GatesDO
+  MandateDO -->|"Stamp gate-receipt@v3 / policy PUT"| GatesDO
+  GatesDO -->|"Platform app comment"| Linear
+  Surf -->|"GET-only eris gate ci"| GitHub
+  GatesDO -->|"GET receipts & hosted policy"| GitHub`}</pre>
+
+## Commercial Model & Pooled Usage
+
+Formal Gates is generally available on the [Olympus Platform](/platform/billing-and-trials) alongside a 14-day free trial (no credit card upfront) — see [Pricing & Tiers](/gates/pricing) for full details:
+
+- **$3 / seat / month:** Flat self-serve pricing per active CLI user (minimum 1 seat). Browser-only Dash viewers and headless Service Tokens add `$0`.
+- **200,000 pooled calls / seat / month:** Every seat contributes `200,000` monthly API calls to your organization's shared pool.
+- **Overage at $1.00 / 100,000 calls:** Usage above the pooled monthly allowance is billed in `100,000`-call units, with an optional monthly `spend_cap_calls` ceiling.
+- **30-day grace & read-only lapse:** Missed renewals stay active for 30 days, then enter read-only lapse mode (`GET` reads and receipt views stay open; billable writes pause with `402` without deleting data).
+
+## Explore Formal Gates
+
+<CardGrid>
+  <LinkCard
+    title="Quickstart"
+    description="Install @sibylline-labs/eris, pull your org's doctrine, wire .claude/surfaces.yml and gates-action@v1, and record your first gate receipt."
+    href="/gates/quickstart"
+  />
+  <LinkCard
+    title="Doctrine & Policies"
+    description="Author named postures and YAML policy blocks, enforce the unwaivable U2/U3 floor, and sync org settings across all 10 eris doctrine verbs."
+    href="/gates/doctrine"
+  />
+  <LinkCard
+    title="Receipts & Surfaces"
+    description="Record commit-pinned receipts with media evidence, verify profiles and derived @floor/@door/@asks rows, and manage tier-1 surface locks."
+    href="/gates/receipts-and-surfaces"
+  />
+  <LinkCard
+    title="GitHub Action (CI)"
+    description="Configure sibylline-labs/gates-action@v1 with a read-only GATES_TOKEN and enforce profile, monotone, and surface-unlock legs on every PR."
+    href="/gates/github-action"
+  />
+  <LinkCard
+    title="Starter Harness Kit"
+    description="Adopt sibylline-labs/harness: 23 skills across 4 kinds, 5 dual-runtime agents, 18 resident rules, SessionStart hooks, and eris skills lint."
+    href="/gates/harness"
+  />
+  <LinkCard
+    title="Mandate & Operator Asks"
+    description="Use WebAuthn P-256 passkeys and narrowing mnd_ handles for one-way doors, plus structured ask@1 human decisions in Dash and Slack."
+    href="/gates/mandate-and-asks"
+  />
+  <LinkCard
+    title="CLI Reference"
+    description="Complete command and flag reference for eris gate, surface, doctrine, and loop."
+    href="/gates/cli-reference"
+  />
+  <LinkCard
+    title="Dash Overview"
+    description="Postures, workflows, settings, policy history, receipt permalinks, and passkey approvals in Dash."
+    href="/gates/dash"
+  />
+  <LinkCard
+    title="Pricing & Tiers"
+    description="Seats, pooled API calls, overage, spend cap, optional Mandate line, and read-only lapse behavior."
+    href="/gates/pricing"
+  />
+</CardGrid>
+
+## Related Factory Surfaces
+
+- **[Socrates](/socrates)** & **[Eris Yaks](/yaks)** — Living architectural memory in Linear and self-healing harness friction triage.
+- **[Horsemen](/horsemen)** & **[Plutus](/plutus)** — Fleet-wide operating notices and parallel worktree loops that produce gate receipts.
+- **[Eris CLI](/eris)** & **[Architecture](/architecture)** — Installing `@sibylline-labs/eris`, device login, and how Olympus Durable Objects isolate each tenant.

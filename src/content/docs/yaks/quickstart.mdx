@@ -1,0 +1,225 @@
+---
+title: Eris Yaks Quickstart
+description: Connect Linear, sign in the Eris CLI, configure your Triage destination, and file your first deduplicated yak in minutes.
+sidebar:
+  order: 1
+  label: Quickstart
+---
+
+You can set up Eris Yaks either by handing a single setup prompt to your coding agent or by running the commands yourself from a terminal. Both paths end with a verified `[Yak]` issue in your Linear workspace.
+
+## Prerequisites
+
+- **Bun** (`1.4.4` or later) installed on your machine (`bun --version` — install from [bun.sh](https://bun.sh) if needed).
+- **Linear workspace admin access** for the one-time workspace connection and initial destination setup. Teammates who sign in afterward only need standard Linear member access to file yaks.
+- **Node.js `22.20` or later** *(optional)* if you install skills via `npx skills add` instead of `eris skills install`.
+
+<Aside type="tip" title="14-day free trial included">
+  Signing in with Linear starts a 14-day trial with no credit card required. See [Billing & Trials](/platform/billing-and-trials) for seat and plan details.
+</Aside>
+
+## Choose your setup path
+
+Whether your coding agent drives the setup or you run the commands yourself, onboarding follows the same four-step sequence from device sign-in to your first `[Yak]` issue in Linear Triage:
+
+<pre class="mermaid">{`sequenceDiagram
+  participant Term as Agent / Terminal
+  participant Oly as Olympus Platform
+  participant Lin as Customer Linear Triage
+
+  Term->>Oly: 1. eris login + eris org connect-linear
+  Oly->>Lin: Authorize Yaks OAuth app (actor=app)
+  Oly-->>Term: Save sib_ token to ~/.eris/yaks.json (0600)
+
+  Term->>Oly: 2. eris yak discover teams
+  Oly->>Lin: Fetch teams, workflow states & labels
+  Oly-->>Term: PLAT (Platform) + Triage state
+
+  Term->>Oly: 3. eris yak config set --team PLAT --state Triage
+  Oly->>Lin: Ensure Yak, Bug & Improvement labels
+  Oly-->>Term: configured: yes
+
+  Term->>Oly: 4. eris yak suggest --summary "..." --body "..."
+  Note over Term,Oly: Local Gitleaks v8.30.1 + 13-class scrub + SHA-256 key
+  Oly-->>Term: 202 YakReceipt (recorded: yak_01JC...)
+  Oly->>Lin: Async pass creates [Yak] Issue (PLAT-42)`}</pre>
+
+<Tabs syncKey="setup-mode">
+  <TabItem label="Agent-Assisted (Recommended)">
+    Paste this prompt into Claude Code, OpenCode, Cursor, or Codex inside any repository. Your agent installs `@sibylline-labs/eris`, walks through device-code login, discovers your Linear teams, configures your destination, wires your agent instructions, and sends an end-to-end test yak.
+
+    ````text
+    Read https://yak.sibylline.group/install.md and set up Eris Yaks for this workspace. Run each step yourself in order, stopping only for me to approve the browser sign-in code and choose a Linear team.
+    ````
+
+    ### Prefer to install the skills first
+
+    If you already have `@sibylline-labs/eris` installed (or prefer to install the agent skills directly and then say *"Set up Yaks"*), install `eris-yaks` and `yak-filing` globally:
+
+    ```sh
+    # Using the Eris CLI directly:
+    bunx --bun @sibylline-labs/eris skills install eris-yaks yak-filing
+
+    # Or using the Vercel skills CLI (installs globally across universal agents + Claude Code):
+    npx skills add sibylline-labs/eris -g --skill eris-yaks --skill yak-filing
+    ```
+
+    ### What your agent asks from you
+
+    Your agent handles the CLI setup autonomously and pauses twice for browser or routing confirmation:
+
+    1. **Connect Linear & approve the device code**: On a new workspace, open [dash.sibylline.group](https://dash.sibylline.group), choose **Sign in with Linear**, and install the **Yaks** Linear app when prompted. Then approve the 8-letter code printed by `eris login`. Eris writes the `sib_` token directly to `~/.eris/yaks.json` (`0600`)—you never copy or paste a secret into chat.
+    2. **Pick a Linear team**: Your agent runs `eris yak discover teams`, shows you the `<KEY>  <name>  <id>` list, and waits for you to name the team key (such as `PLAT`) before running `eris yak config set --team PLAT`.
+
+    Once you confirm the team, the agent sends a test observation with `eris yak suggest`, polls `eris yak status` until `last filed:` prints your new issue identifier (for example `PLAT-42`), and offers to add the Yaks filing instructions to your `AGENTS.md` / `CLAUDE.md` and Claude Code `SessionStart` hook.
+  </TabItem>
+
+  <TabItem label="Manual CLI">
+    Follow these steps in any terminal to install `@sibylline-labs/eris`, authenticate, route yaks to Linear, and file your first observation.
+
+    <Steps>
+      <Step title="Install the Eris CLI and agent skills">
+        Install `@sibylline-labs/eris` globally with Bun so `eris` is on your `PATH` in every terminal and agent session, then install the bundled Yaks skills:
+
+        ```sh
+        bun add -g @sibylline-labs/eris
+        eris --version
+        eris skills install eris-yaks yak-filing
+        ```
+
+        If you prefer not to install globally, you can invoke every command below with `bunx --bun @sibylline-labs/eris <command>` or `npx @sibylline-labs/eris@latest <command>`. See [Eris Installation](/eris/installation) for binary and CI options.
+      </Step>
+
+      <Step title="Sign in and connect your Linear workspace">
+        Start the RFC 8628 device-code login flow:
+
+        ```sh
+        eris login
+        ```
+
+        `eris login` prints a verification URL (`https://dash.sibylline.group/device?code=...`) and an 8-consonant code on `stderr`, and opens your browser (pass `--no-browser` over SSH).
+
+        1. Sign in with Linear and approve the code. If this is your workspace's first sign-in by a Linear admin, the flow also prompts you to install the **Yaks** Linear OAuth app.
+        2. Once approved, `eris login` writes `{ "url": "https://api.sibylline.group", "token": "sib_..." }` to `~/.eris/yaks.json` with mode `0600`.
+
+        If Linear was not connected during sign-in, an organization admin can connect it at any time from the terminal:
+
+        ```sh
+        eris org connect-linear
+        ```
+
+        Confirm which organization your current directory resolves to:
+
+        ```sh
+        eris whoami
+        ```
+      </Step>
+
+      <Step title="Discover your Linear teams, states, and labels">
+        Until an admin sets a destination, incoming yaks are accepted and **parked** in `YakTenant` storage without creating Linear issues. List the teams, workflow states, projects, and labels available in your connected Linear workspace:
+
+        ```sh
+        eris yak discover teams
+        ```
+
+        ```text
+        teams:
+        * PLAT  Platform     a6765249-e33c-4432-8941-10178d62479b
+          PROD  Product      2a09446e-d512-4090-a7d5-7b31a754794b
+        ```
+
+        Inspect the workflow states for your target team (Eris marks the team's Triage state as `(default)` when present):
+
+        ```sh
+        eris yak discover states --team PLAT
+        ```
+
+        ```text
+        states (team PLAT):
+        Triage       triage     498dab64-c3f4-4a0f-a9f2-90ab1fe64dff  (default)
+        Backlog      backlog    8773f38d-1f4e-4b3a-a731-f8ca159f7560
+        Todo         unstarted  673c0791-bc19-4e2e-a647-8d2228a5aeea
+        In Progress  started    4ba15b78-c2ee-495b-957d-1194d57a4d85
+        Done         completed  89be3428-c788-4f02-a2bc-130b81629fa2
+        ```
+      </Step>
+
+      <Step title="Configure your Linear destination">
+        Set the target team (plus optional `--state`, `--project`, or `--labels`, resolved case-insensitively by name, key, or UUID):
+
+        ```sh
+        eris yak config set --team PLAT --state Triage
+        ```
+
+        ```text
+        configured: yes
+        team:     a6765249-e33c-4432-8941-10178d62479b
+        project:  none (team default)
+        state:    498dab64-c3f4-4a0f-a9f2-90ab1fe64dff
+        labels:   none
+        updated:  2026-11-11T10:15:00.000Z by Alex Rivera
+        ```
+
+        When a team is first configured (or changed), Olympus automatically ensures the `Yak`, `Bug`, and `Improvement` labels exist on that Linear team and wires them into any unmapped label slots. You can also configure component routing and per-verb labels in the web portal at [dash.sibylline.group/yak/settings](https://dash.sibylline.group/yak/settings).
+      </Step>
+
+      <Step title="Verify status and session readiness">
+        Check intake status and verify the hook readiness report:
+
+        ```sh
+        eris yak status
+        eris yak ready
+        ```
+
+        `eris yak status` confirms `configured: yes`, while `eris yak ready` prints `yaks: ready (last filed none yet)` followed by the concise filing guide agents receive at session start.
+      </Step>
+
+      <Step title="Send your first yak and watch it land in Linear">
+        Submit a test observation with `eris yak suggest`:
+
+        ```sh
+        eris yak suggest \
+          --summary "First yak from this repo" \
+          --body "Testing the Eris Yaks intake and Linear filing pipeline end to end."
+        ```
+
+        ```text
+        recorded: yak_01JC4M7Q9R8V2N6T4W0Y2B4D6E
+        ```
+
+        The background `pass` job clusters and files the observation into Linear within moments. Run `eris yak status` again to see the newly created Linear issue identifier:
+
+        ```sh
+        eris yak status
+        ```
+
+        ```text
+        configured:      yes
+        observations:    1
+        pending:         0
+        oldest pending:  none
+        last filed:      PLAT-42
+        ```
+
+        Open Linear Triage (or [dash.sibylline.group/yak](https://dash.sibylline.group/yak)) to see `[Yak] First yak from this repo` filed as `PLAT-42`, or inspect hot clusters from the terminal with `eris yak clusters`.
+      </Step>
+    </Steps>
+  </TabItem>
+</Tabs>
+
+## Next steps
+
+<CardGrid>
+  <Card title="Wire your agents & hooks" icon="ph:robot" href="/yaks/agent-integration">
+    Add the Yaks instructions block to `AGENTS.md` / `CLAUDE.md` and register `eris yak ready` as a `SessionStart` hook so every session files friction unprompted.
+  </Card>
+  <Card title="Understand verbs & clustering" icon="ph:git-merge" href="/yaks/concepts">
+    See how `issue`, `suggest`, and `fatal` partition clusters, how idempotency and similarity scoring work, and how local redaction protects credentials.
+  </Card>
+  <Card title="Configure components & caps" icon="ph:sliders" href="/yaks/configuration-and-dash">
+    Map repositories and keywords to Linear component labels, tune rolling issue caps, and inspect reports in the dashboard.
+  </Card>
+  <Card title="Set up headless CI tokens" icon="ph:terminal-window" href="/platform/authentication-and-tokens">
+    Mint scoped `yak:write` service tokens (`eris tokens create`) for cloud agent sandboxes and unattended CI runners.
+  </Card>
+</CardGrid>

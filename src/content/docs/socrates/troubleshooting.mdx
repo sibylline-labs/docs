@@ -1,0 +1,152 @@
+---
+title: Socrates Troubleshooting
+description: Diagnose and fix common Socrates refusals, CLI slugs, verbosity-cap holds, frozen Linear documents, and outbound secret redactions.
+sidebar:
+  order: 8
+  label: Troubleshooting
+---
+
+Every Socrates failure returns a deterministic diagnostic: CLI commands emit a slugged failure block (`ERROR`, `slug:`, `fix:`) on `stderr` (exit `1`), and HTTP routes return RFC 7807 `application/problem+json` responses with typed `code` and `_links` fields.
+
+For platform-wide CLI slugs (such as `login-*`, `org-*`, and `tokens-*`), see [Eris CLI Errors](/eris/errors) and [Output & Exit Codes](/eris/output-and-exit-codes).
+
+## Diagnostic decision tree
+
+<pre class="mermaid">{`flowchart LR
+  Symptom{"Which error or<br/>state appeared?"}
+
+  E1["409 socrates_canon_unset<br/>(or WARN socrates-doc-unavailable)"]
+  F1["Register org Canon doc:<br/>eris socrates settings canon --doc ID<br/>(or ignore WARN on --brief)"]
+
+  E2["409 socrates_not_enrolled /<br/>404 socrates_project_not_enrolled"]
+  F2["Apply 'Socrates › Enrolled' label<br/>in Linear (or pass --project Name)"]
+
+  E3["Candidate stays 'pending'<br/>(Verbosity-cap hold)"]
+  F3["Drains automatically at 00:00 UTC<br/>or raise settings policy --verbosity"]
+
+  E4["writeDoc Refusal:<br/>frozen · shrink · changed-before-write"]
+  F4["Remove freeze marker / fix headings;<br/>changed-before-write auto-retries"]
+
+  E5["socrates-secret-detected<br/>(Outbound Gitleaks hit)"]
+  F5["Remove & rotate credential<br/>(Non-overridable local gate)"]
+
+  Symptom --> E1 --> F1
+  Symptom --> E2 --> F2
+  Symptom --> E3 --> F3
+  Symptom --> E4 --> F4
+  Symptom --> E5 --> F5`}</pre>
+
+## `409 socrates_canon_unset` (or `WARN socrates-doc-unavailable`)
+
+**Symptom:**
+- Running `eris socrates consult --canon` exits `1` (`socrates-refused`) with HTTP `409 socrates_canon_unset` and a `fix:` URL pointing to `https://dash.sibylline.group/socrates`.
+- Or running `eris socrates consult --brief` succeeds (`exit 0`) while printing `WARN [socrates-doc-unavailable] canon is unavailable (HTTP 409 socrates_canon_unset)`.
+
+**Cause:**
+Your organization has not designated a Linear document as its organization-wide **Canon** yet (Socrates never invents or auto-creates a house-rules document).
+
+**Fix:**
+1. Create or pick the Linear document that holds your org-wide engineering rules.
+2. Have an organization admin register its Linear document ID or slug:
+   ```sh
+   eris socrates settings canon --doc <linear-doc-id-or-slug>
+   ```
+   Or select it at [`dash.sibylline.group/socrates/settings`](https://dash.sibylline.group/socrates/settings). While unset, coding agents using `socrates-consult` simply treat Canon as unconfigured and continue with project living docs without inventing house defaults.
+
+---
+
+## Unenrolled project (`409 socrates_not_enrolled` / `404 socrates_project_not_enrolled`)
+
+**Symptom:**
+- `submit`, `consult`, `status`, or `policy` fails with `409 socrates_not_enrolled` ("No Linear project is enrolled in Socrates") or `404 socrates_project_not_enrolled`.
+
+**Cause & Fix:**
+- **`409 socrates_not_enrolled`**: Zero projects are enrolled in your workspace (or Linear is disconnected).
+  1. Ensure an admin has connected the Sibylline Linear app at [`dash.sibylline.group/socrates`](https://dash.sibylline.group/socrates).
+  2. Enrol a project by applying the **`Socrates › Enrolled`** project label in Linear, running `eris socrates enrol "<Project Name>"` (or `eris socrates settings enrolment "<Project Name>"`) as an org admin, or clicking **Enrol** at [`dash.sibylline.group/socrates/projects`](https://dash.sibylline.group/socrates/projects).
+  3. Confirm with `eris socrates settings enrolment`.
+- **`404 socrates_project_not_enrolled` / `404 linear_ref_not_found`**: Your organization has **multiple** enrolled projects and `--project <name>` was omitted, or the name/UUID did not match a readable Linear project (max `255` chars; `SocratesProjectHint`). Pass `--project "<Project Name>"` using one of the names listed in the error detail (or in `eris socrates settings enrolment`).
+
+---
+
+## Candidate stays `pending` in `eris socrates status` (verbosity cap hold)
+
+**Symptom:**
+`eris socrates submit` succeeded (`submitted: cand_...`), yet `eris socrates status --candidate cand_...` shows `state: pending` with `held_until` / `held_reason: "verbosity_cap"` and no sub-issue in today's `Harmonize` Epic, while `eris socrates settings health` shows `0 retrying write(s)` and `0 refused entries`. *(Once resolved—or written directly as a `practice`—`status --candidate` includes `doc_url` and `entry_id`.)*
+
+**Cause:**
+Today's `Harmonize` review Epic for that project has already reached your [verbosity preset's daily cap](/socrates/settings-and-inference#verbosity-presets-and-daily-epic-caps) (`3` for `spine`, `8` for `load_bearing`, `15` for `considered`, `20` ceiling for `chatty` and `everything`). Socrates deferred the candidate (`deferred_until` = next UTC `00:00:00Z`) so the reviewer's daily queue stays bounded.
+
+**Fix:**
+- **Wait for UTC midnight**: The `overflow_release` job automatically drains the next batch into tomorrow's `Harmonize` Epic — nothing is lost.
+- **Raise the verbosity preset** (org admin) if your team wants larger daily Epics (up to 20):
+  ```sh
+  eris socrates settings policy --verbosity considered
+  ```
+- Note: Explicit human-requested `--override` submissions and `--kind practice` entries are never held by the cap.
+
+---
+
+## Frozen-doc, no-shrink, or title verification refusals (`refused_entries > 0`)
+
+**Symptom:**
+`eris socrates settings health` reports `stuck: 0 retrying write(s), 1 refused entry`, or [`GET /v1/socrates/candidates/{candidate_id}`](/api/socrates/candidates/retrieve) shows a non-null `refusal` field.
+
+**Cause & Fix by refusal code:**
+
+| Refusal Code | Cause | Resolution |
+|---|---|---|
+| `frozen` | The target Linear living document contains `<!-- socrates-freeze: ... -->` or `> **Frozen: ...**`. | Remove the freeze marker/blockquote in Linear once human maintenance on that doc is finished. |
+| `bad-title` / `400 socrates_title_invalid` | Title exceeds `80` characters (for `--kind prd`, `"PRD authored: " + title` exceeds `80`), spans multiple lines, or contains an unbackticked dotted token (e.g. `eris.yaml` instead of `` `eris.yaml` ``) that Linear would autolink. | Shorten `--title` to `<= 80` chars and wrap dotted filenames or domains in backticks. |
+| `shrink` | A document surgery operation would have dropped an existing entry ID (`AP-D1`) or register table row key (`AUTH-D4`). | Inspect the target Linear document for malformed duplicate headings or corrupted bullet syntax; `socrates-core` blocked the write before touching Linear. |
+| `truncated` | The fetched Linear document contained a truncation marker (`content truncated`, `(...)`). | Remove literal `(...)` standalone placeholder lines from the document body if written by hand. |
+| `changed-before-write` / `502 linear_unavailable` | A human edited the Linear document during the milliseconds between `writeDoc`'s initial fetch and pre-write check (or Linear timed out). | **Transient** — `SocratesTenant` retries automatically on exponential backoff (`retrying_writes > 0` clears once the retry lands). |
+
+---
+
+## Secret and redaction errors on `submit` or `--fragment`
+
+### 1. `socrates-secret-detected` (CLI exit `1`)
+- **Cause**: Outbound Gitleaks (`v8.30.1`) matched a real credential pattern (such as a GitHub PAT, AWS secret, or private key) in `--title`, `--statement`, `--source`, `--hypothesis`, `--override-reason`, or a `--fragment` / `--evidence-file` passage.
+- **Fix**: Remove the credential from the named field (or rotate and remove it from the committed file) before re-running. **This check cannot be overridden** with `--allow-redaction`.
+
+### 2. `WARN [socrates-redacted]` or `422 socrates_fragment_dirty`
+- **Cause**: One of the 13 `eris/outbound-scan` redaction classes (`pem`, `jwt`, `sib-token`, `sibdc-code`, `aws-key`, `github-token`, `slack-token`, `google-api-key`, `sk-key`, `auth-header`, `gcp-private-key`, `conn-string`, `assignment`) matched text. On candidate fields, `eris` rewrote the span to `«redacted:<class>»`; if unredacted secret-like text is sent directly to [`POST /v1/socrates/evidence`](/api/socrates/evidence/create) (or an unfit fragment), the server refuses storage with `422 socrates_fragment_dirty`.
+- **Fix**: Keep the automatic redaction, or — only when you have verified the text is a harmless false positive (e.g. `TOKEN=none`) — pass `--allow-redaction <class> --override-reason "<why>"`. Never strip redactions silently from an agent loop without user confirmation.
+
+### 3. `socrates-evidence-invalid` on `--fragment <path>#L<x>-L<y>`
+- **Cause**: The file is untracked, has uncommitted working-tree modifications relative to `HEAD`, is binary, exceeds `20,000` characters, or more than `5` fragments were passed.
+- **Fix**: Commit the file first so `<repo>@<HEAD-sha>:<path>#L<x>-L<y>` truthfully names the exact lines sent, and narrow the line range to the relevant passage.
+
+---
+
+## `402` Entitlement or subscription prompt (`socrates-not-entitled`)
+
+**Symptom:**
+`eris socrates` exits `1` with `slug: socrates-not-entitled` (HTTP `402`) and prints a `fix:` link (`_links.subscribe`) pointing to `https://dash.sibylline.group/settings`.
+
+**Cause:**
+Your organization's **14-day free trial** has ended without an active subscription, or your seat plan does not currently include Socrates.
+
+**Fix:**
+Have a workspace billing admin open [`dash.sibylline.group/settings/billing`](https://dash.sibylline.group/settings/billing) (or the `fix:` URL) to start or resume your **$3 / user / month** subscription (see [Billing & Trials](/platform/billing-and-trials)), then re-run the command. *(Optional metered agentic inference — billed at a 25% markup over LLM cost — never triggers `402`; if disabled or without active metering, Socrates falls back silently to the `$0` deterministic baseline.)*
+
+---
+
+## Resolution, health, and policy conflict errors
+
+| Symptom / Slug | Cause | Fix |
+|---|---|---|
+| `409 socrates_epic_open` on `eris socrates resolve <epic>` | The `Harmonize` review Epic is still in an open Linear workflow state (`Backlog`, `Todo`, `In Progress`). | Mark the review Epic **Done** (or **Canceled**) in Linear first, then re-run `eris socrates resolve <epic>`. |
+| `socrates-amend-invalid` / `422` on `resolve --amend` | The `--amend <child>=<path>` JSON is malformed, targets a sub-issue that was not marked `Done` by a human, or uses a `target` outside `lbd`, `ka`, `practices`. | Ensure `<child>` is a `Done` decision sub-issue and `<path>` contains `{ "title"?, "statement"?, "target"?: "lbd" \| "ka" \| "practices", "source_comment"? }`. |
+| `socrates-repo-policy-looser` / `socrates-repo-policy-invalid` | The repository's `eris.yaml` sets `socrates.policy.threshold` lower than the org's policy, tries to set `enabled: false` on a gate, or sets `auto_resolve: true`. | Raise `threshold` in `eris.yaml` to at least the org's (`eris socrates policy` prints both), and only set `enabled: true` on hard gates. |
+| `409 socrates_policy_version_conflict` | Another admin updated the org policy or Canon document while `settings policy` was reading it. | Re-run `eris socrates settings policy ...` so it reads the latest version (or preview first with `--preview`) and applies your change cleanly. |
+| `WARN [socrates-ref-ambiguous]` (`exit 0`) or `409 linear_ref_ambiguous` (`exit 1` on `enrol`) | A team or project name matched multiple objects in Linear; the `application/problem+json` body carries `kind` and `candidates` (`Array<{ id, name }>`). | Re-run using one of the explicit UUIDs printed in the warning or `fix:` output. |
+| `linear scopes: <n> missing (...)` in `settings health` or Dash `/socrates/projects` | The Linear OAuth installation lacks one or more required scopes (`health.install.scopes.missing`). | Have a Linear workspace admin re-install the Sibylline Linear app to grant the missing scopes. |
+| `unjudged_entries > 0` in `settings health` (`health.stuck.unjudged_entries`) or Dash `Stuck work` | Optional agentic Canon judgement (`socrates.canon-contradiction@1`) failed on one or more unresolved candidates (`unjudged_agent_failed`). | The deterministic Canon floor still ran without blocking submissions; check Dash `/settings/billing` if inference credits/billing paused, or review/resolve the open Epic normally. |
+| `install: needs_labels` in `eris socrates settings health` | Linear rejected one or more label-group creations (expected on Linear Free plans). | No action required — Socrates enrols via `eris socrates enrol` / Dash `/socrates/projects` (`source: "stub"`), files review Epics cleanly without missing labels, and retries provisioning every 24 hours. |
+
+## Further reference
+
+- **[Eris CLI Error Catalogue](/eris/errors)** — Every `socrates-*`, `yak-*`, `org-*`, `tokens-*`, and `login-*` CLI slug.
+- **[Socrates OpenAPI Reference](/api/socrates/submit)** — Full HTTP request, response, and `application/problem+json` schemas.

@@ -1,0 +1,95 @@
+---
+title: "Tier 2 OpenAPI 3.1 Protocol"
+description: "Machine-readable OpenAPI 3.1 contract for Tier 2 Mandate Authorities (/v1/mandates/* and /.well-known/jwks.json), authentication schemes, and SDK client usage."
+sidebar:
+  order: 7
+  label: "Tier 2 OpenAPI 3.1"
+---
+
+The Tier 2 stateful Mandate Authority protocol is published as an **OpenAPI 3.1.0** specification covering all **20 paths (23 operations)** across `/v1/mandates/*` and `/.well-known/jwks.json`.
+
+- **Interactive Explorer**: Browse every endpoint, parameter, request/response JSON Schema, and status code in the **[Mandate API Explorer](/mandate-api)**.
+- **Public YAML Spec**: Download or generate clients from [`docs/openapi/mandate-v1.yaml`](https://github.com/sibylline-labs/mandate/blob/main/docs/openapi/mandate-v1.yaml) in `sibylline-labs/mandate` (contract version `mandate-contract/v1`).
+
+## Authentication & Security Schemes
+
+| Scheme | Location | Used On | Notes |
+| --- | --- | --- | --- |
+| **`bearer`** (`http`, `scheme: bearer`) | `Authorization: Bearer sib_...` | All `/v1/mandates/*` endpoints | Requires `mandate:read` (for reads/revoke) or `mandate:write` (for mint/use/requests/governance). Plaintext tokens are hashed at the gateway. |
+| **`claimToken`** (`apiKey`, `in: header`) | `mandate-claim-token: mct_...` | `GET /v1/mandates/requests/{id}/claim` | One-time claim secret returned by `POST /v1/mandates/requests` (combined with `bearer`). Never logged or echoed. |
+| **Public (`security: []`)** | None | `GET /.well-known/jwks.json` | Public ECDSA P-256 JWK Set (`cache-control: public, max-age=300`) for offline verification of `mandate-use+jws` stamps. |
+
+## Endpoint Groups
+
+### Verification
+- `GET /.well-known/jwks.json` — Fetch public ES256 JWK Set for offline verification of `MandateStamp` attestations.
+
+### Passkeys
+- `POST /v1/mandates/passkeys/options` — Generate WebAuthn ES256 `PublicKeyCredentialCreationOptionsJSON` challenge (`userVerification: "required"`).
+- `POST /v1/mandates/passkeys` — Complete passkey enrolment for the signed-in human member.
+- `POST /v1/mandates/passkeys/remove` — Remove one of the caller's enrolled passkeys (blocked when it would violate the two-owner floor).
+
+### Mandates
+- `GET /v1/mandates` — List mandate nodes and uses scoped to the caller's visibility tier (`org`, `subtree`, or `leaf`).
+- `POST /v1/mandates/roots` — Mint a passkey-signed root mandate and return its one-time `mnd_` bearer handle.
+- `POST /v1/mandates/children` — Attenuate a parent `mnd_` handle into a strictly narrower child handle (`narrows()` enforced).
+- `POST /v1/mandates/use` — Spend one use under a single-session lock and return an ES256-signed `mandate-use+jws` attestation.
+- `POST /v1/mandates/leaf` — Inspect the leaf mandate bound to a handle and session without spending a use.
+- `GET /v1/mandates/{id}` — Read one mandate node's claims, digest, revocation state, and use log.
+- `POST /v1/mandates/{id}/revoke` — Immediately revoke a mandate node and its entire descendant subtree (no passkey ceremony required).
+
+### Async Split-Custody Requests
+- `POST /v1/mandates/requests` — Create an async root mandate request returning `{ request_id, sign_url, claim_token, expires_at }`.
+- `GET /v1/mandates/requests` — List pending and recent requests in the human signer inbox.
+- `POST /v1/mandates/requests/{id}/sign` — Sign a pending request with a human passkey assertion.
+- `GET /v1/mandates/requests/{id}/claim` — Poll or redeem the minted root `mnd_` handle once via the `mandate-claim-token` header.
+
+### Organization Governance
+- `GET /v1/mandates/status` — Read organization owner standing, enrolled passkeys, two-owner ratchet state, and active break-glass recovery.
+- `GET /v1/mandates/signers` / `POST /v1/mandates/signers` / `POST /v1/mandates/signers/{id}/revoke` — List, passkey-grant, or revoke `owner`, `admin`, and `auditor` signer standing.
+- `GET /v1/mandates/policy` / `PUT /v1/mandates/policy` — Read or update org ceilings and defaults (widening requires an `org:configure` handle).
+- `POST /v1/mandates/ratchet` — Enable the irreversible two-owner floor using an `org:configure` mandate.
+- `POST /v1/mandates/break-glass/{id}/veto` — Veto a pending 72-hour break-glass recovery ceremony.
+
+## Using the Typed Client & Stamp Verifier
+
+`@sibylline-labs/mandate` includes a pure-Fetch client (`createAuthorityClient`) and offline stamp verifier (`verifyMandateStamp`) matching this specification:
+
+```ts
+import { createAuthorityClient, verifyMandateStamp } from "@sibylline-labs/mandate";
+
+const client = createAuthorityClient({
+  baseUrl: "https://api.sibylline.group",
+  token: process.env.OLYMPUS_TOKEN!,
+});
+
+// 1. Spend one use of a delegated child handle
+const use = await client.use({
+  handle: process.env.MANDATE_HANDLE!,
+  session: "deploy-agent-42",
+  scope: "mandate:tool:call?max_amount=1200&tool=refund",
+});
+
+if (use._tag !== "granted") {
+  throw new Error(`Authority refused use: ${use.code}`);
+}
+
+// 2. Verify the returned ES256 MandateStamp against /.well-known/jwks.json
+const jwks = await client.jwks();
+const stampCheck = await verifyMandateStamp(
+  {
+    id: use.id,
+    use_id: use.use_id,
+    root_id: use.root_id,
+    scope: use.scope,
+    chain_digest: use.chain_digest,
+    attestation: use.attestation,
+    used_at: use.used_at,
+  },
+  jwks,
+);
+
+if (!stampCheck.ok) {
+  throw new Error(`Stamp verification failed: ${stampCheck.refusal}`);
+}
+```

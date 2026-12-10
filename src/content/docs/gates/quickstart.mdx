@@ -1,0 +1,195 @@
+---
+title: Formal Gates Quickstart
+description: Install @sibylline-labs/eris, pull your org doctrine, configure .claude/surfaces.yml and gates-action@v1, and record your first gate receipt.
+sidebar:
+  order: 1
+  label: Quickstart
+---
+
+Go from a fresh terminal to a synced organization doctrine, a live GitHub PR gate check, and your first SHA-bound gate receipt on a Linear issue (`ABC-123`).
+
+## Prerequisites
+
+- An Olympus organization with **Linear connected** and Gates enabled (`eris org connect-linear` or sign in at [dash.sibylline.group](https://dash.sibylline.group); see [Platform Quickstart](/platform/quickstart) and [Pricing & Tiers](/gates/pricing)).
+- **[Bun](https://bun.sh)** (`>= 1.4.4`) or Node.js (`npx`), and `git`.
+- A GitHub repository with admin access to add a workflow file, a ruleset, and a `GATES_TOKEN` secret.
+
+## Let your coding agent do it
+
+Paste this into Claude Code, Codex, Cursor, or OpenCode. It stops only where you approve in a browser or store a secret:
+
+````text
+Set up Formal Gates for this repository. Run each step yourself, in order. Stop and ask me only where a step says so.
+
+1. Check bun with `bun --version`; if it is missing, ask me to install it from https://bun.sh. Install eris globally with `bun add -g @sibylline-labs/eris` (or use `bunx @sibylline-labs/eris@latest`).
+
+2. Run `eris login`. Give me the verification link and short code and wait for me to approve. Never ask me for a token.
+
+3. Run `eris doctrine pull` and show me the `<orgId>` and `<bundle_sha>` line it prints, then run `eris doctrine gates`.
+
+4. Add `.claude/surfaces.yml` and `.github/workflows/gates.yml` from https://docs.sibylline.group/gates/quickstart/index.md (with `fetch-depth: 0` and `sibylline-labs/gates-action@v1`).
+
+5. Tell me to mint a read-only service token: `eris tokens create --name gates-ci --scope gates:read`, and store the secret myself as repository secret `GATES_TOKEN`. Never read or print the secret.
+
+6. Commit the new files on a branch carrying a Linear issue key, open a pull request, show me the `gates` check result, and remind me to require `gates` in repository branch protection / rulesets.
+````
+
+An agent can also read this page directly as Markdown at [`/gates/quickstart/index.md`](/gates/quickstart/index.md).
+
+## Steps
+
+<Steps>
+  <Step title="Install @sibylline-labs/eris, sign in, and install skills">
+    Install `@sibylline-labs/eris` globally and authenticate your machine via device code login:
+
+    ```sh
+    bun add -g @sibylline-labs/eris
+    eris login
+    ```
+
+    Open the printed verification URL (`https://dash.sibylline.group/device?code=...`), confirm the 8-consonant code matches, and approve. `eris` writes a `0600` token to `~/.eris/yaks.json` and automatically pulls your organization's hosted policy into `~/.eris/doctrine/<orgId>/` (retry manually anytime with `eris doctrine pull`).
+
+    Install the starter harness skills from the public [`sibylline-labs/harness`](https://github.com/sibylline-labs/harness) repository (or clone your organization's custom skills repository):
+
+    <Tabs syncKey="harness-install">
+      <TabItem label="skills CLI">
+        ```sh
+        npx skills add sibylline-labs/harness -g
+        ```
+      </TabItem>
+      <TabItem label="git clone (full kit)">
+        ```sh
+        git clone https://github.com/sibylline-labs/harness.git ~/.eris/harness
+        ```
+      </TabItem>
+    </Tabs>
+
+    If your organization maintains its own fork of the harness, point Formal Gates at it once as an org admin:
+
+    ```sh
+    eris doctrine settings set skills_repo your-org/harness
+    ```
+  </Step>
+
+  <Step title="Inspect your active posture and pulled policy">
+    Confirm the verified local policy path and print the active posture's effective gate map:
+
+    ```sh
+    eris doctrine path
+    eris doctrine check
+    eris doctrine gates --explain
+    ```
+
+    - `eris doctrine path` verifies every file in `~/.eris/doctrine/<orgId>/` (`manifest.json`, `doctrine.md`, `profiles.yaml`, `loops/*.md`) and prints `~/.eris/doctrine/<orgId>/doctrine.md`.
+    - `eris doctrine gates --explain` lists each profile (`spine`, `deep`), gate mode (`on`, `lite`, `once-at-end`, `off`), `@user-impact` floor, `@lift`, `@remediate`, and `@ask` setting with plain-English explanations.
+  </Step>
+
+  <Step title="Edit policy in Dash or push from your terminal">
+    Org admins can inspect and edit postures visually at [dash.sibylline.group/gates/doctrines](https://dash.sibylline.group/gates/doctrines) (see [Dash Overview](/gates/dash)), or edit the pulled files under `~/.eris/doctrine/<orgId>/` and push them back:
+
+    ```sh
+    # After editing ~/.eris/doctrine/<orgId>/doctrine.md or profiles.yaml:
+    eris doctrine check
+    eris doctrine push
+    ```
+
+    If you edited the policy in Dash instead, refresh your machine's local tree with `eris doctrine pull`.
+
+    <Aside type="note" title="Passkey approval for widening changes">
+      If your organization has **Mandate** enabled, any `eris doctrine push` or `eris doctrine settings set` that loosens oversight (such as turning a gate `off` or allowing untracked PRs) fails with `doctrine-push-needs-approval`. Open [dash.sibylline.group/gates/approve](https://dash.sibylline.group/gates/approve), approve with your passkey, and re-run with `ERIS_GATES_APPROVAL=<handle> eris doctrine push`.
+    </Aside>
+  </Step>
+
+  <Step title="Add .claude/surfaces.yml, create GATES_TOKEN, and add the GitHub Action">
+    In your repository, declare any tier-1 sensitive paths in `.claude/surfaces.yml`:
+
+    ```yaml
+    surfaces:
+      auth:
+        paths:
+          - "src/auth/**"
+          - "src/middleware/session.ts"
+        severity_floor: high
+        description: "Authentication and session verification boundaries."
+        one_way_unlock:
+          merge:
+            - posture-check
+        audit_ttl: 30d
+        change_budget: 10
+        ledger: ABC-100
+    ```
+
+    Create a **read-only Service Token** scoped exclusively to `gates:read` and store it in your repository's GitHub Actions secrets as `GATES_TOKEN`:
+
+    ```sh
+    eris tokens create --name gates-ci --scope gates:read
+    ```
+
+    Add `.github/workflows/gates.yml` to your repository:
+
+    ```yaml
+    name: gates
+
+    on:
+      pull_request:
+        types: [opened, synchronize, reopened, edited, ready_for_review]
+
+    permissions:
+      contents: read
+
+    jobs:
+      gates:
+        runs-on: ubuntu-latest
+        steps:
+          - uses: actions/checkout@11d5960a326750d5838078e36cf88b85af677262 # v4.4.0
+            with:
+              fetch-depth: 0
+          - uses: sibylline-labs/gates-action@v1
+            with:
+              token: ${{ secrets.GATES_TOKEN }}
+    ```
+
+    - `fetch-depth: 0` is required so `eris gate ci` can diff the PR against its merge-base.
+    - Keep the job named `gates` and require `gates` in repository **Settings → Rules → Rulesets**. See [GitHub Action (CI)](/gates/github-action) for every input and leg.
+  </Step>
+
+  <Step title="Record and verify your first gate receipt">
+    Because `eris gate record` pins git artifacts to a pushed commit SHA (`gate-artifact-uncommitted` refuses uncommitted or unpushed files), commit and push the artifact first (for example, `docs/plan.md`):
+
+    ```sh
+    git add docs/plan.md
+    git commit -m "docs: add implementation plan for ABC-123"
+    git push origin HEAD
+    ```
+
+    Record a passing `premise-gate` receipt against Linear issue `ABC-123`:
+
+    ```sh
+    eris gate record premise-gate \
+      --issue ABC-123 \
+      --verdict PASS \
+      --artifact docs/plan.md \
+      --impact U1 \
+      --evidence "Verified tenant schema and endpoint contract against live source"
+    ```
+
+    `eris gate record` prints the new Linear comment ID on stdout (for example `c1a2b3d4-...`). Verify the receipt immediately with `--expect` so `eris gate check` polls past short store read lag:
+
+    ```sh
+    eris gate check --issue ABC-123 --gates premise-gate --expect c1a2b3d4-...
+    ```
+
+    ```text
+    premise-gate	pass	PASS
+    ```
+
+    Inspect the recorded receipt, snapshot, and artifact in Dash at [`dash.sibylline.group/gates`](https://dash.sibylline.group/gates) or directly on issue `ABC-123` in Linear.
+  </Step>
+</Steps>
+
+## Next Steps
+
+- Edit postures, workflows, and CI settings visually in [Dash Overview](/gates/dash).
+- Learn every knob in `policy:` and the unwaivable `U2`/`U3` floor in [Doctrine & Policies](/gates/doctrine).
+- Explore evidence uploads, derived `@floor`/`@door`/`@asks` checks, and `eris surface lock` in [Receipts & Surfaces](/gates/receipts-and-surfaces).
+- Read every verb and flag in the [CLI Reference](/gates/cli-reference) and see [Pricing & Tiers](/gates/pricing).

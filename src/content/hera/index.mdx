@@ -1,0 +1,171 @@
+---
+title: "Hera Framework (@sibylline-labs/hera)"
+description: "Opinionated Effect v4 LTS runtime framework for Cloudflare Workers, SQLite Durable Objects, Durable AI Agents, and standalone CLIs."
+sidebar:
+  order: 0
+  label: "Overview"
+---
+
+`@sibylline-labs/hera` is Sibylline Labs' opinionated **Effect v4 LTS** runtime framework for TypeScript services running on Cloudflare Workers, single-threaded SQLite Durable Objects, Durable AI Agents, and standalone compiled CLIs (`bun build --compile`).
+
+Hera gives your edge services and developer tooling one unified execution model: schema-branded identifiers that never echo rejected secrets, 3-state cryptographic keyrings, compile-time authentication and tenancy progression, RFC 7807 `application/problem+json` error catalogs, per-invocation OTLP/JSON telemetry, product-neutral authority verification, atomic SQLite transactional outboxes and state machines, and deterministic in-memory test harnesses.
+
+<PackageManagers pkg="@sibylline-labs/hera" args="effect" />
+
+## Why Hera Exists
+
+Raw TypeScript on edge runtimes and CLIs tends to accumulate the same failure classes: unverified tenant claims reaching storage, schema validators echoing malformed API keys into HTTP 400 responses, ad-hoc `Effect.runPromise` calls dropping span hierarchy and logger redaction, and Durable Object `async` yields interleaving inside SQLite transactions.
+
+Hera eliminates these failure classes by construction:
+
+- **Boundary-only `Effect.run*` discipline**: Domain and CLI operations are authored as generator functions with `Hera.fn("Service.op")(function* () { ... })`. Only framework boundary runners (`publicRoute`, `authedRoute`, `rpcMethod`, `queueConsumer`, `TenantDurableObject`, `HeraCli.verb`, and `HeraTest.runTest`) execute Effects, preserving ambient spans, correlation IDs, fiber cancellation, and closed `503` defect sanitization.
+- **Compile-time auth & tenancy progression**: Ambient context advances through distinct Effect v4 `Context.Service` tags (`HeraPublicCtx` → `HeraAuthedCtx` → `HeraTenantCtx`), and privileged routes/verbs attach a branded `HeraAuthorityCtx<V>` only after `HeraAuthorityVerifier` grants access. Passing a handler that yields `HeraTenantCtx` into `Hera.publicRoute` fails to compile.
+- **Zero-leak decoding & automatic credential redaction**: `HeraSchema` decoders strip rejected input values from validation issues so secrets or PII never echo into error payloads. `HeraLogger`, `HeraTelemetry`, and `HeraAgentTelemetry` scrub credentials by key name, prefix, and Gitleaks token shape before a byte leaves memory.
+- **Closed RFC 7807 error catalog**: `HeraError` constrains HTTP statuses to a closed union, supports typed per-service domain registries (`HeraError.codes`), rehydrates cleanly across Worker RPC hops, and serializes HTTP failures as `application/problem+json` with `type: "urn:hera:error:<code>"`.
+- **Strict plane isolation**: `./core` and `./cli` contain zero `cloudflare:workers` imports so `bun build --compile` produces clean, fast-starting native CLI binaries, while `./server` never imports `node:fs` or `node:child_process`.
+
+## Versioning, License & Optional Peer Dependencies
+
+- **License**: Released under the **MIT License** (`sibylline-labs/hera`).
+- **0.x Semver Stability Policy**: `@sibylline-labs/hera` follows Semantic Versioning under the `0.x` convention:
+  - **Minor releases (`0.x.0`)** may include breaking API changes (called out in `CHANGELOG.md`).
+  - **Patch releases (`0.x.y`)** contain bug fixes and backwards-compatible additive changes.
+  - Only the latest `0.x` release receives fixes. Pin an exact `0.x.y` version or a tilde range (`~0.x.y`) for explicit control over breaking updates.
+- **Publishing & Provenance**: Releases are published to npm from `sibylline-labs/hera` via GitHub Actions **OIDC trusted publishing** with SLSA provenance.
+- **Optional Peer Dependencies**: `effect` (`^4.0.0`) is Hera's only hard runtime dependency. Only `@sibylline-labs/hera/agent`, `@sibylline-labs/hera/agent/telemetry`, and `@sibylline-labs/hera/testing/agent` require the optional agent peers (`agents@0.30.1` and `@earendil-works/chord`, `@earendil-works/pi-ai`, `@earendil-works/pi-durable`, `@earendil-works/pi-telemetry` at `1.4.0`). Consumers of core, server, or CLI subpaths never download them.
+
+## Plane Architecture
+
+Because `@sibylline-labs/hera` powers V8 edge isolates, stateful Durable Objects, AI agent hosts, and local CLI binaries from one package, every module belongs to one of five isolated planes:
+
+<pre class="mermaid">{`flowchart TD
+  subgraph Entrypoints["Package Subpath Entrypoints"]
+    Root["@sibylline-labs/hera<br/>(Server + Core)"]
+    AgentEntry["@sibylline-labs/hera/agent<br/>(+ /telemetry)"]
+    CliEntry["@sibylline-labs/hera/cli<br/>(+ /cli/*, /tui)"]
+    TestEntry["@sibylline-labs/hera/testing<br/>(+ /durable-object, /agent)"]
+  end
+
+  subgraph Planes["Isolated Source Planes"]
+    Core["Core Plane<br/>(./core, ./schema, ./config, ./flags, ./authority,<br/>./ctx, ./errors, ./fn, ./logger, ./telemetry,<br/>./http, ./object-store, ./openapi)"]
+    Server["Server Plane<br/>(./server, ./routes, ./rpc, ./durable-object)"]
+    Agents["Durable Agents Plane<br/>(./agent, ./agent/telemetry)"]
+    Cli["CLI + TUI Plane<br/>(./cli, ./cli/*, ./tui)"]
+    Testing["Testing Plane<br/>(./testing/*)"]
+  end
+
+  Root --> Server
+  Root --> Core
+  AgentEntry --> Agents
+  Agents --> Server
+  Agents --> Core
+  Server --> Core
+  CliEntry --> Cli
+  Cli --> Core
+  TestEntry --> Testing
+  Testing --> Agents
+  Testing --> Server
+  Testing --> Cli
+  Testing --> Core`}</pre>
+
+<Aside type="note" title="Zero cross-plane contamination">
+  `./core` depends only on `effect` and Web Standard APIs (`fetch`, `Response`, `crypto.subtle`, `AbortController`, `DecompressionStream`). `./cli` never touches `cloudflare:workers`, `./cli/manifest` imports zero `effect` or `node:*` modules, and `./tui` has zero external runtime dependencies so interactive prompts and `--help` pay zero cold-start penalty.
+</Aside>
+
+## Subpath Export Map
+
+Import only the plane your runtime needs. Pure libraries and shared packages can target subpaths that require zero ambient platform types:
+
+| Subpath | Plane | Ambient Types Needed | Primary Exports |
+| --- | --- | --- | --- |
+| `@sibylline-labs/hera` | Core + Server | `@cloudflare/workers-types` | `Hera` (`fn`, `decode`, `secret`, `hexKey`, `keyring`, `publicRoute`, `authedRoute`, `tenantRoute`, `router`, `prefixRouter`, `rpcMethod`, `rpcClient`, `queueConsumer`, `worker`, `TenantDurableObject`, `KeyedDurableObject`, `getTenantStub`, `getTenantRunStub`, `SyncTx`), `HeraSchema`, `HeraConfig`, `HeraFlags`, `HeraCache`, `HeraRateLimit`, `HeraTelemetry`, `HeraError`, `HeraPublicCtx`, `HeraAuthedCtx`, `HeraTenantCtx`, `HeraLogger`, `HeraHttp`, `HeraWebhook`, `HeraStateMachine`, `HeraOutbox` |
+| `@sibylline-labs/hera/core` | Core | None | Full runtime-agnostic Core barrel (`HeraCache`, `HeraFlags`, `HeraSchema`, `HeraConfig`, `HeraAuthorityVerifier`, `HeraTelemetry`, `HeraError`, `HeraLogger`, `HeraHttp`, `HeraObjectStore`, `HeraOpenApi`) |
+| `@sibylline-labs/hera/schema` | Core | None | `HeraSchema`, `OrgId`, `ActorId`, `RequestId`, `Ulid`, `Srn`, `parseSrn`, `ServiceName`, `EnvName`, `KeyName`, `GcpProjectId`, `LogfireProject`, `YakId`, `LinearIdentifier`, `ErrorSlug`, `brandedId`, `decode`, `decodeResult`, `decodeResultStrict` |
+| `@sibylline-labs/hera/config` | Core | None | `HeraConfig`, `HeraEnv`, `HeraConfigError`, `Keyring`, `secret`, `hexKey`, `keyring`, `managedVariables`, `dials`, `dialReaders` |
+| `@sibylline-labs/hera/flags` | Core | None | `HeraFlags` (`ofrep`, `fromSource`, `contextKey`, `FALLBACK_EVENT`), `HeraFlagReader`, `HeraFlagContext`, `HeraFlagValue`, `HeraFlagReason` |
+| `@sibylline-labs/hera/authority` | Core | None | `HeraAuthorityVerifier`, `HeraAuthorityRefusal`, `refuseAuthority`, `HeraAuthorityCtx`, `HeraAuthorityRequest`, `HeraAuthorityGrant` |
+| `@sibylline-labs/hera/ctx` | Core | None | `HeraPublicCtx`, `HeraAuthedCtx`, `HeraTenantCtx`, `HeraCtx` (aliased at `./context`) |
+| `@sibylline-labs/hera/errors` | Core | None | `HeraError`, `HERA_ERROR_CATALOG`, `HeraError.codes`, `buildProblemDetails`, `serializeProblemResponse` (aliased at `./error`) |
+| `@sibylline-labs/hera/fn` | Core | None | `fn` (`Hera.fn`), `enrichSpanFromHeraCtx` |
+| `@sibylline-labs/hera/logger` | Core | None | `createHeraLogger`, `HeraLoggerService`, `HeraEventLogger`, `scrubLogValue`, `CREDENTIAL_SHAPES`, `GITLEAKS_SHAPES` |
+| `@sibylline-labs/hera/telemetry` | Core | None | `HeraTelemetry` (`make`, `run`, `scoped`, `layer`), `scrubExceptionStack`, `exceptionFingerprint`, `describeException`, `resolveTraceContext`, `HeraTelemetryHook`, `HeraTelemetryConfig` |
+| `@sibylline-labs/hera/http` | Core | None | `HeraHttp` (`request`, `requestBytes`, `graphql`, `createOnce`, `connectionPages`, `readBody`, `gunzipBounded`, `gunzipBase64Bounded`, `raw`, `sse`, `toProblemResponse`), `sseDataFrame`, `sseCommentFrame`, `sseSentinelFrame`, `sseErrorFrame`, `HeraOAuth2`, `HeraHttpError`, `RateLimitedError` |
+| `@sibylline-labs/hera/object-store` | Core | None | `HeraObjectStore` (`r2S3`, `credentialsFromApiToken`), `HeraObjectStoreClient` |
+| `@sibylline-labs/hera/openapi` | Core | None | `HeraOpenApi` (`document`), `HeraOpenApiOperation`, `HeraOpenApiSpec` |
+| `@sibylline-labs/hera/server` | Server | `@cloudflare/workers-types` | `publicRoute`, `authedRoute`, `tenantRoute`, `router`, `prefixRouter`, `HeraWebhook`, `rpcMethod`, `rpcClient`, `queueConsumer`, `worker`, `HeraRateLimit`, `TenantDurableObject`, `KeyedDurableObject`, `SyncTx` |
+| `@sibylline-labs/hera/routes` | Server | None | `publicRoute`, `authedRoute`, `tenantRoute`, `router`, `prefixRouter`, `matchRoutePath`, `matchPrefixRoute`, `resolveRequestId`, `HeraWebhook`, `HeraAuthorityRouteSpec`, `HeraAuthorityVerifierDefect` |
+| `@sibylline-labs/hera/rpc` | Server | None | `rpcMethod`, `rpcClient`, `isHeraRpcResult`, `extractTrailingRpcMeta`, `parseTraceparent`, `formatTraceparent`, `propagatingStub`, `HeraFilledStub`, `givenOptional` |
+| `@sibylline-labs/hera/durable-object` | Server | `@cloudflare/workers-types` | `TenantDurableObject`, `KeyedDurableObject`, `SyncTx`, `HeraOutbox`, `HeraJobScheduler`, `AlarmDriver`, `StorageAlarmDriver`, `HeraStateMachine`, `hasSqlTable`, `hasSqlTableTx`, `runDoor`, `runDoorSync`, `getTenantStub`, `orgDoName`, `getTenantRunStub`, `orgRunDoName` (aliased at `./worker`) |
+| `@sibylline-labs/hera/agent` | Agents | `@cloudflare/workers-types` | `Hera` (`fn`, `agent`, `agentTool`), `HeraAgentModels`, `HeraAgentEgress`, `HeraAgentMeter`, `HERA_AGENT_EGRESS_HOSTS` (requires optional agent peers) |
+| `@sibylline-labs/hera/agent/telemetry` | Agents | `@cloudflare/workers-types` | `HeraAgentTelemetry` (`make`), `scrubAttributes`, `redactSpan`, `isContentKey`, `InvokeAgentInput`, `EndedSpan`, `HeraExportReport` (pure-Effect OTLP/JSON over `HeraTelemetry`, zero OTel packages; requires optional agent peers) |
+| `@sibylline-labs/hera/cli` | CLI | `@types/node` or `bun-types` | Full CLI barrel (`HeraCli`, `HeraCliCtx`, `HeraCliAuthority`, `ErisError`, `Runner`, `AtomicPairWriter`, `writeFileAtomic`, `DirLock`, `forEachBounded`) |
+| `@sibylline-labs/hera/cli/manifest` | CLI | None | Zero-`effect` pure CLI declaration, routing, strict argv, `--help`, `eris-help/1` JSON, docs, completion, and `runPure` |
+| `@sibylline-labs/hera/cli/errors` | CLI | `@types/node` or `bun-types` | `ErisError`, `failureLines`, `renderFailureBlock`, `scrubFreeText` |
+| `@sibylline-labs/hera/cli/fs` | CLI | `@types/node` or `bun-types` | `DirLock`, `withDirLock`, `AtomicPairWriter`, `stagePair`, `writePair`, `writePairEffect`, `writeFileAtomic` |
+| `@sibylline-labs/hera/cli/process` | CLI | `@types/node` or `bun-types` | `Runner`, `defaultRunner`, `psSnapshot`, `subtree`, `signalTree`, `buildChildEnv` |
+| `@sibylline-labs/hera/cli/runtime` | CLI | `@types/node` or `bun-types` | `verb`, `program`, `runProgram`, `handler`, `extensionHooks`, `on`, `hook`, `forEachBounded` |
+| `@sibylline-labs/hera/tui` | CLI | None | `HeraTui` (`run`, `prompt`, `select`, `confirm`, `terminalIo`, `scriptedIo`), `TuiIo` |
+| `@sibylline-labs/hera/testing` | Testing | None | `HeraTest` (`runTest`, `layer`, `advanceClock`, `rpcDouble`, `objectStore`, `flags`, `authority`, `telemetry`, `SAMPLE_IDS`) |
+| `@sibylline-labs/hera/testing/durable-object` | Testing | `@cloudflare/workers-types` + `@types/node` | SQLite-backed `HeraTest` superset (`makeTestTenantDoHarness`, `inspectOutbox`, `triggerAlarm`) |
+| `@sibylline-labs/hera/testing/agent` | Testing | None | `HeraAgentTest` (`script`, `toolCall`, `toolCalls`, `text`, `fail`, `meterRows`; requires optional agent peers) |
+| `@sibylline-labs/hera/testing/cloudflare-workers` | Testing | None | `cloudflare:workers` module stub for Vitest (`resolve.alias`) and Bun (`@sibylline-labs/hera/testing/bun-preload`) |
+
+## Explore the Guides
+
+<CardGrid>
+  <LinkCard
+    title="Quickstart"
+    description="Go from zero to a branded schema, traced domain operation, Worker route, SQLite Durable Object, and deterministic test."
+    href="/hera/quickstart"
+  />
+  <LinkCard
+    title="Functions, Context & HTTP"
+    description="Trace operations with Hera.fn, enforce compile-time auth progression, and call upstreams with HeraHttp, HeraCache, HeraObjectStore, and HeraOpenApi."
+    href="/hera/core-and-context"
+  />
+  <LinkCard
+    title="Schemas, Config & Flags"
+    description="Define branded IDs, decode untrusted payloads without echoing secrets, rotate versioned keyrings, read dials, and evaluate OFREP feature flags."
+    href="/hera/schema-config-and-flags"
+  />
+  <LinkCard
+    title="Errors (RFC 7807) & Logging"
+    description="Map domain refusals to application/problem+json responses and emit structured JSON logs with automatic Gitleaks redaction."
+    href="/hera/errors-and-logging"
+  />
+  <LinkCard
+    title="Telemetry & Authority"
+    description="Export tail-promoted OTLP/JSON traces and logs with HeraTelemetry, guard Workers with Hera.worker, and enforce HeraAuthorityVerifier grants."
+    href="/hera/telemetry-and-authority"
+  />
+  <LinkCard
+    title="Workers, Routes, RPC & Queues"
+    description="Build capability- and authority-gated HTTP routes, stream SSE, verify HMAC webhooks, run propagating Worker RPC, settle Queues, and enforce rate limits."
+    href="/hera/workers-routes-and-rpc"
+  />
+  <LinkCard
+    title="SQLite Durable Objects & Outbox"
+    description="Run lazy SQLite migrations, SyncTx transactions, ordered outboxes with dead-lettering, HeraStateMachine transitions, plain-stub doors, and per-run DOs."
+    href="/hera/durable-objects-and-outbox"
+  />
+  <LinkCard
+    title="Durable Agents & GenAI Telemetry"
+    description="Host stateful AI agents on TenantDurableObject with strict Effect Schema tools, AI Gateway metering, and pure-Effect OTLP/JSON GenAI spans."
+    href="/hera/durable-agents"
+  />
+  <LinkCard
+    title="CLI & TUI Plane"
+    description="Declare CLIs once with HeraCli.program and zero-Effect /cli/manifest, isolate /cli/* subpaths, write atomic files, and render zero-dependency TUIs."
+    href="/hera/cli-and-tui"
+  />
+  <LinkCard
+    title="Deterministic Testing"
+    description="Test routes, RPC fault injection, controllable clocks, telemetry exports, authority fakes, in-memory node:sqlite Durable Objects, and scripted agent turns."
+    href="/hera/testing"
+  />
+  <LinkCard
+    title="Platform Architecture"
+    description="See how Hera powers Cloudflare Workers, Durable Objects, and the Eris CLI across the broader Sibylline stack."
+    href="/architecture"
+  />
+</CardGrid>

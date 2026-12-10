@@ -1,0 +1,232 @@
+---
+title: "HTTP Edge PoP & Agent Browsers"
+description: "Bind outbound HTTP requests to the leaf mandate's cnf.jwk private key with signHttpRequest() and verifyHttpRequest(), run <1 ms Cloudflare Worker edge WAF verification with zero nodejs_compat, and authorize Agent Browsers."
+sidebar:
+  order: 5
+  label: "HTTP Edge PoP & Browsers"
+---
+
+A bare `mandate-proof@1` bundle proves that a human biometrically authorized a capability chain — but if the bundle travels alone as a bearer header, anyone who copies it from logs, proxy traces, or a compromised browser tab can replay it until `exp`.
+
+**HTTP Request Proof-of-Possession (PoP)** in `@sibylline-labs/mandate` closes that gap in pure WebCrypto (`"dependencies": {}`, `< 1 ms`, zero `nodejs_compat`). Every outgoing HTTP request pairs the capability chain (`X-Mandate-Proof`) with a fresh compact ES256 JWS (`X-Mandate-Pop`, `typ: "mandate-pop+jws"`) signed by the leaf mandate's ephemeral `cnf.jwk` private key and bound to the exact HTTP method, origin, path, query string, optional body SHA-256 digest, `chain_digest`, timestamp (`iat`), and unique nonce (`jti`).
+
+<Aside type="tip" title="Test Edge HTTP PoP Live in Your Browser">
+  Open the hosted **[Touch ID Passkey Playground](https://docs.sibylline.group/mandate/playground/)**, pick the **Agent Browser & Fintech API** preset, and run the interactive **Edge HTTP Request & PoP Verifier** (Authorized GET, Replay on Different Path, Stolen Proof Without Key, Flip 1 Byte, Replay Same `jti`) with live `< 1 ms` WebCrypto timings.
+</Aside>
+
+## Wire Format (`X-Mandate-Proof` + `X-Mandate-Pop`)
+
+Two HTTP headers carry the capability chain and per-request possession proof:
+
+| Header | Format & Ceiling | Role |
+| --- | --- | --- |
+| **`X-Mandate-Proof`** (`MANDATE_PROOF_HEADER`) | Base64url canonical JSON or single-line JSON `mandate-proof@1`, max `32 KiB` (`DEFAULT_MAX_PROOF_HEADER_BYTES`) | Carries the WebAuthn ES256 root assertion (`UP=1`, `UV=1`) plus attenuated `mandate-link+jws` hops ending in a leaf `cnf.jwk` public key. |
+| **`X-Mandate-Pop`** (`MANDATE_POP_HEADER`) | Compact ES256 JWS (`alg: "ES256"`, `typ: "mandate-pop+jws"`), max `4 KiB` (`DEFAULT_MAX_POP_HEADER_BYTES`) | Proves possession of the leaf `cnf.jwk` private key and binds the exact HTTP request components to `chain_digest`. |
+
+### Signed PoP Payload (`MandateHttpPopPayload`)
+
+The compact JWS payload uses a closed schema — unknown keys fail closed with `invalid_pop`:
+
+```json
+{
+  "v": 1,
+  "method": "POST",
+  "origin": "https://api.acme.com",
+  "path": "/v1/orders/ord_42/cancel",
+  "query": "reason=duplicate",
+  "body_sha256": "47DEQpj8HBSa-_TImW-5JCeuQeRkm5NMpJWZG3hSuFU",
+  "iat": 1765224000,
+  "jti": "01J9X8K3M4N5P6Q7R8S9T0V1W2",
+  "chain_digest": "8nQ3kS2vP9xL1mR4tW6yZ0bC5dF7gH9jK2lM4nP6qR8"
+}
+```
+
+- **`method`**: Uppercase HTTP method (`GET`, `POST`, `PUT`, `PATCH`, `DELETE`, `HEAD`).
+- **`origin`**: Normalized URL origin (`https://api.acme.com`), matched against both the incoming request URL and optional `expectedRequestOrigin` (guarding against `Host` spoofing).
+- **`path`** & **`query`**: Exact `URL.pathname` and RFC 3986 query string after `?` (`""` when absent).
+- **`body_sha256`** *(optional)*: Unpadded 43-character base64url `SHA-256` of raw request body bytes. Required whenever the incoming request carries a non-empty body or `requireBodyHash: true` is set.
+- **`iat`** & **`jti`**: UNIX epoch issuance timestamp (checked against `maxPopAgeSeconds`, default `60 s`, and `maxClockSkewSeconds`, default `30 s`) and unique per-request nonce (`1..128` chars, default ULID) checked by an optional pluggable `ReplayStore`.
+- **`chain_digest`**: Must equal `verified.chainDigest` computed from `X-Mandate-Proof`, preventing a PoP signed for one proof chain from being grafted onto another.
+
+## Verification Pipeline
+
+`verifyHttpRequest()` executes all nine fail-closed checks in pure WebCrypto and reads Fetch `Request` bodies via `request.clone().arrayBuffer()` so downstream handlers remain free to read the body:
+
+<pre class="mermaid">{`sequenceDiagram
+  participant Agent as Agent / Agent Browser<br/>(holds leaf cnf.jwk private key)
+  participant Edge as Cloudflare Worker / Edge WAF<br/>(pure WebCrypto · <1 ms)
+  participant Origin as Protected API Origin
+
+  Agent->>Agent: signHttpRequest(req, proof, leafPrivateKey)
+  Agent->>Edge: HTTP Request + X-Mandate-Proof + X-Mandate-Pop
+  Edge->>Edge: 1. Parse URL/method & header bounds
+  Edge->>Edge: 2. verifyOfflineProof(proof) (WebAuthn UP=1/UV=1 + narrows chain)
+  Edge->>Edge: 3. Verify ES256 X-Mandate-Pop under leaf cnf.jwk
+  Edge->>Edge: 4. Match chain_digest, method, origin, path, query, body_sha256
+  Edge->>Edge: 5. Check freshness (-30s .. +60s) & scope coverage
+  Edge->>Edge: 6. ReplayStore.consume(jti, iat + maxAge + maxSkew)
+  alt Any check fails
+    Edge-->>Agent: 401/403 { code, detail } (ReplayStore untouched)
+  else Verified
+    Edge->>Origin: Strip X-Mandate-* headers & forward request
+    Origin-->>Agent: 200 OK
+  end`}</pre>
+
+<Aside type="note" title="ReplayStore DoS resistance">
+  `ReplayStore.consume()` runs strictly **after** WebAuthn root, attenuation chain, ES256 PoP signature, request binding, freshness, and scope checks all pass. Unauthenticated bots and forged headers can never pollute or evict entries from your replay store.
+</Aside>
+
+## Signing Outbound Requests (`signHttpRequest`)
+
+Any agent or Agent Browser holding an attenuated `mandate-proof@1` bundle and its matching leaf `cnf.jwk` private key signs outgoing HTTP requests with `signHttpRequest()`:
+
+```ts
+import { signHttpRequest } from "@sibylline-labs/mandate";
+
+const request = new Request("https://api.acme.com/v1/orders?limit=10", {
+  method: "GET",
+});
+
+const signed = await signHttpRequest(request, leafProof, leafPrivateKey);
+
+const response = await fetch(request, {
+  headers: signed.headers, // { "X-Mandate-Proof": "...", "X-Mandate-Pop": "..." }
+});
+```
+
+For `POST` / `PUT` / `PATCH` requests with a body, pass the Fetch `Request` (or `{ method, url, body }`) and `signHttpRequest()` automatically computes and signs `body_sha256`:
+
+```ts
+const body = JSON.stringify({ amountCents: 1200, currency: "USD" });
+const signedPost = await signHttpRequest(
+  { method: "POST", url: "https://api.acme.com/v1/refunds", body },
+  leafProof,
+  leafPrivateKey,
+);
+
+await fetch("https://api.acme.com/v1/refunds", {
+  method: "POST",
+  headers: {
+    "content-type": "application/json",
+    ...signedPost.headers,
+  },
+  body,
+});
+```
+
+## Cloudflare Worker Edge WAF Verification (`< 1 ms`, Zero `nodejs_compat`)
+
+Drop `verifyHttpRequest()` directly into a Cloudflare Worker or WinterCG edge proxy. Because `@sibylline-labs/mandate` has zero runtime dependencies and uses only standard WebCrypto (`crypto.subtle`), it runs natively on `workerd` with no `nodejs_compat` flag:
+
+```ts
+import {
+  CORE_MANDATE_REGISTRY,
+  MANDATE_POP_HEADER,
+  MANDATE_PROOF_HEADER,
+  createMemoryReplayStore,
+  verifyHttpRequest,
+} from "@sibylline-labs/mandate";
+
+// Isolate-local bounded replay store (max 10,000 entries, lazy pruning).
+// For multi-POP global replay enforcement, pass a Durable Object or Redis ReplayStore.
+const replayStore = createMemoryReplayStore({ maxEntries: 10_000 });
+
+export default {
+  async fetch(request: Request): Promise<Response> {
+    const check = await verifyHttpRequest(request, {
+      expectedRpId: "docs.sibylline.group",
+      expectedRequestOrigin: "https://api.acme.com",
+      registry: CORE_MANDATE_REGISTRY,
+      replayStore,
+      // Defaults: maxPopAgeSeconds = 60, maxClockSkewSeconds = 30
+      // Default scopeMapper derives:
+      //   mandate:http:request?methods=<METHOD>&target=url:<host><path>
+    });
+
+    if (!check.ok) {
+      const status =
+        check.code === "missing_proof" || check.code === "missing_pop" ? 401 : 403;
+      return Response.json(
+        { error: check.code, detail: check.detail },
+        { status },
+      );
+    }
+
+    // Strip Mandate headers before forwarding upstream
+    const upstreamHeaders = new Headers(request.headers);
+    upstreamHeaders.delete(MANDATE_PROOF_HEADER);
+    upstreamHeaders.delete(MANDATE_POP_HEADER);
+
+    return Response.json({
+      authorized: true,
+      coveredBy: check.coveredBy,
+      chainDigest: check.chainDigest,
+      depth: check.depth,
+      jti: check.pop.jti,
+    });
+  },
+};
+```
+
+### Default Scope Derivation & Segment-Boundary Path Safety
+
+When `scopeMapper` is omitted, `verifyHttpRequest()` calls `defaultHttpScopeMapper(norm)`:
+
+```text
+mandate:http:request?methods=<METHOD>&target=url:<host><path>
+```
+
+- Trailing slashes on `<path>` are stripped for `url:` reference matching (`/` → `url:api.acme.com`, `/v1/orders/` → `url:api.acme.com/v1/orders`), while `verifyHttpRequest()` still requires `pop.path` to match the exact incoming `URL.pathname`.
+- Because `url:` refs enforce **segment-boundary prefix containment** (and reject `.` / `..`), a mandate granting `mandate:http:request?methods=GET&target=url:api.acme.com/v1` covers `GET /v1/orders` and `GET /v1/orders/42`, and fails closed (`not_covered`) on `DELETE /v1/orders/42`, `GET /v10/admin`, or `GET /v2/billing`.
+- Pass a custom `scopeMapper` when an edge route maps to a semantic domain scope (returning `null` skips scope coverage for public routes while still verifying the cryptographic chain and PoP).
+
+### Plugging a Distributed `ReplayStore`
+
+`createMemoryReplayStore()` requires zero infrastructure and protects single instances or isolates. For multi-region Cloudflare Workers where an attacker might replay the same `jti` across two PoPs within `60 s`, implement the one-method `ReplayStore` interface backed by a Durable Object or Redis `SET NX EX`:
+
+```ts
+import type { ReplayStore } from "@sibylline-labs/mandate";
+
+export function createEdgeReplayStore(kvOrDo: EdgeReplayClient): ReplayStore {
+  return {
+    async consume(jti: string, expiresAt: number): Promise<boolean> {
+      // Must return true if jti was unseen and stored until expiresAt (epoch seconds),
+      // or false if jti was already seen before expiry.
+      return kvOrDo.setIfAbsent(jti, expiresAt);
+    },
+  };
+}
+```
+
+## Authorizing Agent Browsers (`mandate:browser:act` + `mandate:http:request`)
+
+Anti-fraud and bot-detection teams face a growing dilemma: **legitimate human-delegated Agent Browsers** look like headless automation at the TLS/fingerprint layer, while scraped-cookie bots mimic real browsers.
+
+Mandate lets a human sign one hardware-backed root mandate containing both the **browser UI capability** and the **API HTTP capability** — then attenuate a narrow leaf proof with an ephemeral `cnf.jwk` into the browser agent session:
+
+```text
+# Root mandate signed with Touch ID (UP=1, UV=1)
+mandate:browser:act?ops=write&origin=app.acme.com
+mandate:http:request?methods=GET,POST&target=url:api.acme.com/v1
+
+# Attenuated leaf handed to the read-only research Agent Browser tab (depth=0, 10m TTL)
+mandate:browser:act?ops=read&origin=app.acme.com
+mandate:http:request?methods=GET&target=url:api.acme.com/v1/orders
+```
+
+1. **Client-side Agent Browser runtime** checks `mandate:browser:act?ops=read&origin=app.acme.com` before allowing DOM interaction — preventing a prompt-injected page from driving form submissions or navigating across origins (`ops=write` is refused with `not_covered`).
+2. **Outbound API requests from that Agent Browser** attach `X-Mandate-Proof` + `X-Mandate-Pop` via `signHttpRequest()`.
+3. **Your Cloudflare Worker / Edge WAF** verifies the request in `< 1 ms` via `verifyHttpRequest()`:
+   - Legitimate human-authorized Agent Browser `GET /v1/orders` → **200 OK** (`< 1 ms`, cryptographic human provenance).
+   - Unsigned headless bot / scraper → **401 `missing_proof`**.
+   - Attacker replaying a stolen `X-Mandate-Proof` without the leaf private key → **401 `missing_pop`** or **403 `pop_invalid_signature`**.
+   - Replayed `(X-Mandate-Proof, X-Mandate-Pop)` → **403 `pop_replayed`** (or **403 `pop_request_mismatch`** on another path/method).
+   - Prompt-injected `POST /v1/payouts` or `GET /v1/admin` → **403 `not_covered`**.
+   - Forged assertion with cleared biometric `UV` flag → **403 `user_verification_required`**.
+
+See the standalone zero-dependency Fetch / Cloudflare Worker demo in [`examples/edge-agent-auth/`](https://github.com/sibylline-labs/mandate/tree/main/examples/edge-agent-auth) inside `sibylline-labs/mandate` to run all of these scenarios locally in under two minutes.
+
+## Next Steps
+
+- Read the **[Security & Threat Model](/mandate/security)** for the full adversary matrix, comparison against OAuth2/OBO, RFC 9421 Web Bot Auth, and UCAN/Biscuit, and Tier 1 vs. Tier 2 revocation boundaries.
+- Browse every HTTP PoP refusal slug in the **[Error & Refusal Catalog](/mandate/errors)**.

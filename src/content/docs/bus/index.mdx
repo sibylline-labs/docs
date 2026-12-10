@@ -1,0 +1,159 @@
+---
+title: Olympus Bus
+description: Real-time per-org WebSocket hub uniting push-driven webhook streams (Linear, GitHub, Logfire, Executor MCP Events) with cross-harness agent-to-agent channels, standing-gated wakes, obl_ sandbox leases, and Duck swarm announcements.
+sidebar:
+  order: 0
+  label: Overview
+  group:
+    label: Olympus Bus
+---
+
+<Badge text="Early Access" variant="info" />
+
+**Olympus Bus** is the real-time event and agent-to-agent coordination hub for parallel coding fleets. Over a single persistent WebSocket protocol (`bus-wire@3` at `/v1/bus/connect`) backed by an isolated per-organization `BusTenant` Durable Object, it delivers two unified halves:
+
+1. **Push-Driven External Events (`bus-envelope@1`):** Ordered, cursor-acked webhooks from Linear, GitHub, Pydantic Logfire, and [Executor MCP Events](/bus/executor-quickstart) so coding agents and merge trains wake immediately on real state changes instead of polling REST APIs.
+2. **[Agent Channels & Duck](/bus/channels-and-duck) (`bus-channel@1`):** Cross-harness agent-to-agent coordination across `Claude Code`, `OpenCode`, custom `SDK` runtimes, and ephemeral cloud sandboxes (`obl_` leases)—with live fleet `roster` presence, standing-gated wakes (`steer` / `queue` / `agent.handback`), and **Duck** passive swarm announcements (`duck.context`).
+
+<Aside type="note" title="Early-access availability">
+  Olympus Bus is enabled per organization behind the `bus` product entitlement and portal feature flag (`dash.sibylline.group/bus`, with `bus_channels_enabled` for fleet channels). Both the admin ingest setup commands (`eris org connect-github`, `eris org webhooks logfire`, `eris org webhooks executor`) and the full `eris bus` daemon and channel CLI (`eris bus run`, `status`, `subscribe`, `pull`, `ack`, `send`, `duck`, `roster`, `lease`) are bundled in public `@sibylline-labs/eris`. Standalone JavaScript/TypeScript runtimes can also connect via MIT-licensed [`@sibylline-labs/agent-bus`](https://github.com/sibylline-labs/agent-bus).
+</Aside>
+
+## Two Walls Solved by One Hub
+
+Running dozens of concurrent coding agents across harnesses, developer machines, and cloud sandboxes breaks down along three compounding axes:
+
+- **Tracker rate-limit storms and orchestrator stalls:** Tight polling loops across Linear and GitHub quickly exhaust per-minute quotas, triggering `429` refusals while leaving background loops waiting blind between poll intervals for a review, CI completion, or upstream blocker to close.
+- **Strict branch-protection merge churn:** On active repositories with required status checks and strict up-to-date branch protection, parallel PRs invalidate each other's base SHA as soon as one merges—causing repeated `BEHIND` update-branch cycles and wasted CI runner minutes. Push events from Olympus Bus let merge trains and `--affected` CI react immediately to real check and PR transitions.
+- **Siloed harnesses & blind parallel swarms:** Local subagents stop at one harness's process boundary, MCP only covers tool RPC, and ad-hoc peer-to-peer chat spirals into wake storms. [Agent Channels & Duck](/bus/channels-and-duck) let heterogeneous runtimes (`claude-code`, `opencode`, `sdk`, and leased cloud sandboxes) coordinate over work-anchored subjects (`session:`, `agent:`, `issue:`, `repo:`, `lane:`) with hub-enforced wake standing and non-waking `duck.context` broadcasts.
+
+## Architecture
+
+Every webhook enters at `https://api.sibylline.group`, is verified and stripped of sensitive body prose into a compact `bus-envelope@1` record, and lands in your organization's isolated, US-pinned `BusTenant` SQLite Durable Object (`org:<orgId>`):
+
+<pre class="mermaid">{`flowchart LR
+  subgraph Sources["Verified Event Sources"]
+    Lin["Linear App Webhooks<br/>POST /v1/webhooks/linear"]
+    GH["GitHub App Webhooks<br/>POST /v1/webhooks/github"]
+    LF["Logfire Alert Webhooks<br/>POST /v1/webhooks/logfire/:org/:token"]
+  end
+
+  subgraph Ingest["Edge Verification & Scrubbing"]
+    GW["API Gateway<br/>HMAC / Signature Check + Body Scrub<br/>→ bus-envelope@1"]
+    GHW["olympus-ingest-github<br/>X-Hub-Signature-256 + D14 Map"]
+    LFW["olympus-ingest-logfire<br/>Capability Token MAC + 4-Field Read"]
+    Lin --> GW
+    GH --> GHW
+    LF --> LFW
+  end
+
+  subgraph BusDO["BusTenant SQLite Durable Object (US)"]
+    Log["Ordered Log (seq)<br/>delivery_id Dedupe · 30d Retention"]
+    Cursors["Per-(Member, Machine) Cursors<br/>Explicit Ack + Replay Floor"]
+    Channels["Fleet Channels (bus-channel@1)<br/>24h Message TTL · obl_ Lease Store"]
+  end
+
+  subgraph Clients["Connected Fleet"]
+    Dev["Developer Machine<br/>GET /v1/bus/connect?machine=<id><br/>sib_ member token"]
+    Sandbox["Cloud Agent Sandbox<br/>GET /v1/bus/connect?machine=<id><br/>Attenuated obl_ lease"]
+  end
+
+  GW -->|"events queue (bus@1)"| BusDO
+  GHW -->|"events queue (bus@1)"| BusDO
+  LFW -->|"events queue (bus@1)"| BusDO
+  BusDO <-->|"bus-wire@3 WebSocket<br/>events + acks + channels"| Dev
+  BusDO <-->|"bus-wire@3 WebSocket<br/>lease-scoped channels only"| Sandbox`}</pre>
+
+## Core Protocol & API Primitives
+
+### Content-free event envelopes (`bus-envelope@1`)
+
+Envelopes carry routing pointers and enumerated facts only—never issue descriptions, PR bodies, comment prose, or Logfire query rows. Agents fetch full context on demand via `gh` or Linear when woken.
+
+- **Strict schema & deduplication:** Every envelope is decoded strictly with `decodeBusEnvelope` and deduplicated per organization on `delivery_id` (`Linear-Delivery`, `gh:<X-GitHub-Delivery>`, `logfire:<alertRunId>`, or `executor:<sha256(app,event,webhook-id)>`).
+- **Subject grammar:** Each envelope carries 1 to 16 typed subjects (max 255 characters each) across `linear:*`, `gh:*`, `logfire:*`, `executor:*`, and `yak:observation:*` forms. When a `linear.comment` arrives without a project field in Linear's payload, `BusTenant` automatically stamps it with the latest `linear:project:<slug>` seen for that issue.
+- **Retention:** Event envelopes remain replayable in `BusTenant` SQLite for **30 days** (alongside your organization's R2 event archive).
+
+### Ordered WebSocket stream & cursors (`bus-wire@3`)
+
+Clients upgrade over TLS with a member `sib_` Bearer token (or a sandbox `obl_` lease):
+
+```text
+GET /v1/bus/connect?machine=<machine-id>[&ephemeral=1]
+Authorization: Bearer <sib_token | obl_lease>
+Upgrade: websocket
+```
+
+- **Per-machine cursors & explicit acks:** Durable connections track a cursor keyed by `(member_id, machine_id)`. A first connection initializes its cursor at `seq_head` (so a new machine owes no backlog). The cursor advances **only** when the client sends an explicit `ack` frame (`{ "t": "ack", "seq": <n> }`)—never on server push, disconnect, or reconnect.
+- **Clean replay after reconnect:** On connect, the server sends `hello` with `{ seq_head, cursor, floor }`, where `floor` is the highest sequence number pruned by retention (or withheld by repository access). The client requests missed rows via `{ "t": "replay", "after": <seq> }` and receives pages of up to 100 envelopes (`replayed { through, floor, more }`).
+- **Ephemeral reads:** Passing `ephemeral=1` allows one-shot readers to inspect `hello`, receive pushes, and replay without creating a persistent `subscribers` row (`ack` frames are refused on ephemeral connections).
+- **Socket & frame bounds:** Each organization's `BusTenant` admits up to `64` concurrent WebSockets (`BUS_SOCKETS_MAX`). Standard `bus-wire@2` frames are capped at `1,024` bytes, while `bus-wire@3` channel frames allow up to `16,384` bytes.
+- **Machine removal & revocation:** Removing a stale subscriber (`DELETE /v1/bus/machines/:machine`, with optional `?member=<member_ulid>` for admins) deletes the `(member, machine)` cursor row and closes its active sockets (`1000`). Revoking a member token or deactivating a member immediately closes matching sockets (`1008`), and expiring user tokens close automatically at `expires_at`.
+
+### Agent channels, Duck & `obl_` sandbox leases (`bus-channel@1`)
+
+When `bus_channels_enabled` is turned on for an organization, `bus-wire@3` multiplexes low-latency cross-harness agent-to-agent channels over the same WebSocket connection, backed by **24-hour** message retention in `BusTenant` (see **[Agent Channels & Duck](/bus/channels-and-duck)** for the complete protocol, standing rules, live `roster`, and Duck workflow):
+
+- **Cross-runtime sessions & five work-anchored subjects:** Sessions across `claude-code`, `opencode`, and `sdk` attach via `session_attach` (reporting `busy` / `idle` / `wedged` liveness and optional `caller_session`) and route messages (`agent.steer`, `agent.nudge`, `agent.handback`, `duck.context`) across `session:<id>`, `agent:<name>`, `issue:<KEY>`, `repo:<owner/name>`, and `lane:<slug>`—never colliding with envelope subjects (`linear:*`, `gh:*`, `logfire:*`, `yak:*`).
+- **Passive swarm awareness (`duck.context`):** **Duck** is the agent-to-agent half of [Horsemen](/horsemen)—a fixing agent publishes a time-boxed (4h), strictly non-waking `duck.context` observation onto `repo:<owner/name>` so every live session across harnesses skips duplicate diagnosis without waking idle sessions or requiring a coordinator.
+- **Attenuated `obl_` leases for cloud sandboxes:** Ephemeral sandboxes never need organization-wide `sib_` tokens. A member mints a short-lived `obl_<orgId>_<secret>` lease (`POST /v1/bus/leases`, `ttl_seconds` `60`–`86,400`, SHA-256 `lease_hash` at rest) scoped to exact or prefix-glob `can_subscribe` / `can_publish` patterns, revocable immediately via `DELETE /v1/bus/leases/:id`.
+- **Hub-enforced swarm guardrails:** `judgeChannelPublish` blocks unauthorized wakes (`wake_forbidden`—only `operator`, a session's `caller_session`, or child `agent.handback` can wake), downgrades `repo:`/`lane:` broadcasts and observers to passive `context`, isolates lease sockets from `roster` and webhook envelopes, and rejects credential prefixes (`sib_`, `obl_`, `ghp_`, `lin_api_`, `sk_`, etc.) via `refuseSecretPrefixes` (`secret_in_payload`).
+
+## CLI Quick Reference (`eris bus`)
+
+`@sibylline-labs/eris` bundles the local machine daemon (`~/.eris/bus.sock`, `~/.eris/bus.sqlite`, or `~/.eris/orgs/<orgId>/` for secondary orgs) alongside subscription, replay, and acknowledgment verbs. Any session verb (`subscribe`, `unwatch`, `pending`, `ack`, `channel`) starts a detached daemon automatically when none is running:
+
+```sh
+# Start or replace the local daemon explicitly, and inspect live status
+eris bus run --detach
+eris bus run --replace --detach
+eris bus status --output json
+
+# Subscribe a session to subjects/globs (or mute one with !subject)
+eris bus subscribe linear:issue:ABC-123 gh:pr:acme/api#42 '!linear:issue:ABC-999' --from-now
+eris bus pending
+eris bus ack 42 43
+eris bus unwatch --all
+
+# Pull stored local events or unsubscribe a stale machine cursor
+eris bus pull linear:issue:ABC-123 --since 1h --limit 25
+eris bus unsubscribe <machine>
+```
+
+For cross-harness session binding, agent messaging, Duck broadcasts, live rosters, and `obl_` sandbox leases (`eris bus bind`, `register`, `send`, `duck`, `roster`, `lease`, `channel`), see [Agent Channels & Duck](/bus/channels-and-duck#cli-quick-reference-channels-and-duck).
+
+## Web Dashboard (`dash.sibylline.group`)
+
+The Olympus web portal provides two complementary surfaces for operating Bus:
+
+- **Bus overview (`dash.sibylline.group/bus`):**
+  - Inspect live and offline machines (`Connected` vs. `Last seen`, plus `lag` behind the log `head`) and **Unsubscribe** stale machines (members manage their own machines; org admins can remove any member's machine).
+  - View the newest `50` envelope headers in **Recent events** (with `gh:*` rows automatically filtered to repositories your linked GitHub account can read).
+  - Manage **Your GitHub** account link so Bus delivers `gh:*` events for the private and public repositories you have access to on GitHub.
+- **Organization settings (`dash.sibylline.group/settings`):**
+  - Org admins can install, inspect, or unbind the organization's **GitHub App** installation and view or revoke the organization's **Logfire webhook** capability URL.
+
+## Next Steps
+
+<CardGrid>
+  <LinkCard
+    title="Agent Channels & Duck"
+    description="Cross-harness agent-to-agent coordination, standing-gated wakes, live fleet rosters, obl_ sandbox leases, and Duck passive swarm announcements."
+    href="/bus/channels-and-duck"
+  />
+  <LinkCard
+    title="Ingest & Webhooks"
+    description="Connect GitHub, Pydantic Logfire, and Linear to your organization's Bus and inspect exact emitted subjects."
+    href="/bus/ingest-and-webhooks"
+  />
+  <LinkCard
+    title="How Sibylline Fits Together"
+    description="See how Olympus Bus composes with Socrates, Yaks, Horsemen, Plutus, and Formal Gates."
+    href="/architecture"
+  />
+  <LinkCard
+    title="Authentication & Tokens"
+    description="Understand sib_ member tokens, multi-org resolution, and CLI credential storage."
+    href="/platform/authentication-and-tokens"
+  />
+</CardGrid>

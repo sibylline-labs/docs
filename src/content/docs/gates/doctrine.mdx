@@ -1,0 +1,195 @@
+---
+title: Doctrine & Policies
+description: Author posture-based doctrine.md files, configure gate modes and user-impact floors, and manage org policies with eris doctrine.
+sidebar:
+  order: 2
+  label: Doctrine & Policies
+---
+
+A **doctrine** is a Markdown file of named **postures** — ways of working such as `rapid-prototype`, `business-as-usual`, or `launch-lock-in` — with one posture active at a time. Each posture may include a fenced `policy:` YAML block declaring which review gates run, how strictly they run, who signs off on one-way vs. two-way doors, and what evidence each user-impact tier owes before closing.
+
+## Doctrine File Format
+
+A valid `doctrine.md` begins with `active: <slug>` before the first `## <slug>` heading:
+
+````markdown
+active: business-as-usual
+
+## rapid-prototype
+Rapid prototype
+- Ship small internal experiments quickly; keep full closing checks on user-visible work.
+
+```yaml
+policy:
+  profile_default: spine
+  gates:
+    premise-gate: lite
+    research: off
+  user_impact:
+    U1: [revert-path, e2e]
+```
+
+## business-as-usual
+Business as usual
+- Steady delivery with full pre-code review on architecture and surface changes.
+
+```yaml
+policy:
+  profile_default: spine
+  escalate_on: [one-way-door, cross-repo-seam, U2, U3]
+  signoff:
+    one-way: human
+    two-way: self
+    unlock: on
+    raise:
+      auth:
+        merge: [thermo-nuclear-code-quality-review]
+  ceilings:
+    U3: R1
+  lifts:
+    U1: R2
+  remediate:
+    on: [final-gates-fail]
+    loop: follow-up
+    runtime:
+      default: opencode/vertex
+      escalate: claude
+    max_rounds: 2
+    scope: findings-only
+  ask:
+    two_way_timeout: 24h
+    digest: daily
+    session_budget: 5
+  user_impact:
+    U1: [revert-path]
+    U2: [revert-path, zero-downtime, e2e]
+    U3: [revert-path, zero-downtime, e2e, rollback-rehearsal]
+```
+````
+
+Formatting rules enforced by `eris doctrine check`:
+- `active: <slug>` must appear before the first `## ` heading and match an existing section slug.
+- Each `## <slug>` starts a posture; the line directly below the heading is its display name, and `- ` bullets are prose injected into agent sessions.
+- At most one fenced ```` ```yaml ```` block with a top-level `policy:` key may appear per posture section. A bare `policy:` line outside a fenced code block fails validation.
+- A posture with no `policy:` block imposes no overrides: every gate runs `on` in full.
+
+## Built-in Work Profiles
+
+Unless overridden by your organization's `profiles.yaml` or `--profiles <file>`, `eris doctrine` and `eris gate` evaluate against two built-in work profiles:
+
+| Profile | Required Gates |
+|---|---|
+| `spine` | `premise-gate`, `plan-review`, `final-gates` |
+| `deep` | `premise-gate`, `define-future`, `sdk-check`, `state-machine-gate`, `plan-review`, `final-gates` |
+
+Custom profiles files accept a YAML map of kebab-case profile names to either a required gate list or `{ require: [...], forbid: [...] }`:
+
+```yaml
+quick: [plan-review, final-gates]
+guarded:
+  require: [premise-gate, final-gates, user-impact]
+  forbid: [research]
+```
+
+No gate may appear in both `require` and `forbid` within the same profile.
+
+## Policy Keys & Modes
+
+Run `eris doctrine schema` to emit the full runtime JSON Schema (draft 2020-12), including plain-English `description` and structured `x-eris-explain` metadata (`summary`, `protects`, `raise`, `lower`, and ordered enum meanings) that power Dash's visual editor and `eris doctrine effect`.
+
+| Key | Purpose | Values / Structure |
+|---|---|---|
+| `profile_default` | Starting work profile for new issues | Kebab-case profile name (e.g. `spine`, `deep`) |
+| `escalate_on` | Conditions that escalate an issue to `deep` | Array of `one-way-door`, `cross-repo-seam`, `U1`, `U2`, `U3` |
+| `gates` | Mode override per work gate (unnamed gates default to `on`) | Map of `<gate>` to `on \| lite \| once-at-end \| off` |
+| `close` | Close-stage mode after an issue lands | Map of `<stage>` to `on \| file-only \| off` |
+| `signoff` | Door approval and surface-unlock controls | `one-way` (`human \| self`), `two-way` (`human \| self`), `unlock` (`on \| off`, default `off`), `raise` (map of `<surface>` or `*` to `{ merge?, deploy?, effect? }` non-empty gate arrays) |
+| `ceilings` | Maximum autonomy rung per door class | Map of `all`, `U0`–`U3`, or `U<n>:<crossing>` to `R0` (human before), `R1` (human PR review after), or `R2` (automatic) |
+| `lifts` | Autonomy rung granted to bleed-reducing fixes | Map of `U0` or `U1` (or `U<0\|1>:<crossing>`) to `R1 \| R2` |
+| `remediate` | Bounded agent remediation loop on gate failures | `on` (`[final-gates-fail, unlock-gate-fail]`), `loop` (default `follow-up`), `runtime` (`default`, `escalate` matching `claude` or `opencode[/follow\|vertex\|anthropic\|go\|hybrid]`), `max_rounds` (`1`–`5`, default `2`), `scope` (`findings-only`) |
+| `ask` | Operator Ask volume and timeout controls | `two_way_timeout` (`4h`–`720h` or `none`), `digest` (`off \| hourly \| daily`), `session_budget` (`1`–`20`, default `5`) |
+| `user_impact` | Required evidence per tier (`U0`–`U3`) on top of floor | Map of `U0`–`U3` to arrays of `revert-path`, `zero-downtime`, `e2e`, `rollback-rehearsal` |
+
+## The Unwaivable `U2`/`U3` Floor (`x-eris-floor`)
+
+No posture may weaken the safety floor. `eris doctrine check`, `eris doctrine push`, and the Dash editor reject any policy that violates these invariants (`x-eris-floor` in `eris doctrine schema`):
+
+- **`U2` and `U3` evidence floors:** `U2` changes always owe `revert-path`, `zero-downtime`, and `e2e`. `U3` changes always owe `revert-path`, `zero-downtime`, `e2e`, and `rollback-rehearsal`. `user_impact.U2` and `user_impact.U3` may add requirements, never drop them.
+- **Floor gates cannot be disabled:** `final-gates` and `user-impact` may be set to `on`, `lite`, or `once-at-end`, never `off`.
+- **`lifts` is low-risk only:** `lifts` may name only `U0` or `U1` classes (optionally with `:<crossing>`), at `R1` or `R2` — never `all`, `U2`, or `U3`.
+- **`U3` rung ceiling:** `ceilings` caps `U3` (and `U3:<crossing>`) at `R1` — `U3` changes never auto-close at `R2`.
+- **No unlock waivers:** `signoff.raise` must name at least one gate per listed action (an empty list is rejected), and any `signoff.waive` key is refused outright.
+
+## CLI Reference (`eris doctrine`)
+
+`check`, `schema`, `gates`, and `effect` run **completely offline**. `pull`, `push`, `settings`, `history`, `set`, and `path` operate against your signed-in organization (`ERIS_ORG`, else `repo.org` in `eris.yaml`, else default org).
+
+| Command | Network | Purpose |
+|---|---|---|
+| `eris doctrine check [--file <path>] [--cite] [--output json]` | Offline | Validate every posture's `policy:` block; exit `3` (`doctrine-policy-invalid` or `doctrine-file-missing`) on errors |
+| `eris doctrine schema` | Offline | Print the `policy:` contract as JSON Schema (draft 2020-12) |
+| `eris doctrine gates [--file <path>] [--profiles <file>] [--explain]` | Offline | Print the active posture's effective gate map, `@user-impact`, `@lift`, `@remediate`, and `@ask` rows |
+| `eris doctrine effect [--profiles <file>] [--output json]` | Offline | Read `{"contract": "policy"\|"surfaces", "before": ..., "after": ...}` on stdin; emit one sentence per changed knob (`direction`: `raise \| lower \| change`) |
+| `eris doctrine pull [--output json]` | `GET` | Fetch the org's hosted bundle and write atomically to `~/.eris/doctrine/<orgId>/` |
+| `eris doctrine push [--output json]` | `GET` + `PUT` | Save local edits in `~/.eris/doctrine/<orgId>/` back to `/v1/gates/policy` (org admin only) |
+| `eris doctrine settings [show \| set <key> <value>] [--output json]` | `GET` / `PUT` | View or update org Gates settings (org admin only for `set`) |
+| `eris doctrine history [--output json]` | `GET` | List every stored policy version oldest-first with `auth_mode` and `widened` |
+| `eris doctrine set <posture> --reason <why> --file <path> [--profiles <file>] [--actor <who>] [--issues <KEY,KEY>]` | `GET` + `POST` | Switch `active:` in a local doctrine file, log to `doctrine-history.jsonl`, and post coalesced change comments on impacted open Linear issues |
+| `eris doctrine path` | Offline | Verify `~/.eris/doctrine/<orgId>/` against `manifest.json` and print the path to `doctrine.md` |
+
+### Syncing the Hosted Policy (`pull`, `path`, `push`)
+
+`eris login` automatically runs an initial `eris doctrine pull`, materializing:
+
+```text
+~/.eris/doctrine/<orgId>/
+├── manifest.json     # { contract, org, bundle_sha, settings, files, pulled_at }
+├── doctrine.md
+├── profiles.yaml
+└── loops/<slug>.md
+```
+
+Every pull recomputes `bundle_sha` locally (`gate-contract-mismatch` on mismatch) and swaps the directory atomically. Subsequent `eris gate` and `eris doctrine` commands verify all files against `manifest.json`; manual edits are caught with `doctrine-local-modified` until you either restore with `eris doctrine pull` or save them with `eris doctrine push`.
+
+```sh
+# Pull the org's live bundle
+eris doctrine pull
+
+# Edit ~/.eris/doctrine/<orgId>/doctrine.md, validate locally, then push
+eris doctrine check --file "$(eris doctrine path)"
+eris doctrine push
+```
+
+`eris doctrine push` checks the live `bundle_sha` first (`doctrine-push-stale` if another admin saved in between), skips the network write if decoded values are identical (`unchanged`), and requires an org admin's `eris login` bearer (`doctrine-push-refused` otherwise).
+
+### Passkey Approval on Widening Pushes
+
+When an organization has **Mandate** enabled, any `eris doctrine push` or `eris doctrine settings set` that loosens oversight — such as weakening a gate mode, raising a ceiling, editing a remediation loop, or relaxing a CI setting — fails with `doctrine-push-needs-approval`.
+
+1. Open [dash.sibylline.group/gates/approve](https://dash.sibylline.group/gates/approve) and sign in as a **Mandate owner**.
+2. Complete the WebAuthn passkey ceremony to receive a 5-minute, single-save handle.
+3. Re-run the command with `ERIS_GATES_APPROVAL`:
+
+```sh
+ERIS_GATES_APPROVAL=<handle> eris doctrine push
+ERIS_GATES_APPROVAL=<handle> eris doctrine settings set ci.untracked_prs allow
+```
+
+`eris` validates the handle's shape locally before making any request, sends it exclusively in the `PUT` body as `mandate_handle`, and never prints it to stdout or stderr.
+
+### Org Settings (`eris doctrine settings`) & Dash
+
+| Setting Key | Valid Values | Purpose |
+|---|---|---|
+| `skills_repo` | `<owner>/<repo>` or `unset` | GitHub repository for your team's harness kit (defaults to `sibylline-labs/harness`) |
+| `staleness` | `soft \| hard` | Whether machines on an older `bundle_sha` receive a `WARN` (`soft`) or a `409` refusal (`hard`) on receipt writes |
+| `ci.check_profile_in_ci` | `on \| off` | Whether `eris gate ci` runs the `profile` leg on pull requests |
+| `ci.untracked_prs` | `block \| warn \| allow` | How `eris gate ci` handles pull requests without a Linear issue key |
+| `ci.bot_allowlist` | Comma-separated logins (`dependabot[bot]`) or `none` | GitHub logins allowed to open untracked PRs (still blocked if they touch a registered surface) |
+| `spend_cap_calls` | Positive integer or `unset` | Monthly ceiling on billable `POST /v1/gates/*` writes (`402 spend_cap_reached`); `GET` and `PUT` remain uncapped |
+
+Because `eris doctrine settings set` advances the org's `bundle_sha`, run `eris doctrine pull` afterward before your next `eris doctrine push`.
+
+In **Dash**, org admins can manage doctrines, settings, version history, and **forensic archive retention** (`off`, `1y`, `3y`, `7y` via `GET`/`PUT /v1/gates/retention` and `GET /v1/gates/archive`) at:
+- [dash.sibylline.group/gates/doctrines](https://dash.sibylline.group/gates/doctrines)
+- [dash.sibylline.group/gates/settings](https://dash.sibylline.group/gates/settings)

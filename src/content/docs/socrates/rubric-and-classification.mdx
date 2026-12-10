@@ -1,0 +1,197 @@
+---
+title: Rubric & Classification
+description: How Socrates scores candidates deterministically with rubric@v4 gates, conditional rules, and six mechanical text detectors before anything reaches human review.
+sidebar:
+  order: 3
+  label: Rubric & Classification
+---
+
+When every coding agent and developer can propose decisions, unfiltered capture quickly drowns reviewers: across real agent sessions, **roughly 1 in 5 raw proposals is noise** — restating a version already pinned in a lockfile, repeating an `oxlint` rule or Canon NFR row, picking a scoped package dependency, recording a flag toggle, or enshrining a throwaway `"for now, until this PR lands"` implementation hack.
+
+<Aside type="tip" title="A noise filter for autonomous agents — configurable per org, never a wall against humans">
+  The default `rubric@v4` gates are tuned to keep autonomous coding agents from spamming reviewers with implementation trivia. They are **not** hard-coded law:
+  - **Toggle any gate per org** via [`eris socrates settings policy --gate <key>=off`](/socrates/settings-and-inference#three-layer-policy-model) (for example, `--gate end_condition=off` if your team routinely logs time-bounded risk acceptances or migration waivers), and preview the exact impact by replaying up to 1,000 historical classifications in Dash before saving.
+  - **Override intentionally** via `--override <gate>=<reason>` whenever a human wants a specific exception logged (overridden submissions also bypass the daily Epic cap).
+  - **Escalate nuanced calls** via `--unfit --hypothesis "..."` so a human reviewer decides directly without forcing the decision into enum answers.
+</Aside>
+
+Asking an LLM to rate its own confidence (`0.0`–`1.0`) carries near-zero signal: models routinely assign `0.9+` confidence to trivial implementation mechanics. Instead, Socrates uses a **frozen, versioned deterministic rubric** (`rubric@v4` in `@sibylline-labs/eris/socrates-core`) where:
+
+1. **Numeric answers are impossible by type** — Every question's answer list (`AnswerList`) accepts only fixed string enums (`new` vs. `already-recorded`, `observed` vs. `inferred`). Models report observable facts; `socrates-core` owns the weights and thresholds.
+2. **Mechanical text detectors override optimistic answers** — Even if an agent answers `end_condition=none`, `extractFeatures` scans the statement text itself across six detectors (`matches_recorded_entry`, `end_condition_wording`, `owned_elsewhere_wording`, `practice_wording`, `flag_value_wording`, and `dependency_pick_wording`).
+3. **Conditional gates prevent false rejections (`appliesWhen`)** — In `rubric@v4`, `owning_layer` applies only to `observed` premises (so an inferred premise about another repository routes cleanly to `Key Assumptions`), and `premise_basis` reroutes to `Key Assumptions` only when contradicting the claim would break something (`consequence` other than `nothing-beyond-this-change`).
+4. **Client and server share one pure function** — `eris socrates classify` runs `scoreUnderPolicy` locally on your machine with **zero network calls**, and `POST /v1/socrates/submit` re-scores the exact same stamp on the server under your organization's live policy.
+
+## Decision flow (`rubric@v4`)
+
+`rubric@v4` (`CURRENT_RUBRIC`, default threshold `3`) evaluates **six ordered hard gates** followed by **one soft consequence question**. The first active gate that fires stops scoring and routes the candidate immediately:
+
+<pre class="mermaid">{`flowchart TD
+  Start["Candidate Proposal<br/>(--kind decision | practice | prd | conflict)"] --> KindCheck{"--kind prd or conflict?"}
+  KindCheck -->|"Yes"| Grammar["Validate structured grammar (issueEntryOf)<br/>No rubric answers or overrides"]
+  Grammar --> ReviewIssue["Verdict: prd | conflict<br/>→ Daily Harmonize Epic"]
+
+  KindCheck -->|"No: decision or practice"| G1{"1. already_recorded<br/>(+ matches_recorded_entry)"}
+  G1 -->|"Fires"| Reject["Verdict: rejected<br/>(HAL override link offered)"]
+  G1 -->|"Passes: new"| G2{"2. end_condition<br/>(+ end_condition_wording)"}
+  G2 -->|"Fires"| Reject
+  G2 -->|"Passes: none"| G3{"3. owning_layer<br/>(appliesWhen: premise_basis=observed<br/>+ owned_elsewhere_wording)"}
+  G3 -->|"Fires (observed)"| Reject
+  G3 -->|"Passes or inferred"| G4{"4. practice<br/>(+ practice_wording)"}
+  G4 -->|"Fires"| Practice["Verdict: practice → practices-doc<br/>Submit with --kind practice (writes directly)"]
+  G4 -->|"Passes: what-the-system-is"| G5{"5. reversibility<br/>(+ flag_value_wording,<br/>dependency_pick_wording)"}
+  G5 -->|"Fires"| Reject
+  G5 -->|"Passes: more-than-a-setting"| G6{"6. premise_basis<br/>(appliesWhen: consequence !=<br/>nothing-beyond-this-change)"}
+  G6 -->|"inferred + consequential"| KA["Verdict: rerouted → key-assumption<br/>Tracked until observed"]
+  G6 -->|"Passes or inconsequential"| Soft["7. consequence (soft score)<br/>0 pts vs 3 pts vs threshold (3)"]
+  Soft -->|"Meets threshold (>= 3 pts)"| LBD["Verdict: load-bearing<br/>→ Daily Harmonize Epic"]
+  Soft -->|"Below threshold (0 pts)"| NotLB["Verdict: not-load-bearing<br/>(Unfiled unless user requested)"]`}</pre>
+
+## Complete `rubric@v4` gate and question reference
+
+Pass one `--answer <question>=<answer>` flag per question to `eris socrates classify` and `eris socrates submit`:
+
+| Gate (`--answer`) | Kind & Applies When | Pass vs. Fire → Route | Mechanical Detector |
+|---|---|---|---|
+| `already_recorded` | Hard gate *(always)* | Pass: `new`<br/>Fire: `already-recorded` → **`reject`** *(overridable)* | `matches_recorded_entry` |
+| `end_condition` | Hard gate *(always)* | Pass: `none`<br/>Fire: `has-end-condition` → **`reject`** *(overridable)* | `end_condition_wording` |
+| `owning_layer` | Hard gate<br/>*(when `premise_basis=observed`)* | Pass: `no-other-owner`<br/>Fire: `owned-elsewhere` → **`reject`** *(overridable)* | `owned_elsewhere_wording` |
+| `practice` | Hard gate *(always)* | Pass: `what-the-system-is`<br/>Fire: `how-people-work` → **`practice`** *(reroute)* | `practice_wording` |
+| `reversibility` | Hard gate *(always)* | Pass: `more-than-a-setting`<br/>Fire: `setting-level` → **`reject`** *(overridable)* | `flag_value_wording`, `dependency_pick_wording` |
+| `premise_basis` | Hard gate<br/>*(when `consequence` scores `3` pts)* | Pass: `observed`<br/>Fire: `inferred` → **`key-assumption`** *(reroute)* | *(none)* |
+| `consequence` | Soft (`weight: 3`) *(always)* | Pass (`3` pts): any 3-pt impact enum *(listed below)*<br/>Drop (`0` pts): `nothing-beyond-this-change` → **`not-load-bearing`** | *(none)* |
+
+**Verbatim question prompts (`rubric@v4`):**
+- **`already_recorded`** — Is this fact already recorded as an entry in the living docs?
+- **`end_condition`** — Does the decision carry an end condition (temporary, until X, right now)?
+- **`owning_layer`** — Does another layer already own this fact (a lockfile, CI config, wrangler config, a lint rule, the PRD)?
+- **`practice`** — Is it about how people work (a process, a review step, an operational habit), not what the system is?
+- **`reversibility`** — Is it only a setting-level choice: one edit to a flag or variable value, a dependency or model version, a vendor pick, a style token or a name reverses it, and no other code, contract or plan has to change with it?
+- **`premise_basis`** — Was the premise it rests on observed directly, or inferred?
+- **`consequence`** — If later work contradicted this decision without knowing it, what would break? *(3-pt passing enums: `a-rule-this-codebase-relies-on`, `another-repository`, `a-service-contract`, `a-security-boundary`, `a-product-promise`, `a-future-plan`.)*
+
+<Aside type="note" title="How time-bounded waivers and vendor picks behave under rubric@v4">
+  - **Vendor picks with architectural, contract, or compliance impact pass `reversibility`.** The `reversibility` gate fires *only* when a single setting edit reverses the choice *"and no other code, contract or plan has to change with it."* Its mechanical detector (`dependency_pick_wording`) inspects only scoped package imports (`@scope/pkg`), never architectural or vendor selections.
+  - **Conditional or time-bounded entries (`"accepted until migration cutover"`, `"held until legal ruling"`):** By default, `end_condition` targets throwaway agent shortcuts (`"for now"`, `"until PR #42 lands"`). For deliberate compliance or migration decisions with a revisit trigger, either (1) route pending external rulings to **`Key Assumptions`** (`--target ka`), (2) turn off `end_condition` in org policy (`eris socrates settings policy --gate end_condition=off`), or (3) pass `--override end_condition="<revisit trigger / owner>"` so it files straight to review without hitting the daily cap.
+</Aside>
+
+<Aside type="note" title="Immutability of rubric versions">
+  Published rubric versions are frozen forever in `socrates-core`. `rubric@v1`, `rubric@v2`, and `rubric@v3` remain registered in `RUBRICS` so historical submissions always re-score identically; new classifications default to `CURRENT_RUBRIC` (`rubric@v4`). Any future change to a prompt, enum, detector, or threshold ships as `rubric@v5`.
+</Aside>
+
+## Mechanical statement detectors (`extractFeatures`)
+
+Before evaluating gate answers, `socrates-core` runs six deterministic detectors directly against `candidate.statement`:
+
+| Feature ID | Gate Triggered | Exact Signal Detected in `rubric@v4` |
+|---|---|---|
+| `matches_recorded_entry` | `already_recorded` | Keyword overlap coefficient (`>= 0.60`, stopword-pruned) or normalized Levenshtein similarity (`>= 0.85`, capped at 256 chars) against existing entries in the target living document *(evaluated server-side during `submit` coalescing)*. |
+| `end_condition_wording` | `end_condition` | Matches `temporary`, `temporarily`, `for now`, `right now`, `for the time being`, or `"until"` **only when it ends the decision itself** (a person/team acts like `"until we migrate"`, a sunset marker like `"until GA"` / `"until further notice"` / `"until then"` / `"until the migration"`, a version `vX.Y`, `"until the next major/release/phase"`, a change that lands/ships/is retired, or `"until ABC-123"`). Causal `"until"` on runtime state (e.g., `"fails a check until members carry pragmas"`) does not fire. |
+| `owned_elsewhere_wording` | `owning_layer` | Matches `<holder> owns\|holds\|pins\|enforces`, `held\|owned\|enforced\|pinned by ...`, `is <x>'s job`, named `lint`/`ast-grep`/`oxlint`/`eslint` rule IDs (except via `through`/`via` or `eris lint` {/* cli-check-ignore: rubric regex example quoting internal verb */}), `@ts-expect-error` / `.test-d.ts` / `expectTypeOf` / type-level tests, tests asserting/checking/pinning facts, `already owns\|provides\|handles`, `rather\|instead than\|of re-declaring/redefining/re-implementing`, and Canon/House NFR rows (`NFR-<DOMAIN>-<N>`, unless explicitly `deviating from`, `waiving`, `relaxing`, or `overriding` that row). |
+| `practice_wording` | `practice` | Matches team-process phrasing — `sign-off`, `before (any\|each\|every) code\|commit\|merge\|review\|deploy`, `its/their own commit`, `development/engineering work`, and `before release` *(except when releasing shared resources like leases, locks, mutexes, memory, connections, or slots)*. |
+| `flag_value_wording` | `reversibility` | Matches an `UPPER_SNAKE` environment variable compared via `is`, `equals`, or `=` to `true`, `false`, `on`, `off`, `enabled`, or `disabled` — **except** in a sentence-opening conditional clause (`While`, `When`, `Whenever`, `If`, `As long as`), which states the rule under the flag rather than its value. |
+| `dependency_pick_wording` | `reversibility` | Matches picking a scoped package (`uses`, `depends on`, `adopts`, or `relies on @scope/pkg` followed by `for`/`to`/`and` or punctuation) as a dependency choice rather than an architectural boundary. |
+
+<Aside type="caution" title="Never rewrite a statement just to game a detector">
+  The `socrates-capture` skill enforces an explicit discipline: write the candidate statement truthfully *before* running `eris socrates classify`, and never paraphrase around `"for now"` or `"enforced by oxlint"` to sneak past a gate. If a gate genuinely misread a load-bearing invariant, tell the human user and use `--override` with their explicit reason.
+</Aside>
+
+## Routing outcomes by door type
+
+Every verdict printed by `eris socrates classify` ends with a deterministic `next:` steering line so agents require zero hardcoded rubric logic:
+
+### 1. One-way doors (`load-bearing`, `prd`, `conflict`)
+
+- **`load-bearing`** (`score >= threshold`, wire verdict `"pass"` on [`POST /v1/socrates/classify`](/api/socrates/classify)): Reversing this call would break a codebase rule, another repository, a service contract, a security boundary, a product promise, or a future plan. Submitted with `--kind decision` (default) and filed as a `Load-Bearing Decision` sub-issue in today's `Harmonize` review Epic.
+- **`prd` & `conflict`** (structured, unscored): Validated locally by `issueEntryOf` against a strict Markdown grammar rather than rubric answers, and filed directly into today's `Harmonize` review Epic as a single review unit.
+
+### 2. Two-way doors (`practice`)
+
+- **`practice`** (`route: "practices-doc"`): Describes how engineers or agents work (commit granularity, sign-off habits, release steps) rather than what the system is. Submitted with `--kind practice`; Socrates writes it **straight to `<Project> - Practices`** (`AP-P1`, `AP-P2`, ...) on `submit` without adding to human review Epics.
+
+### 3. Inferred premises (`rerouted` → `key-assumption`)
+
+- **`rerouted`** (`premise_basis=inferred`, `route: "key-assumption"`): The design relies on a premise that was inferred rather than observed directly. Submitted with `--target ka` so it files under the `Key Assumption` label and resolves into `<Project> - Key Assumptions` (`AP-A1`, `AP-A2`, ...) where the team tracks it until verified.
+
+## Structured grammars for `prd` and `conflict`
+
+Because `prd` and `conflict` entries represent multi-decision specs or cross-site contradictions rather than single claims, passing `--answer` or `--override` with them is refused (`socrates-answers-invalid`). Instead, `classify` and `submit` validate their `--statement` grammar locally:
+
+<Tabs syncKey="structured-grammar">
+  <TabItem label="--kind prd">
+    Files an entire locked PRD decision register as **one review sub-issue** (`PRD authored: <title>`, max 80 chars total) instead of flooding Linear with dozens of individual decision issues:
+
+    ```sh
+    eris socrates classify \
+      --kind prd \
+      --title "Auth Session Rotation" \
+      --source "https://linear.app/acme/document/prd-auth-session-rotation-81a2c3" \
+      --project "Auth Service" \
+      --statement $'Decisions: `PRD-AUTH-D1`–`PRD-AUTH-D18`\nConfirmed by: dana\nDecisions that touch other projects:\n- `PRD-AUTH-D6`: [Acme Payments](https://linear.app/acme/project/acme-payments-9f21a4b2)'
+    ```
+  </TabItem>
+  <TabItem label="--kind conflict">
+    Links **two or more authoritative sites** (living docs, PRDs, Canon entries, Linear issues, or PRs) that contradict each other, optionally proposing settled text:
+
+    ```sh
+    eris socrates classify \
+      --kind conflict \
+      --title "Conflict: Session TTL differs between PRD and Canon" \
+      --source "https://github.com/acme/auth/pull/89" \
+      --project "Auth Service" \
+      --statement $'Auth PRD sets idle session TTL to 30 days, while Canon caps session tokens at 24 hours.\n\nAuthoritative sites:\n- `PRD-AUTH-D4` in [PRD — Auth Session Rotation](https://linear.app/acme/document/prd-auth-session-rotation-81a2c3)\n- `NFR-AUTHZ-2` in [Engineering Canon](https://linear.app/acme/document/engineering-canon-11b4e9)\n\nProposed resolution:\n\nInteractive browser sessions expire after 24 hours of inactivity; refresh tokens rotate up to 30 days.'
+    ```
+  </TabItem>
+</Tabs>
+
+## Edge cases: `--override` and `--unfit`
+
+### Overriding a rejecting gate (`--override`)
+
+When a reject-routed hard gate (`already_recorded`, `end_condition`, `owning_layer`, or `reversibility`) fires on a candidate that a human explicitly asked to record, `eris socrates classify` returns a typed HAL link in `meta._links.override`:
+
+```json
+{
+  "verdict": "rejected",
+  "rubric_version": "rubric@v4",
+  "gate": "end_condition",
+  "answer": "none",
+  "feature": "end_condition_wording",
+  "reason": "the statement fired end_condition_wording: The statement says temporary, for now or right now, or ends the decision \"until\" a person acts, a ticket, a version, a release or a change lands.",
+  "overrides": [],
+  "policy_hash": "8a4f19c03e12...",
+  "repo_policy": null,
+  "next": "not filed: override end_condition only when your user explicitly asked for this to be logged, quoting them as the reason",
+  "meta": {
+    "_links": {
+      "override": [
+        {
+          "href": "https://api.sibylline.group/v1/socrates/classify",
+          "method": "POST",
+          "gate": "end_condition",
+          "title": "eris socrates classify … --override end_condition=<one-line reason>"
+        }
+      ]
+    }
+  }
+}
+```
+
+Bypass only that specific gate by supplying `--override <gate>=<one-line reason>` (`<= 200` chars) on both `classify` and `submit`. Routing gates (`practice` and `premise_basis`), disabled gates, and gates that did not fire cannot be overridden (`socrates-override-invalid`).
+
+### Submitting an unfit candidate (`--unfit`)
+
+When a genuine `decision` cannot be expressed honestly by the rubric's enum questions, submit it without `--answer` using `--unfit` and `--hypothesis`:
+
+```sh
+eris socrates submit \
+  --title "Isolate preview worker bindings from production D1" \
+  --statement "Preview deployments bind only to ephemeral preview D1 databases and never hold production tenant credentials." \
+  --source "https://github.com/acme/payments/pull/155" \
+  --project "Acme Payments" \
+  --unfit \
+  --hypothesis "Preview environments are short-lived, yet the credential boundary is permanent security architecture." \
+  --fragment src/wrangler-preview.ts#L12-L29
+```
+
+Unfit candidates skip rubric scoring, attach provenance-only [evidence fragments](/socrates/settings-and-inference#evidence-fragments-and-local-secret-scanning), and file under today's `Harmonize` Epic carrying the orange **`needs-input`** label alongside `Load-Bearing Decision` so a human reviewer makes the call.

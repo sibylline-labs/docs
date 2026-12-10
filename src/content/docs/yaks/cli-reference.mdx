@@ -1,0 +1,499 @@
+---
+title: CLI & Wire Reference
+description: Complete command, flag, stdin, JSON output, environment variable, and v2 wire contract reference for Eris Yaks.
+sidebar:
+  order: 5
+  label: CLI & Wire Reference
+---
+
+This page is the authoritative command-line and wire-protocol reference for `eris yak` and `@sibylline-labs/yak-contract` (`v2.0.0`). For global CLI conventions across all Eris plugins, see [Commands](/eris/commands) and [Output & Exit Codes](/eris/output-and-exit-codes).
+
+## Global flags
+
+Every `eris yak` subcommand (except bare `eris yak` and bare `eris yak config` without `--help`) supports machine-readable JSON output via either global flag placed anywhere before `--`:
+
+```sh
+eris --json yak status
+eris --output json yak issue --summary "..." --body "..."
+```
+
+- `--output text|json`: Selects human-readable text (`text`, the default) or structured single-record JSON (`json`).
+- `--json`: Exact alias for `--output json`. Passing both `--json` and `--output text` exits `1` (`output-format-conflict`).
+- `--help`, `-h`: Prints command usage (`eris <path> --help --json` emits the `eris-help/1` schema).
+
+---
+
+## Filing subcommands: `issue`, `suggest`, `fatal`
+
+### Synopsis
+
+```sh
+eris yak <issue|suggest|fatal> \
+  --summary <text> \
+  (--body <text> | --body-file <path|->) \
+  [--evidence <text> | --evidence-file <path|->] \
+  [--repro <command>] \
+  [--repo <owner/name>...] \
+  [--no-redact] \
+  [--vendor]
+```
+
+- `eris yak issue`: A harness or tooling defect, confirmed or suspected.
+- `eris yak suggest`: An improvement to the harness—a missing capability or a better way of working.
+- `eris yak fatal`: The harness itself is broken (clusters separately into `[Yak][Fatal]`).
+
+Positional arguments are refused (`yak-positional-arg`, exit `1`); report text must always be passed via `--summary` and `--body` / `--body-file`.
+
+### Flags and bounds
+
+| Flag | Required | Bound / Type | Description |
+|---|---|---|---|
+| `--summary <text>` | Yes | `1..200` chars | Single-line summary used for cluster matching and the Linear issue title (`[Yak] <summary>` or `[Yak][Fatal] <summary>`). |
+| `--body <text>` | Yes *(or `--body-file`)* | `1..4,000` chars | Prose narrative describing what happened vs. what was expected. Mutually exclusive with `--body-file` (`yak-body-conflicting-source`). |
+| `--body-file <path\|->` | Yes *(or `--body`)* | `1..4,000` chars | Reads `--body` UTF-8 bytes unmodified from `<path>` or piped `stdin` (`-`). Mutually exclusive with `--body`. |
+| `--evidence <text>` | No | `<= 20,000` chars | Supporting logs, stack traces, or command output. Empty strings after redaction normalize to absent. Mutually exclusive with `--evidence-file` (`yak-evidence-conflicting-source`). |
+| `--evidence-file <path\|->` | No | `<= 20,000` chars | Reads `--evidence` UTF-8 bytes unmodified from `<path>` or piped `stdin` (`-`). |
+| `--repro <command>` | No | `<= 2,000` chars | Opaque reproduction command stored at `provenance.repro.command`. Never executed locally; excluded from `idempotency_key`. |
+| `--repo <owner/name>` | No *(repeatable)* | `<= 20` hints, `<= 200` chars each | Target repository hint(s) stored at `provenance.repo.target_repos` (deduplicated case-insensitively). When omitted, `eris yak` auto-derives one hint from `git config --get remote.origin.url`. |
+| `--no-redact` | No | Boolean | Skips the client-side 13-class redaction pass, emitting `WARN` (`yak-no-redact`) on `stderr` in text mode and setting `redactions.skipped: true` in `--json` mode. (`YakTenant` still redacts before SQLite storage.) |
+| `--vendor` | No | Boolean | Sends `route: "vendor"` instead of `"workspace"`, filing reports about `eris` itself into Sibylline's tracker. |
+
+### `stdin` and byte-preservation rules
+
+- **Direct byte reads**: `--body-file` and `--evidence-file` read file or `stdin` bytes directly without trimming trailing newlines, avoiding bash `$(...)` newline-stripping drift in idempotency keys.
+- **No hanging on interactive terminals**: Passing `--body-file -` or `--evidence-file -` when `process.stdin.isTTY` is true fails immediately with `yak-stdin-is-a-tty` (exit `1`) rather than waiting forever on a missing pipe.
+- **Single `stdin` stream**: Passing `-` to both `--body-file` and `--evidence-file` in the same call fails immediately with `yak-stdin-conflict` (exit `1`).
+- **Whole-request cap**: Total serialized UTF-8 request body is capped at **`262,144` bytes (`256 KiB`, `YAK_REQUEST_MAX_BYTES`)** with a bounded **30-second** HTTP timeout (`DEFAULT_SUBMIT_TIMEOUT_MS = 30_000`) and zero automatic retries.
+
+### Text vs. `--json` output (`YakOutputRecord`)
+
+In text mode:
+- Fresh delivery writes `recorded: <id>` to `stdout` (`exit 0`).
+- Exact session replay writes `already recorded: <id>` to `stdout` (`exit 0`).
+- Redaction counts, `yak-no-redact`, `yak-key-mismatch`, `yak-parked-unconfigured`, and environment/transport warnings write to `stderr` (`exit 0`); misuse writes a 4-line `ERROR` block to `stderr` (`exit 1`).
+
+Under `--json` / `--output json`, **nothing is written to `stderr`** on any outcome (delivered, warn, or misuse); `stdout` receives one `YakOutputRecord` JSON line:
+
+```json
+{
+  "verb": "issue",
+  "delivered": true,
+  "id": "yak_01JC4M7Q9R8V2N6T4W0Y2B4D6E",
+  "idempotency_key": "8f4b2e1c9d0a...",
+  "replay": false,
+  "contract_version": "2.0.0",
+  "key_mismatch": false,
+  "configured": true,
+  "redactions": {
+    "count": 1,
+    "classes": ["github-token"],
+    "skipped": false
+  }
+}
+```
+
+When `delivered` is `false` (either `exit 0` warn or `exit 1` misuse):
+
+```json
+{
+  "verb": "issue",
+  "delivered": false,
+  "redactions": {
+    "count": 0,
+    "classes": [],
+    "skipped": false
+  },
+  "error": {
+    "slug": "yak-token-unresolved",
+    "reason": "no yaks token: run 'eris login' ..."
+  }
+}
+```
+
+Always branch on `record.delivered`—never on `record.id == null`. Note that `configured` is populated via a post-submit `GET /v1/yaks/status` check (5-second timeout) on workspace-routed yaks (`false` indicates the observation is parked) and omitted on `--vendor` yaks or if the status read times out.
+
+---
+
+## Query, triage & admin subcommands
+
+Unlike the three filing verbs, `status`, `reports`, `clusters`, `show`, `retry`, `discover`, `config get`, and `config set` bound requests at **15 seconds** and exit **`1`** on auth, permission, validation, or network failures (writing the 4-line failure block to `stderr` and nothing to `stdout`). On `retry`, targeting a valid observation that is not in `failed` state answers `requeued: false` and exits `0`. `ready` bounds requests at **3 seconds** and **always exits `0`** with empty `stderr`.
+
+### `eris yak status`
+
+Checks whether the active organization has a Linear destination configured, total observations received, pending queue depth, and the most recently filed Linear issue identifier (`GET /v1/yaks/status`). Runnable with any user or service token (`yak:read` or `yak:write`).
+
+```sh
+eris yak status
+eris --json yak status
+```
+
+`--json` output (`YakStatus`):
+
+```json
+{
+  "configured": true,
+  "observation_count": 142,
+  "last_filed_issue_identifier": "PLAT-42",
+  "pending_count": 0,
+  "oldest_pending_received_at": null
+}
+```
+
+### `eris yak ready`
+
+Session-start readiness check (`GET /v1/yaks/status`, 3s timeout). Always exits `0` with empty `stderr`. Prints a one-line readiness summary on `stdout` plus the agent filing guide when signed in.
+
+```sh
+eris yak ready
+eris --json yak ready
+```
+
+`--json` output (`YakReadiness`):
+
+```json
+{
+  "ready": true,
+  "signed_in": true,
+  "endpoint": "ok",
+  "configured": true,
+  "last_filed_issue_identifier": "PLAT-42",
+  "fix": null
+}
+```
+
+- `endpoint`: `"ok"` | `"refused"` | `"unreachable"` | `"skipped"`.
+- `configured` and `last_filed_issue_identifier`: `null` when status was not fetched (`"skipped"`, `"refused"`, or `"unreachable"`).
+- `fix`: Suggested remediation command string when `ready` is `false`, or `null` when `ready` is `true`.
+
+### `eris yak reports`
+
+Lists this organization's own `--vendor` reports with where each stands in Sibylline's Linear (`GET /v1/yaks/vendor-reports`). Runnable with any token that can run `eris yak status`. Returns only reports submitted by the caller's org, with control characters stripped from summaries (never a body, evidence, or another org's text).
+
+```sh
+eris yak reports
+eris --json yak reports
+```
+
+- **Text mode**: Prints an aligned `issue  state  submitted  summary` table. If the org has submitted no vendor reports yet, `stdout` stays empty and `stderr` prints an `INFO` line (`exit 0`). A report whose Linear state has not yet arrived via webhook reads `Unknown`.
+- **Exit `1` failures**: `yak-unauthorized`, `yak-reports-forbidden`, `yak-reports-unconfigured`, `yak-reports-unavailable`, `yak-admin-unavailable`.
+
+`--json` output:
+
+```json
+{
+  "reports": [
+    {
+      "id": "01JC4M7Q9R8V2N6T4W0Y2B4D6E",
+      "summary": "eris yak discover --team fails when team name contains spaces",
+      "issue_identifier": "ABC-123",
+      "issue_url": "https://linear.app/issue/ABC-123",
+      "state": { "name": "Triage", "type": "triage" },
+      "submitted_at": "2026-11-18T10:15:00.000Z"
+    }
+  ]
+}
+```
+
+### `eris yak clusters`
+
+Ranks this organization's recent yak clusters by sightings in a rolling window, most sightings first (`GET /v1/yaks/clusters?days=&limit=`). Runnable with any user or service token.
+
+```sh
+eris yak clusters [--days 7|30] [--limit <1..50>] [--min-sightings <n>]
+eris yak clusters --days 7 --min-sightings 6
+eris --json yak clusters --days 30 --limit 20
+```
+
+| Flag | Default | Bound / Rules | Description |
+|---|---|---|---|
+| `--days <7\|30>` | `7` | `7` or `30` | Rolling window in days. Out-of-range values fail locally with `yak-clusters-invalid` (`exit 1`). |
+| `--limit <1..50>` | `10` | Whole integer `1..50` | Maximum clusters requested from the endpoint. Out-of-range values fail locally with `yak-clusters-invalid` (`exit 1`). |
+| `--min-sightings <n>` | `0` | Whole integer `0..1,000,000` | Client-side filter keeping clusters with `recent_count >= n`. |
+
+- **Text mode**: Prints an aligned `issue  recent  total  last_seen  summary` table (`-` in `issue` when not yet linked to Linear). When zero clusters match, `stdout` is empty and `stderr` prints `INFO no clusters in this window` (`exit 0`).
+- **Exit `1` failures**: `yak-unauthorized`, `yak-clusters-invalid`, `yak-clusters-unavailable`, `yak-admin-unavailable`.
+
+`--json` output:
+
+```json
+{
+  "days": 7,
+  "clusters": [
+    {
+      "id": "01JC4M7Q9R8V2N6T4W0Y2B4D6E",
+      "kind": "report",
+      "summary": "AGENTS.md says run test:changed; no such script in package.json",
+      "recent_count": 8,
+      "total_count": 12,
+      "last_seen": "2026-11-18T12:00:00.000Z",
+      "issue_identifier": "PLAT-42",
+      "recent_by_status": { "filed": 8, "pending": 0, "failed": 0 }
+    }
+  ]
+}
+```
+
+### `eris yak show`
+
+Inspects one cluster (its issue linkage history and observations) or one observation in full (`GET /v1/yaks/clusters/:id`, falling back on `404` to `GET /v1/yaks/observations/:id?detail=1`). Runnable with any user or service token.
+
+```sh
+eris yak show <cluster-or-observation-id>
+eris --json yak show 01M75PC29DE94YJYJHQZNJ4M47
+```
+
+- `<cluster-or-observation-id>`: Must match `^[A-Za-z0-9_-]{1,64}$`. Control characters are stripped when rendering reporter text.
+- For an observation, `data` (`body`, `evidence`, `repro`) is `null` once the server's 30-day retention sweep has cleared delivered payloads, and `last_error` is returned only to organization admins.
+- **Exit `1` failures**: `yak-show-missing-id`, `yak-show-not-found`, `yak-show-unavailable`, `yak-unauthorized`, `yak-admin-unavailable`.
+
+<CodeGroup titles={["Cluster (--json)", "Observation (--json)"]}>
+```json
+{
+  "id": "01M75PC29DE94YJYJHQZNJ4M47",
+  "kind": "report",
+  "canonical_summary": "pre-commit hook rejects migration filenames starting with ISO date",
+  "observation_count": 4,
+  "first_seen": "2026-11-10T09:00:00.000Z",
+  "last_seen": "2026-11-18T11:30:00.000Z",
+  "current_issue_identifier": "PLAT-42",
+  "issue_history": [
+    {
+      "issue_identifier": "PLAT-42",
+      "linked_at": "2026-11-10T09:01:00.000Z",
+      "closed_observed_at": null
+    }
+  ],
+  "observations": [
+    {
+      "id": "01M75PC29DE94YJYJHQZNJ4M48",
+      "verb": "issue",
+      "summary": "pre-commit hook rejects migration filenames starting with ISO date",
+      "source": "ada@example.com",
+      "received_at": "2026-11-18T11:30:00.000Z",
+      "status": "processed"
+    }
+  ]
+}
+```
+
+```json
+{
+  "id": "01M75PC29DE94YJYJHQZNJ4M48",
+  "verb": "issue",
+  "route": "workspace",
+  "summary": "pre-commit hook rejects migration filenames starting with ISO date",
+  "source": "ada@example.com",
+  "received_at": "2026-11-18T11:30:00.000Z",
+  "status": "failed",
+  "cluster_id": "01M75PC29DE94YJYJHQZNJ4M47",
+  "delivered_at": null,
+  "attempts": 10,
+  "last_error": "Linear GraphQL error: state_id not found",
+  "data": {
+    "body": "Running git commit failed on migration 20261118_init.sql.",
+    "evidence": "hook exit 1",
+    "repro": "git commit -m 'test'"
+  }
+}
+```
+</CodeGroup>
+
+### `eris yak retry`
+
+Requeues one `failed` observation back to `pending` with `attempts = 0` and immediately arms the background filing pass (`POST /v1/yaks/observations/:id/retry`). **Requires an organization admin user token.**
+
+```sh
+eris yak retry <observation-id>
+eris --json yak retry 01M75PC29DE94YJYJHQZNJ4M48
+```
+
+- If the observation is in `failed` status, resets it and prints `requeued <id>` (`{ "requeued": true, "status": "pending" }` under `--json`, exit `0`).
+- If the observation exists but is in another status (`pending` or `processed`), leaves it untouched and prints `not requeued: <id> is <status>, only a failed observation is requeued` (`{ "requeued": false, "status": "<status>" }`, exit `0`).
+- **Exit `1` failures**: `yak-retry-missing-id`, `yak-retry-not-found`, `yak-retry-admin-required`, `yak-retry-unavailable`, `yak-unauthorized`, `yak-admin-unavailable`.
+
+### `eris yak discover`
+
+Lists the Linear teams in your connected workspace alongside the projects, workflow states, and issue labels for a selected team (`GET /v1/yaks/discovery[?team_id=]`). **Requires an organization admin user token.**
+
+```sh
+eris yak discover [teams|projects|states|labels] [--team <id|key|name>]
+```
+
+- Optional positional `kind`: `teams`, `projects`, `states`, or `labels`. Omit to render all four tables in text mode (`--json` always returns the full `YakDiscovery` payload).
+- `--team <id|key|name>`: Resolves the target team by Linear UUID, team key (such as `PLAT`), or team name (case-insensitive). Defaults to the workspace's first team.
+
+`--json` output (`YakDiscovery`):
+
+```json
+{
+  "teams": [{ "id": "a6765249-e33c-4432-8941-10178d62479b", "key": "PLAT", "name": "Platform" }],
+  "team_id": "a6765249-e33c-4432-8941-10178d62479b",
+  "projects": [{ "id": "61192c72-219b-4148-91c0-f2bce5f698cb", "name": "DX", "status": { "name": "In Progress", "type": "started" } }],
+  "workflow_states": [{ "id": "498dab64-c3f4-4a0f-a9f2-90ab1fe64dff", "name": "Triage", "type": "triage", "position": 0 }],
+  "labels": [{ "id": "7a7f8cb3-a638-433d-b0a4-1585e4250eb6", "name": "Yak", "isGroup": false, "teamId": "a6765249-e33c-4432-8941-10178d62479b" }],
+  "default_state_id": "498dab64-c3f4-4a0f-a9f2-90ab1fe64dff"
+}
+```
+
+### `eris yak config get`
+
+Reads the active organization's stored Linear destination (`GET /v1/yaks/config`). Runnable with any user or service token.
+
+```sh
+eris yak config get
+eris --json yak config get
+```
+
+`--json` output (`YakConfigRead`) returns `{ "configured": false, "vendor_tenant": false }` when unconfigured, or the stored configuration object when configured:
+
+```json
+{
+  "configured": true,
+  "config": {
+    "team_id": "a6765249-e33c-4432-8941-10178d62479b",
+    "project_id": null,
+    "state_id": "498dab64-c3f4-4a0f-a9f2-90ab1fe64dff",
+    "label_ids": ["7a7f8cb3-a638-433d-b0a4-1585e4250eb6"]
+  },
+  "updated_at": "2026-11-11T10:15:00.000Z",
+  "updated_by": {
+    "kind": "user",
+    "id": "mem_01HZX...",
+    "name": "Alex Rivera"
+  }
+}
+```
+
+### `eris yak config set`
+
+Sets or updates the organization's Linear destination (`PUT /v1/yaks/config`). **Requires an organization admin user token.**
+
+```sh
+eris yak config set \
+  [--team <id|key|name>] \
+  [--project <id|name|none>] \
+  [--state <id|name|none>] \
+  [--labels <id|name,...>]
+```
+
+- `--team <id|key|name>`: Required on an organization's first `config set`; optional on subsequent patches.
+- `--project <id|name|none>`: Target Linear project, or `none` to clear back to `null` (team default).
+- `--state <id|name|none>`: Initial Linear workflow state, or `none` to clear back to `null` (team default).
+- `--labels <id|name,...>`: Comma-separated and repeatable base label list, or `none` to clear `label_ids` to `[]`.
+- `--json` output (`YakStoredConfig`): `{ config, updated_at, updated_by }`.
+
+---
+
+## Companion authentication & org commands
+
+The `yak` plugin also registers the authentication and organization management commands shared across Olympus products (see [Authentication & Tokens](/platform/authentication-and-tokens) and [Organizations & Multi-Org](/platform/organizations-and-multi-org)):
+
+| Command | Summary |
+|---|---|
+| `eris login [--url <url>] [--no-browser]` | Signs this machine in via RFC 8628 device flow and writes `~/.eris/yaks.json` (`0600`). |
+| `eris logout` | Removes the active directory's organization token from `~/.eris/yaks.json`. |
+| `eris whoami` | Shows which organization the current directory resolves to, why, where its token lives (never printing the secret), and `GET /v1/org/me` details. Supports `--json`. |
+| `eris tokens ls` | Lists tokens visible to the caller plus live service-token usage (`serviceTokens: { live, limit }`). Supports `--json`. |
+| `eris tokens create --name <name> --scope <product:access>...` | Mints a `sib_` service token (for example `--scope yak:write`), printing the secret once on `stdout`. Admin only; supports `--json`. |
+| `eris tokens revoke <id>` | Revokes a token by ID. Supports `--json`. |
+| `eris org connect-linear [--no-browser]` | Opens a 10-minute single-use browser link to connect or reconnect the workspace's Linear OAuth installation and polls until connected. Admin only; supports `--json`. |
+| `eris org members [deactivate <member-id> \| admin grant\|revoke <member-id>]` | Lists workspace members, deactivates a member's sessions/tokens/seats, or grants/revokes admin role (admin only). Supports `--json`. |
+| `eris org delete --export \| --confirm <workspace>` | Exports org profile/members/token metadata or triggers immediate, irreversible organization deletion. Admin only; supports `--json`. |
+| `eris loop resolve <ISSUE\|YAK-ID>` | Resolves a Linear issue key or yak observation/cluster ID to its linked Linear issue key (`{ issue, yak? }`) for [Plutus (Loops)](/plutus). Supports `--json`. |
+
+---
+
+## Environment variables & local files
+
+| Name / Path | Purpose |
+|---|---|
+| `~/.eris/yaks.json` | Mode-`0600` JSON file storing `{ "url", "token", "orgs"?: { "<orgId>": { "url", "token" } } }`. Group- or world-readable permissions are refused with `yak-config-permissive`. |
+| `~/.eris/device-id` | Mode-`0600` file storing a random UUID minted on first run for `device_id`. |
+| `ERIS_YAKS_TOKEN` | Overrides the bearer token from `~/.eris/yaks.json` (used for headless CI service tokens). Must match `repo.org` if set (`org-token-mismatch`), and requires `ERIS_YAKS_URL` (or `url` in `~/.eris/yaks.json`) to be set explicitly (`yak-url-unresolved`). |
+| `ERIS_YAKS_URL` | Overrides the endpoint base URL (defaults to `https://api.sibylline.group` for interactive `eris login` tokens). |
+| `ERIS_ORG` | Overrides organization selection with an explicit 26-character ULID ahead of `eris.yaml`'s `repo.org` and the default org in `~/.eris/yaks.json`. |
+| `ERIS_YAK_EXECUTION_ID` | Overrides `execution_id` (`override` rung) ahead of `CLAUDE_CODE_SESSION_ID`, `CLAUDE_CODE_HOST_SESSION_ID`, and shell PID rungs. |
+
+---
+
+## Wire contract v2 (`@sibylline-labs/yak-contract`)
+
+Programmatic consumers can import the Zod schemas, constants, JSON Schema, and idempotency derivation directly from `@sibylline-labs/eris/yak-contract` (or the standalone `@sibylline-labs/yak-contract` package; see [Packages](/eris/packages)):
+
+```ts
+import {
+  YAKS_CONTRACT_VERSION, // "2.0.0"
+  YAK_REQUEST_MAX_BYTES, // 262144 (256 KiB)
+  YakSubmission,
+  YakReceipt,
+  deriveIdempotencyKey,
+} from "@sibylline-labs/eris/yak-contract";
+```
+
+### `POST /v1/yaks` request (`YakSubmission`)
+
+Sent with `Content-Type: application/json` and `Authorization: Bearer sib_<orgId>_<secret>` (maximum `262,144` UTF-8 bytes):
+
+```json
+{
+  "schema_version": "2.0.0",
+  "verb": "issue",
+  "route": "workspace",
+  "summary": "AGENTS.md says run test:changed; no such script in package.json",
+  "body": "Ran `bun run test:changed` as instructed; package.json defines `test` and `test:watch` only.",
+  "evidence": "error: Script not found \"test:changed\"",
+  "device_id": "550e8400-e29b-41d4-a716-446655440000",
+  "execution_id": "ses_01JC4M...",
+  "idempotency_key": "8f4b2e1c9d0a...",
+  "provenance": {
+    "execution": {
+      "rung": "session",
+      "claude_code_session_id": "ses_01JC4M...",
+      "entrypoint": "cli"
+    },
+    "harness": {
+      "claudecode": "1",
+      "ai_agent": "claude-code"
+    },
+    "device": {
+      "hostname": "dev-macbook",
+      "platform": "darwin",
+      "arch": "arm64"
+    },
+    "process": {
+      "cwd": "/Users/alex/acme/api",
+      "pid": 41205,
+      "ppid": 41190,
+      "shell": "/bin/zsh"
+    },
+    "repo": {
+      "service": "acme-api",
+      "target_repos": ["acme/api"]
+    },
+    "git": {
+      "root": "/Users/alex/acme/api",
+      "origin_url": "git@github.com:acme/api.git",
+      "branch": "feat/rate-limit",
+      "head_sha": "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678",
+      "dirty": true
+    },
+    "repro": {
+      "command": "bun run test:changed"
+    }
+  }
+}
+```
+
+- **No `reporter` field in v2**: Caller identity and tracker attribution are derived server-side exclusively from the verified `sib_` bearer token; unknown top-level keys are stripped.
+- **Best-effort `provenance`**: Gathered within a hard `1.5s` wall-clock budget (five parallel `git` probes capped at `500ms` each). Only `provenance.repo.target_repos` (`1..20` strings of `1..200` chars) and `provenance.execution.rung` (`"override" | "session" | "host-session" | "shell-session" | "shell" | "ai-agent" | "codex" | "cursor"`) are schema-validated; omitting `provenance` entirely is valid.
+
+### `202 Accepted` response (`YakReceipt`)
+
+```json
+{
+  "id": "yak_01JC4M7Q9R8V2N6T4W0Y2B4D6E",
+  "idempotency_key": "8f4b2e1c9d0a...",
+  "replay": false,
+  "contract_version": "2.0.0"
+}
+```

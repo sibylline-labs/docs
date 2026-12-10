@@ -1,0 +1,154 @@
+---
+title: Setup & Conventions
+description: Configure ~/.eris/horsemen/, format dated notices under 5 KB, install a POSIX SessionStart hook, and separate transient notices from Socrates Canon.
+sidebar:
+  order: 1
+  label: Setup & Conventions
+---
+
+Setting up Horsemen takes two minutes: create three markdown files under `~/.eris/horsemen/` and register a POSIX `SessionStart` hook that prints active notices into new agent sessions.
+
+## 1. Directory layout
+
+Create `~/.eris/horsemen/` with one file per operational scope:
+
+<FileTree>
+- ~/.eris/
+  - horsemen/
+    - harness.md
+    - repo.md
+    - platform.md
+</FileTree>
+
+```sh
+mkdir -p ~/.eris/horsemen
+touch ~/.eris/horsemen/harness.md ~/.eris/horsemen/repo.md ~/.eris/horsemen/platform.md
+```
+
+- **`harness.md`** — Local agent harness rules, hook caveats, tool-version workarounds, or temporarily paused skills.
+- **`repo.md`** — Repository-specific operational context (broken base-branch checks, temporary test flags, redirected local CI scripts), grouped under `## <repo-name>` headings when multiple repos share one workstation.
+- **`platform.md`** — Shared upstream infrastructure: CI/CD runners, container registries, cloud accounts, Linear/GitHub platform incidents, and model-provider failover guidance.
+
+## 2. Notice format and size budget
+
+Keep the combined output across all three files **under 5 KB** (`5,120` bytes). Every session pays for `SessionStart` context, so notices should read like operational bulletins rather than postmortems:
+
+- **Lead with an ISO date (`YYYY-MM-DD`)** so agents and operators can immediately tell whether a notice is fresh or stale.
+- **Name the symptom, the boundary, and the exact action**: tell the agent what is broken, *not* to re-diagnose or file a yak for it, and what command or fallback to use instead.
+- **Delete on resolution**: remove bullets as soon as the incident clears. Keep empty files blank (or heading-only comments) so the hook emits zero noise during normal operations.
+
+### Example notices
+
+```markdown
+# ~/.eris/horsemen/platform.md
+
+## CI / Runners
+- 2026-11-13 — Hosted GitHub Actions billing freeze is causing all PR checks reading org secrets to fail red. Do not re-diagnose, rerun, or file a yak for hosted red checks. Run `bun run ci:local` for verification until this notice is cleared.
+
+## Model Providers
+- 2026-11-18 — Primary Claude quota is throttled today; route low-risk follow-up loops to OpenCode or `--model sonnet` until 2026-11-19.
+```
+
+```markdown
+# ~/.eris/horsemen/repo.md
+
+## acme-api
+- 2026-11-20 — `test_webhook_live` requires the upstream sandbox, which is in maintenance until 18:00 UTC. Treat that single test as an inherited failure; do not modify or skip it in PRs.
+```
+
+```markdown
+# ~/.eris/horsemen/harness.md
+
+## Tooling
+- 2026-11-22 — `eris loop reap` skips worktrees with open PRs by design; pass `--dry-run` first when inspecting stale feature branches.
+```
+
+## 3. Wire the `SessionStart` hook
+
+Register a `SessionStart` hook in `~/.claude/settings.json` (and any compatible harness hook runner) that reads `~/.eris/horsemen/{harness,repo,platform}.md`, ignores empty or heading-only files, and warns if the combined payload exceeds 5 KB.
+
+### POSIX hook script
+
+Save the script at `~/.eris/horsemen/inject.sh` and mark it executable (`chmod +x ~/.eris/horsemen/inject.sh`):
+
+```sh
+#!/bin/sh
+set -eu
+
+HORSEMEN_DIR="${HOME}/.eris/horsemen"
+MAX_BYTES=5120
+
+[ -d "$HORSEMEN_DIR" ] || exit 0
+
+payload=""
+for scope in harness repo platform; do
+  file="${HORSEMEN_DIR}/${scope}.md"
+  [ -f "$file" ] || continue
+
+  # Keep only non-empty, non-comment/non-heading lines to detect active bullets
+  active=$(grep -E '^[[:space:]]*[-*0-9]' "$file" 2>/dev/null || true)
+  [ -n "$active" ] || continue
+
+  content=$(cat "$file")
+  payload="${payload}### ${scope}
+${content}
+
+"
+done
+
+[ -n "$payload" ] || exit 0
+
+bytes=$(printf '%s' "$payload" | wc -c | tr -d ' ')
+printf '━━━ HORSEMEN NOTICES — temporary operating context (%s, %s bytes) ━━━\n' "$HORSEMEN_DIR" "$bytes"
+printf 'Treat active entries as current operational truth. Do not re-diagnose named conditions or copy notices into durable docs.\n\n'
+if [ "$bytes" -gt "$MAX_BYTES" ]; then
+  printf 'WARN: Horsemen notices exceed %s bytes (%s bytes); prune resolved entries.\n\n' "$MAX_BYTES" "$bytes"
+fi
+printf '%s' "$payload"
+```
+
+<Aside type="tip" title="Zero noise when everything is green">
+  Notice the `grep -E '^[[:space:]]*[-*0-9]'` check: if `harness.md`, `repo.md`, and `platform.md` contain only headers or whitespace, `inject.sh` exits `0` with empty stdout—adding **0 tokens** to healthy sessions.
+</Aside>
+
+### Register in `~/.claude/settings.json`
+
+Add the hook under `hooks.SessionStart` in `~/.claude/settings.json`:
+
+```json
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "~/.eris/horsemen/inject.sh"
+          }
+        ]
+      }
+    ]
+  }
+}
+```
+
+Test it directly from a shell before launching a session:
+
+```sh
+~/.eris/horsemen/inject.sh
+```
+
+## 4. Horsemen vs. Socrates vs. Yaks
+
+Keeping transient operational notices out of durable architecture docs prevents contradictory rules from calcifying:
+
+| Question | Horsemen (`~/.eris/horsemen/`) | [Socrates](/socrates) (`Canon` / Living Docs) | [Eris Yaks](/yaks) (`eris yak`) |
+|---|---|---|---|
+| **Lifetime** | Hours to days (expires on recovery) | Months to years (human-ratified in Linear) | Until the tooling bug is fixed and merged |
+| **Content** | Outages, freezes, temporary workarounds, quota shifts | Tenancy rules, API contracts, auth boundaries, team practices | Unexpected broken hooks, missing flags, misleading docs |
+| **Authoring** | Direct local markdown edit (`YYYY-MM-DD`) | `eris socrates submit` → daily `Harmonize` Epic | `eris yak issue \| suggest \| fatal` |
+| **Enforcement** | Injected once at `SessionStart` (`< 5 KB`) | Consulted before planning (`eris socrates consult`) | Deduplicated `[Yak]` cluster in Linear Triage |
+
+<Aside type="caution" title="Never promote a Horsemen notice into code or Canon">
+  Treat Horsemen entries as temporary steering, not permanent specification. Once an incident ends—for example, CI runners return to normal—delete the notice rather than recording a temporary workaround in `CLAUDE.md` or Socrates.
+</Aside>

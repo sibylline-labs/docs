@@ -1,0 +1,144 @@
+---
+title: Consulting Before Planning
+description: Close the institutional memory read loop with eris socrates consult, plan alignment checks, and commit-cursor discovery.
+sidebar:
+  order: 5
+  label: Consulting Before Planning
+---
+
+Recording decisions only matters if the next engineering or coding-agent session reads them *before* it designs a feature or touches a substrate. Manual decision logs fail on the read side: once a log grows past 100k–200k characters or lives unlinked from repositories, agents silently skip it and re-litigate settled calls.
+
+Socrates closes the read loop automatically with `eris socrates consult` and the `socrates-consult` agent skill — reading compact, live `Canon` and project living docs straight from Linear with zero manual `AGENTS.md` link lists — paired with pre-code capture (`--kind prd`, `--kind conflict`, design specs) and end-of-session commit discovery (`eris socrates discover`).
+
+<pre class="mermaid">{`flowchart TD
+  Start["Before Planning (socrates-consult)<br/>eris socrates consult --brief"]
+  Verdict{"Plan Alignment<br/>Verdict"}
+  Clear["CLEAR<br/>Cite settled IDs (AP-D14)<br/>and proceed"]
+  Conflicts["CONFLICTS<br/>Stop & ask human before<br/>departing from settled entry"]
+  Contested["CONTESTED<br/>Surface open review Epic<br/>or ## Open conflicts"]
+  PreCode["Pre-Code Capture<br/>Lock --kind prd, RFC/spec decision,<br/>or --kind conflict before coding"]
+  Impl["Implementation & Git Commits"]
+  Discover["Session-End Safety Net (socrates-capture)<br/>eris socrates discover<br/>(Catch any uncommitted or merged calls)"]
+  Capture["Classify & Submit<br/>eris socrates classify →<br/>eris socrates submit"]
+  Advance["Advance Repo Cursor<br/>eris socrates discover --advance SHA<br/>(~/.eris/socrates/cursors.json)"]
+
+  Start --> Verdict
+  Verdict -->|"clear"| Clear
+  Verdict -->|"conflicts"| Conflicts
+  Verdict -->|"contested"| Contested
+  Clear --> PreCode
+  Conflicts -->|"Human confirms departure"| PreCode
+  Contested -->|"Human confirms direction"| PreCode
+  PreCode --> Impl
+  Impl --> Discover
+  Discover --> Capture
+  Capture --> Advance`}</pre>
+
+## Reading live truth with `eris socrates consult`
+
+`eris socrates consult` ([`GET /v1/socrates/consult`](/api/socrates/consult)) fetches whole Markdown documents live from your Linear workspace through your tenant Durable Object and strips any terminal control characters before printing:
+
+<CodeGroup titles={["Full Project Brief (Default)", "Org Canon Only", "Project Practices Only", "JSON Output"]}>
+  ```sh
+  # Prints Canon first, then 1-Pager, Load-Bearing Decisions,
+  # Key Assumptions, Retro Findings, and Practices:
+  eris socrates consult --brief --project "Acme Payments"
+  ```
+
+  ```sh
+  # Reads the organization-wide Canon document:
+  eris socrates consult --canon
+  ```
+
+  ```sh
+  # Reads <Project> - Practices for team conventions:
+  eris socrates consult --practices --project "Acme Payments"
+  ```
+
+  ```sh
+  # Structured JSON with live URLs, timestamps, and unavailable doc diagnostics:
+  eris --output json socrates consult --brief --project "Acme Payments"
+  ```
+</CodeGroup>
+
+### Section markers and missing documents in `--brief`
+
+When you run `eris socrates consult --brief` (or bare `eris socrates consult`), Socrates reads all six document slots in strict authority order (`canon`, `one_pager`, `lbd`, `ka`, `retro`, `practices`) and prefixes each present document with an HTML comment header carrying its canonical Linear URL:
+
+```markdown
+<!-- eris socrates consult: canon https://linear.app/acme/document/engineering-canon-11b4e9 -->
+# Engineering Canon
+...
+
+<!-- eris socrates consult: lbd https://linear.app/acme/document/acme-payments-load-bearing-decisions-4d91e2 -->
+## Current
+
+- `AP-D14` Key tenant ledgers by orgId instead of workspaceId
+  - Every tenant ledger table keys rows by orgId rather than workspaceId because workspaces can transfer across organizations.
+  - scope: Acme Payments
+  - source: [github.com/acme/payments/pull/142](https://github.com/acme/payments/pull/142)
+  - 2026-NOV-11 [cycle 14]
+  - superseded-by: -
+```
+
+- **Graceful partial briefs** — If a project has not lazily created `Retro Findings` yet (`404 socrates_doc_not_found`) or the org has not chosen a Canon document yet (`409 socrates_canon_unset`), `--brief` emits a `WARN` (`socrates-doc-unavailable`) on `stderr` (including `_links.settings` when applicable) and prints every other available document. Under `--output json`, skipped slots appear in the `unavailable` array while exit status stays `0` (unless zero documents exist across all six slots).
+- **Single-project convenience & ambiguous references** — If your organization has enrolled only one Linear project, `--project <name>` is optional (up to `255` characters); Socrates selects it automatically. When multiple projects are enrolled, omitting `--project` on a project-scoped doc returns `404 socrates_project_not_enrolled` listing the valid project names. If `--project` matches multiple projects in Linear (`409 linear_ref_ambiguous`), the `application/problem+json` response carries `kind` and `candidates` (`Array<{ id, name }>`), and `eris` warns with each project's UUID so you can re-run unambiguously.
+- **In-Linear consultation (`@Socrates`)** — Alongside CLI `eris socrates consult`, when the **Linear Agent** is enabled for your workspace you can mention `@Socrates` directly in Linear issue or project threads to ask questions against your project living docs, Canon, and House NFR Defaults.
+
+## How `socrates-consult` checks plans before code
+
+When installed via `eris skills install socrates-consult`, your coding agent runs `eris socrates consult --brief` automatically before writing an implementation plan, choosing between architectural approaches, or answering how an enrolled project works.
+
+The skill holds the agent to five operational rules:
+
+1. **Cite every settled claim** — Every constraint taken from Socrates cites its document and entry ID (for example, `Load-Bearing Decisions · AP-D14` or `Canon · NFR-TENANT-1`). Anything not backed by a cited entry is explicitly labeled as the agent's own inference.
+2. **Absence is never consent** — When living docs do not cover a question, the agent reports `"not confirmed in Socrates"` plainly rather than inventing a house rule or treating legacy code as an approved decision.
+3. **Pending entries are not settled law** — An entry sitting in an open `Harmonize` review Epic (visible via `eris socrates status`) is still awaiting human sign-off and is never cited as current truth.
+4. **Three-state plan alignment verdict** — When checking a technical plan against Socrates, the agent leads with one of three verdicts:
+   - **`clear`** — No current entry in `Canon` or the project's living documents is contradicted or contested.
+   - **`conflicts`** — The plan departs from one or more settled entries (each cited by ID and document). The agent stops and asks for human confirmation before writing code.
+   - **`contested`** — An open `Conflict` sub-issue (`## Open conflicts`) or an unclosed review Epic entry touches the same design surface.
+5. **Confirmed departures become `Conflict` candidates** — If you confirm that a new plan intentionally supersedes `AP-D14`, the agent never hand-edits the Linear document; instead, `socrates-capture` files `--kind conflict` linking `AP-D14` and the new PR/plan so the supersession lands cleanly on review.
+
+## Commit-cursor discovery (`eris socrates discover`)
+
+At the end of a coding stint (or during a scheduled repository pass), how does an agent know which commits have already been evaluated for decisions and which ones are new?
+
+`eris socrates discover` maintains a local, per-repository processed-source cursor in `~/.eris/socrates/cursors.json` (keyed by credential-stripped `remote.origin.url`, falling back to the git worktree root):
+
+<Steps>
+  <Step title="List unprocessed first-parent commits">
+    Run `eris socrates discover` inside any git repository:
+
+    ```sh
+    eris socrates discover
+    ```
+
+    ```text
+    a1b2c3d4e5f6 2026-11-11 feat(ledger): partition tenant balances by orgId (#142)
+    f6e5d4c3b2a1 2026-11-11 test(ledger): add cross-org workspace transfer cases (#143)
+    ```
+
+    - Walks `git log --first-parent` after the stored cursor, oldest first (up to `--limit <n>`, default `50`, max `500`), so merged pull requests appear cleanly in chronological order.
+    - **Pure read**: Listing *never* mutates `~/.eris/socrates/cursors.json` — even when you pass `--since <rev>` to inspect an arbitrary commit window.
+    - On a repository with no cursor yet, `discover` lists the latest `50` first-parent commits and prints an informational `WARN` (`socrates-discover-truncated`) if history extends further back.
+  </Step>
+
+  <Step title="Classify and submit session decisions">
+    `socrates-capture` combines the commits from this session (plus any uncommitted architectural choices or rejected alternatives agreed in chat), checks them against `eris socrates consult --brief`, runs [`eris socrates classify`](/socrates/rubric-and-classification), and submits approved candidates with `eris socrates submit`.
+  </Step>
+
+  <Step title="Advance the cursor forward">
+    Once every commit in a full `discover` window has been either filed or deliberately skipped, advance the cursor to the newest processed commit SHA:
+
+    ```sh
+    eris socrates discover --advance f6e5d4c3b2a1
+    ```
+
+    ```text
+    cursor: f6e5d4c3b2a19876543210fedcba9876543210fe
+    ```
+
+    `--advance <rev>` verifies that `<rev>` exists on `HEAD`'s history and never moves backward behind an existing valid cursor (`socrates-cursor-invalid`), writing `~/.eris/socrates/cursors.json` atomically via temp-file rename (`0600`).
+  </Step>
+</Steps>

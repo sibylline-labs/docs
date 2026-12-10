@@ -1,0 +1,160 @@
+---
+title: "Quickstart & CLI"
+description: "Install @sibylline-labs/mandate, sign a proof in the live Touch ID Passkey Playground, verify and exec proofs with npx @sibylline-labs/mandate, and verify proofs in TypeScript with CORE_MANDATE_REGISTRY."
+sidebar:
+  order: 2
+  label: "Quickstart & CLI"
+---
+
+Go from zero to verifying hardware-backed Mandate proofs in pure WebCrypto in five minutes — with no server, no database, and zero runtime dependencies.
+
+## 1. Install `@sibylline-labs/mandate`
+
+<PackageManagers pkg="@sibylline-labs/mandate" />
+
+For TypeScript projects, `@sibylline-labs/mandate` ships ESM + `.d.ts` declarations targeting ES2022 WebCrypto (works in Browsers, Node.js `>= 20`, Bun, and Cloudflare Workers without `nodejs_compat`).
+
+## 2. Sign a Proof in the Live Touch ID Passkey Playground
+
+Because WebAuthn requires a secure browser origin (`https://` or `http://localhost`), the fastest way to mint a real Touch ID / YubiKey `mandate-proof@1` bundle is the hosted zero-backend Playground — **no `git clone` or local build required**:
+
+<Aside type="tip" title="Try it live in 10 seconds">
+  Open **[https://docs.sibylline.group/mandate/playground/](https://docs.sibylline.group/mandate/playground/)**. Everything executes in pure browser WebCrypto with zero backend requests and zero `localStorage` persistence. On non-biometric devices, use the clearly badged **Simulated Software Key** mode beside Touch ID.
+</Aside>
+
+<Steps>
+  <Step title="Open the hosted Playground (or run locally)">
+    Open **[https://docs.sibylline.group/mandate/playground/](https://docs.sibylline.group/mandate/playground/)**. The Relying Party ID automatically defaults to the active host (`docs.sibylline.group` when hosted, or `localhost` if you prefer to self-host via `git clone https://github.com/sibylline-labs/mandate.git && bun install --frozen-lockfile && bun run build:playground && bun run playground:dev`).
+  </Step>
+  <Step title="Enrol a passkey and inspect WYSIWYS">
+    Click **Enrol Passkey (Touch ID / Security Key)**, pick a scenario preset (such as **Agent Browser & Fintech API** or **Refund Agent** with `mandate:tool:call?max_amount=5000&resource=github:acme/payments&tool=refund`), and inspect the plain-English authority sentence, grant diff, canonical request bytes, and SHA-256 challenge digest before clicking **Sign Root Mandate with Passkey**.
+  </Step>
+  <Step title="Attenuate, tamper-test, and export">
+    Try **Load Valid Narrowing** to append a signed ES256 child link (`depth=1`), exercise the **Edge HTTP Request & PoP Verifier** or 1-byte tamper lab (**Flip 1 Byte in Scope**, **Clear UV Flag Bit**) to confirm immediate `< 1 ms` WebCrypto rejection, then click **Restore Valid Proof** and **Download mandate-proof.json**.
+  </Step>
+</Steps>
+
+## 3. Verify, Inspect, Attenuate, and Exec from the CLI
+
+Always invoke the CLI via the scoped package name (`npx @sibylline-labs/mandate` or `bunx @sibylline-labs/mandate`). Unscoped `mandate` on npm is an unrelated third-party package.
+
+```bash
+# Inspect root claims, delegation hops, and plain-English WYSIWYS descriptions
+npx @sibylline-labs/mandate inspect mandate-proof.json
+
+# Verify WebAuthn root + every attenuated ES256 link + target scope coverage
+npx @sibylline-labs/mandate verify mandate-proof.json \
+  --rp-id docs.sibylline.group \
+  --scope 'mandate:tool:call?max_amount=1200&resource=github:acme/payments/issues/42&tool=refund'
+
+# Derive and sign a strictly narrower child hop onto an existing proof
+npx @sibylline-labs/mandate attenuate \
+  --proof mandate-proof.json \
+  --key agent-holder-private.jwk.json \
+  --scope 'mandate:tool:call?max_amount=1200&resource=github:acme/payments/issues/42&tool=refund' \
+  --exp 1900000000 \
+  --out child-proof.json
+
+# Gate a subprocess: verifies the proof and pins canonical argv_sha256 before spawning (shell: false)
+npx @sibylline-labs/mandate exec \
+  --proof mandate-proof.json \
+  --rp-id docs.sibylline.group \
+  --scope 'mandate:exec:run' \
+  -- ./scripts/issue-refund.sh 1200
+```
+
+You can substitute `bunx @sibylline-labs/mandate` anywhere `npx @sibylline-labs/mandate` appears above, or invoke `mandate` directly after installing `@sibylline-labs/mandate` in your project's `node_modules/.bin`.
+
+- `verify` exits `0` only when every cryptographic check passes, printing a structured refusal code (`challenge_mismatch`, `user_verification_required`, `widened`, `expired`, or `not_covered`) with a non-zero exit code on failure.
+- `exec` requires either `--proof <file>` (Tier 1 offline) or `--authority <url> --handle-env <ENV> --session <id>` (Tier 2 online — never passes bearer handles on CLI argv), computes `argv_sha256 = hex(SHA-256(canonicalJson([cmd, ...args])))`, and refuses to spawn the subprocess if verification fails (`argv_sha256_mismatch` or `not_covered`).
+
+## 4. Verify and Attenuate Programmatically in TypeScript
+
+Run the exact same pure WebCrypto verifier inside your API route, Cloudflare Worker, or agent runtime. Pass `CORE_MANDATE_REGISTRY` when you want to verify only the 6 clean open-standard agent verbs (`exec:run`, `tool:call`, `http:request`, `file:write`, `git:push`, `browser:act`) without governance presets:
+
+```ts
+import {
+  CORE_MANDATE_REGISTRY,
+  attenuateOfflineProof,
+  describeMandateScope,
+  narrows,
+  verifyOfflineProof,
+} from "@sibylline-labs/mandate";
+
+// 1. Verify an untrusted proof bundle (unknown input, fail-closed)
+const check = await verifyOfflineProof(untrustedBundle, {
+  expectedRpId: "docs.sibylline.group",
+  registry: CORE_MANDATE_REGISTRY,
+  requiredScope:
+    "mandate:tool:call?max_amount=1200&resource=github:acme/payments/issues/42&tool=refund",
+});
+
+if (!check.ok) {
+  throw new Error(`Mandate refused (${check.code}): ${check.detail}`);
+}
+
+console.log("Verified depth:", check.depth);
+console.log("Chain digest:", check.chainDigest);
+console.log("Human summary:", describeMandateScope(check.leaf.scopes[0]!, { registry: CORE_MANDATE_REGISTRY }));
+
+// 2. Check scope narrowing before delegating to a sub-agent (first arg is parent scope array)
+const allowed = narrows(
+  ["mandate:tool:call?max_amount=5000&resource=github:acme/payments&tool=refund"],
+  "mandate:tool:call?max_amount=1500&resource=github:acme/payments/issues/42&tool=refund",
+  { registry: CORE_MANDATE_REGISTRY },
+); // true
+
+// 3. Sign a strictly narrower child hop using the parent's cnf.jwk private key
+const child = await attenuateOfflineProof(
+  untrustedBundle,
+  parentHolderPrivateKey,
+  {
+    scopes: [
+      "mandate:tool:call?max_amount=1500&resource=github:acme/payments/issues/42&tool=refund",
+    ],
+    max_depth: check.leaf.max_depth - 1,
+    max_uses: 1,
+    exp: Math.min(check.leaf.exp, Math.floor(Date.now() / 1000) + 300),
+  },
+  { expectedRpId: "docs.sibylline.group", registry: CORE_MANDATE_REGISTRY },
+);
+```
+
+To bind outbound HTTP requests to the leaf's `cnf.jwk` private key and verify them at an edge WAF in `< 1 ms`, continue to **[HTTP Edge PoP & Agent Browsers](/mandate/http-edge)**.
+
+## 5. Local Testing Without Hardware Passkeys
+
+For deterministic CI and unit tests, `@sibylline-labs/mandate/testing` provides `createSoftAuthenticator()` (pure WebCrypto P-256 software WebAuthn assertions) and `@sibylline-labs/mandate` exports `createMemoryAuthority()` (an in-memory Tier 2 Authority implementing the same client contract):
+
+```ts
+import {
+  CORE_MANDATE_REGISTRY,
+  createMemoryAuthority,
+  verifyOfflineProof,
+} from "@sibylline-labs/mandate";
+import { createSoftAuthenticator } from "@sibylline-labs/mandate/testing";
+
+const auth = await createSoftAuthenticator({
+  rpId: "app.acme.dev",
+  origin: "https://app.acme.dev",
+});
+
+const proof = await auth.signRootProof({
+  request_id: "01J9X8K3M4N5P6Q7R8S9T0V1W2",
+  iat: Math.floor(Date.now() / 1000),
+  exp: Math.floor(Date.now() / 1000) + 600,
+  max_depth: 1,
+  max_uses: 2,
+  scopes: ["mandate:tool:call?max_amount=500&tool=refund"],
+  principal: { _tag: "member", member_id: "mem_01J9X8K3M4N5P6Q7R8S9T0V1W2" },
+});
+
+const verified = await verifyOfflineProof(proof, {
+  expectedRpId: "app.acme.dev",
+  registry: CORE_MANDATE_REGISTRY,
+});
+```
+
+<Aside type="note" title="Keep /testing out of production">
+  Never import `@sibylline-labs/mandate/testing` in production verification paths — `createSoftAuthenticator()` exists strictly for deterministic test suites and golden vector generation.
+</Aside>

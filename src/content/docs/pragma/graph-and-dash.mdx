@@ -1,0 +1,102 @@
+---
+title: Architecture Graph & Dash
+description: Export GraphIngest 0.7.0 snapshots locally as JSON, Mermaid, or interactive HTML, use open EnvSlug mappings, and push explicitly to Olympus Graph and Dash.
+sidebar:
+  order: 4
+  label: Graph & Dash
+---
+
+`pragma graph` assembles a deterministic **`GraphIngest` (`schema_version: "0.7.0"`)** snapshot from your manifests, inline AST pragmas, and Wrangler bindings—with local export formats and optional, explicit push to **Olympus Graph** (`/v1/graph` and `dash.sibylline.group`).
+
+## Local Export Formats
+
+Every local export runs offline with zero network calls:
+
+```bash
+# Deterministic GraphIngest 0.7.0 JSON (to stdout or --out file)
+pragma graph --format json --out architecture.graph.json
+
+# Mermaid flowchart (LR or TB; add --include-keys to render config_key nodes)
+pragma graph --format mermaid --direction LR --include-keys
+
+# Self-contained interactive HTML explorer
+pragma graph --format html --out architecture.html
+```
+
+| Format | Flag | Best For |
+|---|---|---|
+| JSON (`GraphIngest` 0.7.0) | `--format json` | Baseline snapshots for `target.delta.json`, `pragma diff`, `pragma check --graph`, and `pragma push --graph`. |
+| Mermaid | `--format mermaid` | Docs, ADRs, and PR reviews (`--direction LR \| TB`, `--include-keys`). |
+| Interactive HTML | `--format html` | Single-file offline graph browser (`--out architecture.html`) for architecture reviews and onboarding. |
+
+---
+
+## `GraphIngest` 0.7.0 Schema
+
+`pragma graph --format json` emits deterministic, UTF-16 codepoint-sorted arrays:
+
+- **Nodes (`nodes[]`):**
+  `service`, `config_key`, `resource`, `contract`, `flag`, `dynamic_config`, `chain_address`, `pint_scope`, `sri_resource`.
+  Every node carries `{ id, kind, name, status, authority, provenance, declarations[] }` plus optional `description`, `owner`, `tier`, `security_relevant`, `key_type`, and bounded `metadata`.
+- **Edges (`edges[]`):**
+  `calls`, `consumes`, `provides`, `inherits`, `shares_resource`, `maps_to`—uniquely keyed as `<type>:<from>-><to>` with `via`, `gated_by`, `contract`, `carries`, `acts`, `provenance`, `derived_from`, and `declarations[]`.
+- **Open `EnvSlug` & `env_mappings[]`:**
+  Any environment slug matching `/^[a-z0-9][a-z0-9._-]{0,63}$/` (for example `staging`, `production`, `eu-west-1`, `preview.us`) is accepted under `envs:` in `pragma.yaml` and projected into `env_mappings[]`:
+
+```yaml title="apps/billing/pragma.yaml"
+service: billing
+envs:
+  staging:
+    target: staging-us
+    wrangler_env: staging
+    wrangler_config: wrangler.jsonc
+  eu-west-1:
+    target: prod-eu
+    wrangler_env: production_eu
+```
+
+### Bounded Redacted Metadata
+
+To keep graph payloads safe for public/CI inspection, `RedactedRecord` metadata enforces strict structural ceilings (`64`-char keys, `256`-char strings, `64`-item non-nested arrays, max depth `4`, and `8,192` serialized bytes).
+
+---
+
+## Pushing to Olympus Graph (`pragma push`)
+
+`pragma lint`, `pragma graph`, `pragma check`, and `pragma diff` **never** read tokens or contact any remote host. Only `pragma push` talks to a registry—and it **fails closed (`push-url-missing`) before reading any environment token** unless you supply an explicit destination URL.
+
+### 1. Choose a destination URL (strictly explicit)
+
+Resolution order for the target endpoint:
+1. `--url <https://...>` CLI flag
+2. `PRAGMA_URL` environment variable
+3. `registry.url` in your root `pragma.yaml`
+
+A base URL like `https://api.sibylline.group` automatically posts to `https://api.sibylline.group/v1/graph/ingest` (if your URL already ends in `/ingest`, it is used verbatim).
+
+### 2. Push with a scoped token
+
+```bash
+# Push directly from the current repository workspace
+PRAGMA_TOKEN="$GRAPH_WRITE_TOKEN" pragma push --url https://api.sibylline.group
+
+# Or push a previously exported GraphIngest JSON artifact using a custom token env var
+GRAPH_TOKEN="$GRAPH_WRITE_TOKEN" pragma push \
+  --url https://api.sibylline.group \
+  --token-env GRAPH_TOKEN \
+  --graph architecture.graph.json
+```
+
+<Aside type="caution" title="BUN_CONFIG_VERBOSE_FETCH guard">
+  If `BUN_CONFIG_VERBOSE_FETCH` is set in your shell, Bun logs full HTTP headers—including `Authorization: Bearer ...`—to stderr. `pragma push` refuses to run with [`verbose-fetch-set`](/pragma/cli-and-errors#verbose-fetch-set) until you unset it.
+</Aside>
+
+---
+
+## Live Graph & Drift in Dash
+
+Once pushed to **Olympus Graph** (`POST /v1/graph/ingest`), your multi-repo estate graph is queryable across API and web portal surfaces:
+
+- **Multi-repo composition:** Leaf and root snapshots across multiple repositories merge into one organization-isolated graph (`GET /v1/graph`), projecting cross-repo `calls`, `consumes`, and `provides` edges.
+- **Open environment views & drift:** Inspect environment bindings (`env_mappings[]`), blast radius (`GET /v1/graph/blast-radius`), and environment-vs-graph drift (`GET /v1/graph/drift`) inside **Dash** (`https://dash.sibylline.group`).
+- **Pre-code target vs live drift:** Combine `pragma push` on `main` with `target.delta.json` checks on feature branches so reviewers see both the multi-repo blast radius and the local Mermaid diff before merge.

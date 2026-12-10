@@ -1,0 +1,210 @@
+---
+title: Agent & Hook Integration
+description: Install the eris-yaks and yak-filing skills across Claude Code, OpenCode, and Cursor, add drop-in AGENTS.md rules, wire SessionStart hooks, and craft reports that cluster cleanly.
+sidebar:
+  order: 3
+  label: Agent & Hook Integration
+---
+
+`eris yak --help` only helps an agent that already knows to go looking for it. To capture tooling friction consistently across your engineering team, wire three lightweight touchpoints into your agent harness: **published agent skills**, **global or repository instructions (`AGENTS.md` / `CLAUDE.md`)**, and **a `SessionStart` readiness hook (`eris yak ready`)**.
+
+<pre class="mermaid">{`flowchart TD
+  Start["SessionStart Hook: eris yak ready<br/>(3s cap, always exit 0)"] --> Active["Active Task Execution<br/>Primed by AGENTS.md + yak-filing skill"]
+  Active -->|"Friction hit mid-task"| Issue["yak-filing runs eris yak issue<br/>(exit 0, non-blocking side channel)"]
+  Issue -->|"Resume task immediately"| Active
+  Active -->|"Before sign-off"| Suggest["Task Wrap-Up: eris yak suggest<br/>First-person leverage reflection"]
+  Issue -.->|"202 async"| Cluster["Linear Triage Cluster<br/>[Yak] Issue + Occurrence Comments"]
+  Suggest -.->|"202 async"| Cluster`}</pre>
+
+## 1. Install the `eris-yaks` and `yak-filing` skills
+
+`@sibylline-labs/eris` ships two dedicated skills for Eris Yaks (see [Agent Skills](/eris/agent-skills) for the full skill catalog):
+
+- **`yak-filing`**: Runtime trigger skill loaded during everyday coding tasks. Fires unprompted whenever a command errors, a hook blocks a legal edit, a doc or skill names a nonexistent flag or path, or an agent hand-rolls a multi-turn workaround.
+- **`eris-yaks`**: Interactive setup and configuration skill. Fires when a developer asks their agent to install, connect, sign in, or configure Eris Yaks for a workspace.
+
+<Tabs syncKey="skill-installer">
+  <TabItem label="Eris CLI (Recommended)">
+    Run `eris skills install` to install the exact skill versions bundled with your `eris` binary or package:
+
+    ```sh
+    eris skills install eris-yaks yak-filing
+    ```
+
+    `eris skills install` writes skills to two standard global locations and exits `0`:
+
+    - `~/.agents/skills/<skill>/SKILL.md` — read natively by **OpenCode**, **Cursor**, **Codex**, **Amp**, **Cline**, and other agents following the universal `.agents/skills` convention.
+    - `~/.claude/skills/<skill>` — a relative symlink (`../../.agents/skills/<skill>`) created automatically whenever `~/.claude` exists on the machine for **Claude Code**.
+
+    Re-running `eris skills install` after upgrading `@sibylline-labs/eris` safely updates modified skill files (`updated`) and leaves matching ones untouched (`unchanged`).
+  </TabItem>
+
+  <TabItem label="npx skills add">
+    You can also install from `sibylline-labs/eris` on GitHub using the [skills CLI](https://github.com/vercel-labs/skills) (requires Node.js `22.20` or later). Always pass `-g` so the skills install globally rather than writing `.agents/` and `skills-lock.json` into a single repository:
+
+    ```sh
+    npx skills add sibylline-labs/eris -g --skill eris-yaks --skill yak-filing
+    ```
+
+    For unattended setup inside Claude Code without interactive prompts, add `-a claude-code -y`:
+
+    ```sh
+    npx skills add sibylline-labs/eris -g --skill eris-yaks --skill yak-filing -a claude-code -y
+    ```
+  </TabItem>
+</Tabs>
+
+## 2. Drop-in `AGENTS.md` / `CLAUDE.md` section
+
+Skills trigger reliably when an agent recognizes a task boundary, while always-resident instructions ensure agents treat filing as an immediate reflex—both mid-task when friction strikes and right before task sign-off when reflecting on wasted turns.
+
+Add the following section to your global agent instructions (`~/.claude/CLAUDE.md` for Claude Code, `~/.config/opencode/AGENTS.md` for OpenCode, or Cursor user rules) to enable filing across every repository, or commit it to a repository's root `AGENTS.md` (and `CLAUDE.md` if present) to scope filing to that project:
+
+````markdown title="AGENTS.md"
+## Yaks — Report Tooling & Harness Friction
+
+When the tooling fights back, file a yak in the turn you notice and keep working. A yak is a non-blocking side channel: it never fails or blocks your task. Never file yaks for bugs or test failures in the feature code you are building.
+
+- `eris yak issue`: something in the harness or repo tooling is wrong, confirmed or suspected (a hook blocks a legal edit, a doc or skill names a flag or script that doesn't exist, a tool fails silently).
+- `eris yak suggest`: something could be better, and nothing has to be broken (a CLI flag, skill, or check you wished existed; a multi-turn workaround a single command could do; ceremony that bought nothing). Speak in the first person ("I'd have finished in half the turns if...").
+- `eris yak fatal`: the harness or tooling itself broke and the task already stopped.
+
+```sh
+eris yak issue \
+  --summary "<tool or surface>: <one-line failure mode>" \
+  --body "<what happened vs. what you expected>" \
+  --repro "<command that reproduces it>"
+```
+
+Filing is deduplicated and clustered automatically, so repeats add weight to an existing `[Yak]` issue in Linear rather than creating noise. Before wrapping up a task, ask whether any harness friction slowed you down and file an `eris yak suggest` if so.
+````
+
+## 3. Wire the `SessionStart` hook (`eris yak ready`)
+
+`eris yak ready` is purpose-built for coding-agent session-start hooks:
+
+- **Always exits `0` with empty `stderr`**: It never triggers hook-failure banners or blocks unauthenticated external contributors.
+- **Bounded at 3 seconds**: If an endpoint is slow or offline, `eris yak ready` returns cleanly within 3 seconds (`READY_TIMEOUT_MS = 3000`).
+- **Context-aware output**: When the developer is signed in and configured, it injects one status line plus the concise verb/flag guide into session context. When the developer has not signed in yet, it prints a single gentle `eris login` nudge without cluttering context with instructions the session cannot use.
+
+### Claude Code `settings.json` configuration
+
+Merge this `SessionStart` entry into `~/.claude/settings.json` (global across all repos) or `.claude/settings.json` (repo-scoped), preserving any existing hooks:
+
+```json title="~/.claude/settings.json"
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "eris yak ready",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}
+```
+
+<Aside type="tip" title="Omit matcher so context survives compaction">
+  Leaving `matcher` unset on `SessionStart` runs `eris yak ready` on initial startup, `--resume`, `/clear`, and context compaction—ensuring long-running sessions retain the filing contract after history is summarized. If your team runs `eris` without a global install, set `"command": "npx @sibylline-labs/eris@latest yak ready"`.
+</Aside>
+
+### What `eris yak ready` emits in each machine state
+
+| Machine / org state | First `stdout` line | Appends filing guide | `--json` `endpoint` |
+|---|---|---|---|
+| Signed in & destination configured | `yaks: ready (last filed PLAT-42)` | Yes | `"ok"` |
+| Signed in, no Linear team set yet | `yaks: signed in, but no destination is set, so yaks are parked...` | Yes | `"ok"` |
+| Signed in, endpoint offline / timeout | `yaks: signed in, but <reason>; a yak filed now still exits 0...` | Yes | `"unreachable"` |
+| Not signed in (no token on machine) | `yaks: not signed in: run 'eris login' ...` | No | `"skipped"` |
+| `ERIS_YAKS_TOKEN` set without `ERIS_YAKS_URL` | `yaks: ERIS_YAKS_TOKEN is set but ERIS_YAKS_URL is not: ...` | No | `"skipped"` |
+| Permissive or malformed `~/.eris/yaks.json` | `yaks: <reason>: run 'chmod 600 ~/.eris/yaks.json'` (or `'eris login'`) | No | `"skipped"` |
+| Token expired or revoked (`401`) | `yaks: the yaks endpoint refused this machine's token: run 'eris login' ...` | No | `"refused"` |
+
+## 4. Writing high-signal reports that cluster cleanly
+
+Because `YakTenant` clusters observations by comparing normalized `--summary` tokens and Levenshtein similarity (see [Verbs, Clustering & Safety](/yaks/concepts)) and selects component labels from summary words and repository hints, small habits in how agents format flags dramatically improve Linear triage quality:
+
+1. **Keep `--summary` stable, specific, and free of volatile IDs (max 200 chars)**
+   - **Good**: `"AGENTS.md says run test:changed; no such script in package.json"`
+   - **Good**: `"pre-commit hook rejects migration filenames starting with ISO date"`
+   - **Avoid**: `"Command failed at 2026-11-11T14:02:19Z in pid 48291 on /Users/alex/worktree-9"` — volatile timestamps, PIDs, and local paths lower Levenshtein similarity and dilute keyword overlap across sessions.
+2. **Put narrative in `--body` and raw output in `--evidence`**
+   - `--body` (max 4,000 chars) should explain what the agent attempted, what happened, and what should have happened instead. For multi-line markdown, pipe stdin with `--body-file -` using a single-quoted heredoc so shell expansion never eats backticks.
+   - `--evidence` or `--evidence-file` (max 20,000 chars) holds raw command output, stack traces, or config snippets so the Linear description stays scannable.
+3. **Include `--repro` on the first filing when a one-liner demonstrates the issue**
+   - Pass `--repro "<command>"` (max 2,000 chars), such as `--repro "bun run test:changed"`. Eris stores it as inert text at `provenance.repro.command` and never executes it locally.
+4. **Use `--repo` when reporting friction in another repository**
+   - When an agent is working in `acme/web` and hits a broken OpenAPI generator or SDK shipped from `acme/platform-sdk`, pass `--repo acme/platform-sdk` (repeatable up to 20 repos). When `--repo` is omitted, `eris yak` automatically derives the current checkout's git `origin` remote (`owner/name` or nested GitLab `group/subgroup/project`).
+5. **Pass `--vendor` only for defects or suggestions in `eris` itself**
+   - Adding `--vendor` routes the submission (`route: "vendor"`) to Sibylline's own tracker rather than your team's Linear workspace. Track your organization's submitted vendor reports from the CLI with `eris yak reports` or in Dash at `/yak/support`.
+
+### Multi-line example without `/tmp` files
+
+```sh
+eris yak issue \
+  --summary "openapi:check script fails when BUN_INSTALL is unset" \
+  --repro "env -u BUN_INSTALL bun run openapi:check" \
+  --repo acme/api-service \
+  --evidence "scripts/check-openapi.sh: line 14: BUN_INSTALL: unbound variable" \
+  --body-file - <<'EOF'
+Ran `bun run openapi:check` inside a clean CI-like environment where `BUN_INSTALL` is unset.
+`scripts/check-openapi.sh` uses `set -u` and references `$BUN_INSTALL/bin` directly even when `bun` is already on `PATH`.
+Expected the script to fall back to `command -v bun` before checking `$BUN_INSTALL`.
+EOF
+```
+
+## 5. Triage clusters and dispatch fixes from the CLI
+
+Agents and platform engineers can inspect recurring friction directly from the terminal without leaving their workflow:
+
+```sh
+# Rank the hottest clusters over the last 7 or 30 days
+eris yak clusters --days 7 --min-sightings 3
+
+# Inspect a cluster (issue history + observations) or one observation (body + evidence + repro)
+eris yak show <cluster-or-observation-id>
+
+# Track your organization's --vendor submissions and their Linear status
+eris yak reports
+
+# Requeue a failed observation (org admin)
+eris yak retry <observation-id>
+
+# Resolve a yak ID to its Linear issue key for a Plutus loop (yak-expedite)
+eris loop resolve <YAK-ID>
+```
+
+See [Plutus (Loops)](/plutus) for running autonomous `yak-expedite` loops against resolved yak clusters.
+
+## 6. Multi-org checkouts and headless CI agents
+
+### Pinning `repo.org` in `eris.yaml`
+
+Developers and consulting teams who work across multiple Linear workspaces can sign in to several organizations on one machine (`~/.eris/yaks.json` stores additional logins under `orgs[<orgId>]`). Pin the organization ULID in each repository's root `eris.yaml` so agents automatically use the right workspace token and fail closed (`org-not-signed-in`) rather than filing into the wrong company's Linear:
+
+```yaml title="eris.yaml"
+repo:
+  org: 01HZX3K5Q8W2N4R6T8V0Y2B4D6
+```
+
+See [Organizations & Multi-Org](/platform/organizations-and-multi-org) for the full `ERIS_ORG` → `repo.org` → default org resolution order.
+
+### Unattended cloud and CI agents
+
+In ephemeral CI runners or cloud sandboxes where no human can approve `eris login`, an organization admin can mint a write-only service token:
+
+```sh
+eris tokens create --name cloud-agents --scope yak:write
+```
+
+Export both `ERIS_YAKS_TOKEN` and `ERIS_YAKS_URL` in your runner's secret store (when `ERIS_YAKS_TOKEN` is set, `eris` requires an explicit URL rather than assuming the default host):
+
+```sh
+export ERIS_YAKS_URL="https://api.sibylline.group"
+export ERIS_YAKS_TOKEN="sib_01HZX3K5Q8W2N4R6T8V0Y2B4D6_..."
+```

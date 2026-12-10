@@ -1,0 +1,184 @@
+---
+title: Ingest & Webhooks
+description: Connect GitHub, Pydantic Logfire, Executor MCP Events, and Linear to Olympus Bus and review exact webhook verification and emitted subject contracts.
+sidebar:
+  order: 2
+  label: Ingest & Webhooks
+---
+
+Olympus Bus receives events from four sources—**GitHub**, **Pydantic Logfire**, **Executor MCP Events**, and **Linear**—and normalizes each delivery into a content-free `bus-envelope@1` record inside your organization's US-pinned `BusTenant` Durable Object.
+
+| Source | Ingress Endpoint | Verification & Cap | CLI Setup / Inspection |
+| --- | --- | --- | --- |
+| **GitHub** (`olympus-ingest-github`) | `POST /v1/webhooks/github` | `X-Hub-Signature-256` HMAC-SHA256 · `1 MiB` ingest cap (`25 MiB` gateway ceiling) | `eris org connect-github`, `eris org github`, `eris org disconnect-github` |
+| **Logfire** (`olympus-ingest-logfire`) | `POST /v1/webhooks/logfire/:org/:token` | Per-org generation-bound capability HMAC · `256 KiB` cap | `eris org webhooks logfire [revoke]` |
+| **Executor** (`olympus-ingest-executor`) | `POST /v1/webhooks/executor/:org/:token` | Capability URL + Standard Webhooks `whsec_` HMAC-SHA256 (±300s, 5m dual-secret overlap) · `256 KiB` cap | `eris org webhooks executor [rotate\|revoke\|delivery]` |
+| **Linear** (Gateway ingress) | `POST /v1/webhooks/linear` | `linear-signature` HMAC-SHA256 + `webhookTimestamp` (±60s) · `1 MiB` cap | `eris org connect-linear` (automatic once connected) |
+
+---
+
+## GitHub Ingest (`olympus-ingest-github`)
+
+GitHub events enter through the dedicated `olympus-ingest-github` Worker, which verifies webhook signatures, enforces `bus` entitlement, strips payload prose, and syncs per-member repository visibility.
+
+### 1. Connect your GitHub organization
+
+Binding a GitHub App installation requires both **Olympus org admin** standing and **GitHub organization owner** standing (personal GitHub user accounts cannot be proven via the CLI).
+
+<Tabs>
+  <TabItem label="Eris CLI (recommended)">
+    Ensure the [GitHub CLI](https://cli.github.com) (`gh`) is authenticated as an owner of the target GitHub organization, then run:
+
+    ```bash
+    # Connect your Olympus org to a GitHub organization's App installation
+    eris org connect-github --account <github-org>
+
+    # Skip opening the browser automatically (prints the App install URL to stderr)
+    eris org connect-github --account <github-org> --no-browser
+    ```
+
+    `eris org connect-github` inspects `GET /v1/github`, checks `gh api --hostname github.com orgs/<github-org>/installations` (opening the App installation page and polling up to 10 minutes if not yet installed), and sends `gh auth token --hostname github.com` once to `POST /v1/github/installation` so the server can prove organization ownership directly against GitHub's API without storing your token.
+
+    ```bash
+    # Inspect the bound installation (supports --output json)
+    eris org github
+
+    # Unbind the organization's GitHub App installation
+    eris org disconnect-github
+    ```
+  </TabItem>
+  <TabItem label="Web Dashboard">
+    Org admins can also connect or unbind the GitHub App installation from **`dash.sibylline.group/settings`** under **GitHub** using the browser OAuth installation flow.
+  </TabItem>
+</Tabs>
+
+### 2. Link each member's GitHub account (required for `gh:*` events)
+
+Olympus Bus enforces GitHub repository permissions fail-closed (`NFR-AUTHZ-1`):
+
+- Each member must link their own GitHub user account on **`dash.sibylline.group/bus`** under **Your GitHub** (a one-time OAuth authorization that records only their GitHub user ID and login—never an OAuth token).
+- `olympus-ingest-github` syncs each linked member's readable repositories (public installation repos plus private repos where they are a collaborator) on link, on installation change, on delivery when stale (>1 hour), and every **6 hours**.
+- If a member has not linked GitHub—or if their cached access set is older than the **24-hour TTL**—`BusTenant` withholds all `gh:*` envelopes from their sockets and `recent` views while continuing to deliver Linear and Logfire events.
+
+### 3. Webhook verification & emitted `gh:*` subjects
+
+`POST /v1/webhooks/github` checks `X-GitHub-Event`, `X-GitHub-Delivery` (UUID), and `X-Hub-Signature-256` before reading the JSON payload (capped at `1 MiB` in `olympus-ingest-github`, `25 MiB` at the gateway). Only six pull-request and CI webhook types map onto the bus; unsupported events or plain non-PR issues are acknowledged (`200`) and dropped cleanly.
+
+| `X-GitHub-Event` | Bus `type` | Emitted Subjects |
+| --- | --- | --- |
+| `pull_request` | `gh.pull_request` | `gh:pr:<owner>/<repo>#<number>`, `gh:repo:<owner>/<repo>`, plus `linear:issue:<KEY>` |
+| `pull_request_review` | `gh.pull_request_review` | `gh:pr:<owner>/<repo>#<number>`, `gh:repo:<owner>/<repo>`, plus `linear:issue:<KEY>` |
+| `pull_request_review_comment` | `gh.pull_request_review_comment` | `gh:pr:<owner>/<repo>#<number>`, `gh:repo:<owner>/<repo>`, plus `linear:issue:<KEY>` |
+| `issue_comment` (PRs only) | `gh.issue_comment` | `gh:pr:<owner>/<repo>#<number>`, `gh:repo:<owner>/<repo>`, plus `linear:issue:<KEY>` |
+| `check_suite` (`completed` only) | `gh.check_suite` | `gh:check:<owner>/<repo>@<head_sha>`, associated `gh:pr:<owner>/<repo>#<number>`, `gh:repo:<owner>/<repo>` |
+| `workflow_run` | `gh.workflow_run` | `gh:check:<owner>/<repo>@<head_sha>`, associated `gh:pr:<owner>/<repo>#<number>`, `gh:repo:<owner>/<repo>` |
+
+<Aside type="tip" title="How Linear keys are linked on GitHub events">
+  `linear:issue:<KEY>` subjects are extracted exclusively from PR titles—or, if absent from the title, from the head branch prefix (for example, `feat/abc-123-description` emits `linear:issue:ABC-123`). Comment bodies and review text are never parsed or stored.
+</Aside>
+
+Repository slugs in `gh:*` subjects are always lowercased (`owner/repo`), `delivery_id` is `gh:<X-GitHub-Delivery>`, and only enumerated facts (`draft`, `merged`, `head_sha`, `status`, `conclusion`, `review_state`) plus canonical GitHub URLs enter `bus-envelope@1`.
+
+---
+
+## Logfire Alert Ingest (`olympus-ingest-logfire`)
+
+Pydantic Logfire alerts enter through `olympus-ingest-logfire`, authenticating each alert against an organization-scoped, generation-bound capability URL (`POST /v1/webhooks/logfire/:org/:token`).
+
+### 1. Retrieve or rotate your capability webhook URL
+
+Only an **org admin** can read or revoke the Logfire webhook URL. Treat the printed URL as a credential—anyone holding it can post alert envelopes onto your organization's Bus.
+
+<Tabs>
+  <TabItem label="Eris CLI">
+    ```bash
+    # Print the organization's current Logfire webhook URL
+    eris org webhooks logfire
+
+    # Print structured JSON: { url, path, generation }
+    eris --output json org webhooks logfire
+
+    # Immediately invalidate the current URL and issue the next generation
+    eris org webhooks logfire revoke
+    ```
+
+    If your organization's `bus` entitlement is inactive, `eris org webhooks logfire` prints a `WARN` on stderr because deliveries to the URL will answer `402 entitlement_lapsed`. Calling `revoke` requires an active `bus` entitlement.
+  </TabItem>
+  <TabItem label="Web Dashboard">
+    Org admins can copy the capability URL or click **Revoke URL** in **`dash.sibylline.group/settings`** under **Logfire webhook**. Revoking increments the organization's generation immediately, so the previous URL returns `401 org_mismatch` at once.
+  </TabItem>
+</Tabs>
+
+### 2. Configure the webhook channel in Logfire
+
+1. In your Pydantic Logfire organization, create a **Webhook** notification channel.
+2. Paste the full `https://api.sibylline.group/v1/webhooks/logfire/<org>/<token>` URL returned by `eris org webhooks logfire` or Dash `/settings`.
+3. Optionally click **Send test message** in Logfire—`olympus-ingest-logfire` detects Logfire's `{"text": "..."}` test payload, answers `200 { ok: true }`, and drops it cleanly (`dropped:test_message`) without writing noise to your event log.
+
+Admins can also query `GET /v1/org/webhooks/logfire/delivery` with a Bearer token to inspect the last authenticated delivery stamp (`{ last: { at, status } | null }`), confirming whether alerts are arriving as `enqueued`, `dropped:<reason>`, `entitlement_lapsed`, or `enqueue_failed`.
+
+### 3. Privacy & emitted `logfire:*` subjects
+
+`POST /v1/webhooks/logfire/:org/:token` caps bodies at `256 KiB` and reads **only four fields** from the Logfire alert payload: `links.alert`, `n_rows`, `errors`, and `timestamp`. Alert names, descriptions, SQL queries, columns, and result `data` rows are never read or stored.
+
+| Field | Value in `bus-envelope@1` |
+| --- | --- |
+| `type` | `logfire.alert` |
+| `action` | `errored` (when `errors` is set), `fired` (`n_rows > 0`), or `cleared` (`n_rows === 0` in "starts or stops" mode) |
+| `subjects` | `logfire:alert:<alert-uuid>` and `logfire:project:<project-slug>` (extracted from `links.alert` on `logfire-us.pydantic.dev` or `logfire-eu.pydantic.dev`) |
+| `delivery_id` | `logfire:<alertRunId>` (extracted from `?alertRunId=<uuid>` on `links.alert`) |
+| `facts` | `{ rows }` (integer capped at `10,000`) |
+
+---
+
+## Linear Ingest
+
+Linear event streaming requires **zero additional webhook setup**. As soon as your Linear workspace is connected (`eris org connect-linear` or via Dash sign-in) and your organization holds an active `bus` entitlement, `POST /v1/webhooks/linear` automatically forks `Issue`, `Comment`, and `Document` webhooks onto your organization's `BusTenant` log.
+
+- **Verification & deduplication:** The gateway validates `linear-signature` (HMAC-SHA256) and `webhookTimestamp` (within ±60s) on payloads up to `1 MiB`, and deduplicates on the `Linear-Delivery` header.
+- **Content-free mapping:** Titles, descriptions, and comment bodies are never read. Only structural facts (`state_type`, `priority`, and `changed` field names on `update`) plus slug-free Linear links (`https://linear.app/<workspace>/issue/<KEY>`) are emitted.
+
+| Linear Payload | Bus `type` & `action` | Emitted Subjects |
+| --- | --- | --- |
+| `Issue` | `linear.issue` (`create`, `update`, `remove`) | `linear:issue:<KEY>`, `linear:team:<TEAM>`, plus `linear:project:<slug>` when attached to a project |
+| `Comment` | `linear.comment` (`create`, `update`, `remove`) | `linear:issue:<KEY>`, plus `linear:project:<slug>` stamped on append from the issue's latest project |
+| `Document` | `linear.document` (`create`, `update`, `remove`) | `linear:document:<slug>` |
+
+---
+
+## Executor MCP Events Ingest (`olympus-ingest-executor`)
+
+Executor `2026-07-28` MCP Events enter through `olympus-ingest-executor`, authenticating every delivery with **both** an organization-scoped capability URL (`POST /v1/webhooks/executor/:org/:token`) and a Standard Webhooks `whsec_` HMAC-SHA256 signature (`webhook-id`, `webhook-timestamp`, `webhook-signature`). See **[Executor Quickstart](/bus/executor-quickstart)** for the full 5-minute walkthrough.
+
+### 1. Provision, rotate, or revoke Executor webhook credentials
+
+Only an **org admin** can read, rotate, or revoke Executor webhook credentials.
+
+```bash
+# Print the organization's Executor webhook URL and whsec_ signing secret
+eris org webhooks executor
+
+# Structured JSON: { url, path, secret, generation, secretGeneration }
+eris --output json org webhooks executor
+
+# Rotate the whsec_ signing secret on the same URL (previous secret stays valid for 5 minutes)
+eris org webhooks executor rotate
+
+# Immediately invalidate both URL and signing secret and issue a new pair
+eris org webhooks executor revoke
+```
+
+### 2. Verification, challenge handshake & privacy bounds
+
+- **Signature & replay window:** `POST /v1/webhooks/executor/:org/:token` verifies `v1,<base64 HMAC-SHA256>` over `${webhook-id}.${webhook-timestamp}.${rawBody}` (up to 8 space-separated signatures per header, ±300 second timestamp window, `256 KiB` body cap). During `rotate`, both the current and previous `whsec_` secrets are accepted for **5 minutes**.
+- **Verification challenge:** Signed `{"type":"verification","challenge":"..."}` payloads sent by Executor during `events/subscribe` are echoed directly as `200 {"challenge":"..."}` without writing noise to the event log.
+- **Content-free mapping:** App payload `data` is never read into the envelope (except extracting `{ app, event }` from the shared `executor.app_event` wrapper).
+
+| Field | Value in `bus-envelope@1` |
+| --- | --- |
+| `type` / `action` | `executor.event` / `emitted` |
+| `subjects` | `executor:event:<app>.<event>` and `executor:app:<app>` |
+| `actor` / `actor_trust` | `executor` / `external` |
+| `url` | `https://app.executor.sh` |
+| `delivery_id` | `executor:<base64url(SHA-256(JSON.stringify([app, event, webhook-id])))>` |
+| `facts` | `{ app, event, event_id?, subscription_id? }` |

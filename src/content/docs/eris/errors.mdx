@@ -1,0 +1,1479 @@
+---
+title: "Error Slug Catalog"
+description: "Complete reference of every stable error and warning slug emitted by @sibylline-labs/eris across core, update, login, org, tokens, slack, events, skills, yak, socrates, doctrine, gate, surface, loop, linear, and asks."
+sidebar:
+  order: 6
+  label: "Error Slug Catalog"
+---
+
+Every structured failure in `@sibylline-labs/eris` prints a single block on `stderr` with a stable `slug: <slug>` line and exits non-zero (`1` by default, or `2` / `3` where documented by `doctrine`, `gate`, `surface`, and `loop`), while non-blocking warnings print `WARN <reason>` + `slug: <slug>` and exit `0`. See [Output Contract & Exit Codes](/eris/output-and-exit-codes#4-structured-failure-blocks-error--slug--fix--docs) for the exact parser grammar.
+
+<Aside type="tip" title="Always match on slug:">
+  Prose `ERROR` messages may be refined across releases, whereas **slugs are permanent machine keys** pinned by `tests/errors-doc.test.ts`. Jump directly to any slug on this page via `/eris/errors#<slug>`.
+</Aside>
+
+---
+
+## Core, parser & entrypoint slugs
+
+### flag-value-missing {#flag-value-missing}
+
+- **Exit:** `1` (`ERROR`)
+- **When it happens:** A value-taking flag was given at the end of the command line with no value, was immediately followed by another `--flag` instead of a value, or used an empty `--flag=` assignment.
+- **Fix (`fix:`):** Pass an explicit value after the flag (for example `--team ABC`), or omit the flag.
+
+### output-format-unknown {#output-format-unknown}
+
+- **Exit:** `1` (`ERROR`)
+- **When it happens:** `--output` was given a format other than `text` or `json` (or no value).
+- **Fix (`fix:`):** Run `eris --output json <command>` for machine JSON or `--output text` (default) for human output.
+
+### output-format-conflict {#output-format-conflict}
+
+- **Exit:** `1` (`ERROR`)
+- **When it happens:** Both `--json` and `--output text` were passed on the same command line.
+- **Fix (`fix:`):** Keep only one output selector (`--json` / `--output json` or `--output text`).
+
+### output-json-unsupported {#output-json-unsupported}
+
+- **Exit:** `1` (`ERROR`)
+- **When it happens:** `--output json` or `--json` was passed to a human-only command (such as `eris login`, `eris logout`, `eris completion bash`, or a bare group with non-JSON rendering). `eris` never silently falls back to text.
+- **Fix (`fix:`):** Remove `--output json`, use one of the supported JSON commands printed in the `fix:` list, or pass `--help --json` if you want the command's `eris-help/1` schema.
+
+### command-locked {#command-locked}
+
+- **Exit:** `1` (`ERROR`)
+- **When it happens:** A plugin command belongs to a product (`definePlugin({ product })`) that the active workspace is not entitled to.
+- **Fix (`fix:`):** Add the named product entitlement to the workspace ([Billing & Trials](/platform/billing-and-trials)), then re-run the command. (`--help` still works and exits `0` while locked.)
+
+### eris-bun-missing {#eris-bun-missing}
+
+- **Exit:** `1` (`ERROR`)
+- **When it happens:** Raised by the POSIX `./eris` checkout shim when `bun` is not found on `PATH`.
+- **Fix (`fix:`):** Install Bun (`>= 1.4.4`) from [bun.sh](https://bun.sh) and ensure it is on `PATH` (and run `bun install --frozen-lockfile` in a source checkout).
+
+### eris-cache-unwritable {#eris-cache-unwritable}
+
+- **Exit:** `1` (`ERROR`)
+- **When it happens:** A compiled standalone `eris` binary could not materialize its embedded documentation assets to `${ERIS_CACHE_DIR:-${XDG_CACHE_HOME:-~/.cache}/eris}/<build-id>/` (read-only filesystem, full disk, or permission error). `--help`, `--version`, and `eris completion` still run; other verbs refuse.
+- **Fix (`fix:`):** Point `ERIS_CACHE_DIR` (or `XDG_CACHE_HOME`) at a writable directory. (Standard npm installs write no asset cache.)
+
+### eris-deps-not-installed {#eris-deps-not-installed}
+
+- **Exit:** `1` (`ERROR`)
+- **When it happens:** Running from a source checkout where `node_modules` is missing or stale and a verb's lazy import cannot resolve a package dependency.
+- **Fix (`fix:`):** Run `bun install --frozen-lockfile` inside the checkout directory named on the `fix:` line.
+
+### eris-verbose-fetch-set {#eris-verbose-fetch-set}
+
+- **Exit:** `1` (`ERROR`)
+- **When it happens:** Raised by `bin/eris.ts` before loading the program when `BUN_CONFIG_VERBOSE_FETCH` is set in the environment (under which Bun dumps `Authorization` bearer headers and request bodies to `stderr`).
+- **Fix (`fix:`):** Run `unset BUN_CONFIG_VERBOSE_FETCH` or invoke `env -u BUN_CONFIG_VERBOSE_FETCH eris <command>`.
+
+---
+
+## Distribution binary `update-*` slugs
+
+Raised only by compiled standalone binary distributions that compose `RELEASE_UPDATE` from `@sibylline-labs/eris/sdk` (the npm package's `eris update` prints upgrade commands and never raises these).
+
+### update-not-compiled {#update-not-compiled}
+
+- **Exit:** `1` (`ERROR`)
+- **When it happens:** `RELEASE_UPDATE` was invoked from a source checkout (`./eris`) rather than a compiled binary.
+- **Fix (`fix:`):** Update the git checkout via `git pull && bun install --frozen-lockfile`.
+
+### update-unsupported-platform {#update-unsupported-platform}
+
+- **Exit:** `1` (`ERROR`)
+- **When it happens:** Binary was compiled on an OS/CPU target other than `darwin-arm64` or `linux-x64`, where no prebuilt release binary is published.
+- **Fix (`fix:`):** Pull source and rebuild locally with `bun scripts/build.ts`.
+
+### update-api-invalid {#update-api-invalid}
+
+- **Exit:** `1` (`ERROR`)
+- **When it happens:** `ERIS_UPDATE_API` is malformed, uses clear-text `http://` to a non-loopback host, or embeds credentials, query parameters, or fragments.
+- **Fix (`fix:`):** Set `ERIS_UPDATE_API` to a clean `https://` base URL (such as `https://ghe.example.com/api/v3`) or unset it to use `https://api.github.com`.
+
+### update-token-invalid {#update-token-invalid}
+
+- **Exit:** `1` (`ERROR`)
+- **When it happens:** `GH_TOKEN` or `GITHUB_TOKEN` contains internal whitespace, newlines, or non-ASCII characters.
+- **Fix (`fix:`):** Export the clean token string alone, or unset `GH_TOKEN` / `GITHUB_TOKEN`.
+
+### update-unreachable {#update-unreachable}
+
+- **Exit:** `1` (`ERROR`)
+- **When it happens:** GitHub Releases API (30s timeout) or asset storage host (60s stall timeout) could not be reached or dropped the connection. Partial downloads are cleaned up automatically.
+- **Fix (`fix:`):** Verify HTTPS connectivity to `api.github.com` and GitHub release storage, then retry `eris update`.
+
+### update-rate-limited {#update-rate-limited}
+
+- **Exit:** `1` (`ERROR`)
+- **When it happens:** GitHub API returned `429` or rate-limit `403` (anonymous limit is 60 requests/hour per IP).
+- **Fix (`fix:`):** Export `GH_TOKEN` (no scopes needed for public repos) or wait until the reported reset time.
+
+### update-needs-token {#update-needs-token}
+
+- **Exit:** `1` (`ERROR`)
+- **When it happens:** GitHub answered `404` when no `GH_TOKEN` / `GITHUB_TOKEN` was set (either the repo is private or no release exists).
+- **Fix (`fix:`):** Export `GH_TOKEN` with read access if updating from a private distribution repo, or verify published releases on GitHub.
+
+### update-release-not-found {#update-release-not-found}
+
+- **Exit:** `1` (`ERROR`)
+- **When it happens:** Authenticated request received `404`, or the target release is a draft, or is a prerelease not explicitly requested via `--to <tag>`.
+- **Fix (`fix:`):** Pass a valid published tag to `eris update --to <tag>` and confirm token read permissions.
+
+### update-api-error {#update-api-error}
+
+- **Exit:** `1` (`ERROR`)
+- **When it happens:** Unexpected GitHub API response (`401`, non-rate-limit `403`, `5xx`, invalid JSON schema, unsafe redirect scheme, or oversized asset).
+- **Fix (`fix:`):** Replace or unset an invalid `GH_TOKEN` on `401`/`403`, or retry after transient `5xx` errors.
+
+### update-asset-missing {#update-asset-missing}
+
+- **Exit:** `1` (`ERROR`)
+- **When it happens:** Target release is missing `eris-<os>-<arch>`, missing `SHA256SUMS`, or missing this platform's entry inside `SHA256SUMS`.
+- **Fix (`fix:`):** Select a complete release with `eris update --to <tag>`.
+
+### update-checksum-mismatch {#update-checksum-mismatch}
+
+- **Exit:** `1` (`ERROR`)
+- **When it happens:** Downloaded binary's SHA-256 digest did not match `SHA256SUMS`. Temporary file is deleted; installed binary is untouched.
+- **Fix (`fix:`):** Retry `eris update` once; if it repeats, do not install the release and alert the distribution maintainer.
+
+### update-target-unwritable {#update-target-unwritable}
+
+- **Exit:** `1` (`ERROR`)
+- **When it happens:** Directory containing the installed `eris` binary is read-only, full, or owned by another user.
+- **Fix (`fix:`):** Run as the user owning the binary directory or reinstall `eris` into a user-writable path.
+
+### update-smoke-failed {#update-smoke-failed}
+
+- **Exit:** `1` (`ERROR`)
+- **When it happens:** Newly downloaded binary failed its post-swap verification (`eris --output json --version` timed out after 20s, exited non-zero, or reported the wrong tag). Previous binary is automatically restored from `<binary>.old`.
+- **Fix (`fix:`):** Pin an earlier working tag with `eris update --to <tag>` (or run the printed `mv` command if rollback itself failed).
+
+---
+
+## Authentication (`login-*`) slugs
+
+### login-url-unresolved {#login-url-unresolved}
+
+- **Exit:** Legacy (no longer raised)
+- **When it happens:** Retained for historical compatibility; current `eris login` always resolves `--url` -> `ERIS_YAKS_URL` -> `~/.eris/yaks.json` `url` -> `https://api.sibylline.group` (an empty `--url` raises [`flag-value-missing`](#flag-value-missing)).
+- **Fix (`fix:`):** Run `eris login`.
+
+### login-unreachable {#login-unreachable}
+
+- **Exit:** `1` (`ERROR`)
+- **When it happens:** Gateway could not be reached when starting `/v1/device/code`, or failed more than 3 consecutive polls on `/v1/device/token`. Nothing was written to disk.
+- **Fix (`fix:`):** Verify network connectivity and `--url` / `ERIS_YAKS_URL`, then run `eris login` again.
+
+### login-refused {#login-refused}
+
+- **Exit:** `1` (`ERROR`)
+- **When it happens:** Endpoint rejected device authorization startup (`invalid_device`, `device_unconfigured`), returned malformed grant JSON, or returned a non-RFC-8628 error during polling.
+- **Fix (`fix:`):** Ensure `--url` / `ERIS_YAKS_URL` points to an Olympus gateway (`https://api.sibylline.group`) and re-run `eris login`.
+
+### login-denied {#login-denied}
+
+- **Exit:** `1` (`ERROR`)
+- **When it happens:** User clicked Deny on the browser verification screen (`access_denied`). Existing `~/.eris/yaks.json` is untouched.
+- **Fix (`fix:`):** Run `eris login` again and approve the device code if denial was unintentional.
+
+### login-expired {#login-expired}
+
+- **Exit:** `1` (`ERROR`)
+- **When it happens:** Device code lifetime (`expires_in`) elapsed before browser approval (`expired_token`).
+- **Fix (`fix:`):** Run `eris login` again and approve the newly issued code within its 10-minute window.
+
+### login-env-token-overrides {#login-env-token-overrides}
+
+- **Exit:** `0` (`WARN`)
+- **When it happens:** `ERIS_YAKS_TOKEN` is set in the shell environment during `eris login` or `eris logout`, taking precedence over `~/.eris/yaks.json`.
+- **Fix (`fix:`):** Run `unset ERIS_YAKS_TOKEN` to authenticate with the stored `~/.eris/yaks.json` login.
+
+### login-url-refused {#login-url-refused}
+
+- **Exit:** `3` (`ERROR`, or `1` on `org`/`tokens`/`slack`/`events`/`socrates`/`yak` admin verbs; `0` `WARN` on `eris yak issue|suggest|fatal`)
+- **When it happens:** The resolved `eris login` / gateway URL is not `https:`, uses plain `http:` on a host other than `localhost`, `127.0.0.1`, or `[::1]`, or is not a valid URL. Every bearer-sending verb stops before any request so bearer tokens never traverse cleartext links.
+- **Fix (`fix:`):** Set `ERIS_YAKS_URL` (or `"url"` in `~/.eris/yaks.json`) to an `https://` gateway URL, or run `eris login`.
+
+### login-org-differs {#login-org-differs}
+
+- **Exit:** `0` (`WARN`)
+- **When it happens:** Browser approved `eris login` under organization `B`, while the current directory selects organization `A` via `ERIS_ORG` or `eris.yaml` `repo.org`. Token was saved under org `B`.
+- **Fix (`fix:`):** Switch to organization `A` in the browser dashboard and run `eris login` again.
+
+---
+
+## Organization (`org-*`) slugs
+
+### org-not-signed-in {#org-not-signed-in}
+
+- **Exit:** `1` (`ERROR`; `0` `WARN` on `eris yak issue|suggest|fatal`)
+- **When it happens:** Current directory selects an organization (`ERIS_ORG` or `eris.yaml` `repo.org`) that has no token in `~/.eris/yaks.json`. `eris` never falls back to the default org's token.
+- **Fix (`fix:`):** Run `eris login` and approve the device code while signed in to the selected organization (`eris whoami` shows which org is selected).
+
+### org-selector-invalid {#org-selector-invalid}
+
+- **Exit:** `1` (`ERROR`; `0` `WARN` on `eris yak issue|suggest|fatal`)
+- **When it happens:** `ERIS_ORG` or `repo.org` in `eris.yaml` is not a valid 26-character uppercase Crockford base32 ULID, or an `eris.yaml` between `cwd` and the git root is unreadable or invalid YAML.
+- **Fix (`fix:`):** Fix `ERIS_ORG` or `repo.org` in `eris.yaml` to match the 26-char org ID from `eris whoami`, or repair the malformed YAML file.
+
+### org-token-mismatch {#org-token-mismatch}
+
+- **Exit:** `1` (`ERROR`; `0` `WARN` on `eris yak issue|suggest|fatal`)
+- **When it happens:** `ERIS_YAKS_TOKEN` is set while the current directory selects a specific org, and the token's embedded `sib_<org>_` claim does not match that org.
+- **Fix (`fix:`):** `unset ERIS_YAKS_TOKEN` to use `~/.eris/yaks.json` for that org, or supply a `sib_` token minted for the selected org.
+
+### org-unauthorized {#org-unauthorized}
+
+- **Exit:** `1` (`ERROR`)
+- **When it happens:** `eris org` received `401` (expired, invalid, or wrong token kind).
+- **Fix (`fix:`):** Run `eris login` (or verify `ERIS_YAKS_TOKEN`).
+
+### org-scope-denied {#org-scope-denied}
+
+- **Exit:** `1` (`ERROR`)
+- **When it happens:** `eris org members` / `deactivate` received `403 scope_denied` (service token missing the `accounts` scope), or `eris org github`, `connect-github`, or `disconnect-github` received `403 scope_denied` because the org lacks the `bus` product entitlement.
+- **Fix (`fix:`):** For `accounts`, unset `ERIS_YAKS_TOKEN` and run `eris login`. For `bus`, activate the bus product via `eris org billing checkout` (or ask the platform operator where billing is disabled).
+
+### org-admin-required {#org-admin-required}
+
+- **Exit:** `1` (`ERROR`)
+- **When it happens:** An admin-only `eris org` command (`members deactivate`, `members admin grant|revoke`, `connect-linear`, `github`, `connect-github`, `disconnect-github`, `billing checkout|portal`, `webhooks logfire [revoke]`, or `delete`) received `403 admin_required` (caller is a non-admin member).
+- **Fix (`fix:`):** Have an organization admin execute the command (or perform the action in the dashboard).
+
+### org-member-not-found {#org-member-not-found}
+
+- **Exit:** `1` (`ERROR`)
+- **When it happens:** `eris org members deactivate <id>` or `admin grant|revoke <id>` was given a string that is not a 26-char ULID or does not match a member in this org (`404 member_not_found`).
+- **Fix (`fix:`):** Run `eris org members` and pass a valid ID from the `ID` column.
+
+### org-cannot-deactivate-self {#org-cannot-deactivate-self}
+
+- **Exit:** `1` (`ERROR`)
+- **When it happens:** `eris org members deactivate <id>` targeted the caller's own member ID (`400 cannot_deactivate_self`).
+- **Fix (`fix:`):** Ask another admin of the organization to deactivate the account.
+
+### org-last-admin {#org-last-admin}
+
+- **Exit:** `1` (`ERROR`)
+- **When it happens:** `eris org members admin revoke <id>` received `409 last_admin` because demoting that member would leave the org with no other active admin. Nothing was changed.
+- **Fix (`fix:`):** Grant admin to another member first (`eris org members admin grant <member-id>`).
+
+### org-admin-action-invalid {#org-admin-action-invalid}
+
+- **Exit:** `1` (`ERROR`)
+- **When it happens:** `eris org members admin` was given no action or an action other than `grant` or `revoke`.
+- **Fix (`fix:`):** Run `eris org members admin grant <member-id>` or `eris org members admin revoke <member-id>`.
+
+### org-member-id-missing {#org-member-id-missing}
+
+- **Exit:** `1` (`ERROR`)
+- **When it happens:** `eris org members deactivate` or `admin grant|revoke` was called with no `<member-id>` argument.
+- **Fix (`fix:`):** Pass a member ID from `eris org members`.
+
+### org-delete-flags {#org-delete-flags}
+
+- **Exit:** `1` (`ERROR`)
+- **When it happens:** `eris org delete` was called with neither `--export` nor `--confirm <workspace>`, with both flags together, or with a whitespace-only `--confirm`.
+- **Fix (`fix:`):** Pass either `eris org delete --export` or `eris org delete --confirm <workspace>`.
+
+### org-confirmation-mismatch {#org-confirmation-mismatch}
+
+- **Exit:** `1` (`ERROR`)
+- **When it happens:** `eris org delete --confirm <workspace>` received `400 confirmation_mismatch` because `<workspace>` did not match the org's stored Linear workspace name.
+- **Fix (`fix:`):** Pass the exact workspace name displayed in the dashboard.
+
+### org-workspace-name-unknown {#org-workspace-name-unknown}
+
+- **Exit:** `1` (`ERROR`)
+- **When it happens:** `eris org delete --confirm <workspace>` received `409 workspace_name_unknown` because the org has no stored Linear workspace name to verify against.
+- **Fix (`fix:`):** Connect or reconnect Linear via `eris org connect-linear` or the dashboard, then retry.
+
+### org-connect-unconfigured {#org-connect-unconfigured}
+
+- **Exit:** `1` (`ERROR`)
+- **When it happens:** `eris org connect-linear`, `eris org billing checkout`, or `eris org billing portal` received `503 connect_unconfigured` (gateway has no dashboard URL configured for install or Stripe return links).
+- **Fix (`fix:`):** Report to the platform operator (server-side configuration issue).
+
+### org-connect-timeout {#org-connect-timeout}
+
+- **Exit:** `1` (`ERROR`)
+- **When it happens:** `eris org connect-linear` waited until the 10-minute single-use install link expired without the org reporting `linear.status === "connected"`.
+- **Fix (`fix:`):** Run `eris org connect-linear` again to mint a fresh link and complete installation in the browser (`eris whoami` checks current status).
+
+### org-billing-unavailable {#org-billing-unavailable}
+
+- **Exit:** `1` (`ERROR`)
+- **When it happens:** `eris org billing checkout` or `portal` received `404` (billing disabled) or `503 billing_unconfigured` / `billing_invalid_config` (Stripe not configured on the platform).
+- **Fix (`fix:`):** Tell the platform operator (billing is disabled or unconfigured server-side).
+
+### org-billing-nothing-to-bill {#org-billing-nothing-to-bill}
+
+- **Exit:** `1` (`ERROR`)
+- **When it happens:** `eris org billing checkout` received `409 nothing_to_bill` because every product is free or already covered by an active subscription.
+- **Fix (`fix:`):** Manage an existing subscription with `eris org billing portal`.
+
+### org-github-account-invalid {#org-github-account-invalid}
+
+- **Exit:** `1` (`ERROR`)
+- **When it happens:** `eris org connect-github` was given no `--account` or a value that is not a valid GitHub organization login (`1..39` alphanumeric or single-hyphen chars).
+- **Fix (`fix:`):** Pass `eris org connect-github --account <github-org>`.
+
+### org-gh-unavailable {#org-gh-unavailable}
+
+- **Exit:** `1` (`ERROR`)
+- **When it happens:** `eris org connect-github` could not start the GitHub CLI (`gh`) or `gh auth token` returned no token.
+- **Fix (`fix:`):** Install `gh` (`https://cli.github.com`) and sign in with `gh auth login`.
+
+### org-github-not-owner {#org-github-not-owner}
+
+- **Exit:** `1` (`ERROR`)
+- **When it happens:** `gh api orgs/<account>/installations` failed — only an owner of a GitHub organization can list its App installations (personal accounts are unsupported).
+- **Fix (`fix:`):** Check `gh auth status` to ensure you are signed in as an owner of the GitHub organization named by `--account`.
+
+### org-github-timeout {#org-github-timeout}
+
+- **Exit:** `1` (`ERROR`)
+- **When it happens:** `eris org connect-github` opened the App install page and polled `gh` for 10 minutes without seeing the App appear on `<account>`.
+- **Fix (`fix:`):** Complete installing the App on the GitHub organization, then re-run `eris org connect-github --account <github-org>`.
+
+### org-github-unproven {#org-github-unproven}
+
+- **Exit:** `1` (`ERROR`)
+- **When it happens:** `POST /v1/github/installation` returned `403 installation_unproven` because the server could not verify the installation on `--account` using the supplied `gh` token.
+- **Fix (`fix:`):** Sign `gh` in as an owner of the target GitHub organization (`gh auth status`) and re-run.
+
+### org-github-unconfigured {#org-github-unconfigured}
+
+- **Exit:** `1` (`ERROR`)
+- **When it happens:** Gateway returned `app: null` or `503 github_app_unconfigured` because no GitHub App is configured on the platform.
+- **Fix (`fix:`):** Report to the platform operator.
+
+### org-github-bound-elsewhere {#org-github-bound-elsewhere}
+
+- **Exit:** `1` (`ERROR`)
+- **When it happens:** `POST /v1/github/installation` returned `409 installation_already_bound` because that GitHub App installation is already bound to (or reserved by) another org.
+- **Fix (`fix:`):** Contact the platform operator to reassign an installation across orgs.
+
+### org-github-org-bound {#org-github-org-bound}
+
+- **Exit:** `1` (`ERROR`)
+- **When it happens:** This org already holds a different GitHub App installation than the one on `--account` (`409 org_already_bound`).
+- **Fix (`fix:`):** Run `eris org disconnect-github` first, then connect the new organization.
+
+### org-bus-lapsed {#org-bus-lapsed}
+
+- **Exit:** `1` (`ERROR`)
+- **When it happens:** `eris org webhooks logfire revoke`, `github`, `connect-github`, or `disconnect-github` received `402 entitlement_lapsed` because the org's `bus` product is not active.
+- **Fix (`fix:`):** Enable the bus product with `eris org billing checkout` (or ask the platform operator where billing is disabled), then retry.
+
+### org-tokens-revoked {#org-tokens-revoked}
+
+- **Exit:** `1` (`ERROR`)
+- **When it happens:** Gateway returned `401 revoked` — most commonly because scheduling org deletion revokes every token held by the org.
+- **Fix (`fix:`):** If org deletion is scheduled, sign in to the browser dashboard and cancel it from the **Danger zone**; otherwise run `eris login`.
+
+### org-unknown-verb {#org-unknown-verb}
+
+- **Exit:** `1` (`ERROR`)
+- **When it happens:** Unknown subcommand passed to `eris org`, `eris org members`, `eris org billing`, or `eris org webhooks`.
+- **Fix (`fix:`):** Run `eris org --help` for the valid commands (`members`, `connect-linear`, `github`, `connect-github`, `disconnect-github`, `billing`, `webhooks`, `delete`).
+
+### org-unavailable {#org-unavailable}
+
+- **Exit:** `1` (`ERROR`)
+- **When it happens:** `/v1/org/*` timed out (15s), was unreachable, returned an unhandled `5xx`, or returned a response body that failed contract validation.
+- **Fix (`fix:`):** Check network / `ERIS_YAKS_URL` and retry; upgrade `eris` (`eris update`) if the response contract changed.
+
+---
+
+## API service tokens (`tokens-*`) slugs
+
+### tokens-admin-required {#tokens-admin-required}
+
+- **Exit:** `1` (`ERROR`)
+- **When it happens:** `eris tokens create` received `403 admin_required` (only org admins can mint service tokens; members can still `ls` and `revoke` their own tokens).
+- **Fix (`fix:`):** Have an org admin run `eris tokens create` or mint the token under **Settings -> API Tokens** in the dashboard.
+
+### tokens-forbidden {#tokens-forbidden}
+
+- **Exit:** `1` (`ERROR`)
+- **When it happens:** `eris tokens` received `403` because `ERIS_YAKS_TOKEN` (a service token) was used instead of a user login.
+- **Fix (`fix:`):** `unset ERIS_YAKS_TOKEN` and run `eris login`.
+
+### tokens-service-limit {#tokens-service-limit}
+
+- **Exit:** `1` (`ERROR`)
+- **When it happens:** `eris tokens create` received `409 service_token_limit` (free-tier orgs can hold up to 3 live service tokens).
+- **Fix (`fix:`):** Inspect live tokens with `eris tokens ls` and free a slot via `eris tokens revoke <id>`, or upgrade workspace tier.
+
+### tokens-invalid-spec {#tokens-invalid-spec}
+
+- **Exit:** `1` (`ERROR`)
+- **When it happens:** `eris tokens create` received `400` because a requested `--scope` references an unentitled product or `accounts`.
+- **Fix (`fix:`):** Check entitled products via `eris tokens ls --json` (`entitled` array) and request scopes only on entitled products.
+
+### tokens-not-found {#tokens-not-found}
+
+- **Exit:** `1` (`ERROR`)
+- **When it happens:** `eris tokens revoke <id>` named a token ID that does not exist in the active org (`404`).
+- **Fix (`fix:`):** List valid token IDs with `eris tokens ls`.
+
+### tokens-unavailable {#tokens-unavailable}
+
+- **Exit:** `1` (`ERROR`)
+- **When it happens:** `/v1/org/tokens` timed out (15s), failed to connect, returned an unexpected status, or mismatched the response schema.
+- **Fix (`fix:`):** Retry after checking network connectivity, or upgrade `eris` (`eris update`).
+
+### tokens-name-required {#tokens-name-required}
+
+- **Exit:** `1` (`ERROR`)
+- **When it happens:** `eris tokens create` was called without `--name` (or with a blank `--name`).
+- **Fix (`fix:`):** Pass `--name <name>` (`1..128` characters).
+
+### tokens-name-invalid {#tokens-name-invalid}
+
+- **Exit:** `1` (`ERROR`)
+- **When it happens:** `--name` on `eris tokens create` exceeded 128 characters.
+- **Fix (`fix:`):** Shorten `--name` to at most 128 characters.
+
+### tokens-scope-required {#tokens-scope-required}
+
+- **Exit:** `1` (`ERROR`)
+- **When it happens:** `eris tokens create` was called with no `--scope` flag.
+- **Fix (`fix:`):** Pass at least one `--scope <product:access>` (for example `--scope yak:write`).
+
+### tokens-scope-invalid {#tokens-scope-invalid}
+
+- **Exit:** `1` (`ERROR`)
+- **When it happens:** A `--scope` value did not match `<product>:<read|write|admin>`, or more than 16 `--scope` flags were passed.
+- **Fix (`fix:`):** Format each scope as `product:read`, `product:write`, or `product:admin` (at most 16 scopes).
+
+### tokens-id-required {#tokens-id-required}
+
+- **Exit:** `1` (`ERROR`)
+- **When it happens:** `eris tokens revoke` was called without a `<token-id>` positional argument.
+- **Fix (`fix:`):** Run `eris tokens revoke <id>` using an ID from `eris tokens ls`.
+
+### tokens-unknown-command {#tokens-unknown-command}
+
+- **Exit:** `1` (`ERROR`)
+- **When it happens:** `eris tokens` was given a subcommand other than `ls`, `create`, or `revoke`.
+- **Fix (`fix:`):** Use `eris tokens ls`, `eris tokens create`, or `eris tokens revoke`.
+
+---
+
+## Slack ask linking (`slack-*`) slugs
+
+### slack-code-missing {#slack-code-missing}
+
+- **Exit:** `1` (`ERROR`)
+- **When it happens:** `eris slack link` was given no link URL.
+- **Fix (`fix:`):** Press an ask button in Slack to receive a one-time `Link Slack account` URL, then run `eris slack link <link-url>`.
+
+### slack-code-invalid {#slack-code-invalid}
+
+- **Exit:** `1` (`ERROR`)
+- **When it happens:** `eris slack link` received a URL without a `code=` query parameter or with a code not matching `1..64` letters, digits, `-`, or `_`. Input is never echoed.
+- **Fix (`fix:`):** Pass the complete `Link Slack account` URL Slack sent you.
+
+### slack-link-not-url {#slack-link-not-url}
+
+- **Exit:** `1` (`ERROR`)
+- **When it happens:** `eris slack link` received a bare code, flag-shaped token, extra argument, or non-`http(s)` value. The argument is never echoed because it may contain a live single-use code.
+- **Fix (`fix:`):** Pass the full `Link Slack account` URL Slack sent you once.
+
+### slack-code-unknown {#slack-code-unknown}
+
+- **Exit:** `1` (`ERROR`)
+- **When it happens:** Gateway returned `404 invalid_code`: the link is unknown, already used, expired (over 10 minutes old), or belonged to another organization.
+- **Fix (`fix:`):** Press an ask button in Slack again for a fresh link and run `eris slack link` within 10 minutes.
+
+### slack-already-linked {#slack-already-linked}
+
+- **Exit:** `1` (`ERROR`)
+- **When it happens:** Gateway returned `409 slack_already_linked` because either that Slack account or your Olympus member already has a binding. The link code is consumed.
+- **Fix (`fix:`):** Run `eris slack unlink`, then press an ask button in Slack for a new link.
+
+### slack-unavailable {#slack-unavailable}
+
+- **Exit:** `1` (`ERROR`)
+- **When it happens:** Gateway returned `502 slack_unavailable` because Slack could not resolve the account for the link.
+- **Fix (`fix:`):** Retry in a moment.
+
+### slack-member-required {#slack-member-required}
+
+- **Exit:** `1` (`ERROR`)
+- **When it happens:** `eris slack link` or `unlink` received `403 member_required` because a service token (`ERIS_YAKS_TOKEN`) has no user member to link.
+- **Fix (`fix:`):** Unset `ERIS_YAKS_TOKEN` and sign in as a person via `eris login`.
+
+### slack-scope-denied {#slack-scope-denied}
+
+- **Exit:** `1` (`ERROR`)
+- **When it happens:** Gateway returned `403 scope_denied` because the bearer token lacks the `linear-proxy` scope required by asks routes.
+- **Fix (`fix:`):** Run `eris login` (`eris whoami` lists active token entitlements).
+
+### slack-unknown-verb {#slack-unknown-verb}
+
+- **Exit:** `1` (`ERROR`)
+- **When it happens:** `eris slack` was given an unknown subcommand.
+- **Fix (`fix:`):** Use `eris slack link` or `eris slack unlink`.
+
+### slack-rate-limited {#slack-rate-limited}
+
+- **Exit:** `1` (`ERROR`)
+- **When it happens:** Gateway returned `429` because the organization's asks rate budget was exceeded.
+- **Fix (`fix:`):** Wait the `Retry-After` seconds named in the error (or 60 seconds), then retry.
+
+---
+
+## Archived events (`events-*`) slugs
+
+### events-invalid {#events-invalid}
+
+- **Exit:** `1` (`ERROR`)
+- **When it happens:** `eris events list` or `parked` received an invalid `--product`, `--day` (must be a real UTC `YYYY-MM-DD`), `--limit` (must be `1..500`), or `--cursor` (`1..64` chars), or `list` omitted `--product`.
+- **Fix (`fix:`):** Pass valid `--product`, `--day`, `--limit`, and `--cursor` values (`eris events --help`).
+
+### events-not-found {#events-not-found}
+
+- **Exit:** `1` (`ERROR`)
+- **When it happens:** Gateway returned `404` for the events route — notably `eris events parked` is restricted to the operator organization, so other organizations receive this refusal.
+- **Fix (`fix:`):** Check the product name with `eris whoami` for `list`; `parked` is operator-only.
+
+### events-unavailable {#events-unavailable}
+
+- **Exit:** `1` (`ERROR`)
+- **When it happens:** `eris events` received `403` (token missing `linear-proxy` product) or an unhandled `5xx`.
+- **Fix (`fix:`):** Run `eris login` or retry later.
+
+### events-unknown-command {#events-unknown-command}
+
+- **Exit:** `1` (`ERROR`)
+- **When it happens:** `eris events` was given a subcommand other than `list` or `parked`.
+- **Fix (`fix:`):** Run `eris events list` or `eris events parked`.
+
+---
+
+## Agent Skills (`skills-*`) slugs
+
+### skills-unknown {#skills-unknown}
+
+- **Exit:** `1` (`ERROR`)
+- **When it happens:** `eris skills install <name>` named a skill not bundled in this build (or the build's `skills/` directory is missing). Nothing was written.
+- **Fix (`fix:`):** Pass one of the bundled skill names listed on the `fix:` line (`eris-yaks`, `yak-filing`, `eris-socrates`, `socrates-consult`, `socrates-capture`, `socrates-resolve`), or omit names to install all 6.
+
+### skills-target-occupied {#skills-target-occupied}
+
+- **Exit:** `1` (`ERROR`)
+- **When it happens:** `~/.agents/skills/<skill>` or `~/.claude/skills/<skill>` (or one of their parent directories) holds an unrecognized file, symlink elsewhere, or a directory whose `SKILL.md` is not named `<skill>`. Refuses before modifying anything.
+- **Fix (`fix:`):** Move or remove the conflicting path shown in `fix:`, then re-run `eris skills install`.
+
+### skills-install-failed {#skills-install-failed}
+
+- **Exit:** `1` (`ERROR`)
+- **When it happens:** Filesystem write or symlink creation under `~/.agents/skills` or `~/.claude/skills` failed (permissions, read-only home, disk full). Failed copies roll back cleanly.
+- **Fix (`fix:`):** Ensure `~/.agents` and `~/.claude` are writable by your user and re-run `eris skills install` (already-installed skills stay `unchanged`).
+
+### skills-lint-unreadable {#skills-lint-unreadable}
+
+- **Exit:** `1` (`ERROR`)
+- **When it happens:** `eris skills lint [<dir>]` was given a path that does not exist or is not a directory.
+- **Fix (`fix:`):** Pass a directory containing `skills/` or `.claude/skills/`, or run `eris skills lint` from the repository root with no argument.
+
+---
+
+## Eris Yaks (`yak-*`) slugs
+
+Notice the exit-code split on Yaks: **caller misuse** (`--summary` missing, field over max length, unknown flag) exits `1`, whereas **environment, credential, and transport outcomes on `eris yak issue|suggest|fatal`** warn and exit `0` so telemetry hiccups never abort an agent's task. On admin/status commands (`eris yak status`, `discover`, `config get|set`), credential and transport failures exit `1`.
+
+### yak-unknown-verb {#yak-unknown-verb}
+
+- **Exit:** `1` (`ERROR`)
+- **When it happens:** `eris yak <verb>` was called with an unrecognized subcommand.
+- **Fix (`fix:`):** Use `issue`, `suggest`, `fatal`, `ready`, `status`, `discover`, or `config get|set`.
+
+### yak-unknown-flag {#yak-unknown-flag}
+
+- **Exit:** `1` (`ERROR`)
+- **When it happens:** Unrecognized flag passed to `eris yak issue|suggest|fatal`.
+- **Fix (`fix:`):** Check `eris yak <verb> --help` (`--summary`, `--body`, `--body-file`, `--evidence`, `--evidence-file`, `--repro`, `--repo`, `--no-redact`, `--vendor`, `--help`).
+
+### yak-positional-arg {#yak-positional-arg}
+
+- **Exit:** `1` (`ERROR`)
+- **When it happens:** Bare positional text was passed to `eris yak issue|suggest|fatal` instead of `--summary` and `--body`.
+- **Fix (`fix:`):** Pass text via `--summary "<one line>" --body "<details>"` (or `--body-file <path|->`).
+
+### yak-flag-missing-value {#yak-flag-missing-value}
+
+- **Exit:** `1` (`ERROR`)
+- **When it happens:** Value-taking yak flag (`--summary`, `--body`, `--body-file`, `--evidence`, `--evidence-file`, `--repro`, `--repo`) had no value after it.
+- **Fix (`fix:`):** Provide the flag's value or remove the trailing flag.
+
+### yak-summary-required {#yak-summary-required}
+
+- **Exit:** `1` (`ERROR`)
+- **When it happens:** `--summary` was omitted or empty.
+- **Fix (`fix:`):** Pass `--summary "<text>"` (`1..200` characters).
+
+### yak-body-required {#yak-body-required}
+
+- **Exit:** `1` (`ERROR`)
+- **When it happens:** Neither `--body` nor `--body-file` resolved to a non-empty string.
+- **Fix (`fix:`):** Pass `--body "<text>"` or `--body-file <path|->` (`1..4000` characters).
+
+### yak-body-conflicting-source {#yak-body-conflicting-source}
+
+- **Exit:** `1` (`ERROR`)
+- **When it happens:** Both `--body` and `--body-file` were passed together.
+- **Fix (`fix:`):** Pass either `--body` or `--body-file`, never both.
+
+### yak-evidence-conflicting-source {#yak-evidence-conflicting-source}
+
+- **Exit:** `1` (`ERROR`)
+- **When it happens:** Both `--evidence` and `--evidence-file` were passed together.
+- **Fix (`fix:`):** Pass at most one of `--evidence` or `--evidence-file`.
+
+### yak-body-file-unreadable {#yak-body-file-unreadable}
+
+- **Exit:** `1` (`ERROR`)
+- **When it happens:** `--body-file <path>` does not exist or cannot be read.
+- **Fix (`fix:`):** Verify the file path and permissions, or pipe `stdin` with `--body-file -`.
+
+### yak-evidence-file-unreadable {#yak-evidence-file-unreadable}
+
+- **Exit:** `1` (`ERROR`)
+- **When it happens:** `--evidence-file <path>` does not exist or cannot be read.
+- **Fix (`fix:`):** Verify the file path and permissions, or pipe `stdin` with `--evidence-file -`.
+
+### yak-stdin-is-a-tty {#yak-stdin-is-a-tty}
+
+- **Exit:** `1` (`ERROR`)
+- **When it happens:** `--body-file -` or `--evidence-file -` was passed while `stdin` is an interactive TTY with no pipe (refused immediately so agents never hang).
+- **Fix (`fix:`):** Pipe input into the command (for example `cat notes.txt | eris yak issue --summary "..." --body-file -`).
+
+### yak-stdin-conflict {#yak-stdin-conflict}
+
+- **Exit:** `1` (`ERROR`)
+- **When it happens:** Both `--body-file -` and `--evidence-file -` tried to consume `stdin`.
+- **Fix (`fix:`):** Pass one field inline or from a file path on disk.
+
+### yak-summary-too-long {#yak-summary-too-long}
+
+- **Exit:** `1` (`ERROR`)
+- **When it happens:** `--summary` exceeded `200` characters.
+- **Fix (`fix:`):** Shorten `--summary` to `<= 200` characters and move detail into `--body`.
+
+### yak-body-too-long {#yak-body-too-long}
+
+- **Exit:** `1` (`ERROR`)
+- **When it happens:** `--body` / `--body-file` exceeded `4000` characters.
+- **Fix (`fix:`):** Shorten `--body` to `<= 4000` characters and attach logs/traces via `--evidence` (`<= 20000` characters).
+
+### yak-evidence-too-long {#yak-evidence-too-long}
+
+- **Exit:** `1` (`ERROR`)
+- **When it happens:** `--evidence` / `--evidence-file` exceeded `20000` characters.
+- **Fix (`fix:`):** Trim the excerpt to the relevant `<= 20000` characters.
+
+### yak-repro-too-long {#yak-repro-too-long}
+
+- **Exit:** `1` (`ERROR`)
+- **When it happens:** `--repro <command>` exceeded `2000` characters.
+- **Fix (`fix:`):** Trim `--repro` to a concise reproduction command (`<= 2000` characters).
+
+### yak-repo-too-long {#yak-repo-too-long}
+
+- **Exit:** `1` (`ERROR`)
+- **When it happens:** A `--repo <owner/name>` hint exceeded `200` characters.
+- **Fix (`fix:`):** Pass a short `owner/name` repository identifier (`<= 200` characters).
+
+### yak-repo-hints-too-many {#yak-repo-hints-too-many}
+
+- **Exit:** `1` (`ERROR`)
+- **When it happens:** More than `20` `--repo` flags were supplied on a single yak.
+- **Fix (`fix:`):** Limit `--repo` hints to at most `20` repositories relevant to the observation.
+
+### yak-payload-invalid {#yak-payload-invalid}
+
+- **Exit:** `1` (`ERROR`)
+- **When it happens:** Submission failed local `@sibylline-labs/eris/yak-contract` schema validation (for example, whitespace-only required text).
+- **Fix (`fix:`):** Fix the field named in the `ERROR` message.
+
+### yak-identity-id-too-long {#yak-identity-id-too-long}
+
+- **Exit:** `0` (`WARN`)
+- **When it happens:** Machine `device_id` (`~/.eris/device-id`) or `execution_id` environment variable exceeded `200` characters.
+- **Fix (`fix:`):** Repair `~/.eris/device-id` or shorten `ERIS_YAK_EXECUTION_ID` / session ID env var.
+
+### yak-redaction-overflow {#yak-redaction-overflow}
+
+- **Exit:** `0` (`WARN`)
+- **When it happens:** Original field length was valid, but replacing a short token with a `«redacted:<class>»` marker pushed the string past its max length.
+- **Fix (`fix:`):** Slightly shorten the text so redaction markers fit, or pass `--no-redact` only if the match was a benign false positive with zero secret material.
+
+### yak-deps-not-installed {#yak-deps-not-installed}
+
+- **Exit:** `0` (on `eris yak issue|suggest|fatal`)
+- **When it happens:** `eris` checkout's `node_modules` is incomplete when dispatching `eris yak`. Exits `0` so a broken checkout never halts the calling agent.
+- **Fix (`fix:`):** Run `bun install` inside the `eris` checkout directory.
+
+### yak-url-unresolved {#yak-url-unresolved}
+
+- **Exit:** `0` (`WARN` on filing verbs) / `1` (`ERROR` on `yak status|discover|config` and `socrates`)
+- **When it happens:** `ERIS_YAKS_TOKEN` is set, but neither `ERIS_YAKS_URL` nor `"url"` in `~/.eris/yaks.json` is set. `eris` refuses to send an env token to `https://api.sibylline.group` by omission.
+- **Fix (`fix:`):** Export `ERIS_YAKS_URL` for that token's endpoint, or `unset ERIS_YAKS_TOKEN` and run `eris login`.
+
+### yak-unreachable {#yak-unreachable}
+
+- **Exit:** `0` (`WARN`)
+- **When it happens:** Yaks ingest endpoint could not be reached (DNS failure, connection refused). Observation dropped without failing the task.
+- **Fix (`fix:`):** Check network connectivity and `ERIS_YAKS_URL` / `~/.eris/yaks.json`.
+
+### yak-timeout {#yak-timeout}
+
+- **Exit:** `0` (`WARN`)
+- **When it happens:** Yaks ingest endpoint did not respond within the bounded 30-second window.
+- **Fix (`fix:`):** Check endpoint health and network connectivity.
+
+### yak-unauthorized {#yak-unauthorized}
+
+- **Exit:** `0` (`WARN` on filing verbs) / `1` (`ERROR` on `whoami`, `tokens`, and `yak status|discover|config`)
+- **When it happens:** Endpoint returned `401` rejecting the bearer token.
+- **Fix (`fix:`):** Run `eris login` to refresh `~/.eris/yaks.json`, or verify `ERIS_YAKS_TOKEN`.
+
+### yak-not-entitled {#yak-not-entitled}
+
+- **Exit:** `0` (`WARN`)
+- **When it happens:** Yaks endpoint returned `402` because the workspace plan or seat does not include Yaks.
+- **Fix (`fix:`):** Enable Yaks on the workspace plan in the dashboard ([Billing & Trials](/platform/billing-and-trials)).
+
+### yak-payload-too-large {#yak-payload-too-large}
+
+- **Exit:** `0` (`WARN`)
+- **When it happens:** Serialized UTF-8 JSON submission exceeded `256 KiB` (`YAK_REQUEST_MAX_BYTES`) or received HTTP `413`.
+- **Fix (`fix:`):** Trim `--evidence`, `--repro`, or `--repo` hints.
+
+### yak-transport-error {#yak-transport-error}
+
+- **Exit:** `0` (`WARN`)
+- **When it happens:** Endpoint returned an unhandled non-2xx HTTP status (such as `5xx`) or a response body that did not match `YakReceipt`.
+- **Fix (`fix:`):** Check gateway status or upgrade `eris` if the contract version advanced.
+
+### yak-config-permissive {#yak-config-permissive}
+
+- **Exit:** `0` (`WARN` on filing verbs) / `1` (`ERROR` on `login`, `logout`, `whoami`, `org`, `tokens`, `socrates`, and `yak` admin verbs)
+- **When it happens:** `~/.eris/yaks.json` has group- or world-readable permission bits (`mode & 0o044 !== 0`). Refused before reading a single byte.
+- **Fix (`fix:`):** Run `chmod 0600 ~/.eris/yaks.json`.
+
+### yak-config-malformed {#yak-config-malformed}
+
+- **Exit:** `0` (`WARN` on filing verbs) / `1` (`ERROR` on admin/auth/Socrates verbs)
+- **When it happens:** `~/.eris/yaks.json` is not valid JSON or its root value is not a JSON object.
+- **Fix (`fix:`):** Run `eris login` (after removing or fixing `~/.eris/yaks.json`).
+
+### yak-config-unwritable {#yak-config-unwritable}
+
+- **Exit:** `1` (`ERROR`)
+- **When it happens:** `eris login` or `eris logout` could not atomically write `~/.eris/yaks.json`. Previous file remains intact.
+- **Fix (`fix:`):** Ensure `~/.eris` is owned and writable by your user, then re-run the command.
+
+### yak-token-unresolved {#yak-token-unresolved}
+
+- **Exit:** `0` (`WARN` on filing verbs) / `1` (`ERROR` on `whoami`, `org`, `tokens`, `socrates`, and `yak status|discover|config`)
+- **When it happens:** Neither `ERIS_YAKS_TOKEN` nor a `token` in `~/.eris/yaks.json` resolved a credential.
+- **Fix (`fix:`):** Run `eris login` and approve the device code in your browser.
+
+### yak-device-id-unwritable {#yak-device-id-unwritable}
+
+- **Exit:** `0` (`WARN`)
+- **When it happens:** `~/.eris/device-id` was absent and could not be written (submission still proceeds with an ephemeral UUID).
+- **Fix (`fix:`):** Make `~/.eris` writable so a stable per-machine `device-id` can persist.
+
+### yak-key-mismatch {#yak-key-mismatch}
+
+- **Exit:** `0` (`WARN`, informational alongside `delivered: true`)
+- **When it happens:** Observation was delivered, but the server's `idempotency_key` differed from the CLI's locally derived key (`key_mismatch: true` in JSON).
+- **Fix (`fix:`):** Upgrade `@sibylline-labs/eris` so client and server `yak-contract` versions match.
+
+### yak-no-redact {#yak-no-redact}
+
+- **Exit:** `0` (`WARN`, informational)
+- **When it happens:** `--no-redact` was passed to `eris yak`, skipping local secret redaction (`redactions.skipped: true` in JSON).
+- **Fix (`fix:`):** Omit `--no-redact` on normal runs so outbound scrubbing stays active.
+
+### yak-parked-unconfigured {#yak-parked-unconfigured}
+
+- **Exit:** `0` (`WARN`, informational alongside `recorded: <id>`)
+- **When it happens:** Observation was durably stored (`configured: false` in JSON), but the org has not configured a Linear destination team yet, so yaks are parked.
+- **Fix (`fix:`):** Run `eris yak discover teams` then `eris yak config set --team <KEY>` as an org admin (or configure `/yak/config` in the dashboard).
+
+### yak-admin-required {#yak-admin-required}
+
+- **Exit:** `1` (`ERROR`)
+- **When it happens:** `eris yak discover` or `eris yak config set` received `403 admin_required` (caller is a non-admin member or service token).
+- **Fix (`fix:`):** Approve `eris login` as a Linear workspace admin, or ask an admin to configure `/yak/config` in the dashboard.
+
+### yak-admin-unavailable {#yak-admin-unavailable}
+
+- **Exit:** `1` (`ERROR`)
+- **When it happens:** `eris yak status`, `discover`, `config get|set`, or `eris whoami` timed out (15s), failed network connection, received `5xx`, or failed contract validation.
+- **Fix (`fix:`):** Check connectivity and retry, or upgrade `eris` (`eris update`).
+
+### yak-team-not-found {#yak-team-not-found}
+
+- **Exit:** `1` (`ERROR`)
+- **When it happens:** `--team` passed to `eris yak discover` or `eris yak config set` was rejected with `404 team_not_found`.
+- **Fix (`fix:`):** Run `eris yak discover teams` and choose a listed team key, name, or UUID.
+
+### yak-linear-disconnected {#yak-linear-disconnected}
+
+- **Exit:** `1` (`ERROR`)
+- **When it happens:** Endpoint returned `409 linear_disconnected` because the org's Linear OAuth installation is missing or revoked.
+- **Fix (`fix:`):** Reconnect Linear as an org admin with `eris org connect-linear` (or sign in to the dashboard and install the Yaks app).
+
+### yak-config-invalid {#yak-config-invalid}
+
+- **Exit:** `1` (`ERROR`)
+- **When it happens:** Endpoint returned `422 invalid_config`, or `eris yak config set` was called without `--team` on an org that has no existing config yet.
+- **Fix (`fix:`):** Include `--team <id|key|name>` on the first `eris yak config set` and use values listed by `eris yak discover`.
+
+### yak-config-set-empty {#yak-config-set-empty}
+
+- **Exit:** `1` (`ERROR`)
+- **When it happens:** `eris yak config set` was invoked with no `--team`, `--project`, `--state`, or `--labels` flags.
+- **Fix (`fix:`):** Pass `--team <id|key|name>` (and optional `--project`, `--state`, `--labels`).
+
+### yak-config-no-match {#yak-config-no-match}
+
+- **Exit:** `1` (`ERROR`)
+- **When it happens:** A team, project, state, or label name passed to `eris yak config set` or `discover --team` matched zero entries or matched multiple entries ambiguously.
+- **Fix (`fix:`):** Pass the exact UUID or unique name from the candidate list printed on the `fix:` lines.
+
+### yak-discover-unknown-kind {#yak-discover-unknown-kind}
+
+- **Exit:** `1` (`ERROR`)
+- **When it happens:** `eris yak discover <kind>` was given an unknown section name.
+- **Fix (`fix:`):** Pass `teams`, `projects`, `states`, `labels`, or omit `<kind>` to print all four.
+
+### yak-reports-forbidden {#yak-reports-forbidden}
+
+- **Exit:** `1` (`ERROR`)
+- **When it happens:** `eris yak reports` received `403` because the credential cannot read vendor reports (for example, a token missing the `yak` product).
+- **Fix (`fix:`):** Run `eris login` to mint a credential carrying the `yak` product.
+
+### yak-reports-unconfigured {#yak-reports-unconfigured}
+
+- **Exit:** `1` (`ERROR`)
+- **When it happens:** `eris yak reports` received `503 vendor_unconfigured` because the endpoint's vendor report mirror is not configured.
+- **Fix (`fix:`):** Retry later (server-side configuration).
+
+### yak-reports-unavailable {#yak-reports-unavailable}
+
+- **Exit:** `1` (`ERROR`)
+- **When it happens:** `eris yak reports` received `404` or `5xx` from the endpoint.
+- **Fix (`fix:`):** Check `eris whoami` and retry later.
+
+### yak-clusters-invalid {#yak-clusters-invalid}
+
+- **Exit:** `1` (`ERROR`)
+- **When it happens:** `eris yak clusters` was given `--days` other than `7` or `30`, `--limit` outside `1..50`, or a non-integer `--min-sightings`.
+- **Fix (`fix:`):** Pass `--days 7|30`, `--limit <1..50>`, and `--min-sightings <n>`.
+
+### yak-clusters-unavailable {#yak-clusters-unavailable}
+
+- **Exit:** `1` (`ERROR`)
+- **When it happens:** `eris yak clusters` received `404` or `5xx` from the endpoint.
+- **Fix (`fix:`):** Check `eris whoami` and retry later.
+
+### yak-show-missing-id {#yak-show-missing-id}
+
+- **Exit:** `1` (`ERROR`)
+- **When it happens:** `eris yak show` was run without a `<cluster-or-observation-id>` argument.
+- **Fix (`fix:`):** Pass a cluster ID from `eris yak clusters` or an observation ID from `eris yak show <cluster-id>`.
+
+### yak-show-not-found {#yak-show-not-found}
+
+- **Exit:** `1` (`ERROR`)
+- **When it happens:** `eris yak show <id>` matched neither a cluster nor an observation in this org (`404`), or the ID is not a valid alphanumeric/`_`/`-` identifier (`<= 64` chars).
+- **Fix (`fix:`):** List valid cluster IDs with `eris yak clusters`.
+
+### yak-show-unavailable {#yak-show-unavailable}
+
+- **Exit:** `1` (`ERROR`)
+- **When it happens:** `eris yak show` received `403` or `5xx` from the endpoint.
+- **Fix (`fix:`):** Retry later.
+
+### yak-retry-missing-id {#yak-retry-missing-id}
+
+- **Exit:** `1` (`ERROR`)
+- **When it happens:** `eris yak retry` was given no `<observation-id>`.
+- **Fix (`fix:`):** Pass an observation ID from `eris yak show <cluster-id>`.
+
+### yak-retry-not-found {#yak-retry-not-found}
+
+- **Exit:** `1` (`ERROR`)
+- **When it happens:** `eris yak retry <id>` named an observation ID not held by this org (`404`) or an invalid ID format.
+- **Fix (`fix:`):** Inspect observations with `eris yak show <cluster-id>` and pass a valid ID.
+
+### yak-retry-admin-required {#yak-retry-admin-required}
+
+- **Exit:** `1` (`ERROR`)
+- **When it happens:** `eris yak retry` received `403 admin_required` because only an org admin can requeue a failed observation.
+- **Fix (`fix:`):** Ask an org admin to run `eris yak retry <observation-id>`.
+
+### yak-retry-unavailable {#yak-retry-unavailable}
+
+- **Exit:** `1` (`ERROR`)
+- **When it happens:** `eris yak retry` received `5xx` or an unexpected error status from the endpoint.
+- **Fix (`fix:`):** Retry later.
+
+### yak-unresolved {#yak-unresolved}
+
+- **Exit:** `2` (`ERROR`)
+- **When it happens:** `eris loop resolve` or `eris loop launch` was given a yak ULID/UUID that the gateway could not resolve to a tracker issue key (unknown yak, unclustered yak, or cluster without an issue yet).
+- **Fix (`fix:`):** Pass the tracker issue key directly (`ABC-123`), or wait until the yak cluster has a filed issue.
+
+---
+
+## Socrates (`socrates-*`) slugs
+
+### socrates-unknown-verb {#socrates-unknown-verb}
+
+- **Exit:** `1` (`ERROR`)
+- **When it happens:** Unknown subcommand passed to `eris socrates` or `eris socrates settings`.
+- **Fix (`fix:`):** Use `submit`, `classify`, `resolve`, `enrol`, `discover`, `consult`, `status`, `policy`, `evidence`, or `settings` (`policy`, `enrolment`, `health`, `usage`, `canon`, `team`).
+
+### socrates-flag-required {#socrates-flag-required}
+
+- **Exit:** `1` (`ERROR`)
+- **When it happens:** Required flags were omitted or improperly paired — such as missing `--title`, `--statement`, or `--source` on `classify`/`submit`; `--allow-redaction` without `--override-reason` (or vice versa); `classify --request` combined with other candidate flags; `submit --override` without `--answer`; `--unfit` without `--hypothesis` (or `--hypothesis`/`--evidence-file` without `--unfit`); invalid `--candidate` on `status`; or missing/over-long `<epic>` on `resolve`.
+- **Fix (`fix:`):** Supply the required flags shown on the `fix:` line (`eris socrates <verb> --help`).
+
+### socrates-amend-invalid {#socrates-amend-invalid}
+
+- **Exit:** `1` (`ERROR`)
+- **When it happens:** `eris socrates resolve --amend <child>=<path>` had invalid syntax, amended the same child twice, exceeded 250 amendments, or pointed to an unreadable/invalid amendment JSON file (must be a JSON object with at least one of `title` `<= 200` single-line, `statement` `<= 4000`, `target` in `lbd | ka | practices`, plus optional `source_comment`, and no unknown keys).
+- **Fix (`fix:`):** Fix the amendment JSON file or `--amend <child>=<path>` argument, or drop `--amend`.
+
+### socrates-amend-ignored {#socrates-amend-ignored}
+
+- **Exit:** `1` (`ERROR`)
+- **When it happens:** `eris socrates resolve --amend` completed against a server that did not apply every requested amendment (for example, an older server or a permanently frozen target doc).
+- **Fix (`fix:`):** Check the child sub-issue comments in Linear, upgrade the server if needed, and apply any unapplied wording edits directly in the living doc.
+
+### socrates-candidate-invalid {#socrates-candidate-invalid}
+
+- **Exit:** `1` (`ERROR`)
+- **When it happens:** Candidate failed contract validation: empty or over-long field (`--title` single-line `<= 80` chars or `<= 66` for `--kind prd`, `--statement` `<= 4000` single-line for `decision`/`practice`, `--project` `<= 200`), unbackticked dotted token in `--title` that Linear would autolink, `--source` not an `http(s)://` URL, `--kind` outside `decision | practice | prd | conflict`, invalid `prd`/`conflict` statement grammar, or `classify --request` invalid JSON / unsupported `rubric_version`.
+- **Fix (`fix:`):** Correct the invalid fields named in the `ERROR` line (wrap file names, domains, and dotted identifiers in backticks in `--title`).
+
+### socrates-answers-invalid {#socrates-answers-invalid}
+
+- **Exit:** `1` (`ERROR`)
+- **When it happens:** `eris socrates classify` or `submit --answer` had missing rubric questions, duplicate answers, invalid `<question>=<answer>` enum values, or `--answer` passed on an unscored `prd` or `conflict` candidate.
+- **Fix (`fix:`):** Answer every rubric question exactly once using the enum values printed in `fix:` (or drop `--answer` for `prd` / `conflict`).
+
+### socrates-secret-detected {#socrates-secret-detected}
+
+- **Exit:** `1` (`ERROR`)
+- **When it happens:** Vendored Gitleaks (`v8.30.1`) matched a secret in a candidate field, override reason, hypothesis, evidence fragment, or outbound request payload. **Cannot be bypassed with `--allow-redaction`.**
+- **Fix (`fix:`):** Remove the secret material from the named field and re-run the command.
+
+### socrates-override-invalid {#socrates-override-invalid}
+
+- **Exit:** `1` (`ERROR`)
+- **When it happens:** `--allow-redaction` named an unknown redaction class, or `--override <gate>=<reason>` named a non-existent gate, a routing gate (`practice` / `key-assumption`) rather than a `reject` gate, a gate disabled by policy, a gate that did not reject these answers, a duplicate gate, or an empty/multi-line/`> 200`-char reason.
+- **Fix (`fix:`):** Use a valid redaction class or override only the rejecting gate named by `classify` with a single-line reason (`<= 200` chars).
+
+### socrates-redacted {#socrates-redacted}
+
+- **Exit:** `0` (`WARN`)
+- **When it happens:** Outbound redaction replaced one or more pattern matches with `«redacted:<class>»` before sending.
+- **Fix (`fix:`):** None required if redaction was desired; if a benign string was false-positively scrubbed, pass `--allow-redaction <class> --override-reason "<why>"`.
+
+### socrates-override-unused {#socrates-override-unused}
+
+- **Exit:** `0` (`WARN`)
+- **When it happens:** `--allow-redaction <class>` was passed, but `<class>` matched nothing in the candidate.
+- **Fix (`fix:`):** Remove the unnecessary `--allow-redaction` flag.
+
+### socrates-override-unreported {#socrates-override-unreported}
+
+- **Exit:** `0` (`WARN`)
+- **When it happens:** `--allow-redaction` let text through and submitted the candidate, while the automatic vendor-route yak report of the override was not delivered.
+- **Fix (`fix:`):** Inspect the named yak slug if network/auth is down (the Socrates submission itself succeeded).
+
+### socrates-stamp-required {#socrates-stamp-required}
+
+- **Exit:** `1` (`ERROR`)
+- **When it happens:** `eris socrates submit` was called for a `decision` or `practice` with neither `--answer` nor `--unfit`.
+- **Fix (`fix:`):** Score first with `eris socrates classify` and pass `--answer <q>=<a>...` (or `--unfit --hypothesis "<text>"` for a decision that does not fit the rubric; practices require `--answer`).
+
+### socrates-unfit-invalid {#socrates-unfit-invalid}
+
+- **Exit:** `1` (`ERROR`)
+- **When it happens:** `--unfit` was combined with `--answer` or `--override`, used with `--kind` other than `decision`, or given a blank / `> 1000`-character `--hypothesis`.
+- **Fix (`fix:`):** Use `--unfit --hypothesis "<1..1000 chars>"` only on `--kind decision` without `--answer` or `--override`.
+
+### socrates-evidence-file-invalid {#socrates-evidence-file-invalid}
+
+- **Exit:** `1` (`ERROR`)
+- **When it happens:** `--evidence-file` (or `-` on a TTY) could not be read or was not a JSON array of `1..5` `{ kind, provenance, content }` objects (`kind`: `code | doc | session_utterance`; `provenance`: `http(s)` URL or `repo@sha:path#L<n>`; `content`: `1..20000` chars).
+- **Fix (`fix:`):** Fix the JSON array structure or pipe valid JSON to `--evidence-file -`.
+
+### socrates-evidence-invalid {#socrates-evidence-invalid}
+
+- **Exit:** `1` (`ERROR`)
+- **When it happens:** `--fragment <path>#L<x>[-L<y>]` had invalid syntax, exceeded 5 fragments, exceeded `20000` characters, or targeted a file that is outside a git repo, untracked, dirty relative to `HEAD`, binary, blank, or out of line bounds (uncommitted code is never sent under `HEAD` provenance).
+- **Fix (`fix:`):** Commit the file first and specify a valid committed line range `<path>#L<start>-L<end>`.
+
+### socrates-unfit-unsupported {#socrates-unfit-unsupported}
+
+- **Exit:** `1` (`ERROR`)
+- **When it happens:** Server receipt for `submit --unfit` did not echo the `unfit` state (endpoint predates unfit support).
+- **Fix (`fix:`):** Verify `ERIS_YAKS_URL` points to an updated Socrates gateway.
+
+### socrates-policy-not-cached {#socrates-policy-not-cached}
+
+- **Exit:** `1` (`ERROR`)
+- **When it happens:** `eris socrates policy --cached` was run when `~/.eris/socrates-policy.json` is absent or unreadable.
+- **Fix (`fix:`):** Run `eris socrates policy` without `--cached` once to fetch and populate the local cache.
+
+### socrates-reclassified {#socrates-reclassified}
+
+- **Exit:** `0` (`WARN`)
+- **When it happens:** Server's live org policy hash differed from the cached hash stamped on `submit --answer`; the server rescored under its current policy and `eris` refreshed `~/.eris/socrates-policy.json`.
+- **Fix (`fix:`):** None needed; run `eris socrates classify` if you want to inspect scoring under the refreshed policy.
+
+### socrates-repo-policy-invalid {#socrates-repo-policy-invalid}
+
+- **Exit:** `1` (`ERROR`)
+- **When it happens:** `eris.yaml` contains unsupported keys under `socrates` (only `socrates.policy` with `threshold`, `gates.<id>.enabled: true`, and `auto_resolve: false` are permitted).
+- **Fix (`fix:`):** Remove unsupported keys (`verbosity`, `escalation`, `reporting`, weights, or `enabled: false`) from `eris.yaml`.
+
+### socrates-repo-policy-looser {#socrates-repo-policy-looser}
+
+- **Exit:** `1` (`ERROR`)
+- **When it happens:** `socrates.policy` in `eris.yaml` sets a `threshold` lower than the org's policy threshold or names a soft question instead of a hard gate. Repo layers can only tighten org policy, never loosen it.
+- **Fix (`fix:`):** Raise `socrates.policy.threshold` in `eris.yaml` to at least the org's threshold (or remove it) and reference only hard gates.
+
+### socrates-unreachable {#socrates-unreachable}
+
+- **Exit:** `1` (`ERROR`)
+- **When it happens:** Socrates gateway request timed out (30s) or failed network connection.
+- **Fix (`fix:`):** Check network connectivity and endpoint URL (`eris whoami`), then retry.
+
+### socrates-not-entitled {#socrates-not-entitled}
+
+- **Exit:** `1` (`ERROR`)
+- **When it happens:** Gateway returned a `problem+json` response carrying `_links.subscribe` because the workspace lacks an active Socrates entitlement.
+- **Fix (`fix:`):** Open the subscription URL printed on the `fix:` line ([Billing & Trials](/platform/billing-and-trials)), then re-run the command.
+
+### socrates-refused {#socrates-refused}
+
+- **Exit:** `1` (`ERROR`)
+- **When it happens:** Gateway returned an RFC-7807 `problem+json` refusal (`401` invalid token, `403 admin_required`, `404` missing Epic/candidate/project or missing `--project` on multi-project orgs, `409` open Epic on `resolve`, unchosen Canon doc on `consult --canon`, concurrent policy edit, `linear_ref_ambiguous`, or `linear_disconnected` on `enrol`, `422` invalid team).
+- **Fix (`fix:`):** Follow the specific `fix:` line (such as `eris login` on `401`, `--project <name>` on multi-project `consult`, a project ID on ambiguous `enrol`, or opening `_links.settings` when Canon is unset).
+
+### socrates-doc-unavailable {#socrates-doc-unavailable}
+
+- **Exit:** `0` (`WARN`)
+- **When it happens:** During `eris socrates consult --brief`, one or more optional living docs returned `404` or `409` while at least one doc succeeded (listed under `unavailable` in JSON).
+- **Fix (`fix:`):** Create the missing doc in Linear or open the printed settings link to select a Canon doc.
+
+### socrates-ref-ambiguous {#socrates-ref-ambiguous}
+
+- **Exit:** `0` (`WARN`)
+- **When it happens:** A Linear project or team name matched multiple objects on the server; nothing was modified (`{ ambiguous: { kind, candidates } }` in JSON).
+- **Fix (`fix:`):** Re-run the command passing the specific candidate `id` listed in the warning.
+
+### socrates-bad-response {#socrates-bad-response}
+
+- **Exit:** `1` (`ERROR`)
+- **When it happens:** Endpoint returned HTML/proxy text or a payload that matched neither the expected Socrates contract nor RFC-7807 `problem+json`.
+- **Fix (`fix:`):** Verify `ERIS_YAKS_URL` / `~/.eris/yaks.json` points to the Olympus API gateway and update `eris` (`eris update`).
+
+### socrates-not-a-repo {#socrates-not-a-repo}
+
+- **Exit:** `1` (`ERROR`)
+- **When it happens:** `eris socrates discover` ran outside a git repository, in an unborn repo with zero commits, or `git` failed / timed out (10s).
+- **Fix (`fix:`):** Run `eris socrates discover` inside a git checkout with `git` on `PATH` and at least one commit.
+
+### socrates-cursor-invalid {#socrates-cursor-invalid}
+
+- **Exit:** `1` (`ERROR`)
+- **When it happens:** Stored cursor in `~/.eris/socrates/cursors.json`, `--since <rev>`, or `--advance <rev>` does not resolve in `HEAD`'s git history, moves backward, or `cursors.json` is malformed/unwritable.
+- **Fix (`fix:`):** Pass a valid forward commit SHA to `eris socrates discover --advance <rev>` (if history was rewritten) or repair/remove `~/.eris/socrates/cursors.json`.
+
+### socrates-discover-invalid {#socrates-discover-invalid}
+
+- **Exit:** `1` (`ERROR`)
+- **When it happens:** `eris socrates discover` was given `--limit` outside `1..500`, or `--advance` was combined with `--since` or `--limit`.
+- **Fix (`fix:`):** Run `eris socrates discover [--since <rev>] [--limit 1..500]` to list commits, or `eris socrates discover --advance <rev>` alone to move the cursor.
+
+### socrates-discover-truncated {#socrates-discover-truncated}
+
+- **Exit:** `0` (`WARN`)
+- **When it happens:** More unprocessed commits exist than `--limit` allowed, so `discover` returned the oldest window first (`truncated: true` in JSON).
+- **Fix (`fix:`):** Process the listed batch, run `eris socrates discover --advance <last-sha>`, and run `eris socrates discover` again for the next window.
+
+---
+
+## Doctrine (`doctrine-*`) & hosted gates auth slugs
+
+### eris-login-required {#eris-login-required}
+
+- **Exit:** `3` (`ERROR`)
+- **When it happens:** A verb calling the hosted gates API (`doctrine`, `gate`, `surface`, `loop`) found no usable `eris login` bearer for the directory's org, could not read `~/.eris/yaks.json`, or received `401` from the gateway.
+- **Fix (`fix:`):** Run `eris login` once on this machine, or export `ERIS_YAKS_TOKEN` alongside `ERIS_YAKS_URL`.
+
+### doctrine-unknown-verb {#doctrine-unknown-verb}
+
+- **Exit:** `1` (`ERROR`)
+- **When it happens:** `eris doctrine <word>` did not match a known subcommand.
+- **Fix (`fix:`):** Use `check`, `schema`, `gates`, `effect`, `set`, `pull`, `push`, `settings`, `history`, or `path` (`eris doctrine --help`).
+
+### doctrine-usage {#doctrine-usage}
+
+- **Exit:** `2` (`ERROR`)
+- **When it happens:** `eris doctrine effect` received invalid `stdin` (must be one JSON object `{"contract": "policy"|"surfaces", "before": <value|null>, "after": <value|null>}`), or `eris doctrine settings` received invalid arguments.
+- **Fix (`fix:`):** Pipe a valid JSON object into `eris doctrine effect` or check `eris doctrine settings --help`.
+
+### doctrine-file-missing {#doctrine-file-missing}
+
+- **Exit:** `3` (`ERROR`)
+- **When it happens:** `eris doctrine check` had no `--file`, no distribution default, and no pulled org policy tree (or the named file is unreadable); or `eris doctrine path` had no signed-in org or no pulled tree.
+- **Fix (`fix:`):** Pass `--file <path>`, or run `eris login` followed by `eris doctrine pull`.
+
+### doctrine-policy-invalid {#doctrine-policy-invalid}
+
+- **Exit:** `3` (`ERROR`)
+- **When it happens:** A doctrine file failed to parse or a posture's `policy:` block violated the contract or floor rules (unknown value, `policy:` outside a ```` ```yaml ```` fence, multiple `policy:` blocks in one section, `active:` missing a section, `U2`/`U3` floor drop, `final-gates` or `user-impact` set `off`, invalid `lifts` class, `U3` ceiling above `R1`, or `signoff.waive`). `eris doctrine check` prints `<file>:<line>: <message>` lines above the block.
+- **Fix (`fix:`):** Fix each `<file>:<line>` problem named in `stderr`.
+
+### doctrine-org-unresolved {#doctrine-org-unresolved}
+
+- **Exit:** `3` (`ERROR`)
+- **When it happens:** `eris doctrine pull` resolved a bearer token that carries no `sib_<org>_...` org ID.
+- **Fix (`fix:`):** Run `eris login` to mint an org bearer, or set `ERIS_ORG` to the target org ULID.
+
+### doctrine-pull-unwritable {#doctrine-pull-unwritable}
+
+- **Exit:** `3` (`ERROR`)
+- **When it happens:** `eris doctrine pull` could not write or symlink the verified tree under `~/.eris/doctrine/` (previous tree remains untouched).
+- **Fix (`fix:`):** Ensure `~/.eris/doctrine` is writable (`0700`), then run `eris doctrine pull` again.
+
+### doctrine-local-modified {#doctrine-local-modified}
+
+- **Exit:** `3` (`ERROR`)
+- **When it happens:** The pulled tree under `~/.eris/doctrine/<orgId>/` was edited, added to, or removed, or its files no longer hash to `manifest.json`'s `bundle_sha`.
+- **Fix (`fix:`):** Run `eris doctrine pull` to restore the hosted bundle, or `eris doctrine push` to save your local edits as the org's policy.
+
+### doctrine-push-refused {#doctrine-push-refused}
+
+- **Exit:** `3` (`ERROR`)
+- **When it happens:** `PUT /v1/gates/policy` (from `eris doctrine push`) or `PUT /v1/gates/settings` (from `eris doctrine settings set`) returned `403` or `405` because the bearer is a service token or non-admin member.
+- **Fix (`fix:`):** Sign in as an org admin with `eris login` and push again, or pull the latest changes with `eris doctrine pull`.
+
+### doctrine-push-needs-approval {#doctrine-push-needs-approval}
+
+- **Exit:** `3` (`ERROR`)
+- **When it happens:** Saving loosens a Mandate-protected org's policy or settings (`403 policy_widening_requires_passkey`), `ERIS_GATES_APPROVAL` does not match `mnd_...`, or the handle was expired, used, revoked, or mismatched.
+- **Fix (`fix:`):** Approve with your passkey at `https://dash.sibylline.group/gates/approve`, then rerun with `ERIS_GATES_APPROVAL=<handle> eris doctrine push` (or `settings set`) within 5 minutes.
+
+### doctrine-push-stale {#doctrine-push-stale}
+
+- **Exit:** `3` (`ERROR`)
+- **When it happens:** The org's live `bundle_sha` or settings version moved since your tree was pulled or read (`409`). Nothing was saved and local files are left untouched.
+- **Fix (`fix:`):** Back up edits from `~/.eris/doctrine/<orgId>/`, run `eris doctrine pull`, re-apply your edits, and push again (re-approving passkey handles if needed).
+
+### doctrine-push-invalid {#doctrine-push-invalid}
+
+- **Exit:** `3` (`ERROR`)
+- **When it happens:** `~/.eris/doctrine/<orgId>/` holds an unsupported file, fails local decoding, or the gateway rejected the bundle (`400`, `413`, or `422` — invalid bundle, over 256 KiB, or credential detected).
+- **Fix (`fix:`):** Fix or remove the named file (`eris doctrine check --file <doctrine.md>` checks doctrine syntax) and push again.
+
+### doctrine-org-managed {#doctrine-org-managed}
+
+- **Exit:** `3` (`ERROR`)
+- **When it happens:** `eris doctrine set` targeted a file inside `~/.eris/doctrine/` (hosted org trees cannot be switched locally in place).
+- **Fix (`fix:`):** Change the active posture in Gates settings and run `eris doctrine pull`, or pass `--file <local-path>`.
+
+### doctrine-posture-unknown {#doctrine-posture-unknown}
+
+- **Exit:** `3` (`ERROR`)
+- **When it happens:** `eris doctrine set <posture>` named a posture with no `## <posture>` section in the doctrine file.
+- **Fix (`fix:`):** Pass one of the posture slugs listed in the error block (`eris doctrine check`).
+
+### doctrine-out-of-date {#doctrine-out-of-date}
+
+- **Exit:** `3` (`ERROR`)
+- **When it happens:** Gateway refused a gate receipt write (`409 doctrine_out_of_date`) because the org enforces `staleness: hard` and this machine's pulled policy copy is stale.
+- **Fix (`fix:`):** Run `eris doctrine pull`, then re-run the command.
+
+---
+
+## Gate receipts (`gate-*`), surfaces (`surface-*`) & asks (`asks-*`) slugs
+
+### gate-usage {#gate-usage}
+
+- **Exit:** `1` (missing required flags or mutually exclusive flags before reading) / `2` (invalid operand/flag value once read)
+- **When it happens:** `eris gate` received invalid syntax or values — missing `<gate>`, invalid `ABC-123` issue key, non-kebab-case gate name, `--verdict` outside `PASS|AMENDED|BLOCKING`, `--impact` outside `U0..U3`, `--reason` blank or under `12` chars, conflicting `--gates` / `--profile`, unpaired `--burden` / `--base`, non-numeric `--pr`, unrecognized media extension, or reserved `unlocked-*` gate name.
+- **Fix (`fix:`):** Follow the usage printed on the `fix:` line (`eris gate <subcommand> --help`).
+
+### gate-profile-unknown {#gate-profile-unknown}
+
+- **Exit:** `2` (`ERROR`)
+- **When it happens:** `eris gate check --profile <name>` named a profile not present in built-in `spine`/`deep`, the org's pulled `profiles.yaml`, or `--profiles`.
+- **Fix (`fix:`):** Choose one of the available profiles listed in the error block.
+
+### gate-profile-unreadable {#gate-profile-unreadable}
+
+- **Exit:** `3` (`ERROR`)
+- **When it happens:** The `--profiles` file (or build default profiles file) is unreadable, invalid YAML, or not a valid map of kebab-case profile names to gate lists or `{ require, forbid }`.
+- **Fix (`fix:`):** Fix the YAML syntax or schema in the named profiles file.
+
+### gate-file-unreadable {#gate-file-unreadable}
+
+- **Exit:** `3` (`ERROR`)
+- **When it happens:** A file passed to `--artifact`, `--doctrine`, or an evidence flag (`--log`, `--test-run`, `--e2e`, `--screenshot`, `--video`) could not be read.
+- **Fix (`fix:`):** Verify the file path relative to the working directory and its read permissions.
+
+### gate-evidence-too-large {#gate-evidence-too-large}
+
+- **Exit:** `2` (`ERROR`)
+- **When it happens:** Inline text evidence (`--log`, `--test-run`, `--e2e`, or `--evidence`) exceeded `16 KiB`, or `--screenshot` / `--video` exceeded `25 MiB`.
+- **Fix (`fix:`):** Record a concise failure summary or excerpt (`<= 16 KiB`) or trim media under `25 MiB`.
+
+### gate-artifact-uncommitted {#gate-artifact-uncommitted}
+
+- **Exit:** `3` (`ERROR`)
+- **When it happens:** `eris gate record --artifact` (or `eris surface lock|unlock` on the registry) targeted a file in a git repo with a hosted `origin`, but the file's bytes are not committed at `HEAD` or `HEAD` is not pushed to `origin`.
+- **Fix (`fix:`):** Commit the artifact and push `HEAD` to `origin`, then run the command again.
+
+### gate-skip-unauthorized {#gate-skip-unauthorized}
+
+- **Exit:** `3` (`ERROR`)
+- **When it happens:** `eris gate skip` received a machine grant that does not hold: a `doctrine:<posture>` grant missing `--doctrine` or targeting a posture that does not set `gates.<gate>: off`, or a `repo:...` grant other than `repo:no-eris-yaml` on `define-future` without a root `eris.yaml`.
+- **Fix (`fix:`):** Run the gate normally, or skip with an explicit human grant (`--authorized '<name> asked: <request>'`).
+
+### gate-receipt-unseen {#gate-receipt-unseen}
+
+- **Exit:** `3` (`ERROR`)
+- **When it happens:** `eris gate check --expect <id,...>` polled the store for ~30 seconds and did not observe all expected receipt comment IDs yet due to read lag or a mismatched issue.
+- **Fix (`fix:`):** Wait a moment and re-run `eris gate check`, or confirm the comment ID belongs to the target issue.
+
+### gate-check-failed {#gate-check-failed}
+
+- **Exit:** `3` (`ERROR`)
+- **When it happens:** At least one required gate, burden check, user-impact floor, door signoff, remediation check, or blocking-ask check failed (`missing`, `bad-digest`, `blocking`, `unresolved`, `drift`, `unauthorized-skip`, `doctrine-stale`, `forbidden`, `unmet`, `unclassified`, `unsupported`, or `@asks open`).
+- **Fix (`fix:`):** Follow the per-status remediation listed on the `fix:` lines.
+
+### gate-burden-unreadable {#gate-burden-unreadable}
+
+- **Exit:** `3` (`ERROR`)
+- **When it happens:** The `--burden` YAML rubric could not be read or did not match `{ surfaces: { <surface>: [text|log|test-run|e2e|screenshot|video] } }`.
+- **Fix (`fix:`):** Fix the YAML structure of the `--burden` rubric file.
+
+### gate-burden-unresolved {#gate-burden-unresolved}
+
+- **Exit:** `3` (`ERROR`)
+- **When it happens:** `eris gate check --burden` could not map changed files since `--base` to surfaces (not a git repo, bad `--base`, missing root `eris.yaml` `discover.paths`, or leaf `eris.yaml` files present under the root).
+- **Fix (`fix:`):** Run from a repo root with `discover.language` + `discover.paths` and a valid `--base` commit ref.
+
+### gate-ladder-invalid {#gate-ladder-invalid}
+
+- **Exit:** `3` (`ERROR`)
+- **When it happens:** The door-class `--ladder` YAML file could not be read/parsed or tried to place a `U3` class above the human-after rung (`R1`).
+- **Fix (`fix:`):** Fix the ladder YAML file or omit `--ladder` to use defaults.
+
+### gate-surfaces-invalid {#gate-surfaces-invalid}
+
+- **Exit:** `3` (`ERROR`)
+- **When it happens:** `.claude/surfaces.yml` (in `eris gate ci` or `eris doctrine effect` with `{"contract": "surfaces", ...}` on stdin) failed schema validation (missing/empty `surfaces:`, non-kebab-case name, unknown keys, duplicate ledgers, YAML anchors/aliases/merge keys, or symlinked registry).
+- **Fix (`fix:`):** Fix each named violation in `.claude/surfaces.yml`.
+
+### gate-ci-event-invalid {#gate-ci-event-invalid}
+
+- **Exit:** `3` (`ERROR`)
+- **When it happens:** `eris gate ci` could not read a valid GitHub `pull_request` event JSON from `--event` or `$GITHUB_EVENT_PATH`.
+- **Fix (`fix:`):** Run `eris gate ci` from a `pull_request` workflow with `--event "$GITHUB_EVENT_PATH"`.
+
+### gate-issue-missing {#gate-issue-missing}
+
+- **Exit:** `3` (`ERROR`)
+- **When it happens:** `eris gate ci` found no issue key in the branch ref or PR title, the author is not on `settings.ci.bot_allowlist`, and `settings.ci.untracked_prs` is `block`.
+- **Fix (`fix:`):** Include the tracker issue key in the PR title (`ABC-123: ...`) or branch name, or adjust `ci.untracked_prs`.
+
+### gate-ci-bot-surface {#gate-ci-bot-surface}
+
+- **Exit:** `3` (`ERROR`)
+- **When it happens:** An untracked PR (bot allowlisted or `untracked_prs: warn|allow`) modified paths belonging to a registered surface or the surface registry itself (`@surface-path` rows).
+- **Fix (`fix:`):** Attach an issue key to the PR title or branch so the ticketed gate legs can evaluate the surface change.
+
+### gate-ci-write-refused {#gate-ci-write-refused}
+
+- **Exit:** `3` (`ERROR`)
+- **When it happens:** Internal fail-safe: `eris gate ci`'s strictly `GET`-only gateway client blocked a non-`GET` request before it left the process.
+- **Fix (`fix:`):** Report the command output as a CLI defect.
+
+### gate-monotone-wider {#gate-monotone-wider}
+
+- **Exit:** `3` (`ERROR`)
+- **When it happens:** `eris gate ci`'s monotone leg detected that a diff to `.claude/surfaces.yml`, a surface vocabulary, or a registered review skill widens the surface bar (`@monotone` rows) without a passing human-authorized `surface-widen` receipt covering every wider row.
+- **Fix (`fix:`):** Tighten the bar, or record a human-granted `surface-widen` receipt (`eris gate record surface-widen --issue <KEY> --verdict PASS --artifact <file> --authorized "<name> asked: <request>"`) covering the `@monotone` rows.
+
+### gate-monotone-unresolved {#gate-monotone-unresolved}
+
+- **Exit:** `3` (`ERROR`)
+- **When it happens:** `eris gate ci` could not diff the merge-base against head (shallow clone or missing git history).
+- **Fix (`fix:`):** Check out the PR with full history (`fetch-depth: 0`).
+
+### gate-unlock-human {#gate-unlock-human}
+
+- **Exit:** `3` (`ERROR`)
+- **When it happens:** `eris gate ci`'s unlock leg did not unlock the merge (missing/stale/failing bar gate, locked surface, exhausted change budget, stale baseline, governance edit, or `signoff.unlock` off) and no valid PR-head `door-signoff` receipt with `door: merge` and a human grant exists.
+- **Fix (`fix:`):** Resolve each named blocker or have a human record `eris gate record door-signoff --issue <KEY> --verdict PASS --artifact <committed-path> --evidence "door: merge" --authorized "<name> asked: <request>"` at the PR head.
+
+### gate-unlock-unresolved {#gate-unlock-unresolved}
+
+- **Exit:** `3` (`ERROR`)
+- **When it happens:** `eris gate ci` could not resolve the PR's base, head, or merge-base commit in git.
+- **Fix (`fix:`):** Check out the PR with `fetch-depth: 0`.
+
+### gate-store-forbidden {#gate-store-forbidden}
+
+- **Exit:** `3` (`ERROR`)
+- **When it happens:** The hosted gates store returned `402` or `403` because the org lacks Gates entitlement or the token lacks the required scope.
+- **Fix (`fix:`):** Sign in with an account whose org has Gates, or check token scopes with an org admin.
+
+### gate-store-unreachable {#gate-store-unreachable}
+
+- **Exit:** `3` (`ERROR`)
+- **When it happens:** The hosted gates API timed out, failed at the network layer, returned `5xx`, or observed concurrent policy updates during `eris doctrine pull`.
+- **Fix (`fix:`):** Retry once the gateway is reachable (`eris whoami` shows the active host).
+
+### gate-contract-mismatch {#gate-contract-mismatch}
+
+- **Exit:** `3` (`ERROR`)
+- **When it happens:** Gateway returned an unexpected HTTP status, non-contract body, oversized response, or a policy bundle whose decoded contents failed `bundle_sha` verification.
+- **Fix (`fix:`):** Upgrade `@sibylline-labs/eris` (`eris update`).
+
+### surface-lock-unauthorized {#surface-lock-unauthorized}
+
+- **Exit:** `3` (`ERROR`)
+- **When it happens:** `eris surface lock` or `unlock` was called without a human `--authorized` grant (machine `doctrine:` grants are always refused).
+- **Fix (`fix:`):** Pass `--authorized '<name> asked: <request>'`.
+
+### asks-store-unreachable {#asks-store-unreachable}
+
+- **Exit:** `3` (`ERROR`)
+- **When it happens:** `GET /v1/asks` timed out, failed network connection, or returned `5xx` during `eris gate check`. Fails closed rather than assuming zero open asks.
+- **Fix (`fix:`):** Retry once the gateway answers.
+
+### asks-store-forbidden {#asks-store-forbidden}
+
+- **Exit:** `3` (`ERROR`)
+- **When it happens:** Asks API returned `402` or `403` for the current bearer token.
+- **Fix (`fix:`):** Sign in with a token authorized to read/raise asks in this org.
+
+### asks-contract-mismatch {#asks-contract-mismatch}
+
+- **Exit:** `3` (`ERROR`)
+- **When it happens:** Asks API returned an unexpected status, invalid `ask@1` payload, or oversized response.
+- **Fix (`fix:`):** Upgrade `@sibylline-labs/eris` (`eris update`).
+
+### asks-rate-limited {#asks-rate-limited}
+
+- **Exit:** `3` (`ERROR`)
+- **When it happens:** Asks API returned `429`.
+- **Fix (`fix:`):** Wait the `Retry-After` duration named in the block, then retry.
+
+### asks-listing-truncated {#asks-listing-truncated}
+
+- **Exit:** `3` (`ERROR`)
+- **When it happens:** `eris gate check` received a full unpaginated page of open blocking asks and fails closed because additional open asks may exist past the page boundary.
+- **Fix (`fix:`):** Answer or withdraw stale open asks to reduce the open set below the page limit.
+
+---
+
+## Linear & Plutus loops (`linear-*`, `loop-*`) slugs
+
+### linear-issue-not-found {#linear-issue-not-found}
+
+- **Exit:** `3` (`ERROR`)
+- **When it happens:** Gateway could not find the named tracker issue key (`404 issue_not_found`) on a receipt read or write.
+- **Fix (`fix:`):** Check the issue key and ensure the issue is visible to the org and not archived.
+
+### linear-rate-limited {#linear-rate-limited}
+
+- **Exit:** `3` (`ERROR`)
+- **When it happens:** Gate receipt store returned `429` and exhausted bounded `Retry-After` / backoff retries (retried writes reuse their comment ID so nothing duplicates).
+- **Fix (`fix:`):** Wait the duration named in the block and re-run.
+
+### linear-issue-claimed {#linear-issue-claimed}
+
+- **Exit:** `3` (`ERROR`)
+- **When it happens:** `eris loop launch` or `resume` received `409 issue_already_claimed` because another loop currently holds the issue's claim.
+- **Fix (`fix:`):** Coordinate with the holding loop named in the block, wait for its hand-back, or run `eris loop stop <ref>` if this machine holds the claim.
+
+### linear-state-not-found {#linear-state-not-found}
+
+- **Exit:** `3` (`ERROR`, or `WARN` inside `eris loop` launch/stop)
+- **When it happens:** Gateway returned `404 state_not_found` when moving an issue to `In Progress` (on launch) or `Todo` (on stop) because the team's workflow lacks that state.
+- **Fix (`fix:`):** Add the workflow state in Linear or update the issue state manually.
+
+### loop-usage {#loop-usage}
+
+- **Exit:** `2` (`ERROR`)
+- **When it happens:** `eris loop` received invalid operands before claiming or spawning anything: invalid loop slug (`/` / `\` / `..`), malformed issue key, relative/missing/`$HOME` `--cwd`, missing `--model`, oversized `--context`/`--prompt` (`> 1024` chars) or blank/oversized hand-back (`> 65536` chars), oversized prompt (`> 256 KiB`), or `claude` CLI missing from `PATH`.
+- **Fix (`fix:`):** Correct the operand named in the block (`eris loop <command> --help`).
+
+### loop-unknown {#loop-unknown}
+
+- **Exit:** `2` (`ERROR`)
+- **When it happens:** The org's pulled policy tree (`~/.eris/doctrine/<orgId>/loops/`) has no loop matching `<slug>`.
+- **Fix (`fix:`):** Choose one from `eris loop list`, or author the loop in Gates settings and run `eris doctrine pull`.
+
+### loop-launch-failed {#loop-launch-failed}
+
+- **Exit:** `1` (`ERROR`)
+- **When it happens:** The `claude` CLI failed to start or stop a background session (non-zero exit, missing `backgrounded · <id> · <name>` receipt, or timeout). Any claim reserved by `launch` is automatically released as `aborted` before exiting.
+- **Fix (`fix:`):** Fix the underlying `claude` CLI, daemon, or `--cwd` issue named in the block and re-run.
+
+### loop-hand-back-failed {#loop-hand-back-failed}
+
+- **Exit:** `1` (`ERROR`)
+- **When it happens:** `eris loop hand-back` delivered on some targets (printed on `stdout` first) but failed on one or more remaining targets (`--claim` / `--report-to`).
+- **Fix (`fix:`):** Inspect the `WARN` lines above the block and re-run `eris loop hand-back` for the failed target.
+
+### loop-session-not-found {#loop-session-not-found}
+
+- **Exit:** `2` (`ERROR`)
+- **When it happens:** `<ref>` (session ID, exact name, or issue key) matched no background session under `~/.claude/jobs/`.
+- **Fix (`fix:`):** List active/recent jobs with `claude agents` and pass a valid reference.
+
+### loop-session-ambiguous {#loop-session-ambiguous}
+
+- **Exit:** `2` (`ERROR`)
+- **When it happens:** `<ref>` matched multiple background sessions (for example two working loops on one issue).
+- **Fix (`fix:`):** Pass one of the specific session IDs listed in the error block.
+
+### loop-claim-ledger-unwritable {#loop-claim-ledger-unwritable}
+
+- **Exit:** `3` (`ERROR`)
+- **When it happens:** `~/.eris/loop/claims/` could not be written (any newly reserved claim is released `aborted` before exiting).
+- **Fix (`fix:`):** Make `~/.eris/loop/claims/` (`0700`) writable by your user and retry.
+
+### loop-secret-detected {#loop-secret-detected}
+
+- **Exit:** `2` (`ERROR`)
+- **When it happens:** Vendored Gitleaks (`packages/outbound-scan`) matched a secret in the `eris loop hand-back` body. Nothing was sent and the claim remains held. **Cannot be overridden.**
+- **Fix (`fix:`):** Remove the secret from the hand-back text and re-run `eris loop hand-back`.

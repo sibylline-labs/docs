@@ -1,0 +1,137 @@
+---
+title: Socrates
+description: Living institutional memory and deterministic decision governance inside your Linear workspace.
+sidebar:
+  order: 0
+  group:
+    label: Socrates
+  label: Overview
+---
+
+**Your team and your agents make dozens of technical calls a week. Who remembers what was decided — and how?**
+
+Ana's team settles a tenancy decision at 09:12 (`orgId` keys every tenant store because workspaces can move between organizations). At 12:40 in another repository, Ben's agent reads a legacy loader, infers `workspaceId`, and ships the opposite. Both pull requests pass CI and merge. Nobody notices until customer data splits.
+
+Socrates maintains **living, auditable institutional memory directly inside your own Linear workspace**. Anyone — human or coding agent, **before code is written** (PRDs, RFCs, Linear specs), **during planning** (Conflicts), or **after a session** — can propose a decision. Every load-bearing proposal goes to a Linear review sub-issue assigned to the project lead, where the team discusses rationale, rejected alternatives, and risk *before* signing off. Approved decisions project into compact, no-shrink Linear living documents so every future session reads settled ground truth first.
+
+<CopyPrompt text="Read https://docs.sibylline.group/socrates/quickstart/index.md, install the Socrates skills globally with npx @sibylline-labs/eris@latest skills install eris-socrates socrates-capture socrates-consult socrates-resolve, and walk me through signing in and enrolling my first Linear project." />
+
+## Why static markdown, monolithic logs, and naive memory fail
+
+Parallel engineering teams and coding agents break the four ways teams usually try to keep architectural context:
+
+| Approach | Why it breaks under parallel velocity |
+|---|---|
+| **Static `CLAUDE.md` / `AGENTS.md` files** | Every rule placed in a resident prompt file is paid for on every turn of every session, drifts silently across repositories, and turns into an uncurated wall of contradictory instructions within weeks. |
+| **In-repo `docs/adr/` branches** | Lives inside a single repository silo, causes constant git merge conflicts across concurrent worktrees, and is rarely read back before an agent plans a change in a sibling service. |
+| **Monolithic manual decision logs** | A single append-only doc quickly balloons to 100,000–250,000+ characters. Agents skip it or blow their context budget trying to read it, active rules drown in superseded history, prefixes collide across projects, and links drift out of repos. |
+| **Unfiltered LLM "memory" dumps** | Asking a model to self-rate confidence or log "important" notes produces **19–26% false-positive noise** (about 1 in 5 proposals) — pinning lockfile versions, restating linter rules, or enshrining throwaway `"for now"` hacks as permanent law. |
+
+## Built on Linear's full audit trail (two layers, zero lost history)
+
+Socrates does not replace your audit trail with mutable summaries — it separates **deliberation and approval** from **active context**, keeping both natively in Linear:
+
+1. **The immutable deliberation & approval record (Linear Review Epics & Sub-Issues)** — Every load-bearing decision, locked PRD decision range, or Conflict is filed as a native Linear sub-issue under a daily `Harmonize` Epic assigned to the **Linear project lead**. The sub-issue holds the proposal, `--evidence` rationale, and the full Linear comment thread where the team debates findings, rejected options, and amendments *before* approving. Linear's immutable **Issue History** records which authenticated human workspace member marked it `Done` or `Canceled` and when (Socrates actively rejects bot, app, guest, and auto-close transitions). Once applied, Socrates posts an idempotent `applied as` receipt on the sub-issue citing the exact entry ID and living document.
+2. **The compact, versioned read projection (Living Documents + Org Canon)** — Once approved, Socrates projects the settled rule into compact project living documents separated into `## Current`, `## Superseded`, and `## Open conflicts` so coding agents read every active rule in seconds instead of wading through 200k characters of history. Each resolved decision carries a clickable `reviewed: [<KEY>](<url>) · approved by <Name>` back-link straight to its Linear review sub-issue, Linear's built-in **Document Version History** (and *Show author names*) preserves every historical revision of every living doc, and Socrates' `writeDoc` pipeline mechanically enforces a **no-shrink invariant** so no existing entry ID or register row can ever be deleted.
+
+## How Socrates closes the loop
+
+Socrates separates **proposing** (open to every developer and coding agent, pre-code or post-merge) from **discussing & approving** (lead-assigned review in Linear with full thread and `IssueHistory`) and **enforcing** (consulted automatically before planning):
+
+<pre class="mermaid">{`flowchart LR
+  subgraph Local["Developer / Agent Machine"]
+    Consult["eris socrates consult --brief<br/>(clear · conflicts · contested)"]
+    Classify["eris socrates classify<br/>(rubric@v4 · configurable per org)"]
+    Submit["eris socrates submit<br/>(Pre-code spec, PRD, Conflict, or PR)"]
+  end
+
+  subgraph Olympus["Olympus Socrates (US Tenant DO)"]
+    Dedupe["SHA-256 Dedupe &<br/>Org Policy Re-score"]
+    CanonCheck["Canon & House NFR<br/>Contradiction Check"]
+    Surgery["No-Shrink Verified<br/>Document Surgery"]
+  end
+
+  subgraph Linear["Your Linear Workspace (Full Audit Trail)"]
+    Canon[("Org Canon &<br/>House NFR Defaults")]
+    Docs[("5 Project Living Docs<br/>(Linear Version History)<br/>1-Pager · LBD · KA · Retro · Practices")]
+    Epic["Daily Review Epic<br/>(Assigned to Project Lead)<br/>Discuss → Human IssueHistory Sign-Off"]
+    Agent["@Socrates Linear Agent<br/>(Optional in-thread Q&A)"]
+  end
+
+  Canon --> Consult
+  Docs --> Consult
+  Canon -.-> Agent
+  Docs -.-> Agent
+  Consult --> Classify
+  Classify -->|"Pass / Practice / Reroute / Override"| Submit
+  Submit --> Dedupe
+  Dedupe --> CanonCheck
+  CanonCheck -->|"Two-way door: practice"| Surgery
+  CanonCheck -->|"One-way door: decision / prd / conflict"| Epic
+  Epic -->|"Lead discusses, marks Done & closes Epic"| Surgery
+  Surgery --> Docs`}</pre>
+
+1. **Consult before planning (`socrates-consult`)** — Before writing a technical plan or choosing an approach, the agent runs `eris socrates consult --brief` to read your organization's `Canon` (including House NFR Defaults) alongside the project's five compact living documents (`1-Pager`, `Load-Bearing Decisions`, `Key Assumptions`, `Retro Findings`, and `Practices`) and leads with a `clear`, `conflicts`, or `contested` verdict. In Linear threads, teammates can also mention `@Socrates` (when the Linear Agent is enabled) for live architectural answers grounded in those same docs.
+2. **Capture at any point & filter agent noise (`eris socrates classify`)** — Capture decisions **before code** (locked `--kind prd` decision registers with `Confirmed by: @lead`, design specs, or `--kind conflict` escalations when a plan departs from settled truth) as well as **at session end** via `socrates-capture`. Proposals run locally against `rubric@v4` in `@sibylline-labs/eris` to stop autonomous agents from filing lockfile/linter/test restatements or throwaway `"for now"` hacks. **Every hard gate is configurable per organization in [Policy](/socrates/settings-and-inference#three-layer-policy-model)** (for example, turning off `end_condition` if your team logs time-bounded risk acceptances), and human-directed `--override` and `--unfit` paths ensure real decisions are never blocked.
+3. **Discuss & approve by reversibility** — Two-way team habits (`Practices`) write straight to `<Project> - Practices` with zero review friction. Load-bearing one-way doors (`Load-Bearing Decisions`, `Key Assumptions`, locked `PRD` decision ranges, and `Conflict` contradictions) coalesce into **one daily `Harmonize` review Epic per project**, assigned to the Linear project lead. Reviewers discuss findings, rejected options, and wording changes directly on each sub-issue before marking it `Done` or `Canceled`.
+4. **Verify every Linear write (`socrates-core`)** — When a human closes the review Epic, Socrates verifies human workspace-member state transitions in Linear's `IssueHistory`, preserves the full review thread untouched, and applies approved changes under per-document locks with a strict `fetch → splice → no-shrink ID check → re-fetch CAS → write → re-fetch & verify` pipeline.
+
+## Pricing that never blocks work
+
+Socrates follows Sibylline's uniform self-serve pricing on the [Olympus Platform](/platform/billing-and-trials):
+
+- **14-day free trial** — Full access with no credit card required.
+- **$3 / user / month** — Every seat runs the complete deterministic loop at **$0 inference cost forever**: all five living documents per project, organization `Canon` and House NFR Defaults consultation, local `rubric@v4` classification, daily `Harmonize` Epics, deterministic Canon-citation contradiction checks, and deterministic Epic resolution.
+- **Optional metered agentic inference** — Organizations can opt in to metered background agents for semantic Canon contradiction detection (`socrates.canon-contradiction@1`), `--unfit` triage context, and hosted comment-aware Epic resolution (`socrates.resolve@1`), billed monthly in arrears at a **25% markup over LLM cost** (any discretionary credit or coupon granted to your org draws down first; spend and remaining credit are visible at [`dash.sibylline.group/settings/billing`](https://dash.sibylline.group/settings/billing)). If inference is disabled or billing is not configured, every workflow silently falls back to the `$0` deterministic baseline without blocking submissions or reviews.
+
+## Explore the documentation
+
+<CardGrid>
+  <LinkCard
+    title="Quickstart"
+    description="Install the four agent skills, enrol a Linear project via label, CLI, or Dash, consult live docs, and submit your first decision in under 3 minutes."
+    href="/socrates/quickstart"
+  />
+  <LinkCard
+    title="Living Docs & Org Canon"
+    description="Anatomy of the five per-project Linear documents, org-wide Canon and House NFR Defaults, sequential readable IDs, and no-shrink surgical write safety."
+    href="/socrates/living-docs-and-canon"
+  />
+  <LinkCard
+    title="Rubric & Classification"
+    description="How rubric@v4 deterministic gates, conditional rules, and six mechanical text detectors filter noise without LLM self-confidence scores."
+    href="/socrates/rubric-and-classification"
+  />
+  <LinkCard
+    title="Harmonize Epics & Conflicts"
+    description="Daily coalesced review Epics, PRD batching, Conflict fan-out across Linear docs and issues, and Epic resolution."
+    href="/socrates/harmonize-and-conflicts"
+  />
+  <LinkCard
+    title="Consulting Before Planning"
+    description="Closing the read loop with eris socrates consult, @Socrates Linear threads, plan alignment verdicts, and commit-cursor discovery."
+    href="/socrates/consulting"
+  />
+  <LinkCard
+    title="Policy, Enrolment & Inference"
+    description="Project enrolment, --preview policy diffs and replay, health scopes and unjudged checks, verbosity presets, eris.yaml layers, and metered inference."
+    href="/socrates/settings-and-inference"
+  />
+  <LinkCard
+    title="CLI Reference"
+    description="Complete command, flag, exit-code, and JSON schema reference for every eris socrates verb."
+    href="/socrates/cli-reference"
+  />
+  <LinkCard
+    title="Troubleshooting"
+    description="Diagnose socrates_canon_unset, unenrolled projects, verbosity-cap holds, frozen documents, and redaction matches."
+    href="/socrates/troubleshooting"
+  />
+</CardGrid>
+
+## Related surfaces
+
+- **[Socrates HTTP API Reference](/api/socrates/submit)** — Interactive OpenAPI 3.1 schemas for `/v1/socrates/*` bearer routes.
+- **[Eris CLI](/eris)** & **[Agent Skills](/eris/agent-skills)** — Installing `@sibylline-labs/eris`, device login, and output contracts.
+- **[Eris Yaks](/yaks)** — Sibling workflow for capturing deduplicated agent tooling friction in Linear Triage.
+- **[Architecture](/architecture)** & **[Hera Framework](/hera)** — How Olympus isolates each organization in US-pinned Cloudflare Durable Objects.

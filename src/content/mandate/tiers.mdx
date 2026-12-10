@@ -1,0 +1,62 @@
+---
+title: "Tier 1 Offline vs. Tier 2 Online"
+description: "How Mandate's stateless offline WebCrypto proofs and stateful online authorities share one canonical wire model and when to upgrade."
+sidebar:
+  order: 1
+  label: "Two-Tier Architecture"
+---
+
+Mandate separates **stateless cryptographic verification (Tier 1)** from **stateful revocation and single-use accounting (Tier 2)** without changing your scope grammar, passkey ceremony, or downstream tool guards.
+
+You can start any agent or MCP server on Tier 1 with zero infrastructure and upgrade individual high-risk tools to Tier 2 simply by swapping the verifier configuration.
+
+## Side-by-Side Comparison
+
+| Capability | Tier 1 — Stateless Offline (`mandate-proof@1`) | Tier 2 — Stateful Online Authority (`/v1/mandates/*`) |
+| --- | --- | --- |
+| **Root of trust** | Hardware WebAuthn ES256 passkey (`UP=1`, `UV=1`) signing canonical `rootRequestDigest` | Same hardware WebAuthn ES256 passkey enrolled per member in an Authority (`POST /v1/mandates/roots` or async `/requests`) |
+| **Wire credential** | Self-contained JSON bundle (`mandate-proof@1`) with root assertion + ES256 `mandate-link+jws` chain | One-time opaque bearer handle (`mnd_<orgUlid>_<secret>`) hashed with SHA-256 at the Authority boundary |
+| **Child delegation** | Signed locally by the parent's ephemeral `cnf.jwk` private key via `attenuateOfflineProof()` | Minted via `POST /v1/mandates/children`; Authority enforces `narrows()`, depth, expiry, and single-session binding |
+| **Network calls at verify** | **0** — pure WebCrypto (`< 1 ms`) in Browser, Node.js, Bun, or Cloudflare `workerd` | 1 atomic `POST /v1/mandates/use` call returning an ES256 `mandate-use+jws` stamp verifiable offline against `/.well-known/jwks.json` |
+| **Revocation** | Expiry (`exp`) only — keep TTLs short (minutes) | **Instant subtree revocation** (`POST /v1/mandates/{id}/revoke`), no passkey ceremony required; departing members auto-revoked |
+| **Cross-process `max_uses`** | Cannot prevent replay across independent stateless processes | **Atomic single-session spend ledger** (`exhausted` once `uses_spent == max_uses`) |
+| **Async human-in-the-loop** | Human signs locally before invoking the agent | Agent calls `POST /v1/mandates/requests` → receives `sign_url` + one-time `mct_` claim token → human signs in browser → agent redeems once |
+| **Org governance** | Per-verifier `expectedRpId` and `requiredScope` checks | Policy ceilings, signer grants (`owner` / `admin` / `auditor`), irreversible two-owner floor ratchet, and 72-hour vetoable break-glass |
+
+## Tier 1 Offline Proof Chain (`mandate-proof@1`)
+
+A Tier 1 proof bundle carries everything a verifier needs to prove human intent and every monotonic attenuation hop:
+
+1. **`root.request`**: The canonical `MandateRootRequest` (`request_id`, `iat`, `exp`, `max_depth`, `max_uses`, `scopes`, `principal`, optional `cnf.jwk`).
+2. **`root.webauthn`**: The WebAuthn `authenticatorData`, `clientDataJSON`, `signature`, `credentialId`, and optional `rpId`. The verifier confirms `clientDataJSON.type === "webauthn.get"`, `clientDataJSON.challenge === rootRequestDigest(root.request)`, `UP` (`0x01`) and `UV` (`0x04`) bits set, `rpIdHash === SHA-256(rpId)`, and valid ECDSA P-256 verification under `root.public_key_jwk`.
+3. **`links[]`**: Zero or more compact ES256 JWS tokens (`typ: "mandate-link+jws"`). Each link's `parent_digest` must equal the SHA-256 digest of the previous hop, its signature must verify under the parent's `cnf.jwk`, and its `scopes`, `max_depth`, `max_uses`, and `exp` must monotonically narrow the parent.
+
+<Aside type="caution" title="Tier 1 stateless tradeoff">
+  Because Tier 1 verification makes zero network calls, a valid `mandate-proof@1` bundle cannot be revoked before `exp` and cannot enforce cross-process single-use counters (`max_uses`). Pair Tier 1 proofs with short TTLs (5–15 minutes) and narrow resource scopes, or point the exact same middleware at a Tier 2 Authority when revocation or atomic spend accounting matters.
+</Aside>
+
+## Tier 2 Online Authority & JWKS Stamps
+
+When a tool guard runs in Tier 2 mode, it calls `POST /v1/mandates/use` with `{ handle, session, scope }`:
+
+<pre class="mermaid">{`sequenceDiagram
+  participant Agent as Agent / MCP Client
+  participant Guard as Tool Guard (Executor / MCP)
+  participant Auth as Mandate Authority API
+  participant Audit as Downstream Verifier
+
+  Agent->>Guard: Tool call + X-Mandate: mnd_... + X-Mandate-Session
+  Guard->>Auth: POST /v1/mandates/use { handle, session, scope }
+  Auth-->>Guard: 200 granted { use_id, root_id, chain_digest, attestation (ES256 JWS) }
+  Guard->>Guard: Optional verifyMandateStamp() via /.well-known/jwks.json
+  Guard-->>Agent: Execute tool & return result
+  Audit->>Auth: GET /.well-known/jwks.json (public, cached 300s)
+  Audit->>Audit: Offline verifyMandateStamp(attestation, jwks)`}</pre>
+
+Because the returned `attestation` is an ES256-signed `mandate-use+jws` referencing the Authority's public JWK Set at `/.well-known/jwks.json`, downstream audit logs and receipt verifiers can confirm that a specific tool invocation was authorized by a hardware-signed chain **long after the handle expired or was revoked** — without ever seeing the secret `mnd_` bearer handle.
+
+## Security Invariants Shared by Both Tiers
+
+- **Fail closed on every unknown**: Unregistered scopes (`scope_unregistered`), unknown parameter dimensions, malformed JSON, missing `UV` flags, and expired clocks are always refused.
+- **Zero bearer leaks**: Secret `mnd_` handles and `mct_` claim tokens are never printed by the CLI, never placed inside scope strings or error messages, and stripped from upstream HTTP headers by `@sibylline-labs/mandate-mcp`.
+- **Same middleware, both tiers**: `@sibylline-labs/mandate-executor` and `@sibylline-labs/mandate-mcp` accept either `{ mode: "offline" }` or `{ mode: "online" }` without rewriting your scope mappers or tool handlers.

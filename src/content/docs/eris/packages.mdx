@@ -1,0 +1,327 @@
+---
+title: "SDK & Subpackages"
+description: "Import outbound secret scanning, deterministic redaction, the Yaks v2 wire contract, Socrates rubric@v4 scoring and doc surgery, the Doctrine/Gates contract, and the CLI plugin SDK from @sibylline-labs/eris."
+sidebar:
+  order: 5
+  label: "SDK & Subpackages"
+---
+
+Beyond the `eris` CLI executable, `@sibylline-labs/eris` exposes a strict 8-entry `exports` map in `package.json` (`.`, `./sdk`, `./sdk/testing`, `./yak-contract`, `./socrates-core`, `./yak-redact`, `./outbound-scan`, `./gates-contract`) so TypeScript services, Cloudflare Workers, and custom CLI distributions can share the exact same client-side security gates, wire contracts, rubric scorers, doctrine evaluators, and plugin composition engine.
+
+## Subpath export map
+
+Every public subpath points to TypeScript sources (`"moduleResolution": "Bundler"` on Bun `>= 1.4.4`, runtime dependencies `effect`, `yaml`, and `zod ^3.23.0`). Deeper internal imports (`@sibylline-labs/eris/src/...`) are blocked by Node/Bun package resolution so internal refactors never break consumers:
+
+<pre class="mermaid">{`flowchart TD
+  subgraph Pure["Portable Runtime-Agnostic Subpackages (Workers & CLI)"]
+    Redact["./yak-redact<br/>Zero-import 13-class redaction<br/>redact · redactDeep"]
+    Scan["./outbound-scan<br/>Gitleaks v8.30.1 + 13-class scrub<br/>prepareOutbound · scanSecrets"]
+    YakContract["./yak-contract<br/>Yaks v2 Zod schemas & SHA-256 keys<br/>YakSubmission · yak-v2.schema.json"]
+    SocCore["./socrates-core<br/>rubric@v1..v4 scorer & verified doc surgery<br/>scoreUnderPolicy · writeDoc"]
+    GatesContract["./gates-contract<br/>DoctrinePolicy Effect Schema, floor & evaluators<br/>bundle.ts · client.ts · policyJsonSchema"]
+    Redact --> Scan
+  end
+
+  subgraph SDKLayer["CLI Composition & Build SDK (Bun)"]
+    SDK["./sdk<br/>definePlugin · composeCli · lintSkills<br/>doctrinePlugin · gatePlugin · loopPlugin<br/>RELEASE_UPDATE · build()"]
+    Root["@sibylline-labs/eris (.)<br/>Composed CLI (Core + yak + socrates + doctrine + gate + loop)"]
+    Testing["./sdk/testing<br/>Isolated test-only harness<br/>createFakeRunner · buildInChild"]
+  end
+
+  Scan --> Root
+  YakContract --> Root
+  SocCore --> Root
+  GatesContract --> Root
+  SDK --> Root
+  SDK -.->|"Test suites only (never bundled)"| Testing`}</pre>
+
+| Import Specifier | `package.json` Export | Purpose | Runtime Dependencies |
+|---|---|---|---|
+| `@sibylline-labs/eris` | `.` | Root CLI runner (`runProgram`, `main`, `CLI`, `HANDLERS`). | Bun + `effect`, `yaml`, `zod` |
+| `@sibylline-labs/eris/outbound-scan` | `./outbound-scan` | Two-stage outbound security gate: vendored Gitleaks secret detection (`v8.30.1`) + 13-class redaction (`prepareOutbound`, `scanSecrets`, `scanStrings`, `secretRules`). | Zero external deps |
+| `@sibylline-labs/eris/yak-redact` | `./yak-redact` | Pure, zero-I/O 13-class credential redaction pipeline (`redact`, `redactDeep`, `REDACTION_CLASSES`). Runs identically in CLI clients and Worker servers. | Zero imports |
+| `@sibylline-labs/eris/yak-contract` | `./yak-contract` | Yaks wire contract v2 (`YakSubmission`, `YakReceipt`, `deriveIdempotencyKey`), admin API schemas, and emitted JSON Schema (`yak-v2.schema.json`). | `zod`, Web Crypto |
+| `@sibylline-labs/eris/socrates-core` | `./socrates-core` | Pure deterministic `rubric@v1`–`rubric@v4` scorer (`CURRENT_RUBRIC = RUBRIC_V4`), stricter-only repo policy merger, and verified Linear living-doc Markdown surgery (`writeDoc`, `applyOps`). | `zod`, Web APIs |
+| `@sibylline-labs/eris/gates-contract` | `./gates-contract` | Doctrine `policy:` Effect Schema, floor rules, `doctrine.md` / `profiles.yaml` / `.claude/surfaces.yml` readers, effect-sentence engine, hosted policy bundle (`bundle.ts`), and gates API client (`client.ts`). | `effect`, `yaml`, `node:` builtins, Web `fetch`/`crypto` |
+| `@sibylline-labs/eris/sdk` | `./sdk` | Plugin authoring, `lintSkills`, `doctrinePlugin`, `gatePlugin`, `loopPlugin`, custom CLI distribution composition (`definePlugin`, `composeCli`, `build`, `RELEASE_UPDATE`), and credential/pool helpers. | Bun + core |
+| `@sibylline-labs/eris/sdk/testing` | `./sdk/testing` | Test harness utilities (`createFakeRunner`, `buildInChild`), isolated from `./sdk` so production binaries never bundle test code. | Bun test only |
+
+---
+
+## `@sibylline-labs/eris/outbound-scan` & `./yak-redact`
+
+Before `eris` transmits a Socrates candidate or Yak observation over the network, text passes through `@sibylline-labs/eris/outbound-scan`. For lightweight server-side re-scrubbing in Workers or Node without loading Gitleaks rules, import `@sibylline-labs/eris/yak-redact` directly.
+
+### Two-layer outbound pipeline (`outbound-scan`)
+
+1. **Hard secret scan (Gitleaks `v8.30.1`):** `scanSecrets` and `scanStrings` test inputs against vendored Gitleaks rules (keyword pre-filtered, lazy regex compilation, Shannon entropy checks). A hit returns `{ kind: "secret", hits: [{ field, rule }] }` naming the field and rule ID — **never** the matched secret text — and **cannot be overridden**.
+2. **Deterministic 13-class redaction (`yak-redact`):** `redact` and `redactDeep` run 13 non-backtracking passes in a fixed, idempotent specificity order, replacing matches with `«redacted:<class>»`:
+   - `gcp-private-key`, `pem`, `jwt`, `sib-token`, `sibdc-code`, `aws-key`, `github-token`, `slack-token`, `google-api-key`, `sk-key`, `auth-header`, `conn-string`, and `assignment` (`NAME=value` / `NAME: value` preserving key names while scrubbing values).
+
+```ts
+import {
+  GITLEAKS_VERSION,
+  prepareOutbound,
+  scanStrings,
+} from "@sibylline-labs/eris/outbound-scan";
+import { redact, redactDeep } from "@sibylline-labs/eris/yak-redact";
+
+// 1. Full two-stage check before sending named fields over HTTP
+const checked = prepareOutbound({
+  title: "Rotate webhook verification",
+  statement: "Use Authorization: Bearer my-example-token-value in local tests.",
+});
+
+if (checked.kind === "secret") {
+  // Refuse request without echoing secret material
+  throw new Error(`Blocked by ${checked.hits[0]?.rule} in ${checked.hits[0]?.field}`);
+}
+// checked.fields.statement -> "Use «redacted:auth-header» in local tests."
+// checked.redactions -> { count: 1, classes: ["auth-header"] }
+
+// 2. Pure string or deep JSON redaction (zero imports, Worker-safe)
+const single = redact("DATABASE_PASSWORD=supersecretvalue");
+// single.text -> "DATABASE_PASSWORD=«redacted:assignment»"
+
+const tree = redactDeep({ git: { origin_url: "https://user:pass@git.example.com/org/repo" } });
+// tree.value.git.origin_url -> "«redacted:conn-string»/org/repo"
+```
+
+---
+
+## `@sibylline-labs/eris/yak-contract`
+
+Defines the Yaks submission wire contract (`v2.0.0`), administrative discovery/configuration schemas, length/byte bounds, and Web-Crypto SHA-256 idempotency derivation shared between the CLI and the Yaks ingest service.
+
+- **Key exports:**
+  - Constants: `YAKS_CONTRACT_VERSION` (`"2.0.0"`), `ACCEPTED_YAKS_VERSIONS`, `YAK_SUMMARY_MAX_LENGTH` (`200`), `YAK_BODY_MAX_LENGTH` (`4000`), `YAK_EVIDENCE_MAX_LENGTH` (`20000`), `YAK_REQUEST_MAX_BYTES` (`262144` / `256 KiB`).
+  - Ingress & read schemas: `YakSubmission`, `YakReceipt`, `YakVerb` (`"issue" | "suggest" | "fatal"`), `YakRoute` (`"workspace" | "vendor"`), `YakProvenance`, `YakObservation`, `YakCluster`.
+  - Admin schemas: `YakStatus`, `YakDiscovery`, `YakConfigRead`, `YakStoredConfig`, `YakConfigPatch`, `LinearId`.
+  - Functions: `deriveIdempotencyKey(submission)` and `canonicalPayload(submission)`.
+- **Polyglot JSON Schema:** For Python, Go, or Rust consumers, the package also ships the generated JSON Schema artifact at `node_modules/@sibylline-labs/eris/packages/yak-contract/schema/yak-v2.schema.json`.
+
+```ts
+import {
+  YAKS_CONTRACT_VERSION,
+  YakSubmission,
+  deriveIdempotencyKey,
+} from "@sibylline-labs/eris/yak-contract";
+
+const payload = YakSubmission.parse({
+  schema_version: YAKS_CONTRACT_VERSION,
+  verb: "issue",
+  route: "workspace",
+  summary: "Pre-commit hook rejects valid migration filename",
+  body: "Running commit fails when migration has two underscores.",
+  device_id: "550e8400-e29b-41d4-a716-446655440000",
+  execution_id: "session-01",
+});
+
+// Deterministic SHA-256 hex over redacted {device_id, execution_id, verb, summary, body, evidence}
+const idempotencyKey = await deriveIdempotencyKey(payload);
+```
+
+---
+
+## `@sibylline-labs/eris/socrates-core`
+
+Contains two pure, runtime-agnostic subsystems (Web APIs + `zod` only, safe inside Cloudflare Workers and Bun alike):
+
+### 1. Deterministic rubric classification (`rubric@v1`–`rubric@v4`)
+
+Models never score numeric confidence. Instead, `socrates-core` evaluates enum question answers alongside mechanical statement feature detectors (`extractFeatures`) under an org `ScoringPolicy` and optional stricter-only `eris.yaml` `RepoPolicy` (`mergeRepoPolicy`). Published rubric versions are frozen (`RUBRIC_V1`, `RUBRIC_V2`, `RUBRIC_V3`, `RUBRIC_V4`), and `CURRENT_RUBRIC` points to `RUBRIC_V4`:
+
+- **Exports:** `CURRENT_RUBRIC` (`RUBRIC_V4`), `RUBRICS`, `RUBRIC_V1`, `RUBRIC_V2`, `RUBRIC_V3`, `RUBRIC_V4`, `rubricFor`, `defineRubric`, `answersSchema`, `extractFeatures`, `gateFiring`, `score`, `defaultPolicy`, `scoreUnderPolicy`, `mergeRepoPolicy`.
+
+### 2. Verified Linear living-document surgery
+
+Linear updates documents only as whole Markdown bodies without server-side compare-and-swap. `writeDoc` and `applyOps` enforce a guarded pipeline over an injected `LinearDocPort`:
+
+1. Fetch live document and check for freeze markers or truncation.
+2. Apply typed `SurgeryOp`s locally (`append_entry`, `supersede_entry`, `replace_section`, `replace_register_row`, `patch_prose`) and verify no existing entry ID (`EntryIdentity`) or decision-register row key was lost (`shrink` guard) and no title triggers Linear autolinking (`parseTitle`).
+3. Re-fetch live document immediately before writing to detect concurrent edits (`changed-before-write`).
+4. Write the branded `VerifiedBody`, then re-fetch a final time to confirm every expected ID and register row persisted (`verify-failed`).
+
+```ts
+import {
+  CURRENT_RUBRIC,
+  defaultPolicy,
+  extractFeatures,
+  scoreUnderPolicy,
+  writeDoc,
+  type LinearDocPort,
+} from "@sibylline-labs/eris/socrates-core";
+
+const policy = defaultPolicy(CURRENT_RUBRIC);
+const features = extractFeatures(CURRENT_RUBRIC, "All public workers authenticate via OIDC.", {
+  recorded: [],
+});
+// Score enum answers deterministically under policy
+// const verdict = scoreUnderPolicy(CURRENT_RUBRIC, policy, answers, features, []);
+```
+
+---
+
+## `@sibylline-labs/eris/gates-contract`
+
+The workspace package `packages/gates-contract` (`@sibylline-labs/gates-contract` / `eris/gates-contract`) owns the Formal Gates and Doctrine `policy:` contract with zero dependency on CLI runtime code. It imports only `effect`, `yaml`, `node:` builtins, and Web `fetch` / `crypto`, returning failures as typed `Outcome<T>` / `ContractFailure` values for the caller to render:
+
+- **Effect Schema & JSON Schema:** `DoctrinePolicy`, `GateDoctrinePolicy`, `.claude/surfaces.yml` schema (`surfaces.ts`), `x-eris-explain` metadata (`explain.ts` / `explains.ts`), floor enforcement constants, and `policyJsonSchema()`.
+- **Doctrine & profile evaluators:** `readDoctrine`, `readDoctrineFile`, `activePosture`, `policyHash`, `citePosture`, `effectiveGateMap`, `effectiveRequirements`, `effectiveLifts`, `remediateRows`, `askRows`, `readProfiles`, and `effectsOfInput`.
+- **Hosted org policy bundle & API client:** `GatesOrgBundle`, `computeGatesBundleSha`, `renderBundle`, `bundleFromFiles`, `gatesEndpoint`, `fetchOrgPolicy`, `putOrgPolicy`, `putOrgSettings`, `fetchPolicyHistory`, and bounded `429` retry helpers (`retry.ts`).
+
+```ts
+import {
+  activePosture,
+  effectiveGateMap,
+  policyJsonSchema,
+  readDoctrine,
+  readProfiles,
+} from "@sibylline-labs/eris/gates-contract";
+
+const jsonSchema = policyJsonSchema();
+const doc = readDoctrine(doctrineMarkdown);
+const profiles = readProfiles(undefined);
+if (doc.problems.length === 0 && profiles.ok) {
+  const active = activePosture(doc);
+  if (active?.policy) {
+    const map = effectiveGateMap(profiles.value, active.policy);
+  }
+}
+```
+
+---
+
+## `@sibylline-labs/eris/sdk` & `./sdk/testing`
+
+`@sibylline-labs/eris/sdk` is the build-time plugin and custom CLI distribution boundary. You can author plugins that gain automatic routing, typed flag parsing, `--output json` allow-listing, `eris-help/1` introspection, entitlement locking, and bash/zsh tab completion — then compile everything into a single standalone executable.
+
+### Writing a plugin (`definePlugin`)
+
+Keep plugin manifests (`index.ts`) pure data + lazy dynamic `import()` thunks so shell-startup tab completion never loads heavy handler dependencies:
+
+<CodeGroup titles={["plugins/widgets/index.ts", "plugins/widgets/handlers.ts"]}>
+```ts
+import { definePlugin } from "@sibylline-labs/eris/sdk";
+
+export default definePlugin({
+  name: "widgets",
+  rows: {
+    widgets: { impl: "ts", summary: "Inspect and ping widgets (ping)" },
+    "widgets ping": {
+      summary: "Reply with a widget pong",
+      json: true,
+      flags: [{ name: "--name", takesValue: true }],
+    },
+  },
+  handlers: {
+    widgets: async () => (await import("./handlers")).runWidgets,
+  },
+});
+```
+
+```ts
+import { groupArgs, readArgs, type VerbHandler } from "@sibylline-labs/eris/sdk";
+import plugin from "./index";
+
+export const runWidgets: VerbHandler = async (args, ctx) => {
+  const g = groupArgs(plugin.rows, "widgets", args);
+  if (g.kind === "bare" || g.kind === "help") {
+    ctx.stdout.write("Usage: eris widgets ping [--name <value>]\n");
+    return 0;
+  }
+  if (g.kind === "unknown") {
+    ctx.stderr.write(`ERROR Unknown widgets command: ${g.sub}\n`);
+    return 1;
+  }
+  const parsed = readArgs(plugin.rows, "widgets ping", g.rest, ctx);
+  if (parsed === null) return 0; // --help handled
+  const target = parsed.flags["--name"] ?? "world";
+  if (ctx.format === "json") {
+    ctx.stdout.write(`${JSON.stringify({ pong: target })}\n`);
+  } else {
+    ctx.stdout.write(`pong ${target}\n`);
+  }
+  return 0;
+};
+```
+</CodeGroup>
+
+### Plugin SDK seams (`doctrinePlugin`, `gatePlugin`, `loopPlugin`, and `lintSkills`)
+
+Custom distributions can re-configure the built-in Doctrine, Gate, and Loop plugins via typed factories and helpers exported from `@sibylline-labs/eris/sdk`:
+
+| Export | Purpose |
+|---|---|
+| `doctrinePlugin(defaults)` / `doctrineHandler(defaults)` | Configure `DoctrineDefaults` (`{ doctrineFile?, profilesFile? }`, fixed or per-context `(ctx) => ...`) so offline `eris doctrine` verbs point at a distribution's default files when flags are omitted. |
+| `gatePlugin(defaults)` / `pulledTree` | Configure `GateDefaults` (`{ ladderFile?, pulled? }`) to supply a custom door-class ladder file and read the org's pulled, verified policy tree (`pulledTree`). |
+| `loopPlugin(defaults)` / `freshTree` / `launchLoopSession` | Configure `LoopDefaults` (`policy`, `runtimes`, `promptLines`, `legacy`, `claimless`, `scrubEnv`, `afterHandBack`) to add custom `LoopRuntime` backends beside `claude`, append prompt header lines, preserve legacy session prefixes/claim directories, or run post-hand-back hooks. Also exports `LoopFailure`, `ComposePromptInput`, `LoopRuntime`, `LoopRuntimeEnv`, and `LoopRuntimeSession`. |
+| `lintSkills(dir)` / `readSkillKind(text)` / `SKILL_KINDS` | Run the `eris skills lint` kind-contract check in-process without spawning the CLI. |
+
+```ts
+import {
+  doctrinePlugin,
+  freshTree,
+  gatePlugin,
+  loopPlugin,
+  pulledTree,
+  type LoopDefaults,
+} from "@sibylline-labs/eris/sdk";
+
+const doctrine = doctrinePlugin({ doctrineFile: "docs/doctrine.md" });
+const gate = gatePlugin({
+  ladderFile: ".claude/ladder.yml",
+  pulled: (ctx) => pulledTree(ctx),
+});
+const loopDefaults: LoopDefaults = {
+  policy: (ctx, req) =>
+    freshTree(ctx, req.claimSha, { home: req.home, cwd: req.cwd, fetch: req.fetch }),
+  claimless: ["triage-sweep"],
+  scrubEnv: ["INTERNAL_SECRET*"],
+};
+const loop = loopPlugin(loopDefaults);
+```
+
+### Composing and compiling a custom distribution
+
+Pin `@sibylline-labs/eris` in your distribution repository, compose `REGISTRY`, `HANDLERS`, `PLUGINS`, and your own plugins via `composeCli`, optionally swap in `RELEASE_UPDATE` for in-place GitHub Release binary updates, and compile with `build()`:
+
+```ts
+import { join } from "node:path";
+import {
+  HANDLERS,
+  PLUGINS,
+  REGISTRY,
+  RELEASE_UPDATE,
+  composeCli,
+  runProgram,
+  type DistributionIdentity,
+} from "@sibylline-labs/eris/sdk";
+import widgets from "./plugins/widgets";
+
+export const IDENTITY: DistributionIdentity = {
+  releaseRepo: "acme/acme-eris",
+  docsBase: "https://github.com/acme/acme-eris/blob/main",
+};
+
+export const CLI = composeCli(
+  { ...REGISTRY, update: RELEASE_UPDATE.row },
+  { ...HANDLERS, update: RELEASE_UPDATE.handler },
+  [...PLUGINS, widgets],
+);
+
+if (import.meta.main) {
+  runProgram({
+    cli: CLI,
+    installRoot: join(import.meta.dir, ".."),
+    identity: IDENTITY,
+  });
+}
+```
+
+### Testing distributions (`@sibylline-labs/eris/sdk/testing`)
+
+Import `@sibylline-labs/eris/sdk/testing` in your `bun test` suites (never in runtime code) to mock subprocess execution and compile test binaries safely in isolated child processes:
+
+- `createFakeRunner(respond)` / `FakeRunner` — deterministic `Runner` substitute that records every spawned `argv` in `calls` and returns canned responses.
+- `buildInChild({ module, outfile, tag?, releaseRepo?, versionExtra?, docsBase? })` — invokes `build()` inside a child Bun process and returns `BuildResult` so native binary compilation tests stay isolated across test files.

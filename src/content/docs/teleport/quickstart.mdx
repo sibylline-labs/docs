@@ -1,0 +1,133 @@
+---
+title: OpenCode Teleport Quickstart
+description: Install @sibylline-labs/opencode-teleport, wire the OpenCode V2 plugin, and complete your first push, attach, and pull round-trip in 60 seconds.
+sidebar:
+  order: 1
+  label: Quickstart
+---
+
+Get `@sibylline-labs/opencode-teleport` running in your terminal and inside **OpenCode V2** in under a minute.
+
+## Prerequisites
+
+- **[Bun](https://bun.sh)** (`>= 1.2.0`) on `PATH`.
+- **`git`** on `PATH`.
+- **OpenCode V2** running `opencode serve` locally (for example `http://127.0.0.1:4096`).
+
+## 1. Install the CLI and OpenCode V2 Plugin
+
+<CodeGroup titles={["Global install (Bun / npm)", "Run ephemerally (bunx)"]}>
+```bash
+# Installs `teleport` and `opencode-teleport` binaries
+bun add -g @sibylline-labs/opencode-teleport
+# or: npm i -g @sibylline-labs/opencode-teleport
+
+# Add the plugin to your global OpenCode V2 configuration
+opencode plugin add @sibylline-labs/opencode-teleport
+teleport --version
+```
+
+```bash
+bunx @sibylline-labs/opencode-teleport --help
+```
+</CodeGroup>
+
+## 2. Configure Targets (Optional)
+
+You can pass flags on every command, export environment variables (`OPENCODE_SERVER_URL`, `TELEPORT_REMOTE_URL`, `TELEPORT_REMOTE_DIR`, `TELEPORT_TRANSPORT`), or save non-secret defaults per repository in `.opencode-teleport.json`:
+
+```json title=".opencode-teleport.json"
+{
+  "serverUrl": "http://127.0.0.1:4096",
+  "remoteUrl": "https://devbox.ts.net:4096",
+  "remoteDir": "/workspace/my-app",
+  "transport": "rpc"
+}
+```
+
+<Aside type="caution" title="Keep passwords out of repo config">
+  Never store Basic auth passwords in `.opencode-teleport.json`. Pass `OPENCODE_SERVER_PASSWORD` and `TELEPORT_REMOTE_PASSWORD` via your shell environment or `--password` / `--remote-password`.
+</Aside>
+
+## 3. Push, Attach, and Pull (CLI)
+
+<Steps>
+  <Step title="Inspect local git state and leases">
+    ```bash
+    teleport status
+    ```
+  </Step>
+  <Step title="Push your live session and dirty workspace">
+    Choose either a **BYO remote server** or **Sibylline Cloud**:
+
+    <Tabs syncKey="teleport-backend">
+      <TabItem label="BYO Remote Server">
+        ```bash
+        teleport push \
+          --session "$SESSION_ID" \
+          --server "http://127.0.0.1:4096" \
+          --remote "https://devbox.ts.net:4096" \
+          --remote-dir "/workspace/my-app" \
+          --transport rpc
+        ```
+
+        Add `--attach` to jump straight into the remote OpenCode TUI after push, or preview the command with:
+
+        ```bash
+        teleport attach \
+          --remote "https://devbox.ts.net:4096" \
+          --session "$SESSION_ID" \
+          --remote-dir "/workspace/my-app" \
+          --dry-run
+        ```
+      </TabItem>
+      <TabItem label="Sibylline Cloud">
+        ```bash
+        # One-time browser device login
+        teleport login
+
+        # Push session + dirty git workspace to an ephemeral cloud sandbox and attach
+        teleport cloud --session "$SESSION_ID" --server "http://127.0.0.1:4096"
+        ```
+      </TabItem>
+    </Tabs>
+  </Step>
+  <Step title="Pull remote commits, edits, and transcript back locally">
+    When you are ready to resume on your laptop, reclaim the single-writer lease and restore all remote changes:
+
+    ```bash
+    # Pulls the sole handed-off session (or specify --session <ses_id> / <run_id>)
+    teleport pull --server "http://127.0.0.1:4096"
+    # Or use the shorthand alias:
+    teleport local --server "http://127.0.0.1:4096"
+    ```
+  </Step>
+</Steps>
+
+## 4. Use `/teleport` Directly Inside OpenCode V2
+
+Register `@sibylline-labs/opencode-teleport` in `opencode.json` on your local (and optionally remote) `opencode serve`:
+
+```json title="opencode.json"
+{
+  "$schema": "https://opencode.ai/config.json",
+  "plugins": [
+    {
+      "package": "@sibylline-labs/opencode-teleport",
+      "options": {
+        "localServerUrl": "http://127.0.0.1:4096",
+        "defaultRemoteUrl": "https://devbox.ts.net:4096",
+        "defaultRemoteDir": "/workspace/my-app",
+        "defaultTransport": "rpc"
+      }
+    }
+  ]
+}
+```
+
+Inside any OpenCode V2 session:
+- `/teleport status` — show branch, HEAD, dirty file count, and active lease.
+- `/teleport push --remote https://devbox.ts.net:4096 --remote-dir /workspace/my-app` (or `/teleport cloud`) — hand off the current session.
+- `/teleport pull` (or `/teleport local`) — pull remote changes back and restore `local_active`.
+
+While a session's lease is `handed_off`, the plugin refuses local prompt submission (`lease_handed_off`) until you pull it back or override with `--force`.

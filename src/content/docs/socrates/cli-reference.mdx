@@ -1,0 +1,308 @@
+---
+title: Socrates CLI Reference
+description: Complete command, flag, exit-code, JSON output, and HTTP endpoint mapping for every eris socrates verb.
+sidebar:
+  order: 7
+  label: CLI Reference
+---
+
+All Socrates commands live under `eris socrates <command>` in `@sibylline-labs/eris`. Every verb supports `--output text` (default) and `--output json` (or global `--json`).
+
+- **Exit code `0`**: Command succeeded. Under `--output json`, `stdout` contains a single line of contract-validated JSON and `stderr` is empty (informational `WARN` diagnostics are carried as fields on the JSON object or emitted on `stderr` in text mode).
+- **Exit code `1`**: Hard validation, secret-scan, auth, or endpoint refusal. Writes a structured failure block (`ERROR`, `slug:`, `fix:`) to `stderr` with nothing on `stdout` (see [Output & Exit Codes](/eris/output-and-exit-codes) and [Errors](/eris/errors)).
+
+## Command overview and API mapping
+
+| CLI Command | Network Call | Corresponding API Reference |
+|---|---|---|
+| [`eris socrates classify`](#eris-socrates-classify) | *None (100% local)* | [`POST /v1/socrates/classify`](/api/socrates/classify) *(for remote callers / HAL override links)* |
+| [`eris socrates submit`](#eris-socrates-submit) | `POST /v1/socrates/submit` (+ optional `POST /v1/socrates/evidence`) | [`POST /v1/socrates/submit`](/api/socrates/submit), [`POST /v1/socrates/evidence`](/api/socrates/evidence/create) |
+| [`eris socrates consult`](#eris-socrates-consult) | `GET /v1/socrates/consult` (1 call, or up to 6 for `--brief`) | [`GET /v1/socrates/consult`](/api/socrates/consult) |
+| [`eris socrates resolve`](#eris-socrates-resolve) | `POST /v1/socrates/resolve` | [`POST /v1/socrates/resolve`](/api/socrates/resolve) |
+| [`eris socrates discover`](#eris-socrates-discover) | *None (local `git` + `~/.eris/socrates/cursors.json`)* | *(local-only cursor tool)* |
+| [`eris socrates status`](#eris-socrates-status) | `GET /v1/socrates/status` | [`GET /v1/socrates/status`](/api/socrates/status), [`GET /v1/socrates/candidates/{candidate_id}`](/api/socrates/candidates/retrieve) |
+| [`eris socrates policy`](#eris-socrates-policy) | `GET /v1/socrates/policy` *(or offline with `--cached`)* | [`GET /v1/socrates/policy`](/api/socrates/policy) |
+| [`eris socrates evidence`](#eris-socrates-evidence) | `GET /v1/socrates/evidence/{fragment_id}` | [`GET /v1/socrates/evidence/{fragment_id}`](/api/socrates/evidence/retrieve) |
+| [`eris socrates enrol`](#eris-socrates-enrol) | `PUT /v1/socrates/settings/enrolment` | [`PUT /v1/socrates/settings/enrolment`](/api/socrates/settings/enrolment) |
+| [`eris socrates settings policy`](#settings-policy) | `GET /v1/socrates/settings` / `PUT /v1/socrates/settings/policy` | [`GET /v1/socrates/settings`](/api/socrates/settings/retrieve), [`PUT /v1/socrates/settings/policy`](/api/socrates/settings/policy) |
+| [`eris socrates settings enrolment`](#settings-enrolment-health-and-usage) | `GET /v1/socrates/settings` / `PUT /v1/socrates/settings/enrolment` | [`GET /v1/socrates/settings`](/api/socrates/settings/retrieve), [`GET /v1/socrates/settings/projects`](/api/socrates/settings/projects), [`PUT /v1/socrates/settings/enrolment`](/api/socrates/settings/enrolment) |
+| [`eris socrates settings health`](#settings-enrolment-health-and-usage) | `GET /v1/socrates/settings` | [`GET /v1/socrates/settings`](/api/socrates/settings/retrieve) |
+| [`eris socrates settings usage`](#settings-enrolment-health-and-usage) | `GET /v1/socrates/settings` | [`GET /v1/socrates/settings`](/api/socrates/settings/retrieve) |
+| [`eris socrates settings canon`](#settings-canon) | `GET /v1/socrates/settings` / `PUT /v1/socrates/settings/canon` | [`PUT /v1/socrates/settings/canon`](/api/socrates/settings/canon) |
+| [`eris socrates settings team`](#settings-team) | `PUT /v1/socrates/settings/team` | [`PUT /v1/socrates/settings/team`](/api/socrates/settings/team) |
+
+---
+
+## `eris socrates classify`
+
+Score one candidate's rubric answers locally (`rubric@v4`) against the cached org policy (`~/.eris/socrates-policy.json`) merged with any stricter-only `eris.yaml` layer, or validate the grammar of a `prd` or `conflict` statement. **Sends zero network requests.**
+
+```sh
+eris socrates classify --title <text> --statement <text> --source <url> [--kind <kind>] [--project <name>] \
+                       --answer <question>=<answer>... [--override <gate>=<reason>]...
+eris socrates classify --request <json>
+```
+
+| Flag | Description |
+|---|---|
+| `--title <text>` | Required (unless `--request`). Candidate title (`<= 200` chars wire; `1`–`80` chars single-line with dotted names in backticks for server filing, `<= 66` for `--kind prd`). |
+| `--statement <text>` | Required (unless `--request`). Candidate prose or `prd`/`conflict` structured grammar (`<= 4,000` chars). |
+| `--source <url>` | Required (unless `--request`). Absolute `http(s)://` provenance link (`<= 2,048` chars). |
+| `--kind <kind>` | `decision` (default), `practice`, `prd`, or `conflict`. |
+| `--project <name>` | Optional enrolled project name or UUID (`<= 255` chars; `SocratesProjectHint`). |
+| `--answer <question>=<answer>` | Repeatable (`decision` and `practice` only). One enum answer for each of the 7 [`rubric@v4` questions](/socrates/rubric-and-classification#complete-rubricv4-gate-and-question-reference). |
+| `--override <gate>=<reason>` | Repeatable. Bypass a firing reject-routed hard gate (`already_recorded`, `end_condition`, `owning_layer`, `reversibility`) with a single-line reason (`<= 200` chars). |
+| `--request <json>` | Mutually exclusive with all other flags. Pass `{ "candidate": {...}, "answers": {...}, "overrides"?: [...], "rubric_version"?: "rubric@v4" }`. |
+
+**JSON output (`--output json`):**
+
+```json
+{
+  "verdict": "load-bearing",
+  "rubric_version": "rubric@v4",
+  "score": 3,
+  "threshold": 3,
+  "breakdown": { "consequence": 3 },
+  "overrides": [],
+  "policy_hash": "8a4f19c03e12...",
+  "repo_policy": null,
+  "next": "submit it: eris socrates submit with the same flags and answers",
+  "meta": { "_links": {} }
+}
+```
+
+---
+
+## `eris socrates submit`
+
+Scan all fields locally (Gitleaks + 13 redaction classes), stamp the candidate, submit to [`POST /v1/socrates/submit`](/api/socrates/submit), and optionally upload committed line-range fragments to [`POST /v1/socrates/evidence`](/api/socrates/evidence/create).
+
+```sh
+eris socrates submit --title <text> --statement <text> --source <url> [--kind <kind>] [--project <name>] \
+                     [--scope <text>] [--section <text>] [--evidence <text>] [--target <doc>] [--now] \
+                     (--answer <question>=<answer>... [--override <gate>=<reason>]... \
+                      | --unfit --hypothesis <text> [--evidence-file <path|->]) \
+                     [--fragment <path>#L<x>[-L<y>]]... \
+                     [--allow-redaction <class> --override-reason <text>]
+```
+
+| Flag | Description |
+|---|---|
+| `--title <text>` | Required. Single-line title (`1`–`80` chars; `PRD authored: <title>` `<= 80` chars for `--kind prd`). |
+| `--statement <text>` | Required. Single-sentence claim or `prd`/`conflict` Markdown grammar (`1`–`4,000` chars). |
+| `--source <url>` | Required. Absolute `http(s)://` URL (`<= 2,048` chars) where the decision was made. |
+| `--kind <kind>` | `decision` (default), `practice`, `prd`, or `conflict`. |
+| `--project <name>` | Optional project name or UUID (`<= 255` chars; `SocratesProjectHint`); required when multiple projects are enrolled. |
+| `--scope <text>` | Optional single-line scope (`<= 200` chars; defaults to the project name). |
+| `--section <text>` | Optional single-line target section heading (`<= 200` chars, e.g. `"## Current"`). |
+| `--evidence <text>` | Optional single-line evidence summary or cross-repo provenance (`<= 2,048` chars). |
+| `--target <doc>` | Optional target living doc slot: `one_pager`, `lbd`, `ka`, `retro`, `canon`, or `practices`. |
+| `--now` | Explicit flag to file under today's review Epic immediately (default behavior). |
+| `--answer <question>=<answer>` | Repeatable (`decision` and `practice`). Stamps submission with answers + cached `policy_hash` (refetched if missing or `> 1h` old) + `eris.yaml` layer. |
+| `--override <gate>=<reason>` | Repeatable (with `--answer`). Bypass a firing reject-routed gate (`<= 200` chars). |
+| `--unfit` | `decision` only (mutually exclusive with `--answer`). Files with `needs-input` label for human judgment. |
+| `--hypothesis <text>` | Required with `--unfit`. What you believe the decision is (`<= 1,000` chars). |
+| `--evidence-file <path\|->` | Optional with `--unfit`. JSON array of `<= 5` `{ "kind": "code" \| "doc" \| "session_utterance", "provenance": "...", "content": "..." }` entries (`content <= 20,000` chars; `-` reads `stdin`). |
+| `--fragment <path>#L<x>[-L<y>]` | Repeatable (`<= 5` total). Reads committed `HEAD` lines of `<path>` and stores as a tenant-isolated fragment (`<repo>@<sha>:<path>#L<x>-L<y>`). |
+| `--allow-redaction <class>` | Repeatable. Permit a matched redaction class (`pem`, `jwt`, `sib-token`, `sibdc-code`, `aws-key`, `github-token`, `slack-token`, `google-api-key`, `sk-key`, `auth-header`, `gcp-private-key`, `conn-string`, `assignment`). Requires `--override-reason` and files a metadata-only vendor yak. |
+| `--override-reason <text>` | Required with `--allow-redaction`. Why the matched span is not a secret. |
+
+**JSON output (`--output json`):**
+
+```json
+{
+  "candidate_id": "cand_01jc8x9m4p2q7r8s9t0v1w2x3y",
+  "deduped": false,
+  "contract_version": "1.0.0",
+  "classification": {
+    "verdict": "pass",
+    "rubric_version": "rubric@v4",
+    "policy_hash": "8a4f19c03e12...",
+    "reclassified": false
+  },
+  "evidence": [
+    {
+      "fragment_id": "frag_01jc8x9n1a2b3c4d5e6f7g8h9j",
+      "provenance": "acme/payments@a1b2c3d4e5f6...:src/ledger.ts#L10-L24",
+      "expires_at": "2026-12-11T14:22:10.000Z"
+    }
+  ],
+  "redactions": { "count": 0, "classes": [] },
+  "overrides": []
+}
+```
+
+---
+
+## `eris socrates consult`
+
+Read living documents live from Linear via [`GET /v1/socrates/consult`](/api/socrates/consult).
+
+```sh
+eris socrates consult [--canon | --practices | --brief] [--project <name>]
+```
+
+- `--brief` *(default when no flag is given)*: Reads `canon`, `one_pager`, `lbd`, `ka`, `retro`, and `practices` in order, skipping uncreated (`404`) or unset (`409`) docs with a `WARN` (`socrates-doc-unavailable`).
+- `--canon`: Reads only the organization's `Canon` document (fails with `409` + `_links.settings` if unset).
+- `--practices`: Reads only `<Project> - Practices`.
+- `--project <name>`: Enrolled project name or UUID (required when multiple projects are enrolled).
+- **JSON output**: `{ "docs": [{ "doc", "title", "url", "markdown", "fetched_at", "contract_version" }], "unavailable": [{ "doc", "status", "code", "detail", "settings"? }], "contract_version": "1.0.0" }`.
+
+---
+
+## `eris socrates resolve`
+
+Resolve a closed `Harmonize` review Epic on [`POST /v1/socrates/resolve`](/api/socrates/resolve), optionally amending `Done` decision sub-issues before writing. Idempotent when re-run on an already-resolved Epic.
+
+```sh
+eris socrates resolve <epic> [--amend <child>=<path>]...
+```
+
+- `<epic>`: Required Linear issue identifier (e.g. `PAY-88`) or UUID of the **closed** review Epic.
+- `--amend <child>=<path>`: Repeatable (`<= 250`). Applies edits from JSON file `<path>` (`{ "title"?: string, "statement"?: string, "target"?: "lbd" | "ka" | "practices", "source_comment"?: string }`, at least one of `title`, `statement`, or `target`) to a human-marked `Done` decision child before writing.
+- **JSON output**: `{ "epic", "outcome": "resolved" | "queued", "applied": [...], "carried_over": [...], "carry_over_epic"?: "...", "amended"?: [...], "reporting": "none" | "pulse" | "epic_comment", "contract_version": "1.0.0" }`.
+
+---
+
+## `eris socrates discover`
+
+List unprocessed first-parent commits in the current git repository or advance the local cursor in `~/.eris/socrates/cursors.json`.
+
+```sh
+eris socrates discover [--since <rev>] [--limit <n>]
+eris socrates discover --advance <rev>
+```
+
+- `--since <rev>`: Read commits after `<rev>` without altering the stored cursor.
+- `--limit <n>`: Maximum commits to return (`1`–`500`, default `50`).
+- `--advance <rev>`: Move the repo's cursor forward to `<rev>` (must be on `HEAD`'s history and not older than the current cursor).
+- **JSON output**: Listing prints `{ "repo", "cursor", "head", "sources": [{ "kind": "commit", "sha", "committed_at", "subject" }], "truncated" }`; `--advance` prints `{ "repo", "cursor" }`.
+
+---
+
+## `eris socrates status`
+
+Read pending candidate counts, open `Harmonize` review Epics, and optionally one candidate's state via [`GET /v1/socrates/status`](/api/socrates/status).
+
+```sh
+eris socrates status [--candidate <id>]
+```
+
+- `--candidate <id>`: Optional `cand_<ULID>` printed by `submit`. Reports state (`pending`, `filed`, `needs_input`, `resolved`, or `rejected`), `issue_url` (when filed), `doc_url` and `entry_id` (once written/resolved, or for a practice written directly), and `held_until` / `held_reason` (when deferred by the verbosity cap). *(For full conflict-site and resolution receipts on a single candidate via HTTP, see [`GET /v1/socrates/candidates/{candidate_id}`](/api/socrates/candidates/retrieve).)*
+- **JSON output**: `{ "rubric_version", "policy_hash", "pending_candidates", "open_epics": [{ "epic", "project", "url", "open_children" }], "candidate"?: { "candidate_id", "state", "issue_url"?, "held_until"?, "held_reason"?, "doc_url"?, "entry_id"? }, "contract_version": "1.0.0" }`.
+
+---
+
+## `eris socrates policy`
+
+Fetch the organization's scoring policy from [`GET /v1/socrates/policy`](/api/socrates/policy), refresh `~/.eris/socrates-policy.json`, and display the merged policy including any local `eris.yaml` `socrates.policy` layer.
+
+```sh
+eris socrates policy [--cached]
+```
+
+- `--cached`: Print `~/.eris/socrates-policy.json` offline with zero network calls and no login required (fails with `socrates-policy-not-cached` if absent).
+- **JSON output**: `{ "rubric_version", "policy_hash", "cached", "fetched_at", "org_policy", "policy", "repo_policy", "repo_policy_path", "changed"?: { "from", "to" }, "contract_version": "1.0.0" }`.
+
+---
+
+## `eris socrates evidence`
+
+Fetch one stored evidence fragment by ID from [`GET /v1/socrates/evidence/{fragment_id}`](/api/socrates/evidence/retrieve).
+
+```sh
+eris socrates evidence <fragment-id>
+```
+
+- `<fragment-id>`: Required `frag_<ULID>` printed by `eris socrates submit --fragment`.
+- **JSON output**: `{ "fragment_id", "candidate_id"?, "kind", "provenance", "content", "created_at", "expires_at", "contract_version": "1.0.0" }`.
+
+---
+
+## `eris socrates enrol`
+
+Enrol or unenrol a Linear project in Socrates (organization admin only) via [`PUT /v1/socrates/settings/enrolment`](/api/socrates/settings/enrolment). Performs the same write as `eris socrates settings enrolment <project> [--remove]`.
+
+```sh
+eris socrates enrol <project> [--remove]
+```
+
+- `<project>`: Required Linear project name (any case) or UUID (`<= 255` chars; `SocratesProjectHint`). If the name matches multiple projects in Linear (`409 linear_ref_ambiguous`), the command fails with exit `1` and lists each candidate's `id` and `name` so you can re-run with the UUID.
+- `--remove`: Unenrol the project instead of enrolling it.
+- **JSON output**: `{ "project", "enrolled": true | false, "source": "label" | "stub" | null, "contract_version": "1.0.0" }`.
+
+---
+
+## `eris socrates settings`
+
+Read and update organization-level Socrates settings ([`GET /v1/socrates/settings`](/api/socrates/settings/retrieve)). Any member can run read commands; mutating commands require an **organization admin**.
+
+### `settings policy`
+
+```sh
+eris socrates settings policy [--threshold <n>] [--verbosity <v>] [--escalation <e>] \
+                              [--reporting <r>] [--auto-resolve on|off] \
+                              [--gate <key>=on|off]... [--weight <key>=<n>]... [--preview]
+```
+
+- Bare `eris socrates settings policy` prints the active org policy (`version`, `source`, `rubric_version`, `policy_hash`, `updated_at`, and gate settings).
+- Passing edit flags updates the policy via [`PUT /v1/socrates/settings/policy`](/api/socrates/settings/policy) with `expected_version` CAS optimistic locking:
+  - `--threshold <n>`: Non-negative pass threshold.
+  - `--verbosity <v>`: `spine`, `load_bearing`, `considered`, `chatty`, or `everything`.
+  - `--escalation <e>`: `off`, `evidence`, or `connected_repos`.
+  - `--reporting <r>`: `pulse`, `epic_comment`, or `none`.
+  - `--auto-resolve on|off`: Toggle hosted Epic resolution on `Done` close.
+  - `--gate <key>=on|off` (repeatable) and `--weight <key>=<n>` (repeatable; soft questions only, hard gates have weight `0`).
+  - `--preview`: Dry-run preview — reads current settings, computes the draft diff locally (`{ "preview": true, "version", "policy_hash", "policy", "draft", "changes": [{ "field", "from", "to" }], "contract_version": "1.0.0" }`), and sends no `PUT` (the new hash is assigned by the server on save).
+
+### `settings enrolment`, `health`, and `usage`
+
+```sh
+eris socrates settings enrolment [<project> [--remove]]
+eris socrates settings health
+eris socrates settings usage
+```
+
+- `enrolment`: With no `<project>`, lists enrolled Linear projects (`{ "projects": [{ "id", "name", "source": "label" | "stub", "url" }], "contract_version": "1.0.0" }`). With `<project>` (and optional `--remove`), performs the same admin write as [`eris socrates enrol`](#eris-socrates-enrol) via [`PUT /v1/socrates/settings/enrolment`](/api/socrates/settings/enrolment). *(To list all readable workspace projects with their `enrolled` and `readable` flags via HTTP, use [`GET /v1/socrates/settings/projects`](/api/socrates/settings/projects).)*
+- `health`: Prints install/label state (`installed`, `provisioned`, `needs_labels`, `uninstalled`), Linear OAuth scopes (`health.install.scopes`: `{ "granted": [...], "missing": [...] } | null`), last webhook delivery, reconcile watermark, retrying outbox writes, refused entries, and unjudged entries (`health.stuck.unjudged_entries`, candidates whose optional agentic judgement failed).
+- `usage`: Prints 30-day **no-credit** usage metrics — candidate counts by state (`pending`, `filed`, `resolved`, `rejected`, `needs_input`), accept/reject rates, and classification/override totals (`{ "usage": { "window_days", "entries", "accept_rate", "reject_rate", "classifications" }, "contract_version": "1.0.0" }`).
+
+### `settings canon`
+
+```sh
+eris socrates settings canon [--doc <id> | --clear]
+```
+
+- Bare command prints `{ "canon": { "doc_id" }, "contract_version": "1.0.0" }`.
+- `--doc <id>` or `--clear` (admin only) calls [`PUT /v1/socrates/settings/canon`](/api/socrates/settings/canon) to set or clear the organization's Linear Canon document (accepts a Linear document UUID or URL slug).
+
+### `settings team`
+
+```sh
+eris socrates settings team <team> [--project <name>]
+eris socrates settings team --clear [--project <name>]
+```
+
+- Sets or clears the Linear team override where review Epics and carry-over Epics file for an enrolled project via [`PUT /v1/socrates/settings/team`](/api/socrates/settings/team) (admin only). Accepts a Linear team key (`PAY`), name, or UUID attached to the project; prints `files on <key> (<override|lead|first>): <id>`.
+
+---
+
+## Structured `application/problem+json` extensions
+
+All `/v1/socrates/*` endpoints return RFC 7807 `application/problem+json` errors on refusal. Alongside standard `type`, `title`, `status`, `detail`, `code`, `request_id`, and `_links` (`subscribe` / `settings`), Linear reference errors (`409 linear_ref_ambiguous`, `404 linear_ref_not_found`) include structured extensions:
+
+| Field | Type | Meaning |
+|---|---|---|
+| `kind` | `string \| null` | Linear object kind that was looked up (e.g. `"project"`, `"team"`). |
+| `candidates` | `Array<{ id, name }> \| null` | Candidate Linear objects matching an ambiguous name on `409 linear_ref_ambiguous`. |
+
+## Local files and environment variables
+
+| Path / Variable | Role |
+|---|---|
+| `~/.eris/yaks.json` (`0600`) | Credentials written by `eris login` (gateway URL + `sib_` token, keyed per org). |
+| `ERIS_YAKS_URL` / `ERIS_YAKS_TOKEN` | Explicit endpoint URL and token overrides for CI or headless runners (note: setting `ERIS_YAKS_TOKEN` requires `ERIS_YAKS_URL` or `"url"` in `~/.eris/yaks.json`). |
+| `ERIS_ORG` | 26-character Crockford base32 org selector override (also configurable via `repo.org` in `eris.yaml`). |
+| `~/.eris/socrates-policy.json` | Cached org policy refreshed by `eris socrates policy` and by `submit` when missing or `> 1h` old. |
+| `~/.eris/socrates/cursors.json` | Per-repo processed commit cursor read and updated by `eris socrates discover`. |
+| `eris.yaml` (`socrates.policy`) | Optional stricter-only repository policy layer. |

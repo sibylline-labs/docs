@@ -1,0 +1,86 @@
+---
+title: Sibylline Cloud Sandboxes
+description: Teleport live OpenCode V2 sessions to zero-secret ephemeral Sibylline Cloud microVMs with branch-scoped push grants and seamless Dash run handoff.
+sidebar:
+  order: 3
+  label: Sibylline Cloud
+---
+
+When you do not want to run or expose your own remote `opencode serve`, **Sibylline Cloud** (`--transport cloud` / `teleport cloud`) provisions an ephemeral cloud sandbox microVM on demand, materializes your `teleport-bundle@1` workspace and OpenCode V2 transcript, and gives you an authenticated `opencode` attach handle plus a Dash run record.
+
+## Prerequisites
+
+- A **GitHub `origin` remote** (`https://github.com/owner/repo` or `git@github.com:owner/repo`) with **no embedded credentials** in the URL (`assertCloudGithubRemote`).
+- A **human member account** signed in with `teleport login` (service tokens cannot teleport sessions: `403 human_required`).
+- Active cloud sandbox entitlement on your Olympus organization.
+
+---
+
+## 1. Authenticate Once (`teleport login`)
+
+Run the RFC-8628 browser device flow against `https://api.sibylline.group`:
+
+```bash
+teleport login
+```
+
+`teleport login` opens your browser (pass `--no-browser` in headless terminals, or `--device <name>` to label the machine) and stores a host-bound credential atomically (`0600`) at `~/.config/opencode-teleport/credentials.json` (respecting `$XDG_CONFIG_HOME` or `$TELEPORT_CREDENTIALS_PATH`).
+
+```bash
+# Inspect current login state, token scopes, and expiry
+teleport whoami
+
+# Remove saved credentials for the target cloud host
+teleport logout
+```
+
+<Aside type="note" title="Environment token override">
+  For ephemeral environments, you can supply `TELEPORT_CLOUD_TOKEN` alongside `TELEPORT_CLOUD_URL` (default `https://api.sibylline.group`). Teleport verifies the token's bound origin matches the target API origin before sending any `Authorization` header (`auth_origin_mismatch`).
+</Aside>
+
+---
+
+## 2. Teleport to a Cloud Sandbox (`teleport cloud`)
+
+From inside your git repository with a running local `opencode serve`:
+
+```bash
+teleport cloud \
+  --session "$SESSION_ID" \
+  --server http://127.0.0.1:4096
+```
+
+Or inside an active OpenCode V2 session:
+
+```text
+/teleport cloud
+```
+
+### What Happens During `teleport cloud`
+
+1. **Local pre-flight & secret scan:** Quiesces your local session, captures unpushed commits/diffs/untracked files, and refuses any secret-scanner hit, binary untracked file, or bundle exceeding the **16 MiB cloud upload limit** *before* sending a byte.
+2. **Ephemeral zero-secret microVM:** Sibylline Cloud provisions an isolated sandbox microVM, clones/hydrates your repository and unpushed git bundle, restores staged/unstaged edits and untracked files, and imports your `ses_...` transcript—without forwarding your local `.env` files or personal SSH/GitHub tokens.
+3. **Branch-scoped push grant:** Cloud sandboxes operate with attenuated, branch-scoped git push permissions rather than broad organization credentials.
+4. **Short-lived `dat_token` attach:** Teleport polls until the sandbox reaches `running`, prints the `run_id`, `attach` command, and `teleport pull <run_id>` command, and attaches your TTY automatically (omit auto-attach with `--no-attach` or `--json`). The ephemeral `dat_token` attach password stays in memory and is **never** written to `.git/teleport-leases.json` or stdout/JSON logs.
+
+---
+
+## 3. Handoff via Dash & Pull Back Locally
+
+Every cloud teleport creates a live run record in **Dash** (`https://dash.sibylline.group`), showing run status, attach command, and `run_id`. You can monitor progress in the browser, continue working from another terminal, or hand the `run_id` back to your local machine.
+
+When the remote work is ready to bring home:
+
+```bash
+# If this machine pushed the session (sole handed-off lease):
+teleport local --server http://127.0.0.1:4096
+
+# Or pull explicitly by the 26-character ULID run ID shown in CLI output or Dash:
+teleport pull 01J9X8K3M4N5P6Q7R8S9T0V1W2 --server http://127.0.0.1:4096
+```
+
+<Aside type="tip" title="Safe dirty-worktree pre-flight on pull">
+  Before pausing or exporting a live cloud run, `teleport pull <run_id>` checks your local `.git/teleport-leases.json` fingerprint and dirty status first. If your local worktree diverged since handoff, Teleport refuses with `workspace_diverged` before touching the cloud sandbox—so the remote session stays alive until you commit/stash local edits or pass `--force`.
+</Aside>
+
+If an export encounters a transient error (`export_failed`), the cloud run stays active so you can safely retry `teleport pull <run_id>`.

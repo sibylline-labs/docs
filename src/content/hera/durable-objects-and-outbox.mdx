@@ -1,0 +1,398 @@
+---
+title: "SQLite Durable Objects & Outbox"
+description: "Single-tenant and per-run SQLite Durable Objects, non-tenant keyed objects, lazy schema migrations, synchronous SyncTx transactions, ordered & dead-lettered transactional outboxes, HeraStateMachine, plain-stub doors, and tenant erasure."
+sidebar:
+  order: 7
+  label: "SQLite Durable Objects & Outbox"
+---
+
+`@sibylline-labs/hera/durable-object` (aliased at `./worker` and re-exported from `@sibylline-labs/hera`) provides `TenantDurableObject` for strict one-SQLite-database-per-organization (or per-run) isolation, `KeyedDurableObject` for non-tenant keyed coordination, `HeraStateMachine.define` for compile-time-verified SQLite row lifecycles, and `runDoor` / `runDoorSync` for traced plain-stub doors.
+
+## Tenant Identity, Per-Run Isolation & Lazy Initialization
+
+### Fail-Closed Tenant Naming (`getTenantStub`, `orgDoName`)
+
+A `TenantDurableObject` represents one tenant (or one run of a tenant when `runKeyed: true`). `getTenantStub(namespace, orgId, options?)` requires a nominal `OrgId` at compile time and validates it again at runtime:
+
+- By default, `getTenantStub(ns, orgId)` addresses the object by its raw `OrgId`.
+- Passing `{ useOrgPrefix: true }` addresses it as `org:<orgId>` (`orgDoName(orgId)`), with optional `{ jurisdiction: "eu" }` placement hints.
+- **Local `workerd` jurisdiction fallback**: `workerd` throws `"Jurisdiction restrictions are not implemented"` on `namespace.jurisdiction(...)`. `getTenantStub` and `getTenantRunStub` fall back to the unrestricted namespace only for that exact error and only when the passed `env` sets `HERA_LOCAL_WORKERD` to `"1"` (e.g. in `.dev.vars` or `wrangler dev --var HERA_LOCAL_WORKERD:1`). Deployed Workers never fall back.
+- **Constructor identity guard**: Inside `new TenantDurableObject(ctx, env)`, Hera parses `ctx.id.name` immediately and throws `TenantIdentityError` before any SQLite migration or query can run if the Durable Object was instantiated anonymously or with a malformed name.
+
+```ts
+import { getTenantStub, orgDoName, parseOrgDoName, OrgId } from "@sibylline-labs/hera";
+
+declare const env: { readonly INVOICE_DO: DurableObjectNamespace };
+
+const orgId = OrgId.make("org_01HZX8VQXZ9K0M1N2P3Q4R5S6T");
+const canonicalName = orgDoName(orgId); // "org:org_01HZX8VQXZ9K0M1N2P3Q4R5S6T"
+const parsed = parseOrgDoName(canonicalName); // Option.some(orgId)
+
+const stub = getTenantStub(env.INVOICE_DO, orgId, {
+  useOrgPrefix: true,
+  jurisdiction: "eu",
+});
+```
+
+### One Object Per Run (`runKeyed: true`, `getTenantRunStub`)
+
+Configure `TenantDurableObject.configure({ service, runKeyed: true })` when each execution or workflow run of an organization needs its own isolated SQLite database and alarm, named `org:<OrgId>:run:<runKey>` (`orgRunDoName`, `parseOrgRunDoName`, `getTenantRunStub`):
+
+- `this.orgId`, `HeraTenantCtx`, and `org_id` log fields still bind to the organization; `this.runKey` holds the run key (1–256 printable ASCII chars without whitespace; may contain `:`), and logs emit `doId` rather than `runKey`.
+- Calling `purgeStorage()` on a run-keyed object erases that run alone while leaving every other run for the org untouched.
+- A run-keyed class rejects plain `<OrgId>` / `org:<OrgId>` names with `TenantIdentityError`, and a per-org class rejects `:run:` names.
+
+```ts
+import {
+  getTenantRunStub,
+  orgRunDoName,
+  parseOrgRunDoName,
+  OrgId,
+  TenantDurableObject,
+} from "@sibylline-labs/hera";
+
+export class ResolveRunDO extends TenantDurableObject.configure({
+  service: "resolve-run",
+  runKeyed: true,
+}) {}
+
+declare const env: { readonly RUNS: DurableObjectNamespace<ResolveRunDO> };
+const orgId = OrgId.make("org_01HZX8VQXZ9K0M1N2P3Q4R5S6T");
+
+const name = orgRunDoName(orgId, "resolve:epic-1:1"); // "org:org_...:run:resolve:epic-1:1"
+const parsed = parseOrgRunDoName(name); // Option.some({ orgId, runKey: "resolve:epic-1:1" })
+const runStub = getTenantRunStub(env.RUNS, orgId, "resolve:epic-1:1", { jurisdiction: "eu" });
+```
+
+### Zero-Write Constructors, Lazy Migrations & Table Probes
+
+Constructing or reading a `TenantDurableObject` or `KeyedDurableObject` that has never stored state performs **zero SQLite writes**. Probing a nonexistent or forged tenant claim leaves `sqlite_master` completely empty and allocates zero billable Durable Object storage:
+
+- **On wake (`blockConcurrencyWhile`)**: If `_hera_migrations` (or an adopted `legacyMigrationLedger`) already exists, Hera runs any new monotonic `HeraMigration` entries before serving requests. Fresh objects stay untouched.
+- **On first write**: `transactSync`, `transactWithOutbox`, `db.exec`, `db.enqueueOutbox`, and `scheduleDomainAlarm` create `_hera_migrations`, `_hera_outbox`, `_hera_outbox_seq`, `_hera_outbox_dead_letter`, and `_hera_alarm_meta` and apply all migrations atomically inside the write transaction itself—rolling back schema creation if the first write rolls back.
+- **Guarding pure reads (`isInitialized()`, `hasSqlTable`, `hasSqlTableTx`)**: Use `this.isInitialized()` before running `this.db.query(...)` on user tables so reads on brand-new tenants return empty state without touching SQLite.
+  - `hasSqlTable(storage.sql, name)` probes `sqlite_master` directly without creating storage.
+  - `hasSqlTableTx(db | tx, name)` runs as a `SyncEffect` inside `transactSync` so it reads the exact same transaction snapshot as surrounding statements.
+
+## Synchronous Atomic Transactions (`SyncTx`) & Outbox
+
+Cloudflare Durable Object SQLite (`ctx.storage.transactionSync`) guarantees ACID atomicity **only while execution stays synchronous within a single V8 turn**. Yielding an `async` Promise or asynchronous Effect mid-transaction allows incoming RPC calls to interleave and breaks rollback semantics.
+
+Hera enforces synchronous atomicity in the type system via `SyncTx`:
+
+- `this.db.transactSync(function* (tx) { ... })` and `this.db.transactWithOutbox(function* (tx) { ... })` accept generators that can **only** yield synchronous `SyncEffect` operations (`tx.exec`, `tx.query`, `tx.enqueueOutbox`, `hasSqlTableTx`, `HeraRateLimit.sqlStore`, `this.jobs.schedule`, `SyncTx.gen`, `SyncTx.fail`).
+- Attempting to `yield*` an async `Effect` (`Effect.promise`, `Effect.sleep`, `HeraHttp.get`) inside a transaction is a **compile-time TypeScript error** (and triggers `SyncTxAsyncViolationError` + full rollback if forced at runtime).
+- `transactWithOutbox` commits your domain SQL mutations and `_hera_outbox` rows in the exact same SQLite commit, then immediately syncs Cloudflare's Durable Object alarm to drain the outbox.
+
+```ts
+import {
+  Hera,
+  HeraOutbox,
+  HeraRateLimit,
+  HeraTenantCtx,
+  TenantDurableObject,
+  type HeraMigration,
+  type OutboxQueueBinding,
+} from "@sibylline-labs/hera";
+
+interface BillingEnv {
+  readonly EVENTS: OutboxQueueBinding;
+}
+
+const MIGRATIONS: ReadonlyArray<HeraMigration> = [
+  {
+    version: 1,
+    name: "001_create_ledger",
+    sql: `
+      CREATE TABLE ledger_entries (
+        id TEXT PRIMARY KEY,
+        org_id TEXT NOT NULL,
+        amount_cents INTEGER NOT NULL,
+        created_at INTEGER NOT NULL
+      );
+    `,
+  },
+];
+
+export class LedgerTenantDO extends TenantDurableObject.configure<BillingEnv>({
+  service: "ledger-do",
+  migrations: MIGRATIONS,
+  outboxBatchSize: HeraOutbox.QUEUE_LIMITS.maxMessages,
+  deliverOutboxBatch: HeraOutbox.queueSink({
+    binding: (env) => (env as BillingEnv).EVENTS,
+    trace: true, // Forward W3C traceparent + requestId to Hera.queueConsumer
+  }),
+}) {
+  appendEntry(entryId: string, amountCents: number) {
+    const db = this.db;
+    const now = this.now();
+
+    return this.runWithTenantCtx(
+      Hera.fn("LedgerTenantDO.appendEntry")(function* () {
+        const ctx = yield* HeraTenantCtx.current;
+
+        return yield* db.transactWithOutbox(function* (tx) {
+          // 1. Spend durable per-tenant rate-limit budget inside the same SQLite tx
+          yield* HeraRateLimit.sqlStore(tx, "ledger:write", {
+            capacity: 300,
+            refillPerSecond: 5,
+            now,
+          });
+
+          // 2. Mutate domain table
+          yield* tx.exec(
+            "INSERT INTO ledger_entries (id, org_id, amount_cents, created_at) VALUES (?, ?, ?, ?)",
+            [entryId, ctx.orgId, amountCents, now],
+          );
+
+          // 3. Stage outbox event in the same atomic commit
+          const event = yield* tx.enqueueOutbox({
+            type: "ledger.entry_appended",
+            payload: { entryId, orgId: ctx.orgId, amountCents, createdAt: now },
+          });
+
+          return { entryId, outboxId: event.id };
+        });
+      })(),
+    );
+  }
+
+  listEntries(): ReadonlyArray<{ readonly id: string; readonly amount_cents: number }> {
+    if (!this.isInitialized()) return [];
+    return this.ctx.storage.sql
+      .exec("SELECT id, amount_cents FROM ledger_entries ORDER BY created_at DESC")
+      .toArray() as Array<{ readonly id: string; readonly amount_cents: number }>;
+  }
+}
+```
+
+### Ordered Enqueues (`ordered: true`, `HeraOutbox.seedSequenceSql`)
+
+Pass `ordered: true` to `tx.enqueueOutbox` when downstream consumers require a strictly monotonic per-object sequence number:
+
+- **Persistent per-object sequence**: Allocates `record.seq` (`1, 2, 3, ...`) from `_hera_outbox_seq` inside the same SQLite transaction. Numbers survive isolate evictions and restarts and are returned on rollback so gaps never occur.
+- **Stable deterministic id & monotonic timestamp**: Row ids format as `<idPrefix><16-digit zero-padded seq>` (default `idPrefix: "outbox_seq_"`), and `payload` can be a callback `(seq: number) => unknown`. Ordered rows clamp `created_at >= prev.created_at` so `(created_at, id)` drain order always matches sequence order even across clock skew.
+- **Migrating existing counters**: Run `HeraOutbox.seedSequenceSql(expr)` in a `HeraMigration` (or `tx.exec(HeraOutbox.seedSequenceSql("?"), [restoredSeq])` during restore) to raise `_hera_outbox_seq` to an existing counter without ever lowering it.
+
+```ts
+import { Hera, HeraOutbox, type HeraMigration, type HeraSyncTx } from "@sibylline-labs/hera";
+
+export const SEED_SEQ_MIGRATION: HeraMigration = {
+  version: 9,
+  name: "009_seed_outbox_seq",
+  sql: [HeraOutbox.seedSequenceSql("(SELECT seq FROM stream_seq WHERE id = 1)")],
+};
+
+export class StreamTenantDO extends Hera.TenantDurableObject.configure({ service: "stream-do" }) {
+  append(tx: HeraSyncTx, envelope: { readonly type: string }) {
+    return tx.gen(function* () {
+      const record = yield* tx.enqueueOutbox({
+        ordered: true,
+        idPrefix: "stream_",
+        type: envelope.type,
+        payload: (seq) => ({ ...envelope, seq }),
+      });
+      return record.seq; // 1, 2, 3 ... ; record.id is "stream_0000000000000001"
+    });
+  }
+}
+```
+
+### Outbox Ordering, Partial Reports & Dead-Lettering
+
+- **Drain ordering (`outboxOrdering`)**:
+  - `"strict"` (default): Drains only the due prefix of `_hera_outbox` in `(created_at, id)` order; a backed-off head row pauses rows behind it to preserve stream order.
+  - `"independent"`: Drains all due rows oldest-first so a failing row does not block unrelated records behind it.
+- **Per-record delivery reports (`HeraOutboxDeliveryReport`)**: `deliverOutboxBatch` (or a sink) may resolve `{ failed: [{ id, reason }] }` to back off only those specific rows while acknowledging the rest of the batch.
+- **Dead-lettering (`outboxMaxAttempts`, `_hera_outbox_dead_letter`)**: Once a row reaches `outboxMaxAttempts` (default `20`), Hera moves it to `_hera_outbox_dead_letter` and emits one `hera.outbox.dead_lettered` error log (`orgId`, `outboxId`, `type`, `attempts`, redacted `lastError`—never the payload). Inspect or replay rows anytime via public DO methods `getDeadLetteredOutboxRecords()` and `replayDeadLetteredOutbox(ids?)`.
+
+### Cloudflare Queues Outbox Delivery (`HeraOutbox.queueSink`)
+
+`HeraOutbox.queueSink({ binding, encode?, limits?, onOversize?, trace? })` drains `_hera_outbox` into a Cloudflare Queue:
+
+- **Byte-accurate chunking**: Splits drained batches into `sendBatch` calls respecting `HeraOutbox.QUEUE_LIMITS` (`100` messages, `256,000` UTF-8 bytes per batch, `128,000` UTF-8 bytes per message including metadata overhead).
+- **Oversize record protection**: A single event exceeding the 128 KB single-message ceiling cannot ever be accepted by Cloudflare Queues. Rather than wedging the tenant's FIFO outbox forever, `queueSink` logs `hera.outbox.event_rejected` (metadata only, zero payload leaks), invokes optional `onOversize`, acknowledges the oversize row, and delivers the rest of the batch.
+- **W3C `traceparent` propagation (`trace: true`)**: Every outbox row records the enqueuing span's W3C `traceparent` (`record.traceparent`) and `requestId`. With `trace: true` (when using default encoding), `queueSink` wraps each message as `{ __heraTrace: { v: 1, traceparent?, requestId? }, payload }` so `Hera.queueConsumer` unwraps it and creates `SpanLink`s back to the producer traces. Leave `trace` off if any consumer on the queue is not `Hera.queueConsumer`.
+
+## Keyed Non-Tenant Durable Objects (`KeyedDurableObject`)
+
+When a Durable Object is keyed by an OAuth device code, a hashed token pointer, or a singleton name rather than an `OrgId`, subclass `KeyedDurableObject.configure`:
+
+- Validates `ctx.id.name` through an optional custom `key` codec (throwing `DurableObjectKeyError` on anonymous or invalid names) and exposes it as `this.key`.
+- Logs `doId` (`ctx.id.toString()`) rather than `this.key` so sensitive keys (such as token hashes) never enter log streams.
+- Provides the exact same lazy migrations, `this.db` (`SyncTx`), transactional outbox, composite alarm, and `this.jobs` scheduler.
+
+```ts
+import { DurableObjectKeyError, KeyedDurableObject } from "@sibylline-labs/hera";
+
+type DeviceCodeKey = `devcode:${string}`;
+
+export class DeviceCodeDO extends KeyedDurableObject.configure<
+  Record<string, unknown>,
+  DeviceCodeKey
+>({
+  service: "device-code-do",
+  key: (rawName) => {
+    if (rawName === undefined || !rawName.startsWith("devcode:")) {
+      throw new DurableObjectKeyError({ reason: "Expected devcode:<id> name" });
+    }
+    return rawName as DeviceCodeKey;
+  },
+}) {}
+```
+
+## Composite Alarm & Named Cron Jobs (`this.jobs`)
+
+Cloudflare gives each Durable Object **one** `storage.setAlarm` timestamp. Hera multiplexes three independent schedules onto that single alarm through its `AlarmDriver` abstraction:
+1. **Transactional outbox retries** (`_hera_outbox`)
+2. **Domain alarm hook** (`scheduleDomainAlarm(atMs)` / `protected onDomainAlarm(nowMs)`)
+3. **Named jobs & cron schedules** (`static jobs` + `this.jobs` stored in `_hera_jobs`)
+
+<pre class="mermaid">{`flowchart TD
+  subgraph Sources["SQLite Schedule State (Single Tenant DB)"]
+    OutboxTbl["_hera_outbox<br/>Outbox retry backoff ticks"]
+    MetaTbl["_hera_alarm_meta<br/>Delayed one-shot domain timestamp"]
+    JobsTbl["_hera_jobs (this.jobs)<br/>One-shot timestamps + leased UTC cron"]
+  end
+
+  OutboxTbl --> Driver["AlarmDriver<br/>Multiplexes min(dueMs) onto single DO storage.setAlarm()"]
+  MetaTbl --> Driver
+  JobsTbl --> Driver
+
+  Driver -->|"Hardware alarm() wake"| OutboxPass["1. Drain due _hera_outbox rows<br/>FIFO via HeraOutbox.queueSink"]
+  OutboxPass --> DomainPass["2. Run onDomainAlarm(nowMs)<br/>when domain timestamp is due"]
+  DomainPass --> JobsPass["3. Acquire generation lease + run<br/>due this.jobs (one-shot or UTC cron)"]
+  JobsPass --> Rearm["4. Compute earliest remaining tick<br/>and re-arm hardware alarm"]`}</pre>
+
+Declare named jobs via `static readonly jobs` and schedule them transactionally inside `SyncTx`:
+
+```ts
+import * as Effect from "effect/Effect";
+import { Hera, type HeraJobRegistry, type HeraJobScheduler } from "@sibylline-labs/hera";
+
+export class SubscriptionRenewalDO extends Hera.TenantDurableObject.configure({
+  service: "subscriptions-do",
+  migrations: [],
+}) {
+  static readonly jobs = {
+    expireTrial: (_nowMs: number, self: SubscriptionRenewalDO) =>
+      Effect.sync(() => {
+        self.trialExpired = true;
+        return null; // One-shot job complete
+      }),
+    reconcileUsage: (_nowMs: number, _self: SubscriptionRenewalDO) =>
+      Effect.succeed(null), // Cron jobs automatically re-arm to their next UTC tick!
+  } satisfies HeraJobRegistry<SubscriptionRenewalDO>;
+
+  declare readonly jobs: HeraJobScheduler<keyof typeof SubscriptionRenewalDO.jobs>;
+  trialExpired = false;
+
+  activateTrial(trialEndsAtMs: number) {
+    return this.db
+      .transactSync(function* (tx) {
+        yield* tx.exec("SELECT 1");
+      })
+      .pipe(
+        Effect.andThen(this.jobs.schedule("expireTrial", trialEndsAtMs)),
+        Effect.andThen(this.jobs.ensure("reconcileUsage", "0 * * * *")), // Hourly UTC cron
+      );
+  }
+}
+```
+
+Every job execution acquires a generation lease (`now + alarmErrorBackoffMs`) before running: if a job throws or the isolate is evicted mid-flight, subsequent jobs still execute and the leased job automatically retries after backoff without losing any `schedule` updates made concurrently.
+
+## Compile-Time State Machines (`HeraStateMachine.define`)
+
+`HeraStateMachine.define` declares a stateful SQLite table's allowed lifecycle graph once and enforces every transition as a single-statement compare-and-set (CAS) `UPDATE ... RETURNING`:
+
+- **Compile-time graph totality**: Fails `tsc --noEmit` if any state is unreachable from `initial`, if any non-terminal state has no outgoing transition, or if `initial` / `terminal` / `transitions` references an undeclared state.
+- **Compile-time transition safety**: `transition(tx, key, { from, to, where?, params?, set? })` rejects invalid `(from -> to)` edges, `set` touching the state or key columns (in any case), dynamic `Record` keys in `set`, non-literal `where` strings, or passing `db` instead of a `SyncTx` handle. `insert(tx, row)` requires an `initial` state.
+- **Single-statement CAS `UPDATE ... RETURNING`**: Executes `UPDATE "<table>" SET "state" = ?, ... WHERE "pk" = ? AND "state" IN (?) RETURNING "pk"` and returns `{ matched, count }`. If another writer already moved the row, `matched` is `false` (`count: 0`) with zero writes. Supports composite keys (`pk: ["team_id", "slot"]`) and optimistic version guards (`where: "version = ?"`, `params: [v]`, `set: { version: v + 1 }`). Runtime checks mirror compile-time rules and throw `HeraStateMachineError` inside the transaction so invalid calls roll back completely.
+
+```ts
+import { Hera, HeraStateMachine } from "@sibylline-labs/hera";
+
+export const TICKETS = HeraStateMachine.define({
+  table: "tickets",
+  pk: "id",
+  column: "state",
+  states: ["open", "snoozed", "answered", "withdrawn"],
+  initial: ["open"],
+  terminal: ["answered", "withdrawn"],
+  transitions: {
+    open: ["snoozed", "answered", "withdrawn"],
+    snoozed: ["open", "withdrawn"],
+  },
+});
+
+export class TicketDeskDO extends Hera.KeyedDurableObject.configure({
+  service: "ticket-desk",
+  migrations: [
+    {
+      version: 1,
+      name: "001_tickets",
+      sql: "CREATE TABLE tickets (id TEXT PRIMARY KEY, state TEXT NOT NULL, notice TEXT)",
+    },
+  ],
+}) {
+  open(id: string) {
+    return this.db.transactSync((tx) => TICKETS.insert(tx, { id, state: "open" }));
+  }
+
+  answer(id: string) {
+    return this.db.transactWithOutbox(function* (tx) {
+      const moved = yield* TICKETS.transition(tx, id, {
+        from: ["open"],
+        to: "answered",
+        set: { notice: "pending" },
+      });
+      if (moved.matched) {
+        yield* tx.enqueueOutbox({ type: "ticket.answered@1", payload: { id } });
+      }
+      return moved.matched;
+    });
+  }
+}
+```
+
+## Plain-Stub Doors (`runDoor`, `runDoorSync`, `propagatingStub`)
+
+When a Worker calls a Durable Object method over a plain stub that returns a raw value instead of a `HeraRpcResult` envelope, trace it as one telemetry invocation with `this.runDoor(name, callArgs, body)` (or `this.runDoorSync`; free functions `runDoor(hook, ...)` / `runDoorSync(hook, ...)` work on non-Hera classes):
+
+- Reads the caller's trailing marked invoke meta from `callArgs` to parent under its `traceparent` when present, or starts a fresh root trace otherwise.
+- Hands `within: HeraDoorWithin` to `body` so nested `this.runWithTenantCtx(within(effect))` or `Effect.runPromise` calls inherit the door's span, tracer, and OTLP log capture instead of falling back to `console`.
+- On the caller side, wrap the stub with `propagatingStub(stub, traceparent)` (`HeraFilledStub<T>`) from `@sibylline-labs/hera/rpc` so every optional parameter is explicit (`X | undefined`) and the trailing meta never collides with an omitted optional argument; read optional arguments in the door with `givenOptional(arg)`.
+
+```ts
+import * as Effect from "effect/Effect";
+import { createHeraLogger, Hera } from "@sibylline-labs/hera";
+import { givenOptional } from "@sibylline-labs/hera/rpc";
+import { HeraTelemetry } from "@sibylline-labs/hera/telemetry";
+
+declare const isolateTelemetry: ReturnType<typeof HeraTelemetry.make>;
+const logger = createHeraLogger({ service: "ledger" });
+
+export class LedgerDO extends Hera.TenantDurableObject.configure({ service: "ledger" }) {
+  protected override telemetry() {
+    return isolateTelemetry;
+  }
+
+  rows(limit?: number, ...callArgs: ReadonlyArray<unknown>): Promise<number> {
+    const max = givenOptional(limit) ?? 50;
+    return this.runDoor("ledger.rows", [limit, ...callArgs], (within) =>
+      this.runWithTenantCtx(within(logger.info("ledger.rows").pipe(Effect.as(max)))),
+    );
+  }
+}
+```
+
+## Complete Tenant Erasure (`purgeStorage()`)
+
+When offboarding an organization or exercising right-to-erasure, call `await this.purgeStorage()`. Hera executes a strict teardown sequence:
+
+1. **Clears the `AlarmDriver`** first so no future wake can resurrect state if a later step fails.
+2. **Runs `protected beforePurge()`** (for example, disposing an agent `Lifecycle` and disabling agent alarms). If `beforePurge` fails, existing SQLite data stays intact with alarms disarmed so the caller can safely retry.
+3. **Marks the object purged** before any await so in-flight writes fail closed with `HeraSqlError` instead of re-creating tables.
+4. **Executes `ctx.storage.deleteAll()`** to erase all domain, migration, job, and outbox SQLite tables.
+5. **Schedules `ctx.abort("hera.purge")` on the next macrotask** so the in-flight RPC call resolves cleanly to the caller while evicting the in-memory isolate immediately afterward.

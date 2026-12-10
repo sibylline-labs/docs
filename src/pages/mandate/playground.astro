@@ -1,0 +1,293 @@
+---
+import BaseLayout from "@/layouts/BaseLayout.astro";
+import Header from "@/components/Header.astro";
+import { withBase } from "@cloudflare/nimbus-docs/runtime";
+
+// The playground ships from sibylline-labs/mandate: `style.css` and the
+// `playground.js` bundle in public/mandate/playground/ are copies of its
+// `playground/style.css` and `playground/dist/playground.js`.
+export const prerender = true;
+const base = import.meta.env.BASE_URL;
+const stylesheet = withBase("/mandate/playground/style.css", base);
+const bundle = withBase("/mandate/playground/playground.js", base);
+---
+
+<BaseLayout
+  title="Touch ID Passkey & Edge PoP Playground"
+  description="Sign a WebAuthn ES256 root mandate, attenuate it with narrows(), and verify per-request HTTP Proof-of-Possession in pure browser WebCrypto with zero backend."
+>
+  <link rel="stylesheet" href={stylesheet} />
+  <div class="flex flex-col min-h-screen">
+    <Header showSidebar={false} />
+    <main id="main-content" tabindex="-1" class="mp w-full">
+      <header class="hero">
+        <div class="hero-copy">
+          <div class="eyebrow">Mandate Spec v1 · Pure WebCrypto · Zero Dependencies · Zero Backend</div>
+          <h1>Touch ID Passkey &amp; Edge PoP Playground</h1>
+          <p class="subtitle">
+            Sign a hardware-backed WebAuthn ES256 root mandate, attenuate child authority live with <code>narrows()</code>,
+            verify per-request HTTP Proof-of-Possession (<code>mandate-pop+jws</code>) in <code>&lt; 1 ms</code>,
+            and flip a single byte to watch pure browser WebCrypto fail closed.
+          </p>
+          <div class="telemetry-strip">
+            <span class="chip">ES256 P-256</span>
+            <span class="chip">UP=1 · UV=1</span>
+            <span class="chip">cnf.jwk HTTP PoP</span>
+            <span class="chip">dependencies: {"{}"}</span>
+          </div>
+        </div>
+        <nav class="tabs" aria-label="Playground modes">
+          <button id="tab-ceremony" type="button" class="tab tab-active" data-testid="tab-ceremony">Passkey Ceremony</button>
+          <button id="tab-verifier" type="button" class="tab" data-testid="tab-verifier">Verify Any Proof</button>
+        </nav>
+      </header>
+
+      <main id="panel-ceremony" class="grid-main">
+        <div class="col-left">
+          <section class="card">
+            <div class="card-head">
+              <span class="step-num">01</span>
+              <div class="card-head-body">
+                <div class="row-between">
+                  <h2>Passkey &amp; WYSIWYS Root Mandate</h2>
+                  <span id="key-mode-badge" class="pill pill-muted" data-testid="key-mode-badge">NO KEY ENROLLED</span>
+                </div>
+                <p class="muted small">ES256 P-256 · <code>UP=1</code> &amp; <code>UV=1</code> · Ephemeral page memory only (never localStorage)</p>
+              </div>
+            </div>
+
+            <div class="field-row">
+              <label>
+                Signer Name
+                <input id="signer-name" type="text" value="Operator" />
+              </label>
+              <label>
+                Relying Party ID (auto-bound to host)
+                <input id="rp-id" type="text" class="mono" placeholder="window.location.hostname" data-testid="rp-id" />
+              </label>
+            </div>
+
+            <div class="actions wrap">
+              <button id="btn-enrol" type="button" class="btn btn-primary" data-testid="btn-enrol">
+                Enrol Passkey (Touch ID / Security Key)
+              </button>
+              <button id="btn-enrol-sim" type="button" class="btn btn-sim" data-testid="btn-enrol-sim">
+                Simulated Software Key (No Biometrics)
+              </button>
+            </div>
+            <p id="key-status" class="status-msg muted" data-testid="key-status">No passkey enrolled yet. Use Touch ID / Security Key, or choose Simulated Software Key for non-biometric devices.</p>
+
+            <hr class="divider" />
+
+            <label>
+              Scenario Preset
+              <select id="preset-select" data-testid="preset-select"></select>
+            </label>
+
+            <label>
+              Root Scopes (one canonical URI per line)
+              <textarea id="root-scopes" rows="3" class="mono" data-testid="root-scopes"></textarea>
+            </label>
+
+            <div class="field-row three">
+              <label>
+                Max Depth
+                <input id="root-depth" type="number" min="0" max="16" value="2" class="mono tabular" />
+              </label>
+              <label>
+                Max Uses
+                <input id="root-uses" type="number" min="1" max="10000" value="10" class="mono tabular" />
+              </label>
+              <label>
+                TTL (seconds)
+                <input id="root-ttl" type="number" min="60" max="86400" value="1800" class="mono tabular" />
+              </label>
+            </div>
+
+            <div id="wysiwys-preview" class="subpanel" data-testid="wysiwys-preview"></div>
+
+            <div class="actions">
+              <button id="btn-sign" type="button" class="btn btn-emerald" disabled data-testid="btn-sign">
+                Sign Root Mandate with Passkey
+              </button>
+            </div>
+            <p id="sign-status" class="status-msg muted" data-testid="sign-status"></p>
+          </section>
+
+          <section class="card">
+            <div class="card-head">
+              <span class="step-num">02</span>
+              <div class="card-head-body">
+                <h2>Live Attenuation with <code>narrows()</code></h2>
+                <p class="muted small">Delegate a narrower ES256 child link signed by the current leaf's ephemeral <code>cnf.jwk</code></p>
+              </div>
+            </div>
+
+            <div class="actions compact wrap">
+              <button id="btn-preset-narrow" type="button" class="btn btn-ghost" data-testid="btn-preset-narrow">Load Valid Narrowing</button>
+              <button id="btn-preset-widen" type="button" class="btn btn-ghost" data-testid="btn-preset-widen">Try Widening (Will Refuse)</button>
+            </div>
+
+            <label>
+              Child Scopes
+              <textarea id="child-scopes" rows="3" class="mono" data-testid="child-scopes"></textarea>
+            </label>
+
+            <div class="field-row three">
+              <label>
+                Child Max Depth
+                <input id="child-depth" type="number" min="0" max="15" value="1" class="mono tabular" data-testid="child-depth" />
+              </label>
+              <label>
+                Child Max Uses
+                <input id="child-uses" type="number" min="1" max="10000" value="2" class="mono tabular" data-testid="child-uses" />
+              </label>
+              <label>
+                Child TTL (s)
+                <input id="child-ttl" type="number" min="60" max="86400" value="900" class="mono tabular" data-testid="child-ttl" />
+              </label>
+            </div>
+
+            <div id="narrows-preview" class="subpanel" data-testid="narrows-preview"></div>
+
+            <div class="actions">
+              <button id="btn-attenuate" type="button" class="btn btn-primary" disabled data-testid="btn-attenuate">
+                Attenuate &amp; Sign Child Link
+              </button>
+            </div>
+            <p id="attenuate-status" class="status-msg muted" data-testid="attenuate-status"></p>
+          </section>
+        </div>
+
+        <div class="col-right">
+          <section class="card">
+            <div class="card-head">
+              <span class="step-num">03</span>
+              <div class="card-head-body">
+                <h2>Live Offline Verification &amp; Tamper Lab</h2>
+                <p class="muted small">Runs real <code>verifyOfflineProof()</code> in pure WebCrypto on every mutation</p>
+              </div>
+            </div>
+
+            <label>
+              Target Action Scope to Check Coverage (optional)
+              <input id="probe-scope" type="text" class="mono" data-testid="probe-scope" placeholder="mandate:http:request?..." />
+            </label>
+
+            <div id="verify-output" class="verify-panel" data-testid="verify-output">
+              <p class="muted small">Sign a root mandate in Step 01 to inspect the live WebCrypto verification checks and chain timeline.</p>
+            </div>
+
+            <div class="label-cap">One-Click Tamper Attacks (Flip 1 Byte)</div>
+            <div class="actions wrap">
+              <button id="btn-tamper-scope" type="button" class="btn btn-danger" disabled data-testid="btn-tamper-scope">Flip 1 Byte in Scope</button>
+              <button id="btn-tamper-sig" type="button" class="btn btn-danger" disabled data-testid="btn-tamper-sig">Flip 1 Byte in Signature</button>
+              <button id="btn-tamper-uv" type="button" class="btn btn-danger" disabled data-testid="btn-tamper-uv">Clear UV Flag Bit</button>
+              <button id="btn-tamper-link" type="button" class="btn btn-danger" disabled data-testid="btn-tamper-link">Tamper Child JWS</button>
+              <button id="btn-restore" type="button" class="btn btn-ghost" disabled data-testid="btn-restore">Restore Valid Proof</button>
+            </div>
+            <p id="tamper-status" class="status-msg muted" data-testid="tamper-status"></p>
+          </section>
+
+          <section class="card card-accent">
+            <div class="card-head">
+              <span class="step-num step-emerald">04</span>
+              <div class="card-head-body">
+                <h2>Edge HTTP Request &amp; PoP Verifier</h2>
+                <p class="muted small">
+                  Signs &amp; verifies live <code>X-Mandate-Proof</code> + <code>X-Mandate-Pop</code> (<code>mandate-pop+jws</code>) against leaf <code>cnf.jwk</code> + <code>ReplayStore</code>
+                </p>
+              </div>
+            </div>
+
+            <label>
+              HTTP GET Request URL
+              <input id="edge-url" type="text" class="mono" data-testid="edge-url" placeholder="https://api.bank.example/v1/accounts/acct_42?limit=10" />
+            </label>
+
+            <div class="actions wrap">
+              <button id="btn-pop-ok" type="button" class="btn btn-emerald" disabled data-testid="btn-pop-ok">Authorized GET</button>
+              <button id="btn-pop-replay-path" type="button" class="btn btn-danger" disabled data-testid="btn-pop-replay-path">Replay on Different Path</button>
+              <button id="btn-pop-no-key" type="button" class="btn btn-danger" disabled data-testid="btn-pop-no-key">Stolen Proof Without Key</button>
+              <button id="btn-pop-tamper" type="button" class="btn btn-danger" disabled data-testid="btn-pop-tamper">Flip 1 Byte in PoP</button>
+              <button id="btn-pop-replay-jti" type="button" class="btn btn-danger" disabled data-testid="btn-pop-replay-jti">Replay Same jti</button>
+            </div>
+
+            <div id="edge-pop-output" class="verify-panel" data-testid="edge-pop-output">
+              <p class="muted small">Sign a mandate (Step 01) and optionally attenuate it (Step 02), then test live Edge HTTP PoP verification here.</p>
+            </div>
+            <p id="edge-pop-status" class="status-msg muted" data-testid="edge-pop-status"></p>
+          </section>
+
+          <section class="card">
+            <div class="card-head">
+              <span class="step-num">05</span>
+              <div class="card-head-body">
+                <h2>Portable Proof Bundle (<code>mandate-proof@1</code>)</h2>
+                <p class="muted small">Export JSON or edit raw bytes to verify with <code>npx @sibylline-labs/mandate verify</code></p>
+              </div>
+            </div>
+
+            <textarea id="proof-json" rows="10" class="mono json-editor" data-testid="proof-json" placeholder="Signed mandate-proof@1 bundle appears here..."></textarea>
+
+            <div class="actions wrap">
+              <button id="btn-verify-raw" type="button" class="btn btn-ghost" data-testid="btn-verify-raw">Verify Edited JSON</button>
+              <button id="btn-download" type="button" class="btn btn-emerald" disabled data-testid="btn-download">Download mandate-proof.json</button>
+              <button id="btn-copy-json" type="button" class="btn btn-ghost" disabled data-testid="btn-copy-json">Copy JSON</button>
+              <button id="btn-send-verifier" type="button" class="btn btn-primary" disabled data-testid="btn-send-verifier">Open in Standalone Verifier</button>
+            </div>
+            <p id="export-status" class="status-msg muted" data-testid="export-status"></p>
+          </section>
+        </div>
+      </main>
+
+      <section id="panel-verifier" class="card" hidden>
+        <div class="card-head">
+          <span class="step-num">✓</span>
+          <div class="card-head-body">
+            <h2>Standalone Offline Proof Verifier</h2>
+            <p class="muted small">
+              Zero network requests. Verifies both <code>mandate-proof@1</code> chains and legacy
+              <code>mandate-offline-proof@1</code> passkey attestations in browser WebCrypto.
+            </p>
+          </div>
+        </div>
+
+        <label>
+          Proof Bundle JSON
+          <textarea id="standalone-input" rows="12" class="mono json-editor" data-testid="standalone-input" placeholder="Paste mandate-proof@1 or mandate-offline-proof@1 JSON here..."></textarea>
+        </label>
+
+        <div class="field-row">
+          <label>
+            Expected RP ID (optional)
+            <input id="standalone-rpid" type="text" class="mono" data-testid="standalone-rpid" placeholder="e.g. docs.sibylline.group or localhost" />
+          </label>
+          <label>
+            Required Action Scope (optional)
+            <input id="standalone-scope" type="text" class="mono" data-testid="standalone-scope" placeholder="mandate:http:request?..." />
+          </label>
+        </div>
+
+        <div class="actions">
+          <button id="btn-standalone-verify" type="button" class="btn btn-emerald" data-testid="btn-standalone-verify">
+            Verify Offline with WebCrypto
+          </button>
+        </div>
+
+        <div id="standalone-output" class="verify-panel" data-testid="standalone-output"></div>
+      </section>
+
+      <footer class="footer small muted">
+        Powered by <code>@sibylline-labs/mandate</code> (MIT, <code>dependencies: {"{}"}</code>).
+        Tier 1 offline proofs + HTTP PoP verify in <code>&lt; 1 ms</code> with zero network hops — pair with short TTLs or upgrade to a Tier 2 Authority for cross-process revocation and single-use spend.
+      </footer>
+    </main>
+  </div>
+  <!-- playground.js wires the page when its module evaluates. A client-side
+       revisit swaps in fresh markup, so each run imports a new module instance. -->
+  <script is:inline data-astro-rerun define:vars={{ bundle }}>
+    const run = (window.__mandatePlaygroundRuns = (window.__mandatePlaygroundRuns ?? 0) + 1);
+    import(run === 1 ? bundle : `${bundle}?run=${run}`);
+  </script>
+</BaseLayout>

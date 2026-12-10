@@ -1,0 +1,174 @@
+---
+title: Policy, Enrolment & Inference
+description: Configure project enrolment, verbosity presets, stricter-only repository eris.yaml layers, redacted evidence fragments, and optional managed inference.
+sidebar:
+  order: 6
+  label: Policy, Enrolment & Inference
+---
+
+Every Socrates setting can be inspected by any workspace member and updated by organization admins from either the [`eris socrates settings`](/socrates/cli-reference#eris-socrates-settings) CLI or the web dashboard at [`dash.sibylline.group/socrates`](https://dash.sibylline.group/socrates):
+
+| Dashboard Surface | What You Can Manage |
+|---|---|
+| [**Overview & Usage**](https://dash.sibylline.group/socrates)<br/>`/socrates` | First-run onboarding checklist, enrolled project count, open review Epics, health summary, and 30-day usage & accept/reject rates. |
+| [**Projects & Health**](https://dash.sibylline.group/socrates/projects)<br/>`/socrates/projects` | Enrol or unenrol Linear projects, open projects in Linear, and inspect label, webhook, reconcile, and outbox write health. |
+| [**Policy & Replay**](https://dash.sibylline.group/socrates/policy)<br/>`/socrates/policy` | Edit gate toggles, weights, threshold, verbosity, escalation, reporting, and `auto_resolve` — with live diff and 1,000-entry classification replay. |
+| [**Settings**](https://dash.sibylline.group/socrates/settings)<br/>`/socrates/settings` | Select or clear the organization-wide `Canon` document and override per-project Linear filing teams. |
+
+## Project enrolment (Linear label, CLI, or Dash)
+
+Socrates follows your Linear workspace while also supporting direct admin enrolment when labels are restricted or you want CLI automation:
+
+1. **In Linear (`Socrates › Enrolled` label)** — Apply the `Enrolled` project label (under the `Socrates` project label group) to any Linear project (`source: "label"`). Forwarded Linear `Project` webhooks enrol the project immediately, backed up by an hourly watermark-ordered workspace reconciliation (`enrolment_reconcile`) so delayed webhooks never drift by more than an hour. Remove the label in Linear to unenrol.
+2. **From the CLI (`eris socrates enrol` / `settings enrolment`)** — Organization admins can enrol or unenrol any readable Linear project by name or ID (`<= 255` characters) via [`PUT /v1/socrates/settings/enrolment`](/api/socrates/settings/enrolment) (`source: "stub"`):
+   ```sh
+   eris socrates enrol "Acme Payments"
+   eris socrates enrol "Acme Payments" --remove
+   # Equivalent settings subcommand (and bare list):
+   eris socrates settings enrolment "Acme Payments" [--remove]
+   eris socrates settings enrolment
+   ```
+   If a project name matches more than one Linear project (`409 linear_ref_ambiguous`), the endpoint returns `kind` and `candidates` (`Array<{ id, name }>`) so you can re-run with the exact project UUID.
+3. **In the Dashboard (`/socrates/projects`)** — Organization admins can browse all readable workspace projects ([`GET /v1/socrates/settings/projects`](/api/socrates/settings/projects)) and enrol or unenrol any project with one click (`source: "stub"`).
+
+<Aside type="note" title="Watermark ordering between labels and dashboard/CLI toggles">
+  Explicitly unenrolling a project via `/socrates/projects` or `eris socrates enrol --remove` overrides its current label state right away. If someone later toggles the `Socrates › Enrolled` label on that project in Linear (emitting a newer Linear `updatedAt` timestamp), Socrates respects the fresh label transition.
+</Aside>
+
+## Three-layer policy model
+
+Scoring and review behavior compose across three layers, stamped by a deterministic SHA-256 `policy_hash`:
+
+<pre class="mermaid">{`flowchart TD
+  L1["Layer 1: rubric@v4 Defaults<br/>6 hard gates ON · consequence=3 · threshold=3<br/>verbosity=load_bearing · auto_resolve=false"]
+  L2["Layer 2: Versioned Org Policy (v1, v2, ...)<br/>Dash / eris socrates settings policy (--preview)<br/>Tune threshold, verbosity, gates, escalation, auto_resolve"]
+  L3["Layer 3: Repo eris.yaml (socrates.policy)<br/>Stricter-only per-repository overrides<br/>Raise threshold · Force hard gate ON · Pin auto_resolve=false"]
+  Merge{"mergeRepoPolicy<br/>Stricter-Only Check"}
+  Out["Effective Policy Stamp<br/>Deterministic SHA-256 policy_hash"]
+  Refuse["Refused Locally (Exit 1)<br/>socrates-repo-policy-looser /<br/>socrates-repo-policy-invalid"]
+
+  L1 -->|"Admin overrides"| L2
+  L2 -->|"Repo layer applied"| L3
+  L3 --> Merge
+  Merge -->|"Tightens or matches org"| Out
+  Merge -->|"Attempts to loosen"| Refuse`}</pre>
+
+1. **Layer 1 — Rubric defaults (`defaultPolicy`)**: All `rubric@v4` hard gates enabled (`weight: 0`), `consequence` enabled (`weight: 3`), `threshold: 3`, `verbosity: "load_bearing"`, `escalation: "evidence"`, `auto_resolve: false`, `reporting: "none"`.
+2. **Layer 2 — Organization policy ([`PUT /v1/socrates/settings/policy`](/api/socrates/settings/policy))**: Stored as append-only numbered versions (`v1`, `v2`, ...) with compare-and-swap (CAS) optimistic concurrency (`expected_version`) so two admins never overwrite each other unseen (`409 socrates_policy_version_conflict`).
+   - **CLI dry-run preview (`--preview`)**: Pass `--preview` to `eris socrates settings policy ...` to compute and print the field-by-field diff (`{ preview: true, version, policy_hash, policy, draft, changes }`) locally without sending a `PUT`.
+   - **Dashboard diff & classification replay (`/socrates/policy`)**: Shows the live diff against the stored version, the version and `policy_hash` the save will carry, and lets admins **replay up to 1,000 recent classifications** from the last 30 days against the draft policy before saving to see exactly which verdicts would move.
+3. **Layer 3 — Stricter-only repository `eris.yaml` (`socrates.policy`)**: Any repository can commit a `socrates.policy` block in its `eris.yaml` to *tighten* the org policy for work in that repo:
+
+```yaml title="eris.yaml"
+socrates:
+  policy:
+    threshold: 5          # Must be >= the org's threshold
+    gates:
+      end_condition:
+        enabled: true     # Can force a hard gate ON; never OFF, never a weight
+    auto_resolve: false   # Can pin auto-resolve OFF; never true
+```
+
+**Monotonicity invariant**: `mergeRepoPolicy` refuses (never silently clamps) any `eris.yaml` that attempts to lower `threshold` below the org's (`socrates-repo-policy-looser`), disable a gate, set `verbosity`/`escalation`/`reporting`, or enable `auto_resolve` (`socrates-repo-policy-invalid`).
+
+## Verbosity presets and daily Epic caps
+
+Your organization's `verbosity` setting (`eris socrates settings policy --verbosity <preset>`) governs two levers per enrolled project:
+1. **Soft-score bar** — The fraction of the effective `threshold` a scored candidate must reach (hard gates are never relaxed at any preset).
+2. **Daily Epic cap** — The maximum number of sub-issues filed into a single day's `Harmonize` Epic before remaining candidates defer cleanly to tomorrow's Epic.
+
+| Preset | Daily Cap | Score Bar | Behavior |
+|---|---|---|---|
+| `spine`<br/>*(Spine only)* | `3` / day | `1.0` (`100%`) | Tightest daily cap — surfaces only top load-bearing calls (`<= 3` per day). |
+| `load_bearing`<br/>*(Load-bearing · default)* | `8` / day | `1.0` (`100%`) | Balanced daily review queue of load-bearing one-way doors. |
+| `considered`<br/>*(Considered)* | `15` / day | `0.5` (`50%`) | Admits moderate-impact scored proposals alongside full one-way doors. |
+| `chatty`<br/>*(Chatty)* | `25` *(clamped at `20`)* | `0.25` (`25%`) | High-volume capture up to the hard 20-issue per-Epic safety ceiling. |
+| `everything`<br/>*(Everything)* | `50` *(clamped at `20`)* | `0` (`0%`) | Files every candidate that clears hard gates, capped at 20 per Epic per day. |
+
+### How overflow carry works
+
+- **Hard safety ceiling (`EPIC_CAP_CEILING = 20`)** — Regardless of preset or runtime dial, no single `Harmonize` Epic ever exceeds **20 sub-issues** so human reviews remain completable in one sitting.
+- **Automatic next-day drain** — When today's Epic reaches its cap, new non-overridden decisions (`capped = 1`, including `--unfit` items) remain stored safely in `pending` state (`eris socrates status`) with `deferred_until` set to the next UTC midnight (`00:00:00Z`), when the `overflow_release` alarm drains the next day's batch automatically. If every submission on a day is held, Socrates creates no empty Epic.
+- **Never held by the cap** — Explicit human-requested overrides (`--override <gate>=<reason>`), `Practice` entries (written directly to `<Project> - Practices`), and Canon `Conflict` sub-issues are never deferred by the cap.
+
+### Escalation and reporting settings
+
+| Policy Key | Allowed Values | Meaning |
+|---|---|---|
+| `escalation` | `off`, `evidence` *(default)*, `connected_repos` | Controls cross-scope escalation and whether evidence fragments (`--fragment` / `--evidence-file` / `POST /v1/socrates/evidence`) are accepted (`off` refuses fragments with `409 socrates_evidence_disabled`). |
+| `reporting` | `none` *(default)*, `pulse`, `epic_comment` | Controls where Socrates reports summary receipts after a review Epic resolves (project update pulse, comment on the Epic, or silent). |
+| `auto_resolve` | `off` *(default)*, `on` | When `on` (and managed inference is enabled), closing a review Epic as `Done` dispatches the hosted `socrates.resolve@1` resolver automatically. |
+
+## Evidence fragments and local secret scanning
+
+Every outbound `eris socrates` command passes all fields through `@sibylline-labs/eris/outbound-scan` **on your machine before opening a network socket**:
+
+1. **Stage 1 — Non-overridable Gitleaks secret gate**: Scans every string leaf against vendored Gitleaks (`v8.30.1`) rules. Any hit immediately aborts with `socrates-secret-detected` (exit `1`), naming the field and rule ID without echoing the secret. `--allow-redaction` **cannot** bypass this gate.
+2. **Stage 2 — 13-class redaction pass**: Matches across `pem`, `jwt`, `sib-token`, `sibdc-code`, `aws-key`, `github-token`, `slack-token`, `google-api-key`, `sk-key`, `auth-header`, `gcp-private-key`, `conn-string`, and `assignment` are replaced inline with `«redacted:<class>»` (emitting `WARN` `socrates-redacted`). If a match is a false positive (such as an example placeholder), pass `--allow-redaction <class> --override-reason "<why>"`.
+
+### Privacy-preserving `--fragment` attachments
+
+When you attach committed source lines via `--fragment src/retry.ts#L10-L24` (up to 5 fragments per submit, `<= 20,000` characters each):
+
+- `eris` verifies the file is tracked in git and clean against `HEAD`, building an exact provenance reference `<repo>@<HEAD-sha>:<path>#L10-L24`.
+- The server re-scans fragment bodies (`dirtyFragment`, refusing matches with `422 socrates_fragment_dirty`) and stores them inside your organization's US-pinned `SocratesTenant` Durable Object ([`POST /v1/socrates/evidence`](/api/socrates/evidence/create)).
+- **Raw fragment code never reaches Linear**: Linear sub-issues receive *only* the inert provenance line (`src/retry.ts#L10-L24`). Authorized team members inspect the passage via `eris socrates evidence <fragment-id>` ([`GET /v1/socrates/evidence/{fragment_id}`](/api/socrates/evidence/retrieve)).
+- **Automatic 30-day & resolve purge**: Every fragment is deleted automatically the moment its parent candidate resolves, after **30 days** at most, or immediately when your organization's deletion purge runs (see [Deleting Socrates data](#deleting-socrates-data)).
+
+## Deleting Socrates data
+
+Socrates data lives in two places, and they delete differently.
+
+- **In Sibylline (your `SocratesTenant`):** candidates, evidence fragments, submission receipts, policy and enrolment state. An organization admin deletes it by deleting the organization, with `eris org delete --confirm "<workspace name>"` (run `eris org delete --export` first if you need a metadata snapshot) or the Danger Zone in [Dash](https://dash.sibylline.group/settings). Deletion starts immediately and cannot be cancelled; the `socrates` step of the purge removes the tenant. The full sequence is in [Security & Privacy](/platform/security-and-privacy#self-serve-organization-deletion).
+- **In your Linear workspace:** the living documents, review Epics, sub-issues and labels Socrates wrote are your own Linear content. Deleting your Sibylline organization never deletes them; remove them in Linear if you want them gone. Removing the `Socrates › Enrolled` label stops Socrates governing a project without deleting anything.
+
+## Health, Linear scopes & no-credit usage
+
+Both [`eris socrates settings health`](/socrates/cli-reference#settings-enrolment-health-and-usage) and the **Health** table on [`dash.sibylline.group/socrates/projects`](https://dash.sibylline.group/socrates/projects) read from [`GET /v1/socrates/settings`](/api/socrates/settings/retrieve):
+
+- **Install state & Linear OAuth scopes (`health.install.scopes`)**: Reports `install.state` (`installed`, `provisioned`, `needs_labels`, `uninstalled`), any missing labels, and `install.scopes` (`{ granted, missing } | null`). When scopes are missing, both the CLI and Dash name the missing Linear OAuth scopes and instruct a Linear workspace admin to re-install the app to grant them.
+- **Webhook & reconciliation watermarks**: Reports `webhook.last_delivery_at`, `reconcile.last_at`, and `reconcile.watermark` so you can see immediately whether Linear webhooks and hourly reconciliations are current.
+- **Stuck work & unjudged entries (`health.stuck.unjudged_entries`)**: Tracks `retrying_writes`, `oldest_retrying_at`, `refused_entries`, and `unjudged_entries` (`number | null`) — candidates whose optional agentic judgement (`socrates.canon-contradiction@1`) failed and remain unresolved. Surfaced in Dash under **Stuck work** (`<N> entry/entries unjudged`) and in the `health.stuck` JSON payload.
+- **No-credit usage (`eris socrates settings usage`)**: Reports 30-day (`window_days`) figures that consume zero inference credit: `entries` by pipeline state (`total`, `pending`, `filed`, `resolved`, `rejected`, `needs_input`), `accept_rate`, `reject_rate`, and `classifications` (`total`, `passed`, `failed`, `overridden`, `overrides`).
+
+## Deterministic baseline vs. optional metered agentic inference
+
+Socrates is included in Sibylline's **$3 / user / month** seat (starting with a **14-day free trial**, no card required; see [Billing & Trials](/platform/billing-and-trials)). Every core capability runs deterministically at **$0 inference cost forever** — optional metered agentic inference strictly upgrades convenience chores and never gate whether Socrates works:
+
+<pre class="mermaid">{`flowchart TD
+  subgraph Baseline["$0 Deterministic Baseline (Runs Forever on $3/user/mo Seat)"]
+    B1["rubric@v4 Classification<br/>6 hard gates (with appliesWhen) + 6 detectors"]
+    B2["Deterministic Coalescing<br/>SHA-256 exact dedupe +<br/>Keyword (0.60) & Levenshtein (0.85)"]
+    B3["Canon & House NFR Floor<br/>Catches cited Canon / NFR ID<br/>contradictions at $0"]
+    B4["CLI & Skill Epic Resolve<br/>eris socrates resolve PAY-88<br/>+ --unfit human review"]
+  end
+
+  Gate{"Optional Metered<br/>Inference Enabled &<br/>Credit / Billing Active?"}
+
+  subgraph Managed["Optional Metered Agentic Inference (25% Markup)"]
+    M1["Semantic Paraphrase Dedupe<br/>Coalesces reworded duplicates"]
+    M2["socrates.canon-contradiction@1<br/>Uncited Canon & House NFR scan"]
+    M3["--unfit Triage Context<br/>Pre-reads evidence for reviewers"]
+    M4["Zero-Touch Webhook Resolve<br/>socrates.resolve@1 on Epic Done<br/>(Grounded in human comments)"]
+  end
+
+  B1 --> B2 --> Gate
+  Gate -->|"Disabled or credits/billing unavailable<br/>(Silent fallback, never blocks)"| B3
+  B3 --> B4
+  Gate -->|"Enabled"| M1
+  M1 --> M2 --> M3 --> M4
+  M4 -.->|"Fallback or over 40 children"| B4`}</pre>
+
+| Capability | $0 Deterministic Baseline | Optional Metered Inference |
+|---|---|---|
+| **Candidate classification (`rubric@v4`)** | Full 6-gate (with `appliesWhen`) + 6-detector local & server scoring (`eris socrates classify` & `stampVerdict`) | Identical (`classify` is always deterministic so identical inputs yield identical verdicts) |
+| **Deduplication & coalescing** | Exact SHA-256 `(kind, title, statement)` dedupe + keyword overlap (`0.60`) & Levenshtein (`0.85`) matching | Semantic paraphrase coalescing across differently worded duplicates |
+| **Canon & House NFR check** | Deterministic floor (`canon-check`) catches incompatible restatements whenever a Canon or `NFR-*` ID or hash is cited | `socrates.canon-contradiction@1` inspects candidates against active Canon and House NFR Defaults even when no ID was cited (bounded at `<= 200` runs/org/day, `8` turns, `16,000` output tokens) |
+| **Unfit (`needs-input`) proposals** | Filed cleanly with hypothesis + inert fragment provenance for human review | Pre-read context alongside reviewer prompts; human still decides |
+| **Closing a `Harmonize` Epic** | `eris socrates resolve <epic> [--amend ...]` applies `Done` items, propagates `Conflict` comments verbatim, and carries open items | Hosted `socrates.resolve@1` (`auto_resolve: on`) runs automatically on Epic close, grounding `amend`, `settle`, and `elicit` directives in human reviewer comments |
+
+### Billing, credits & graceful fallback
+
+- **Metered pricing & discretionary credits**: Optional agentic inference is billed monthly in arrears at a **25% markup over underlying LLM cost** (`cost × 1.25`, metered in micro-USD). Any discretionary credit or coupon granted to your organization draws down before a charge is billed. Monthly inference spend and remaining credit are visible in Dash at [`dash.sibylline.group/settings/billing`](https://dash.sibylline.group/settings/billing).
+- **Opt-in data scope**: When agentic inference is disabled, **zero bytes** of your candidates, Canon, or Linear comments ever call an LLM endpoint from Socrates. When opted in, `socrates.canon-contradiction@1` receives only the candidate statement and active Canon entries, and `socrates.resolve@1` receives only decided sub-issues (up to 40) and their newest 50 comments — never raw repository source trees.
+- **Silent, non-blocking fallback**: If your organization has no active metered billing method or credit, trips a daily agent run budget, or disables inference, `SocratesTenant` falls back seamlessly to the deterministic Canon floor (`health.stuck.unjudged_entries` tracks any failed agent judgements) and posts the manual `eris socrates resolve <EPIC>` comment on closed Epics. Submissions, consultations, and Linear writes **never fail or block**.

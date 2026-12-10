@@ -1,0 +1,111 @@
+---
+title: "Executor & MCP Middleware"
+description: "Drop-in cryptographic Mandate verification for Executor routers (@sibylline-labs/mandate-executor) and MCP tools/call servers (@sibylline-labs/mandate-mcp)."
+sidebar:
+  order: 4
+  label: "Executor & MCP Middleware"
+---
+
+Mandate ships two zero-dependency pure-WebCrypto adapters so you can guard existing **Executor** apps and **Model Context Protocol (MCP)** tool servers with a single wrapper — supporting both Tier 1 offline proofs and Tier 2 online authorities.
+
+## Mandate for Executor (`@sibylline-labs/mandate-executor`)
+
+<PackageManagers pkg="@sibylline-labs/mandate-executor" args="@sibylline-labs/mandate" />
+
+Wrap an entire Executor router with `withMandateApprovals()` (or one operation with `withMandateApproval()`). The middleware maps each operation name and validated input to a canonical Mandate scope, verifies the presented credential, and redacts any raw `mnd_` / `mct_` tokens from error messages and logs:
+
+```ts
+import {
+  createMandateVerifier,
+  withMandateApprovals,
+} from "@sibylline-labs/mandate-executor";
+
+// 1. Map each Executor tool invocation to a canonical Mandate scope URI
+const mapScope = ({ toolName, toolInput }: { toolName: string; toolInput: unknown }) => {
+  if (toolName === "refunds.issue") {
+    const input = toolInput as { amountCents: number; orderId: string };
+    return `mandate:tool:call?max_amount=${input.amountCents}&resource=path:orders/${input.orderId}&tool=refund`;
+  }
+  return null; // Returning null skips Mandate enforcement for read-only tools
+};
+
+// 2. Choose Tier 1 Offline (zero network) or Tier 2 Online (revocation + single-use)
+const verifier = createMandateVerifier({
+  mode: "offline",
+  expectedRpId: "app.acme.dev",
+});
+
+// 3. Wrap your Executor router
+export const guardedRouter = withMandateApprovals(rawRouter, mapScope, verifier, {
+  // Optional: filter to mutations only, or handle denials/grants for audit logs
+  onDecision: (event) => {
+    console.log(event.toolName, event.decision, event.code ?? "granted");
+  },
+});
+```
+
+To upgrade the exact same router to **Tier 2 Online**, replace only the `createMandateVerifier` configuration:
+
+```ts
+import { createAuthorityClient } from "@sibylline-labs/mandate";
+import { createMandateVerifier } from "@sibylline-labs/mandate-executor";
+
+const authority = createAuthorityClient({
+  baseUrl: "https://api.sibylline.group",
+  token: process.env.OLYMPUS_TOKEN!,
+});
+
+const onlineVerifier = createMandateVerifier({
+  mode: "online",
+  authority,
+  session: "agent-worker-1",
+  verifyStamp: { enabled: true }, // Verifies ES256 mandate-use+jws via /.well-known/jwks.json
+});
+```
+
+See [`examples/executor-app/`](https://github.com/sibylline-labs/mandate/tree/main/examples/executor-app) in `sibylline-labs/mandate` for a complete runnable Executor app with React 19 passkey UI, SQLite audit log, and live E2E tests.
+
+## Mandate for MCP (`@sibylline-labs/mandate-mcp`)
+
+<PackageManagers pkg="@sibylline-labs/mandate-mcp" args="@sibylline-labs/mandate" />
+
+`@sibylline-labs/mandate-mcp` guards MCP `tools/call` handlers, JSON-RPC 2.0 servers, and HTTP fetch proxies:
+
+- **Credential extraction**: Reads credentials from HTTP headers (`X-Mandate`, `X-Mandate-Proof`, `X-Mandate-Session`) or MCP `params._meta` (`mandate`, `mandateProof`, `mandateSession`), enforcing a strict size ceiling (`MAX_CREDENTIAL_STRING_BYTES`).
+- **Header stripping**: When wrapping an upstream HTTP MCP server via `wrapFetchHandler()`, the middleware strips `X-Mandate`, `X-Mandate-Proof`, and `X-Mandate-Session` before forwarding upstream so downstream servers never receive raw `mnd_` bearer secrets.
+- **Structured `mandate_required` denials**: On missing or refused credentials, returns a structured MCP tool error or JSON-RPC error carrying the machine-readable refusal `code`, the required `scope`, and (in Tier 2 mode with async requests enabled) a browser `sign_url` for human approval.
+
+```ts
+import { createMcpMandateMiddleware } from "@sibylline-labs/mandate-mcp";
+
+const mandateMcp = createMcpMandateMiddleware({
+  mode: "offline",
+  expectedRpId: "mcp.acme.dev",
+  scopeMapper: ({ toolName, args }) => {
+    if (toolName === "issue_refund") {
+      return `mandate:tool:call?max_amount=${Number(args.amount)}&tool=refund`;
+    }
+    return null;
+  },
+});
+
+// Option A: Wrap an individual MCP tool handler
+const guardedTool = mandateMcp.wrapToolHandler("issue_refund", async (args, _extra, grant) => {
+  return {
+    content: [{ type: "text", text: `Refund issued under chain ${grant.chainDigest}` }],
+  };
+});
+
+// Option B: Wrap any WinterCG / Cloudflare Worker HTTP MCP fetch handler
+export default {
+  fetch: mandateMcp.wrapFetchHandler(upstreamMcpFetch),
+};
+```
+
+## Credential Header Reference
+
+| Header | Tier | Value | Stripped Before Upstream? |
+| --- | --- | --- | --- |
+| `X-Mandate-Proof` | Tier 1 Offline | Base64url or JSON-encoded `mandate-proof@1` bundle | Yes |
+| `X-Mandate` | Tier 2 Online | One-time `mnd_<orgUlid>_<secret>` bearer handle | Yes |
+| `X-Mandate-Session` | Tier 2 Online | Presenting agent/operator session identifier (`<= 128` chars) | Yes |

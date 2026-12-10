@@ -1,0 +1,287 @@
+---
+title: Plutus CLI Reference & SDK
+description: Source-verified reference for every eris loop command, flag, prompt format, local claim ledger, Gitleaks secret check, exit code, and eris/sdk distribution seam.
+sidebar:
+  order: 2
+  label: CLI Reference & SDK
+---
+
+All Plutus loop commands live under `eris loop <command>` in `@sibylline-labs/eris`. Every tracker read, claim, transition, and hand-back routes through the Olympus gateway using your `eris login` bearer—`eris` never holds a raw Linear credential on disk.
+
+Every `eris loop` verb **except `status`** supports `--output json` (or global `--json`). `stdout` carries only the command payload; diagnostics and `WARN` lines go to `stderr`.
+
+## Command overview
+
+| Verb | Arguments & Flags | `--output json` shape | Summary |
+|---|---|---|---|
+| [`list`](#eris-loop-list) | `[--output json]` | `{"loops": string[]}` | List loop slugs from the org's pulled policy tree |
+| [`resolve`](#eris-loop-resolve) | `<ISSUE\|YAK-ID> [--output json]` | `{"issue": string, "yak"?: string}` | Resolve an issue key or Yak ULID/UUID to an issue key |
+| [`launch`](#eris-loop-launch) | `<loop> <ISSUE\|YAK-ID> --cwd <abs> --model <m> [flags]` | `{"issue", "slug", "session", "runtime", "model", "claimId"?, "yak"?}` | Claim issue, pull fresh loop body, and spawn detached session |
+| [`resume`](#eris-loop-resume) | `<ref> \| --all [--prompt <text>] [--unclaimed] [--output json]` | `{"lines": string[]}` | Continue a finished or failed session, holding its claim again |
+| [`status`](#eris-loop-status) | `<ref>` | *Text only (`--output json` refused)* | Show session state, claim ledger, in-flight calls, and last message |
+| [`reap`](#eris-loop-reap) | `[--dry-run] [--repo <abs>]... [--output json]` | `{"lines": string[]}` | Stop `done`/`blocked` jobs, release stale claims, remove merged worktrees |
+| [`stop`](#eris-loop-stop) | `<ref> [--output json]` | `{"lines": string[]}` | Stop session, release bound claim (`aborted`), move `In Progress` → `Todo` |
+| [`hand-back`](#eris-loop-hand-back) | `<ISSUE> [--claim <id>] [--report-to <KEY>] [--outcome handed_back\|aborted] [--output json] < body` | `{"lines": string[], "failed": string[]}` | Scan stdin for secrets, release claim with response (or comment) |
+
+A `<ref>` argument passed to `status`, `resume`, or `stop` resolves across three tiers in order:
+1. Session ID (`claude --bg` job ID, `sessionId`, or `resumeSessionId`)
+2. Exact session name (case-insensitive, e.g. `eris-loop-one-shot-abc-123`)
+3. Issue key of a loop session (e.g. `ABC-123`)
+
+---
+
+## `eris loop list`
+
+Prints sorted loop slugs carried by the organization's policy tree (`~/.eris/doctrine/<orgId>/loops/<slug>.md`). The active organization is resolved from `ERIS_ORG`, else `repo.org` in the nearest `eris.yaml`, else your default org.
+
+```sh
+eris loop list [--output json]
+```
+
+If no policy tree exists locally, `list` pulls it automatically. If local files in the tree were modified, it refuses with `doctrine-local-modified` (exit `3`)—run `eris doctrine push` to save changes or `eris doctrine pull` to discard them.
+
+---
+
+## `eris loop resolve`
+
+Normalizes an issue key (`abc-123` → `ABC-123`) offline, or resolves a Yak observation ID (26-character ULID or 36-character UUID) via `GET /v1/yaks/observations/<id>` and `GET /v1/yaks/clusters/<cluster>` (redirects disabled so bearers never leak).
+
+```sh
+eris loop resolve <ISSUE|YAK-ID> [--output json]
+```
+
+**JSON output:**
+
+```json
+{
+  "issue": "ABC-123",
+  "yak": "01JC8X9M4P2Q7R8S9T0V1W2X3Y"
+}
+```
+
+If the Yak has no cluster or issue yet, `resolve` exits `2` (`yak-unresolved`).
+
+---
+
+## `eris loop launch`
+
+Claims a Linear issue, ensures the local policy tree matches the gateway's `bundle_sha`, reads `<tree>/loops/<slug>.md`, composes the launch prompt, spawns a detached background session named `eris-loop-<slug>-<issue>`, binds the claim, and transitions the issue (plus an unstarted parent) to `In Progress`.
+
+```sh
+eris loop launch <loop> <ISSUE|YAK-ID> --cwd <abs> --model <m> \
+  [--runtime <name>] [--report-to <KEY>] [--caller <name>] \
+  [--context <text>] [--force] [--unclaimed] [--output json]
+```
+
+| Flag | Required | Description |
+|---|---|---|
+| `--cwd <abs>` | Yes | Existing absolute directory for the target repo/worktree. Must **never** be `$HOME`. |
+| `--model <m>` | Yes | Model alias (`sonnet`, `opus`) or full model name matching `^[A-Za-z0-9][A-Za-z0-9._:/@[\]-]{0,127}$`. |
+| `--runtime <name>` | No | Runtime name: `claude` (default) or a runtime supplied via `LoopDefaults.runtimes`. |
+| `--report-to <KEY>` | No | Additional Linear issue key where `hand-back` also posts a comment. |
+| `--caller <name>` | No | Launching session identifier (`<= 128` chars, single-line, no NUL bytes). |
+| `--context <text>` | No | Single-line context note (`<= 1,024` chars) injected into the prompt header. |
+| `--force` | No | Launch even if a local loop session is active on the issue; releases any prior local ledger claim (`aborted`). |
+| `--unclaimed` | No | Skip server claim and Linear status transitions. Live-session checks only collide with the same `<loop>` slug. |
+| `--output json` | No | Emit `{"issue", "slug", "session", "runtime", "model", "claimId"?, "yak"?}`. |
+
+### Execution order & invariants
+
+1. **Operand normalization (`loop-usage`, exit `2`)**: All arguments, `--cwd`, `--model`, `--runtime`, and any runtime-declared flags are validated before any network request or spawn.
+2. **Runtime & target resolution**: Confirms `claude` is on `PATH` (for the built-in runtime) and resolves any Yak ID.
+3. **Live session guard**: Refuses if a local session on `<ISSUE>` is active (unless `--force`; with `--unclaimed`, only the same loop slug collides).
+4. **Claim reservation**: Calls `POST /v1/linear/issues/<key>/claim` (unless `--unclaimed` or a `claimless` slug). Another loop's active claim returns `linear-issue-claimed` (exit `3`) with holder metadata (`loop`, `runtime`, `session_id`, `claimed_at`, `expires_at`, never `claim_id`).
+5. **Policy & body validation**: If the claim's `bundle_sha` differs from the local tree, pulls the updated bundle. Loop bodies must resolve inside `loops/` (no symlinks escaping the directory), be non-blank valid UTF-8 with no NUL bytes, and fit within `256 KiB` (`262,144` bytes).
+6. **Child environment scrubbing**: Every spawned child runs with `CLAUDECODE`, `CLAUDE_CODE_*`, `ERIS_YAKS_TOKEN`, and any `LoopDefaults.scrubEnv` entries stripped.
+7. **Rollback on spawn failure**: Any failure after reserving a claim immediately releases it (`outcome: "aborted"`) before exiting.
+8. **Bind & issue transition**: Updates the local ledger with `session_id`, binds the claim on the gateway (retrying once after 3s if Linear has not opened an `AgentSession` yet), and moves `In Progress` on unstarted issues without reopening closed ones.
+
+### Prompt format
+
+`eris loop launch` prepends a structured header before a blank line and the org's loop markdown body. The entire composed prompt passes as one argv word and is capped at **`256 KiB` (`262,144` bytes)**:
+
+```text
+Loop <slug> · target issue <ISSUE>
+Yak: <id>
+Report to: <KEY> — the hand-back command below also posts your hand-back on <KEY>.
+Caller: <name>
+Model: <model>
+Context: <one line>
+Claim: <id> — this loop holds <ISSUE>'s claim until its hand-back.
+Hand-back: post your hand-back once, with `eris loop hand-back <ISSUE> --claim <id> [--report-to <KEY>] < <file>` (the body on stdin): it releases <ISSUE>'s claim with the hand-back as its response, and comments wherever no claim holds.
+
+<org-authored loop body from loops/<slug>.md>
+```
+
+Lines between `Loop` and `Hand-back:` appear only when their values were provided. Custom lines from `LoopDefaults.promptLines` appear immediately after `Hand-back:` and count toward the `256 KiB` cap.
+
+---
+
+## `eris loop status`
+
+Displays live diagnostics for `<ref>` by reading `~/.claude/jobs/<id>/` (or a supplied runtime's `status` method) and the local claim ledger. **Text only** (`--output json` is refused with `output-json-unsupported`, exit `2`).
+
+```sh
+eris loop status <ref>
+```
+
+When multiple sessions match `<ref>`, `status` displays the single `working` session (refusing `loop-session-ambiguous` if two are `working`), or else the newest session. Output includes:
+
+- Header: `<id> · <name> · <state>`
+- `detail:` and `needs:` (when set in `state.json`)
+- `claim:` (claim ID prefix, issue key, bound session, and `claimed_at`)
+- `also:` (other matching sessions and states)
+- `in-flight:` lines per running tool call (from `fan` or unanswered `tool_use` blocks in the transcript)
+- `stalled:` warning when an in-flight call exceeds the **25-minute** (`1,500,000 ms`) command budget
+- `last message:` containing up to the last `4,000` characters of the newest assistant message
+
+---
+
+## `eris loop resume`
+
+Continues a finished or failed session (`claude --bg --resume`) and re-acquires its issue claim. Refuses any session currently in `working` state.
+
+```sh
+eris loop resume <ref> | --all [--prompt <text>] [--unclaimed] [--output json]
+```
+
+| Flag | Description |
+|---|---|
+| `--all` | Resume every `failed` loop session (across all runtimes) whose Linear issue is still open. Reads every issue before resuming any (failing closed if the tracker is unreadable). |
+| `--prompt <text>` | Single-line continuation prompt (`<= 1,024` chars). Defaults to `"Continue from where you left off in your worktree without repeating completed work."` |
+| `--unclaimed` | Skip claim reservation/re-binding on resume. |
+| `--output json` | Emit `{"lines": ["resumed <ISSUE> → loop <slug> · <id>", ...]}`. |
+
+If the local ledger's claim for `<ISSUE>` is already bound to that exact session, `resume` re-binds the same `claim_id`; otherwise it reserves a fresh claim first and injects updated `Claim:` and `Hand-back:` lines into the continuation prompt.
+
+---
+
+## `eris loop stop`
+
+Stops a running or backgrounded session (`claude stop` or the owning runtime's `stop`), releases the local claim if bound to that exact session (`outcome: "aborted"`), and moves the issue back to `Todo` **only if it is currently `In Progress`** (`In Review`, `Blocked`, and closed states are untouched).
+
+```sh
+eris loop stop <ref> [--output json]
+```
+
+Prints `stopped <ISSUE> → loop <slug> · <id>` (or `{"lines": [...]}` in JSON mode).
+
+---
+
+## `eris loop hand-back`
+
+Reads the loop's final report from `stdin`, scans it locally for secrets, and posts it back to Linear.
+
+```sh
+eris loop hand-back <ISSUE> [--claim <id>] [--report-to <KEY>] \
+  [--outcome handed_back|aborted] [--output json] < body
+```
+
+| Flag | Description |
+|---|---|
+| `--claim <id>` | Claim ID (`8`–`64` alphanumeric/dash chars) from the prompt's `Claim:` line. Posts the body as the claim release response (`POST /v1/linear/issues/<key>/release`) and clears the app delegate. |
+| `--report-to <KEY>` | Also posts the hand-back as a comment on `<KEY>`. |
+| `--outcome <o>` | `handed_back` (default) or `aborted`. |
+| `--output json` | Emit `{"lines": [...], "failed": [...]}`. |
+
+### Hand-back validation & secret scanning
+
+Before sending any request, `eris loop hand-back` enforces three non-negotiable checks (all exit `2` with nothing transmitted):
+
+1. **Non-blank stdin**: Empty or whitespace-only stdin is refused (`loop-usage`).
+2. **Length cap**: Bodies over **`65,536` characters (64 KiB)** are refused (`loop-usage`).
+3. **Gitleaks secret scan (`loop-secret-detected`)**: Runs `scanStrings(body)` from `eris/outbound-scan` using vendored Gitleaks rules. If any rule matches, `hand-back` fails immediately with `loop-secret-detected` (exit `2`), naming only the matched rule IDs. **This check cannot be overridden**; the claim remains held until you redact the secret and re-run.
+
+If `--claim` is omitted—or if the gateway reports the claim was already `superseded` or `not_claimed`—`hand-back` falls back to posting a comment directly on `<ISSUE>`. Rate-limited (`429`) writes retry up to 3 times (`2s`, `5s`, `15s`, respecting `Retry-After` up to `60s`). If any target fails, receipt lines for targets that succeeded print first and the command exits `1` (`loop-hand-back-failed`).
+
+---
+
+## `eris loop reap`
+
+Cleans up finished loop sessions, stale claims, and merged worktrees safely.
+
+```sh
+eris loop reap [--dry-run] [--repo <abs>]... [--output json]
+```
+
+| Flag | Description |
+|---|---|
+| `--dry-run` | Print `dry-run:` actions and the summary line without stopping sessions, releasing claims, or removing worktrees. |
+| `--repo <abs>` | Repeatable absolute repo path to scan for finished worktrees. Defaults to repos registered in `~/.eris/clones.json` plus every session's `cwd`. |
+| `--output json` | Emit `{"lines": [...]}`. |
+
+### Safety rules
+
+1. **Sessions**: Stops only loop-named background sessions (`eris-loop-<slug>-<issue>`) in `done` or `blocked` state (`claude stop`). Working sessions and non-loop sessions are untouched. Any working session with an in-flight call past 25 minutes emits a `stalled session` line.
+2. **Claims**: Releases `claude`-runtime claims whose session is `done`, `blocked`, or missing—*only* when `claude agents --json` succeeded (so a failed listing releases nothing). Unbound reservations whose `claimed_at` is at least **15 minutes** old are also released as orphaned.
+3. **Worktrees**: Runs `git worktree remove <path>` (**never** `--force`) only when all conditions hold:
+   - The directory exists (missing directories are counted `pruned_missing` and cleaned via `git worktree prune`).
+   - No process has its `cwd` inside the worktree (`lsof -d cwd`, counted `kept_busy`).
+   - No working loop runs inside it (`kept_working_loop`).
+   - `git status --porcelain` is completely clean (`kept_dirty`).
+   - No GitHub PR on its branch is `OPEN` (`kept_open_pr`).
+   - Its branch has a closed/merged PR, or `HEAD` is an ancestor of `origin/main` or `main` (`kept_unmerged` otherwise).
+
+The final line is always the structured summary:
+
+```text
+reap: sessions stopped=… failed=… kept_working=… · worktrees removed=… failed=… pruned_missing=… kept_dirty=… kept_open_pr=… kept_busy=… kept_working_loop=… kept_unmerged=… · claims released=… failed=…
+```
+
+---
+
+## Local state files
+
+<FileTree>
+- ~/.eris/
+  - clones.json
+  - doctrine/
+    - `<orgId>`/
+      - loops/
+        - `<slug>.md`
+  - loop/
+    - claims/
+      - `<ISSUE>.json`
+- ~/.claude/
+  - jobs/
+    - `<id>`/
+      - state.json
+</FileTree>
+
+- **`~/.eris/loop/claims/<ISSUE>.json`**: Directory mode `0700`, file mode `0600`, written atomically via temp-file + `renameSync`. Stores `{ issue, claim_id, loop, runtime, session_id, claimed_at }`. Drops only while `claim_id` still matches, so a `--force` successor's claim survives a predecessor's late hand-back.
+- **`~/.eris/clones.json`**: Maps clone keys to local repository paths (`{ "clones": { ... } }`), read by `eris loop reap` when `--repo` is omitted.
+
+---
+
+## Exit codes & error slugs
+
+Every failure prints a slugged diagnostic block (`ERROR`, `slug:`, `fix:`) to `stderr` with nothing on `stdout`:
+
+| Exit | Meaning | Error slugs |
+|---|---|---|
+| `0` | Success | — |
+| `1` | Runtime or delivery failure | `loop-launch-failed` (`claude --bg` / `claude stop` failed or timed out), `loop-hand-back-failed` (one or more hand-back targets failed) |
+| `2` | Operand / validation refusal (nothing claimed or spawned) | `loop-usage`, `loop-unknown`, `loop-session-not-found`, `loop-session-ambiguous`, `loop-secret-detected`, `yak-unresolved`, `output-json-unsupported` |
+| `3` | Precondition failure | `eris-login-required`, `linear-issue-claimed`, `doctrine-local-modified`, `doctrine-file-missing`, `loop-claim-ledger-unwritable`, `linear-rate-limited`, `linear-issue-not-found` |
+
+---
+
+## Distribution SDK seams (`eris/sdk`)
+
+Custom `eris` distributions compose `loopPlugin(defaults)` from `eris/sdk` to add alternative agent runtimes (such as OpenCode), custom prompt lines, or post-hand-back hooks without forking the core loop state machine:
+
+```ts
+import { freshTree, launchLoopSession, loopPlugin, type LoopDefaults, type LoopRuntime } from "eris/sdk";
+```
+
+| `LoopDefaults` field | Type / Purpose |
+|---|---|
+| `policy` | `(ctx, req: PolicyRequest) => Promise<Outcome<LoopTree>>` — supplies the org's verified policy tree (typically backed by `freshTree` from `eris/sdk`, re-pulling when `claimSha` differs). |
+| `runtimes` | `Readonly<Record<string, LoopRuntime>>` — extra runtimes selectable via `--runtime <name>`. Each implements `prepare`, `spawn`, `live`, `find`, `stop`, `resume`, `failed`, `status`, and `working`, and may declare extra `flags` merged into `eris loop launch`. Cannot replace `claude` or shadow built-in launch flags. |
+| `promptLines` | `(input: ComposePromptInput & { cwd: string }) => readonly string[]` — appends lines right after `Hand-back:` before the blank line and loop body (counts toward the `256 KiB` prompt cap). |
+| `legacy` | `LoopLegacy` (`{ sessionPrefixes, claimDirs }`) — older session-name prefixes and ledger paths read alongside `eris-loop-` and `~/.eris/loop/claims` during `status`, `stop`, `resume`, `reap`, and live checks (never written to). |
+| `claimless` | `readonly string[]` — loop slugs that run as if `--unclaimed` was passed (no claim, no status write, same-slug collision check only). |
+| `scrubEnv` | `readonly string[]` — extra environment variable names (or `PREFIX*` wildcards) stripped from child `claude` processes and `LoopRuntimeEnv.env`. |
+| `afterHandBack` | `(ctx, { issue }) => Promise<void>` — best-effort hook invoked after `hand-back` reaches every target (failures print `WARN` and keep exit `0`). |
+
+Distributions that trigger loops from higher-level verbs without spawning an argv CLI call `launchLoopSession(ctx, defaults, input, deps)` directly from `eris/sdk`. It executes the exact `launchLoop` claim/policy/spawn pipeline and throws `LoopFailure` on refusal.

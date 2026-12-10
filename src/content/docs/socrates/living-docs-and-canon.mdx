@@ -1,0 +1,185 @@
+---
+title: Living Docs & Org Canon
+description: Exact structure of the five per-project Linear living documents, organization-wide Canon, sequential readable IDs, and no-shrink surgical write safety.
+sidebar:
+  order: 2
+  label: Living Docs & Org Canon
+---
+
+Socrates stores zero shadow documentation databases. Your architectural truth lives natively inside **your own Linear workspace** — editable by humans, versioned by Linear, searchable in Linear, and readable by coding agents through [`eris socrates consult`](/socrates/consulting).
+
+Even if you cancel Socrates and delete your Sibylline organization, every living document, Linear version history, review Epic, sub-issue discussion thread, approval event, entry ID, and provenance link remains intact in your Linear workspace.
+
+## Full audit trail: why Socrates separates review issues from living docs
+
+Teams that maintain a single append-only decision document in Linear often hit a painful wall: the document preserves rich audit history, but within months it grows past 150,000–250,000 characters and coding agents silently skip it or run out of context trying to read it.
+
+Socrates resolves that tension by using **two native Linear layers together** — giving auditors the complete, immutable trail of *how* every decision was made, while keeping the living documents compact enough for every coding session to consult before planning:
+
+| Audit Layer in Linear | What It Preserves | Immutability & Attribution |
+|---|---|---|
+| **1. Review Epic & Sub-Issues** (`Harmonize`) | Proposal, `--evidence` rationale, full team discussion (rejected options, residual risk, amendments), target doc link, and an idempotent `applied as` receipt. | Linear's immutable **Issue History** records which authenticated human member marked each sub-issue `Done` or `Canceled` (bots, apps, guests, and auto-closes are rejected). Zero deletes. |
+| **2. Living Docs & Org Canon** | Compact in-force projection (`## Current`, `## Superseded`, `## Open conflicts`), 4,000-char rationale, `--source` link, **clickable `reviewed:` back-link & approver**, and `superseded-by` chain. | Linear's native **Document Version History** and *Show author names* keep every revision, backed by `writeDoc`'s mechanical **no-shrink invariant** so no entry ID or row can be dropped. |
+
+<Aside type="tip" title="Moving to ## Superseded never deletes history">
+  When a later decision supersedes an earlier one, Socrates preserves the full original entry under `## Superseded` with `superseded-by: <new-id>` and appends the new entry under `## Current`. When a `Conflict` settles on a prose entry, Socrates **appends** `- Resolved on <ISSUE-KEY>: <text>` beneath it rather than erasing the prior text — while Linear's Document Version History and the Conflict issue's comment thread keep every earlier state intact.
+</Aside>
+
+## Document hierarchy at a glance
+
+Each workspace has one optional organization-wide **Canon** document plus up to **five per-project living documents** created lazily under each enrolled Linear project:
+
+<pre class="mermaid">{`flowchart LR
+  Consult["eris socrates consult --brief<br/>Reads Canon first, then project docs"]
+
+  subgraph Workspace["Your Linear Workspace"]
+    Canon[("Organization Canon<br/>Cross-project rules & NFRs<br/>(NFR-TENANT-1 · NFR-AUTHZ-2)")]
+
+    subgraph P1["Enrolled Project: Acme Payments"]
+      D1["[Project] - 1-Pager<br/>Narrative & Current state"]
+      D2["[Project] - Load-Bearing Decisions<br/>AP-D1, AP-D2, ..."]
+      D3["[Project] - Key Assumptions<br/>AP-A1, AP-A2, ..."]
+      D4["[Project] - Retro Findings<br/>AP-R1, AP-R2, ..."]
+      D5["[Project] - Practices<br/>AP-P1, AP-P2, ..."]
+    end
+
+    subgraph P2["Enrolled Project: Auth Service"]
+      AuthDocs["5 Lazily Provisioned Living Docs<br/>1-Pager · AS-D* · AS-A* · AS-R* · AS-P*"]
+    end
+  end
+
+  Canon -->|"Governs all enrolled projects"| P1
+  Canon -->|"Governs all enrolled projects"| P2
+  Canon --> Consult
+  D1 & D2 & D3 & D4 & D5 --> Consult`}</pre>
+
+<FileTree>
+- Your Linear Workspace/
+  - **Engineering Canon** (org-wide house rules chosen via `eris socrates settings canon`)
+  - Projects/
+    - Acme Payments/ (`Socrates › Enrolled`)
+      - **Acme Payments - 1-Pager** (`one_pager`)
+      - **Acme Payments - Load-Bearing Decisions** (`lbd` · `AP-D1`, `AP-D2`, ...)
+      - **Acme Payments - Key Assumptions** (`ka` · `AP-A1`, `AP-A2`, ...)
+      - **Acme Payments - Retro Findings** (`retro` · `AP-R1`, `AP-R2`, ...)
+      - **Acme Payments - Practices** (`practices` · `AP-P1`, `AP-P2`, ...)
+</FileTree>
+
+## The five per-project living documents
+
+Socrates never litters a newly enrolled project with five blank documents. Each slot is **lazily provisioned on its first write** (`ensureDoc`) under the enrolled Linear project, titled `<Project Name> - <Suffix>`:
+
+| Slot | Document & Entry IDs | Scaffold Sections | How Entries Land |
+|---|---|---|---|
+| `one_pager` | `<Project> - 1-Pager`<br/>*(prose, no IDs)* | `## What`, `## Why`, `## Current state`, `## Top risks`, `## Out of scope` | Narrative project overview and current state. |
+| `lbd` | `<Project> - Load-Bearing Decisions`<br/>`<KEY>-D<N>` | `## Current` *(default)*, `## Superseded`, `## Open conflicts` | Written on `resolve` when a `decision` sub-issue (`target: "lbd"` or default) is marked `Done`. |
+| `ka` | `<Project> - Key Assumptions`<br/>`<KEY>-A<N>` | `## Current` *(default)*, `## Superseded` | Written on `resolve` when an inferred-premise `decision` (`target: "ka"`) is marked `Done`. |
+| `retro` | `<Project> - Retro Findings`<br/>`<KEY>-R<N>` | *(top of doc; starts `(no entries yet)`)* | Written on `resolve` when a `decision` sub-issue with `--target retro` is marked `Done`. |
+| `practices` | `<Project> - Practices`<br/>`<KEY>-P<N>` | `## Current` *(default)*, `## Superseded` | Written **directly on `submit`** for `--kind practice` (no review Epic), or via `resolve --amend` reroute. |
+
+### Sequential readable entry IDs
+
+Every bulleted entry receives a deterministic, human-citeable handle shaped `<KEY>-<LETTER><N>` (for example, `AP-D14` or `AUTH-P3`):
+
+1. **Project key derivation (`projectKey`)** — Socrates takes the uppercase first character of each alphanumeric word in the Linear project's name and strips any leading digits (falling back to `DOC` if none remain). `"Acme Payments"` becomes `AP`; `"Auth Service"` becomes `AS`.
+2. **Stateless body-derived numbering (`nextEntryId`)** — Under a per-document lock, Socrates scans both the live Linear document body and any reserved `entry_id` on in-flight candidate rows for that project and kind, then allocates `<PREFIX><highest + 1>` (canonical integers with no leading zeros, starting at `1`).
+3. **Reservation before mutation** — The allocated `entry_id` is committed to the tenant Durable Object's SQLite ledger *before* calling Linear's GraphQL API, so network retries never double-allocate or skip numbers.
+
+### Deterministic entry format
+
+Models never write freehand Markdown into living documents. `socrates-core` renders every entry from a strict, single-line-per-field template (`renderDecision` and `renderPractice`) so deduplication, parsing, and supersession remain byte-predictable. The `statement` line accepts up to **4,000 characters** and is intended to carry both the call **and the rationale** (*why*, constraints, accepted risk), while `--source` accepts any `http(s)://` provenance link (a Linear issue, PRD, RFC, design spec, or pull request) and full deliberation stays in the Linear review sub-issue thread:
+
+<Tabs syncKey="entry-shape">
+  <TabItem label="Load-Bearing Decision (lbd / ka / retro)">
+    ```markdown
+    ## Current
+
+    - `AP-D14` Key tenant ledgers by orgId instead of workspaceId
+      - Every tenant ledger table keys rows by orgId rather than workspaceId because workspaces can transfer across organizations; workspaceId stays a non-unique display foreign key.
+      - scope: Acme Payments
+      - source: [linear.app/acme/issue/PAY-42](https://linear.app/acme/issue/PAY-42)
+      - reviewed: [PAY-519](https://linear.app/acme/issue/PAY-519) · approved by Priya Shah
+      - 2026-NOV-11 [cycle 14]
+      - superseded-by: -
+    ```
+  </TabItem>
+  <TabItem label="Practice (practices)">
+    ```markdown
+    ## Current
+
+    - `AP-P3` Every database migration ships in its own commit
+      - Database schema migrations ship in a standalone commit before application code so failed deploys roll back cleanly.
+      - source: [github.com/acme/payments/pull/142](https://github.com/acme/payments/pull/142)
+      - 2026-NOV-11
+      - superseded-by: -
+    ```
+  </TabItem>
+  <TabItem label="Superseded Entry">
+    ```markdown
+    ## Superseded
+
+    - `AP-D9` Key tenant ledgers by workspaceId
+      - Tenant ledger rows are partitioned by Linear workspaceId.
+      - scope: Acme Payments
+      - source: [linear.app/acme/document/prd-tenancy-v1-81a2c3](https://linear.app/acme/document/prd-tenancy-v1-81a2c3)
+      - 2026-AUG-04
+      - superseded-by: AP-D14
+    ```
+  </TabItem>
+</Tabs>
+
+<Aside type="note" title="Title guard against Linear autolinking">
+  Entry and document titles must be a single line of **1 to 80 characters** (`ENTRY_TITLE_MAX_LENGTH = 80`) and must wrap any dotted filename or domain token (such as `` `eris.yaml` `` or `` `wrangler.jsonc` ``) in backticks. Linear's Markdown save pipeline automatically converts unbackticked `name.tld` strings into link chips, which would break title round-trip verification. Socrates catches this upfront (`socrates_title_invalid`) and tells you which token to backtick.
+</Aside>
+
+## Organization-wide `Canon` & House NFR Defaults
+
+While the five living documents belong to a single Linear project, **Canon** holds the cross-project architectural invariants, security boundaries, and **House NFR Defaults** (`NFR-*` register rows such as `NFR-AUTHZ-1` or `NFR-TENANT-1`) that *every* repository in your organization inherits.
+
+- **Admin-selected, never auto-created** — An organization admin designates an existing Linear document as Canon via `eris socrates settings canon --doc <linear-doc-id>` or in the dashboard at [`dash.sibylline.group/socrates/settings`](https://dash.sibylline.group/socrates/settings) ([`PUT /v1/socrates/settings/canon`](/api/socrates/settings/canon)).
+- **Live reads, zero stale cache** — `eris socrates consult --canon` (and `--brief`, which prints `Canon` first above all project docs) fetches the live Markdown directly from Linear on each call. When the Linear Agent is enabled, mentioning `@Socrates` in Linear threads also reads these same living docs, Canon, and House NFR Defaults directly.
+- **Policy hash binding** — Because Canon governs contradiction detection across the org, changing or clearing the Canon document increments the org's policy version and mints a new SHA-256 `policy_hash`.
+- **Two-layer contradiction protection**:
+  1. **Deterministic floor ($0, always on)**: Whenever a `decision` or `practice` cites up to 10 Canon or House NFR register IDs (such as `` `NFR-AUTHZ-1` `` or `` `AUTH-D4` ``) or 8-hex entry hashes and restates the rule incompatibly, Socrates automatically files a `Conflict` sub-issue in today's `Harmonize` Epic (`Superseded` and `Open conflicts` sections in Canon are ignored so retired rules never false-fire). Under [`rubric@v4`](/socrates/rubric-and-classification), citing an `NFR-*` row as already owning a requirement rejects redundant restatements at `owning_layer`, while explicitly stating a deviation (`deviating from NFR-AUTHZ-1`) lets the deviation reach review.
+  2. **Semantic Canon agent (optional metered inference)**: When enabled, `socrates.canon-contradiction@1` inspects new candidates against active Canon and House NFR sections even when the candidate omitted the Canon ID, filing a `Conflict` sub-issue if an unstated contradiction is found.
+
+### Graduating a project decision to Canon
+
+When a decision starts in one project (for example `AP-D14`) and proves to be an organization-wide invariant, add it to your Canon Linear document as either a bulleted entry (`` - `NFR-TENANT-1` Title ``) or a Markdown register row (`` | `NFR-TENANT-1` | Statement | ... | ``). From that moment on, every enrolled project sees it at the top of `eris socrates consult --brief`, and any contradicting proposal across any project surfaces a [`Conflict` review item](/socrates/harmonize-and-conflicts).
+
+## Surgical no-shrink write safety
+
+Linear's GraphQL API (`documentUpdate`) accepts only a **complete replacement Markdown string**, with no partial patch endpoint and no native compare-and-swap (CAS) version check. Letting an LLM regenerate a full document body — or writing naively from concurrent Workers — risks silent truncation, hallucinated edits, or lost history.
+
+Socrates eliminates whole-body LLM rewrites completely. Every document write passes through `writeDoc` in `@sibylline-labs/eris/socrates-core`, serialized inside the tenant Durable Object by two 1-permit semaphores (`withDocLock(projectId, kind)` followed by `writeLocked(docId)`):
+
+<pre class="mermaid">{`sequenceDiagram
+  participant DO as SocratesTenant DO (Locked)
+  participant Core as socrates-core writeDoc
+  participant Lin as Linear GraphQL API
+
+  DO->>Lin: 1. fetch(docId) → base.body
+  DO->>Core: 2. applyOps(base.body, ops)
+  Note over Core: Check freeze & truncation markers<br/>Apply pure splice (append / supersede / patch)<br/>Verify NO-SHRINK: all prior entry IDs & row keys survive
+  DO->>Lin: 3. fetch(docId) → live.body
+  Note over DO,Core: Compare canonicalizeLinear(live) === canonicalizeLinear(base)<br/>(Refuse with changed-before-write if human edited mid-flight)
+  DO->>Lin: 4. updateDocument(docId, VerifiedBody)
+  DO->>Lin: 5. fetch(docId) → stored.body
+  Note over DO,Core: Verify all written IDs & row keys exist in stored.body<br/>and zero unexpected IDs appeared`}</pre>
+
+### Five structural guarantees on every write
+
+1. **Freeze respect (`frozen`)** — Humans can freeze any Linear document at any time by adding `<!-- socrates-freeze: reason -->` or a visible blockquote `> **Frozen: ...**`. `applyOps` checks both before touching a single line and refuses immediately with `{ kind: "frozen" }`.
+2. **Truncation guard (`truncated`)** — If an upstream read ever contains truncation placeholders (`content truncated`, `truncated to first ...`, `(...)`, `[…]`), `writeDoc` aborts before splicing so a partial read can never overwrite the rest of a document.
+3. **No-shrink invariant (`shrink`)** — `applyOps` extracts the complete set of entry IDs (`AP-D1`, `AP-P2`, ...) and Markdown table register keys (`` | `AUTH-D4` | ``) before and after splicing. Even during `supersede_entry` (which moves an entry from `## Current` to `## Superseded`), **zero IDs may disappear**. Any missing ID aborts the write with `{ kind: "shrink", missingIds, missingRowKeys }`.
+4. **Canonicalized compare-and-swap (`changed-before-write`)** — Linear rewrites Markdown on save (converting `- ` bullets to `* `, turning bare issue keys and URLs into `<issue>`, `<document>`, and `<project>` mention chips, and escaping brackets). `canonicalizeLinear` normalizes those known Linear save-time rewrites so `writeDoc` can detect genuine concurrent human edits right before `updateDocument` and retry cleanly via the transactional outbox instead of clobbering human changes.
+5. **Post-write read-back verification (`verify-failed`)** — After `updateDocument` succeeds, `writeDoc` fetches the document a third time and asserts that every expected entry ID and register key is stored in Linear and no unexpected IDs appeared.
+
+## Adopting Socrates alongside existing decision logs
+
+You do not have to throw away or rewrite existing Linear decision logs to adopt Socrates:
+
+- **Opt in one project at a time** — Socrates only writes to projects explicitly enrolled via `Socrates › Enrolled`, `eris socrates enrol`, or Dash. Unenrolled projects (for example, a dedicated SOC 2 or legal compliance project) are never touched, so you can trial Socrates on one engineering project with zero blast radius on compliance records.
+- **Bind existing org-wide rules directly as Canon** — Run `eris socrates settings canon --doc <linear-doc-id>` to point Socrates at any existing Linear document holding company-wide architecture or security rules. No renaming or renumbering is required; Socrates reads both Markdown register tables and bullet lists live.
+- **Keep existing PRDs and decision registers authoritative** — Submitting an existing spec or decision register via `--kind prd` locks its decision range in one review sub-issue while keeping the original Linear document authoritative. When a later design departs from an entry in that document, `--kind conflict` propagates the human-settled resolution directly into the existing document's register row or bullet — including brownfield single-prefix and zero-padded register IDs such as `M-036`, `D-008`, and `P-012`.
+- **Hard-lock sensitive documents with a freeze marker** — Adding `<!-- socrates-freeze: compliance log managed manually -->` or a visible blockquote `> **Frozen: compliance log managed manually**` to any Linear document guarantees `writeDoc` refuses every write attempt before touching a single line.

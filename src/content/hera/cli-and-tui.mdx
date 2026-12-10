@@ -1,0 +1,313 @@
+---
+title: "CLI & TUI Plane"
+description: "Declare CLIs once with HeraCli.program and zero-Effect /cli/manifest, import granular /cli/* subpaths, guard verbs with authority, write atomic files, and render zero-dependency TUIs."
+sidebar:
+  order: 9
+  label: "CLI & TUI Plane"
+---
+
+`@sibylline-labs/hera/cli` and `@sibylline-labs/hera/tui` power standalone developer and CI command-line binaries—including the [Eris CLI](/eris)—compiled with `bun build --compile`.
+
+Because `./cli` imports only `./core` and Node/Bun host builtins (`node:child_process`, `node:fs`, `node:os`, `node:path`) and contains **zero `cloudflare:workers` dependencies**, compiled binaries stay self-contained and start instantaneously.
+
+## Granular `/cli/*` Subpaths
+
+A binary that only needs part of the CLI runtime (or wants `--help` and shell completion to pay zero `effect` startup cost) can import the five granular CLI subpaths directly instead of loading the full `@sibylline-labs/hera/cli` barrel:
+
+| Subpath | Ambient Types | Exports |
+| --- | --- | --- |
+| `@sibylline-labs/hera/cli/manifest` | None (zero `effect`, zero `node:*`) | `defineVerb`, `defineArgs`, `defineGroup`, `definePlugin`, `defineExtension`, `flag`, `operand`, `hookPoint`, `composeProgram`, `runPure`, `helpText`, `helpJson`, `docsJson`, `completionScript`, `tokenize`, `route` |
+| `@sibylline-labs/hera/cli/errors` | `@types/node` / `bun-types` | `ErisError`, `ErisErrorClass`, `failureLines`, `renderFailureBlock`, `scrubFreeText`, `resolveErisHome` |
+| `@sibylline-labs/hera/cli/fs` | `@types/node` / `bun-types` | `DirLock`, `withDirLock`, `AtomicPairWriter`, `stagePair`, `writePair`, `writePairEffect`, `writeFileAtomic` |
+| `@sibylline-labs/hera/cli/process` | `@types/node` / `bun-types` | `Runner`, `defaultRunner`, `psSnapshot`, `subtree`, `signalTree`, `buildChildEnv` |
+| `@sibylline-labs/hera/cli/runtime` | `@types/node` / `bun-types` | `verb`, `program`, `runProgram`, `handler`, `extensionHooks`, `on`, `hook`, `HeraCliCtx`, `forEachBounded` |
+
+## Single-Declaration CLI Host (`HeraCli.program` & `/cli/manifest`)
+
+Multi-verb CLIs declare each verb once in `@sibylline-labs/hera/cli/manifest` (or via `HeraCli.args` / `HeraCli.flag` / `HeraCli.operand` / `HeraCli.group` / `HeraCli.plugin` / `HeraCli.compose`), keeping handler modules lazy behind `load`:
+
+- **Routing & strict argv**: Walks groups, handles `--help` / `-h` before `--` (exit `0`), enforces `--flag value` / `--flag=value` / `-x` aliases / `repeatable` flags / `--` end-of-flags, and exits `2` with `<prefix>-unknown-flag`, `<prefix>-flag-missing-value`, or `<prefix>-invalid-args` without echoing secret values.
+- **Derived help, docs & completion**: Generates prose `--help`, `eris-help/1` `--help --output json`, `docs` (`--json`), and deterministic `completion bash` / `completion zsh` scripts directly from the manifest.
+- **Plugin extensions & typed hooks**: Plugins extend other plugins' verbs via `extends` + `HeraCli.extension` + `HeraCli.hookPoint`; extension flags merge automatically into help/completion and receive only their own decoded flags.
+- **Zero-`effect` fast path (`runPure`)**: Call `runPure(program, argv, io)` from `@sibylline-labs/hera/cli/manifest` in your binary entrypoint so `--help` and `completion` finish before `@sibylline-labs/hera/cli/runtime` or `effect` is ever imported:
+
+```ts
+// bin/tool.ts — cold-start pattern
+import { runPure, type HeraCliProgram } from "@sibylline-labs/hera/cli/manifest";
+
+declare const cliManifest: HeraCliProgram;
+
+export async function main(argv: readonly string[]): Promise<number> {
+  const pure = runPure(cliManifest, argv, {
+    stdout: (text) => {
+      process.stdout.write(text);
+    },
+    env: process.env,
+  });
+  if (pure._tag === "Done") return pure.exitCode;
+  const { runProgram } = await import("@sibylline-labs/hera/cli/runtime");
+  return runProgram(cliManifest, argv);
+}
+```
+
+### Composing Plugins, Extensions & Lazy Handlers
+
+```ts
+import * as Effect from "effect/Effect";
+import { ErisError, HeraCli, fn } from "@sibylline-labs/hera/cli";
+
+interface Submission {
+  readonly summary: string;
+  readonly project?: string;
+}
+
+const submissionHook = HeraCli.hookPoint<Submission>("yak.submission");
+
+const issueArgs = HeraCli.args({
+  flags: {
+    summary: HeraCli.flag.string({ summary: "One-line title", required: true }),
+    repo: HeraCli.flag.string({ summary: "Repository it concerns", repeatable: true }),
+    noRedact: HeraCli.flag.boolean({ summary: "Skip the redaction scan", alias: "-n" }),
+  },
+});
+
+const projectArgs = HeraCli.args({
+  flags: {
+    project: HeraCli.flag.string({ summary: "Project slug", maxLength: 200 }),
+  },
+});
+
+const issueHandler = HeraCli.handler(issueArgs, (args, ctx) =>
+  fn("YakCli.issue")(function* () {
+    const body = yield* HeraCli.hook(submissionHook, { summary: args.summary });
+    ctx.stdout(`${JSON.stringify(body)}\n`);
+  })(),
+);
+
+const projectHooks = HeraCli.extensionHooks(projectArgs, [
+  HeraCli.on(submissionHook, (body, args) =>
+    args.project === undefined
+      ? Effect.succeed(body)
+      : args.project.trim().length === 0
+        ? Effect.fail(ErisError.usage("yak-project-empty", { what: "--project must not be empty" }))
+        : Effect.succeed({ ...body, project: args.project.trim() }),
+  ),
+]);
+
+export const cli = HeraCli.program(
+  HeraCli.compose({
+    name: "tool",
+    version: "1.0.0",
+    plugins: [
+      HeraCli.plugin({
+        name: "yak",
+        commands: {
+          yak: HeraCli.group({
+            summary: "File feedback",
+            commands: {
+              issue: HeraCli.verb({
+                summary: "File an issue",
+                ...issueArgs,
+                json: true,
+                load: async () => issueHandler,
+              }),
+            },
+          }),
+        },
+      }),
+      HeraCli.plugin({
+        name: "yak-project",
+        commands: {},
+        extends: {
+          "yak issue": HeraCli.extension({
+            flags: projectArgs.flags,
+            load: async () => projectHooks,
+          }),
+        },
+      }),
+    ],
+  }),
+);
+```
+
+## Typed CLI Verbs, Authority & Exit Codes (`HeraCli.verb`)
+
+For standalone single-command verbs, `HeraCli.verb` wraps a subcommand in a complete Effect v4 boundary runner:
+
+1. Decodes raw CLI flags/positional arguments through value-stripping `HeraSchema` (`decodeResult`), turning invalid arguments into `ErisError.usage` (exit code `2`) without echoing secret flag values.
+2. Provides ambient `HeraCliCtx` (`cwd`, `env`, `stdout`, `stderr`, `isJson`, `clock`, `logger`, `erisHome`, `docsBase`, `docsPath`) and `Runner.live`.
+3. Optionally runs `HeraAuthorityVerifier` (`authority: { verb, credential, params?, verifier }`) before the handler and passes `HeraAuthorityCtx<V>` as the third parameter to `handler(args, ctx, authority)` (lazy manifest handlers support the same `{ authority, run }` form in `HeraCli.handler(args, { authority, run })`).
+4. Executes via `Effect.runPromiseExit` and maps the exit into a deterministic POSIX exit code (`0 | 1 | 2 | 3 | 124`).
+
+```ts
+import type * as Layer from "effect/Layer";
+import * as Schema from "effect/Schema";
+import { EnvName, ErisError, type HeraAuthorityVerifier, HeraCli, fn } from "@sibylline-labs/hera/cli";
+
+export const makeDeployVerb = (verifier: Layer.Layer<HeraAuthorityVerifier, ErisError>) =>
+  HeraCli.verb({
+    name: "acme deploy",
+    slug: "deploy-usage",
+    args: Schema.Struct({
+      env: EnvName,
+      grant: Schema.optional(Schema.String),
+      dryRun: Schema.optional(Schema.Boolean),
+    }),
+    authority: {
+      verb: "deploy:prod",
+      credential: (args, ctx) => args.grant ?? ctx.env.ACME_DEPLOY_GRANT,
+      params: (args) => ({ env: args.env }),
+      verifier,
+    },
+    handler: (args, ctx, authority) =>
+      fn("DeployCli.run")(function* () {
+        const runner = yield* HeraCli.Runner;
+        const gitRev = yield* runner.run({
+          cmd: "git",
+          args: ["rev-parse", "--short", "HEAD"],
+          cwd: ctx.cwd,
+          timeoutMs: 5_000,
+        });
+
+        if (gitRev.timedOut) {
+          return yield* ErisError.timeout("git-rev-timeout", {
+            what: "acme deploy: timed out reading git revision",
+            fix: "Verify repository filesystem responsiveness and retry.",
+          });
+        }
+
+        ctx.stdout(
+          JSON.stringify({
+            env: args.env,
+            grantId: authority.grant.id,
+            sha: gitRev.stdout.trim(),
+            dryRun: args.dryRun ?? false,
+          }) + "\n",
+        );
+      })(),
+  });
+```
+
+## `ErisError` Structured Diagnostic Blocks
+
+`ErisError` (an Effect v4 `Schema.TaggedError`) scrubs every free-text field (`what`, `fix`, `docs`) via `scrubFreeText` (covering 13 credential classes) and renders a canonical diagnostic block to `stderr`:
+
+```text
+ERROR acme deploy: missing ACME_DEPLOY_TOKEN for prod environment
+slug: missing-deploy-token
+fix: acme auth login --env prod
+docs: /Users/dev/.eris/docs/ERRORS.md#missing-deploy-token
+docs: https://github.com/sibylline-labs/eris/blob/main/docs/ERRORS.md#missing-deploy-token
+```
+
+| Constructor | Exit Code | Semantics |
+| --- | --- | --- |
+| *(Resolved success)* | `0` | Command completed cleanly |
+| `ErisError.operational(slug, { what, fix?, docs?, cause? })` | `1` | Runtime, subprocess, network, or unexpected internal failure (`cli-internal-error`) |
+| `ErisError.usage(slug, { what, fix?, docs?, cause? })` | `2` | Invalid CLI flags, missing required arguments, or schema decode failure |
+| `ErisError.precondition(slug, { what, fix?, docs?, cause? })` | `3` | Missing auth session, held directory lock (`lock-held`), missing/refused authority grant, or unmet repo state |
+| `ErisError.timeout(slug, { what, fix?, docs?, cause? })` | `124` | Subprocess or outbound HTTP exchange exceeded deadline (matches GNU `timeout`) |
+
+Use `ErisError.fromHttpError(err)` to convert any `HeraHttpError` or `RateLimitedError` from `HeraHttp` directly into an `ErisError`: timeouts map to exit code `124`, `429` responses map to exit code `1` with `Retry-After` guidance in `fix`, and other upstream errors map to exit code `1`.
+
+## Process Supervision & Bounded Pools (`Runner`, `forEachBounded`)
+
+### Subprocess Tree Supervision (`HeraCli.Runner`)
+
+Spawning child tools in Node/Bun with naive `spawn` often orphans grand-child compilers or test runners when a CLI times out or receives `SIGINT`. `HeraCli.Runner`:
+
+- Invokes executables directly as `(cmd, args)` **without a shell**, preventing shell-injection bugs.
+- Builds a clean child environment via `buildChildEnv`.
+- Snapshots descendant PIDs (`psSnapshot`, `subtree`) on timeout or Effect fiber interruption and escalates `SIGTERM` → grace period (`killGraceMs`) → `SIGKILL` (`signalTree`) across the entire process tree.
+- Resolves timed-out commands cleanly with `{ timedOut: true, exitCode: 124, stdout, stderr }` so callers can inspect partial output before deciding how to fail.
+
+### Bounded Concurrent Pools (`HeraCli.forEachBounded`)
+
+When validating dozens of config files or probing multiple services in parallel, `HeraCli.forEachBounded(items, worker, options?)` bounds concurrency (`DEFAULT_POOL_CONCURRENCY`, capped at `MAX_POOL_CONCURRENCY`) under a shared deadline (`resolveDeadlineMs` / `deadlineEnvVar`) and returns structured per-item outcomes (`BoundedPoolValidateReport`).
+
+## Crash-Safe Filesystem Primitives (`writeFileAtomic`, `AtomicPairWriter`, `DirLock`)
+
+Writing local `.env`, `.secret.env`, and `.dev.vars` files concurrently from multiple terminals or background agents risks torn writes, mismatched config/secret pairs, or world-readable secret files:
+
+- **`HeraCli.writeFileAtomic(file, data, opts?)`**: Synchronously replaces a single file by writing a crypto-random sibling temp file (`.<name>.<12 hex>.tmp`, opened `wx`), fsyncing, applying `mode` (`"preserve"` by default or an explicit mode like `0o600`), and renaming atomically over the target (`mkdir: true` creates parent directories). Any failure removes the temp file and leaves the target untouched.
+- **`HeraCli.withDirLock(dir, effect, options?)` (`DirLock`)**: Acquires `<dir>/.eris-lock` with a `pid` marker and releases it automatically via Effect scope finalization on success, failure, or fiber interruption. Reclaims stale locks when the holder PID is dead (`isPidAlive`) or older than `maxAgeMs` (default 30s) under a `<lock>.break` mutex that verifies directory inode + PID before removal; active contention fails cleanly with `ErisError` (`slug: "lock-held"`, exit code `3`).
+- **`HeraCli.writePairEffect({ dir, env, secret, devVars?, options? })` / `HeraCli.writePair` / `HeraCli.stagePair` (`AtomicPairWriter`)**: Writes `.env`, `.secret.env`, and optional `.dev.vars` as one atomic set inside `<dir>/.eris-pull.XXXXXX/` (`0700` stage, `0600` for secret files, `prev/` snapshot for rollback). `stagePair(dir, opts?)` creates the stage before fetching secrets and returns `{ commit, discard }` so a failure before commit costs nothing; signal handlers (`SIGINT`, `SIGTERM`, `SIGHUP`) clean up unfinished stages automatically.
+
+<pre class="mermaid">{`flowchart LR
+  Entry["CLI Entrypoint<br/>HeraCli.program / HeraCli.verb"] --> Lock["DirLock Acquire<br/>PID marker + inode-checked reclaim"]
+  Lock --> Stage["stagePair: .eris-pull.XXXXXX/<br/>0600 secret files + prev/ snapshot"]
+  Stage --> Rename["Atomic POSIX Rename<br/>Commit .env + .secret.env (+ .dev.vars)<br/>(rollback from prev/ on fault)"]
+  Rename --> Exit["Structured Exit Code<br/>0 ok / 1 operational / 2 usage /<br/>3 precondition / 124 timeout"]
+  Entry -->|"Invalid flags (2)"| Exit
+  Lock -->|"Lock held (3)"| Exit
+  Stage -->|"I/O fault or timeout (1 / 124)"| Exit`}</pre>
+
+```ts
+import { HeraCli } from "@sibylline-labs/hera/cli";
+
+export const syncLocalSecrets = (repoDir: string, configText: string, secretText: string) =>
+  HeraCli.withDirLock(
+    repoDir,
+    HeraCli.writePairEffect({
+      dir: repoDir,
+      env: configText,
+      secret: secretText,
+    }),
+  );
+
+export function saveStateFile(path: string, json: string): void {
+  HeraCli.writeFileAtomic(path, json, { mode: 0o600, mkdir: true });
+}
+```
+
+## Zero-Dependency Guided Terminal Prompts (`./tui`)
+
+`@sibylline-labs/hera/tui` provides `HeraTui`—a compact, line-oriented interactive wizard (`prompt`, `select`, `confirm`, `run`) designed for dual-mode CLIs where humans get interactive guidance on a TTY while CI pipelines and AI agents pass flags with `--json`.
+
+### Architectural Guarantees of `./tui`
+
+- **Zero dependencies**: Imports neither `effect`, `node:*`, nor any other Hera subpath, and compiles with zero ambient types.
+- **Strictly lazy**: Nothing in `@sibylline-labs/hera/cli` imports `@sibylline-labs/hera/tui`. Load it dynamically with `await import("@sibylline-labs/hera/tui")` only inside the interactive TTY branch so `--help`, shell completions, and `--json` invocations pay `< 50ms` cold start.
+- **Type-inferred step answers**: `HeraTui.run(steps, io)` infers the exact TypeScript record of `result.answers` from your `as const` step tuple—including `| undefined` on steps conditionally skipped via `when`.
+
+```ts
+import type { TuiIo } from "@sibylline-labs/hera/tui";
+
+export async function promptReleaseWizard(customIo?: TuiIo) {
+  // Lazy import keeps non-interactive CLI invocations completely free of TUI code
+  const { HeraTui } = await import("@sibylline-labs/hera/tui");
+
+  const steps = [
+    HeraTui.prompt("service", "Service name", {
+      validate: (v: string) =>
+        v.length < 3 ? "Service name must be at least 3 characters." : undefined,
+    }),
+    HeraTui.select(
+      "channel",
+      "Release channel",
+      [
+        { value: "canary", label: "Canary (10% traffic)" },
+        { value: "stable", label: "Stable (100% traffic)" },
+      ],
+      { default: "canary" },
+    ),
+    HeraTui.prompt("rollbackNote", "Canary rollback criteria", {
+      when: (answers) => answers["channel"] === "canary",
+    }),
+    HeraTui.confirm("confirmDeploy", "Proceed with deployment?", { default: true }),
+  ] as const;
+
+  const io =
+    customIo ?? HeraTui.terminalIo({ input: process.stdin, output: process.stdout });
+  const result = await HeraTui.run(steps, io);
+
+  if (result.status === "cancelled" || !result.answers.confirmDeploy) {
+    return null;
+  }
+
+  // `result.answers.channel` is typed as `"canary" | "stable"`
+  return result.answers;
+}
+```
+
+In unit tests, pass `HeraTui.scriptedIo(["billing-api", "1", "error rate > 1%", "y"]).io` to drive the wizard headlessly and assert on `scripted.transcript()` without touching a real TTY (see [Deterministic Testing](/hera/testing)).

@@ -1,0 +1,166 @@
+---
+title: Routing, Caps & Dashboard
+description: Configure Linear teams, states, labels, component routing, and rolling volume caps via CLI or dash.sibylline.group/yak, and track vendor reports.
+sidebar:
+  order: 4
+  label: Routing, Caps & Dashboard
+---
+
+Every organization in Olympus owns an isolated `YakTenant` Durable Object whose configuration governs where incoming observations land in Linear, how labels and priorities are applied, and how many issues or comments can be minted per rolling window. You can manage core routing from the terminal (`eris yak discover`, `eris yak config`) and configure advanced component maps, caps, and retries in the web portal at [dash.sibylline.group/yak](https://dash.sibylline.group/yak).
+
+## Routing precedence & flood-cap funnel
+
+Every accepted `POST /v1/yaks` submission resolves its tenant route, matches at most one component label down a five-step precedence ladder, and passes through rolling flood caps before touching Linear:
+
+<pre class="mermaid">{`flowchart TD
+  In["POST /v1/yaks<br/>202 YakReceipt"] --> VendorCheck{"--vendor passed?<br/>(route: vendor)"}
+  VendorCheck -->|"Yes"| Vendor["Sibylline Vendor Intake<br/>Mirrored in Dash /yak/support"]
+  VendorCheck -->|"No (default)"| Tenant["Org YakTenant<br/>Configured Team, State & Verb Labels"]
+  Tenant --> Comp["selectComponent (5-Step Match)<br/>1. summary word · 2. --repo hint<br/>3. harness terms · 4. git origin · 5. default"]
+  Comp --> Cap{"Rolling Cap Check<br/>20 new/60m · 50 comments/cluster"}
+  Cap -->|"Within cap"| Write["Immediate Linear Write<br/>[Yak] Issue or Cluster Comment"]
+  Cap -->|"Cap tripped or unconfigured"| Defer["Deferred Pending Queue<br/>Scheduled for next window (never dropped)"]
+  Defer -.->|"Window opens"| Cap`}</pre>
+
+## Configuring Linear routing via CLI
+
+### Parked intake before initial setup
+
+When a team signs in with `eris login` before setting a Linear destination (`configured: false`), `YakTenant` **accepts and parks** every submitted observation in `pending` state (checking every 15 minutes). Nothing is lost: as soon as an organization admin saves a target Linear team, the `pass` job drains and files all parked observations automatically.
+
+### Discovering workspace entities (`eris yak discover`)
+
+An organization admin (a user whose Linear account is a workspace admin) can inspect all valid routing targets directly from Linear:
+
+```sh
+# Discover everything for the workspace's first team:
+eris yak discover
+
+# Or filter to one section and scope to a specific team by key, name, or UUID:
+eris yak discover teams
+eris yak discover projects --team PLAT
+eris yak discover states --team PLAT
+eris yak discover labels --team PLAT
+```
+
+- **Default Triage state**: `eris yak discover states` marks the team's `triage`-type workflow state named `"Triage"` with `(default)` (`default_state_id` in `--json` mode).
+- **Group labels excluded**: Linear label groups (`isGroup: true`) cannot be applied directly to issues, so `eris yak discover` filters them out automatically.
+
+### Setting and updating the destination (`eris yak config`)
+
+`eris yak config set` sends a partial patch (`PUT /v1/yaks/config`)—any flag you omit keeps its stored value:
+
+```sh
+# Initial configuration (first call must include --team):
+eris yak config set \
+  --team PLAT \
+  --project "Developer Experience" \
+  --state Triage \
+  --labels "Yak,Platform"
+
+# Clear optional fields back to team defaults using "none":
+eris yak config set --project none --state none --labels none
+
+# Inspect the active configuration (available to any member or service token):
+eris yak config get
+```
+
+- **Name resolution & validation**: Every value passed to `eris yak config set`—UUIDs included—is verified against live `discover` output, case-insensitively, before writing. If a name matches zero or multiple entities, the CLI exits `1` (`yak-config-no-match`) and prints the candidate list.
+- **Automatic team labels**: Whenever `team_id` is set for the first time or changed to a new team, `YakTenant` automatically ensures the **`Yak`**, **`Bug`**, and **`Improvement`** labels exist on that Linear team and populates empty base and per-verb label slots (`issue` → `Bug`, `suggest` → `Improvement`, base → `Yak`) without overwriting any custom labels you already mapped.
+
+## Managing Yaks in the dashboard (`dash.sibylline.group/yak`)
+
+The authenticated portal at [dash.sibylline.group/yak](https://dash.sibylline.group/yak) provides four top-level tabs (**Overview**, **Activity**, **Support**, and **Settings**) plus drill-down views for individual clusters, observations, and vendor support reports.
+
+### Overview (`/yak`)
+
+Gives both admins and members an immediate pulse on workspace intake:
+
+- **Headline figures**: `Received` count (last 7 days), `Pending` queue depth (with oldest pending relative age), `Failed` count (refused by Linear over the last 7 days), and `Last filed` Linear issue identifier linked directly to Linear.
+- **Parked notice**: Highlights when pending observations are parked waiting on an admin to pick a Linear team, with a direct **Choose a Linear team** link to `/yak/settings`.
+- **Filing destination line**: Displays the configured Linear `Team`, `Project`, and `Starting state` resolved to human-readable Linear names for all workspace members.
+- **Top clusters or first-run prompt**: Shows the top `5` `Most reported` clusters over the last 7 days (linking to `/yak/activity`), or a first-run `Send a yak` guide when no yaks have been filed yet.
+
+### Activity (`/yak/activity`)
+
+Ranks recurring harness friction so platform teams know what to fix next:
+
+- **Most reported clusters**: Ranks deduplicated clusters over the last **`7` or `30` days** by observation volume, showing each cluster's kind (`Fatal` vs. `Report`), canonical summary, linked Linear issue key (for example `PLAT-42`), and status breakdown (`filed`, `pending`, `failed`).
+- **Daily intake chart**: Stacked bar chart and accessible table view over **`7`, `30`, or `90` days** broken down by verb (`Issue`, `Suggest`, `Fatal`), with `Received`, `Filed`, `Pending`, and `Failed` summary totals.
+
+### Cluster detail (`/yak/clusters/<id>`)
+
+Clicking any row in **Most reported** opens `/yak/clusters/<id>`:
+
+- Displays the cluster's `canonical_summary`, `Kind` (`Fatal` when fatal), `Reported` total count, active `Linear issue` identifier, and `First seen` / `Last seen` timestamps.
+- Lists individual observations belonging to the cluster (`10` by default with **Show all**). **Failed observations are pinned to the top** ahead of newest-first rows, with an inline **Retry** button for workspace admins.
+
+### Report detail & admin retry (`/yak/reports/<id>`)
+
+Clicking an individual observation opens `/yak/reports/<id>`:
+
+- **Standing & metadata**: `Status` (`pending`, `processed`, or `failed`), standing summary (`Filed to Linear`, `Waiting to be filed`, or `Linear refused it`), `Type` (`eris yak <verb>`), caller `From` (`source`), `Received` timestamp, and `Attempts` counter.
+- **Linear said (Admin only)**: When Linear rejects or fails a write, admins see the exact `last_error` diagnostic returned during the filing pass.
+- **Admin Retry**: Observations that hit transient failures back off exponentially (`min(2 * 2^(attempts - 1), 60)` minutes) up to `10` automatic attempts before transitioning to terminal `status: "failed"`. Admins can click **Retry** on `/yak/reports/<id>` or `/yak/clusters/<id>` (`POST /v1/portal/yak/observations/:id/retry`)—or run `eris yak retry <observation-id>` from the CLI—to reset `attempts = 0`, clear `last_error`, and immediately re-arm the `pass` job.
+- **As filed & 30-day retention**: Displays the scrubbed `body` and `evidence` for recent reports (reflecting any `«redacted:<class>»` replacements). Exactly 30 days after `delivered_at`, `YakTenant`'s scheduled `retention` job clears `observations.data` (`body`, `evidence`, and `provenance`) and displays a retention notice while keeping the summary and `idempotency_key`.
+
+### Settings (`/yak/settings`)
+
+Workspace admins edit the full `YakConfig` document at `/yak/settings` (visiting the legacy `/yak/config` URL redirects automatically to `/yak/settings`; non-admin members see a read-only view):
+
+- **Destination & Linear connection**: Choose the Linear team, optional project, and initial workflow state. If your workspace's Linear OAuth token was revoked or expired, a recovery banner provides a one-click **Reconnect Linear** flow.
+- **Base & per-verb labels**: Configure `On every yak` (`label_ids`) alongside per-verb labels (`verb_label_ids`) applied selectively for `issue`, `suggest`, and `fatal`.
+- **Priority (`fatal_urgent`)**: Toggle whether `[Yak][Fatal]` clusters automatically set Linear issue priority to **Urgent** (`true` by default).
+- **Components**: Map up to your plan's component limit (`component_label_ids`) from lowercase component slugs (for example `web-app`, `cli`, `docs`) to Linear labels, attach up to `20` repo or keyword aliases per component (`component_aliases`), and optionally designate a **Fallback component** (`default_component`) and **Harness reports** component (`harness_component`).
+- **Limits**: Configure `New issues` per rolling window (`new_issue_cap` / `new_issue_window_minutes`) and `Comments per issue` (`comments_per_cluster_cap`).
+
+#### Component selection precedence
+
+When `YakTenant` creates a new Linear issue, it selects at most one component label in strict priority order:
+
+1. **Single whole-word match in `summary`** against configured component names and `component_aliases`.
+2. **First explicit `--repo` hint** (`provenance.repo.target_repos`) matching a component name or alias.
+3. **`harness_component`** when `summary` or `body` contains agent-harness keywords (hooks, skills, `CLAUDE.md`, `AGENTS.md`, MCP, subagents).
+4. **Auto-derived git checkout remote** (`provenance.git.origin_url`) matching a component name or alias.
+5. **`default_component`** fallback (if configured; otherwise no component label is added).
+
+## Volume caps, rate limits & plan entitlements
+
+### Rolling filing caps (`new_issue_cap` & `comments_per_cluster_cap`)
+
+To guarantee a runaway agent loop can never spam your Linear workspace, `YakTenant` enforces three configurable caps on every filing pass:
+
+| Setting | Default | Ceiling | Behavior when reached |
+|---|---|---|---|
+| `new_issue_cap` | `20` | Org tier `yakCapMax` | Maximum new Linear issues created across the workspace within `new_issue_window_minutes`. |
+| `new_issue_window_minutes` | `60` | Org tier `yakCapMax` | Rolling window (in minutes) tracked in `issue_mint_log` for `new_issue_cap`. |
+| `comments_per_cluster_cap` | `50` | Org tier `yakCapMax` | Maximum repeat-observation comments posted onto a single cluster's Linear issue. |
+
+**Deferred, never dropped**: When either `new_issue_cap` or `comments_per_cluster_cap` trips (`yak.cap_tripped`), `YakTenant` **never drops the observation and never increments its failure `attempts` counter**. Instead, the observation stays `pending` with `next_attempt_at` scheduled for the next window opening (recording `"deferred, not dropped"` on the row) and drains automatically once capacity frees up.
+
+### Tier entitlements (`yakCapMax` & `yakComponents`)
+
+Plan limits are governed by your organization's tier in Olympus (see [Billing & Trials](/platform/billing-and-trials)):
+
+| Entitlement key | Default (`free` / standard tier) | Description |
+|---|---|---|
+| `yakCapMax` | `10,000` | Maximum integer value an admin may set on `new_issue_cap`, `new_issue_window_minutes`, or `comments_per_cluster_cap`. |
+| `yakComponents` | `50` | Maximum number of named components in `component_label_ids`. (Each component can carry up to `20` aliases.) |
+| `serviceTokens` | `3` | Maximum concurrent live `sib_` service tokens (`eris tokens create`). |
+
+In addition to configurable filing caps, Olympus protects platform and Linear GraphQL stability with multi-layer token buckets: edge per-PoP shedding (`600` req/60s), per-org and per-token account buckets, per-tenant ingest/read buckets (`10` writes/s burst `600`; `50` reads/s burst `3,000`), and a dedicated workspace Linear GraphQL write budget (`2,160` calls/hr, burst `300`).
+
+## Vendor reports (`--vendor`, `eris yak reports`, and `/yak/support`)
+
+When an agent or developer hits a bug or missing capability in **`@sibylline-labs/eris` itself** rather than your own repository's scripts or harness, pass `--vendor` on any of the three filing verbs:
+
+```sh
+eris yak issue --vendor \
+  --summary "eris yak discover --team fails when team name contains spaces" \
+  --body "Passing --team 'Core Platform' returned yak-config-no-match despite exact match in discover teams."
+```
+
+- **Isolated vendor routing**: `--vendor` sets `route: "vendor"` on the wire. Olympus authenticates your bearer token normally, tags `submitted_by_org` with your organization ID, and stores and clusters the observation inside Sibylline's own `YakTenant` rather than your Linear workspace.
+- **Tracking your vendor reports (`/yak/support` and `eris yak reports`)**: Open [dash.sibylline.group/yak/support](https://dash.sibylline.group/yak/support) (`GET /v1/portal/yak/vendor-reports`) or run `eris yak reports` (`GET /v1/yaks/vendor-reports`) to see your organization's `--vendor` submissions (up to `100` newest in the mirror), including your original `summary`, the Sibylline Linear issue identifier and link, and its live Linear workflow state (`Unknown` until the first state webhook arrives, then `Triage`, `In Progress`, `Done`, etc.).
+- **Fix-loop checkpoints (`/yak/support/<id>`)**: Clicking any vendor report in `/yak/support` opens `/yak/support/<id>`, showing the Linear issue link, workflow state, sent timestamp, and **From Sibylline** fix-loop checkpoints as Sibylline works the report (`Triaged`, `Fix started`, `Fix in review`, `Fix merged`, `Released`, `Fixed` with the release version and update command, or `Won't fix` with the reason).
+- **Zero cross-tenant body exposure**: The vendor-report mirror returns only `id`, `summary`, `issue_identifier`, `issue_url`, `state`, `submitted_at`, and reporter-facing checkpoints—never raw `body`, `evidence`, or other tenants' reports. If your organization is ever deleted (`eris org delete`), Olympus purges both your `YakTenant` storage and any `submitted_by_org` rows in the vendor tenant.

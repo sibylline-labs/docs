@@ -1,0 +1,104 @@
+---
+title: BYO Remote Server
+description: Teleport live OpenCode V2 sessions across laptops, desktops, and cloud VMs you already own using Tailscale, HTTPS RPC, SSH, or local transports with zero SaaS dependency.
+sidebar:
+  order: 2
+  label: BYO Remote Server
+---
+
+OpenCode Teleport requires **no Sibylline account** when moving sessions between `opencode serve` instances you operate—over Tailscale, HTTPS, SSH, or on the same host.
+
+## Choosing a BYO Transport
+
+| Transport | Flag | Remote Setup Required | How It Moves Data |
+|---|---|---|---|
+| `rpc` | `--transport rpc` | Remote `opencode serve` loads `@sibylline-labs/opencode-teleport` | Transfers `teleport-bundle@1` over HTTP/HTTPS/Tailscale via `/api/rpc/opencode-teleport/*`. |
+| `ssh` | `--ssh user@host` (or `--transport ssh`) | Stock `opencode serve` + SSH access + `teleport` / `bunx` | Materializes git workspace via SSH (`_remote-receive` / `_remote-export`) and transfers session via OpenCode HTTP API. |
+| `local` | `--transport local` | Second `opencode serve` on the same machine | Materializes directly on local filesystem + transfers session via OpenCode HTTP API. |
+
+---
+
+## RPC Transport (Tailscale / HTTPS)
+
+Recommended when you run `opencode serve` persistently on a remote devbox or workstation exposed via Tailscale Serve (`https://devbox.ts.net:4096`) or HTTPS:
+
+1. **Load the plugin on both servers** in `opencode.json`:
+
+```json title="opencode.json"
+{
+  "$schema": "https://opencode.ai/config.json",
+  "plugins": [
+    {
+      "package": "@sibylline-labs/opencode-teleport",
+      "options": {
+        "localServerUrl": "http://127.0.0.1:4096"
+      }
+    }
+  ]
+}
+```
+
+2. **Set origin-bound Basic auth passwords** if your servers enable authentication:
+
+```bash
+export OPENCODE_SERVER_PASSWORD="local-server-password"
+export TELEPORT_REMOTE_PASSWORD="remote-server-password"
+```
+
+3. **Push, attach, and pull:**
+
+```bash
+teleport push \
+  --session "$SESSION_ID" \
+  --server http://127.0.0.1:4096 \
+  --remote https://devbox.ts.net:4096 \
+  --remote-dir /workspace/my-app \
+  --transport rpc \
+  --attach
+
+# Later, back on your laptop:
+teleport pull --session "$SESSION_ID" --server http://127.0.0.1:4096
+```
+
+<Aside type="note" title="Strict credential origin isolation">
+  Teleport binds Basic auth credentials strictly to their configured origin. Local passwords (`--password` / `OPENCODE_SERVER_PASSWORD`) are never sent to the remote server, and remote passwords (`--remote-password` / `TELEPORT_REMOTE_PASSWORD`) are never forwarded across unexpected redirects (`auth_origin_mismatch`).
+</Aside>
+
+---
+
+## SSH Transport (Stock `opencode serve`)
+
+When your remote host runs stock `opencode serve` without `@sibylline-labs/opencode-teleport` loaded in `opencode.json`, pass `--ssh user@host`:
+
+```bash
+teleport push \
+  --session "$SESSION_ID" \
+  --server http://127.0.0.1:4096 \
+  --remote http://127.0.0.1:14096 \
+  --remote-dir /home/dev/repo \
+  --ssh dev@devbox.ts.net
+
+# Pull back using the saved lease (or pass --ssh dev@devbox.ts.net explicitly)
+teleport pull --session "$SESSION_ID" --server http://127.0.0.1:4096
+```
+
+The remote `remoteDir` must already exist as a git repository sharing commit history (`base_sha` present) with your local repo, and `opencode serve` on the remote host must be reachable at `--remote` (for example via an SSH tunnel or Tailscale).
+
+---
+
+## Local Transport
+
+To hand off a session between two `opencode serve` instances or worktrees on the same machine:
+
+```bash
+teleport push \
+  --session "$SESSION_ID" \
+  --server http://127.0.0.1:4096 \
+  --remote http://127.0.0.1:4097 \
+  --remote-dir /Users/alex/worktrees/feature-a \
+  --transport local
+```
+
+<Aside type="tip" title="Transactional rollback on error">
+  If workspace patch application or session import fails on the destination, Teleport automatically rolls back the destination worktree and restores the prior session backup before aborting the local `handing_off` lock back to `local_active`.
+</Aside>

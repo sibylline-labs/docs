@@ -1,0 +1,218 @@
+---
+title: Bounded-Context Boundaries & CI
+description: Enforce declarative service isolation, vendor allowlists, edge key budgets, forbidden relative imports, pre-code target deltas, and sticky PR Mermaid diffs with pragma check and sibylline-labs/pragma@v1.
+sidebar:
+  order: 3
+  label: Boundaries & CI
+---
+
+`pragma check` evaluates your code-derived architecture graph, directory import boundaries, and pre-code `target.delta.json` plans against a declarative boundary policy—failing CI before an unauthorized vendor dependency, shared secret, or cross-plane import lands on `main`.
+
+## Boundary Policy File
+
+Place your policy at the repository root as any of:
+- `pragma.boundaries.yaml` (or `.yml`)
+- `pragma.boundaries.json`
+- `pragma.boundaries.ts` (statically parsed—**zero user code execution**)
+
+Or pass a custom path via `pragma check --policy <file>`.
+
+```yaml title="pragma.boundaries.yaml"
+rootService: acme
+ignoreResourcePrefixes:
+  - cloudflare/
+services:
+  gateway:
+    context: "public edge router"
+    vendors: []
+  billing:
+    context: "payment worker"
+    vendors: [stripe/service/stripe]
+  data-plane:
+    context: "sandbox execution plane"
+    vendors: [github/service/github]
+    isolatedFrom: [control-plane]
+  control-plane:
+    context: "sandbox lease control plane"
+    vendors: []
+  future-worker:
+    context: "planned analytics worker"
+    vendors: []
+    planned: "roadmap-analytics"
+edgeKeys:
+  gateway:
+    PUBLIC_ORIGIN: "CORS origin"
+forbiddenImports:
+  - name: web-boundary
+    sourceDir: apps/web/src
+    forbiddenTargets:
+      - "^services/"
+    message: "web app must call backend services only through gateway APIs"
+```
+
+### Policy Schema Reference
+
+| Key | Type | Default | Purpose |
+|---|---|---|---|
+| `rootService` | `string` | Inferred from root `pragma.yaml` | Root estate service excluded from `unknown-service` checks. |
+| `ignoreResourcePrefixes` | `string[]` | `["cloudflare/"]` | Segment-boundary resource prefixes excluded from external `vendor-edge` checks (for example `cloudflare/r2/...`). |
+| `services` (or `workers`) | `Record<string, ServicePolicy>` | Required (one of the two) | Map of every service in the estate to its bounded-context rule (`context`, `vendors`, `isolatedFrom`, `planned`). |
+| `edgeKeys` | `Record<string, Record<string, string>>` | `{}` | Allowlist of config keys permitted on edge/shared services (`service -> { KEY: reason }`). Any unlisted key held or consumed by that service fails with `edge-key`. |
+| `forbiddenImports` | `ForbiddenImportRule[]` | `[]` | Token-aware relative JS/TS import guard (`name`, `sourceDir`, `forbiddenTargets` regexes, optional `extensions`, custom `message`). |
+
+Inside each `services.<name>` entry:
+- `context` *(required)*: Human description of the bounded context (printed in diagnostic messages).
+- `vendors` *(default `[]`)*: Allowed external vendor resource locators (the part after `srn:resource:`, such as `stripe/service/stripe`).
+- `isolatedFrom` *(optional)*: List of services that `<name>` must never reach via `calls` or `consumes` (including consuming a config key owned by that service).
+- `planned` *(optional)*: Roadmap marker for a service not yet in code. Suppresses `stale-allow` until code lands, then triggers `planned-present` so you remove `planned`.
+
+### Static TypeScript Policies (`pragma.boundaries.ts`)
+
+If you prefer type-checked constants alongside code, `pragma.boundaries.ts` files exporting `export const BOUNDARY_POLICY = ...` or `export default ...` are parsed **statically by a tokenizer/evaluator**—supporting top-level `const` strings/objects/arrays, template literals, computed keys `[IDENT]`, object/array spreads, and `as const` / `satisfies`:
+
+```ts title="pragma.boundaries.ts"
+const STRIPE_VENDOR = "stripe/service/stripe";
+
+export const BOUNDARY_POLICY = {
+  rootService: "acme",
+  services: {
+    gateway: { context: "public edge router", vendors: [] },
+    billing: { context: "payment worker", vendors: [STRIPE_VENDOR] },
+  },
+  edgeKeys: {
+    gateway: { PUBLIC_ORIGIN: "CORS origin" },
+  },
+} as const;
+```
+
+Function calls, unresolved imports, or mutable `let`/`var` bindings fail closed with [`policy-invalid`](/pragma/cli-and-errors#policy-invalid)—ensuring CI never executes untrusted branch code while evaluating policies.
+
+---
+
+## Enforced Boundary Rules
+
+| Rule | Evaluated On | What It Catches |
+|---|---|---|
+| `edge-key` | code & target | Service in `edgeKeys` holds or consumes a config key not in its allowlist, or consumes another service's config key. |
+| `vendor-edge` | code & target | Service reaches an external `srn:resource:` (directly via `calls`/`consumes` or indirectly via a config key's `srn:`) not listed in `vendors`. |
+| `isolated-call` | code & target | Service reaches a service in its `isolatedFrom` array (or a config key owned by that service) via `calls` or `consumes`. |
+| `unknown-service` | code | Service in the live code graph has no row in `services` (excluding `rootService`). |
+| `stale-allow` | code | Policy service, `vendors` entry, or `edgeKeys` entry no longer exists in code (and is not `planned`). |
+| `planned-present` | code | Service marked `planned` now exists in the code graph; remove `planned`. |
+| `forbidden-import` | code | Relative import (`import` / `export` / `require`) inside `sourceDir` resolves into a `forbiddenTargets` regex (comment-stripped so comments/strings never false-positive). |
+| `delta-unapplied` | target | Changed `target.delta.json` file failed schema validation, `baseline.sha256` check, or application. |
+| `delta-unchecked` | target | Explicit `--base <ref>` (or `BASE_SHA`) could not be resolved by `git`. |
+
+---
+
+## Pre-Code Target Deltas (`target.delta.json`)
+
+For large architectural changes, author a pre-code delta (`kind: "pragma.graph-target"` or backwards-compatible `"eris.graph-target"`, `version: 1`) against a pinned baseline `GraphIngest` JSON snapshot:
+
+```json title="design/target.delta.json"
+{
+  "kind": "pragma.graph-target",
+  "version": 1,
+  "issue": "ABC-42",
+  "baseline": {
+    "file": "./baseline.graph.json",
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  "nodes": {
+    "add": [
+      {
+        "id": "srn:service:billing",
+        "kind": "service",
+        "name": "billing",
+        "status": "active"
+      }
+    ],
+    "remove": [],
+    "change": []
+  },
+  "edges": {
+    "add": [
+      {
+        "id": "calls:srn:service:gateway->srn:service:billing",
+        "type": "calls",
+        "from": "srn:service:gateway",
+        "to": "srn:service:billing",
+        "via": "binding"
+      }
+    ],
+    "remove": [],
+    "change": []
+  },
+  "why": {
+    "srn:service:billing": "Isolate Stripe credentials out of gateway"
+  }
+}
+```
+
+### Delta Workflow Commands
+
+```bash
+# 1. Check the proposed delta against boundary policies BEFORE writing code
+pragma check --delta design/target.delta.json
+
+# 2. Preview the delta as Mermaid or JSON
+pragma diff design/target.delta.json --format mermaid
+
+# 3. Verify changed deltas alongside live code in CI
+pragma check --base origin/main
+
+# 4. After implementation, prove the rendered code graph matches the approved delta
+pragma graph --format json > .pragma-head.json
+pragma diff design/target.delta.json --rendered .pragma-head.json --format text
+```
+
+<Aside type="tip" title="Baseline drift & delta-invariance guarantees">
+  - `baseline.sha256` fails closed with `graph-target-baseline-drift` if the baseline snapshot changed underneath the delta.
+  - Immutable fields (`id`, `kind`, `type`, `from`, `to`) and defaulted fields cannot be mutated or unset, and removing a node without removing its incident edges fails with `graph-target-orphan-edge`.
+  - `pragma diff <delta.json> --rendered <graph.json>` enforces **delta-invariance**: selector scopes narrow only untouched background edges and never hide intended additions, edits, removals, or unstated live drift.
+</Aside>
+
+---
+
+## GitHub Action (`sibylline-labs/pragma@v1`)
+
+`sibylline-labs/pragma@v1` runs `pragma lint`, `pragma check`, computes the merge-base-to-head architecture diff in a clean detached worktree, and posts or updates a sticky Mermaid architecture diff comment on every pull request.
+
+```yaml title=".github/workflows/pragma.yml"
+name: architecture
+on: [pull_request]
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  pragma:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: oven-sh/setup-bun@v2
+      - uses: sibylline-labs/pragma@v1
+        with:
+          base-ref: ${{ github.event.pull_request.base.sha }}
+```
+
+### Inputs & Outputs
+
+| Input | Default | Description |
+|---|---|---|
+| `working-directory` | `"."` | Repository directory to scan. |
+| `policy` | `""` | Optional explicit path to `pragma.boundaries.{yaml,yml,json,ts}`. |
+| `base-ref` | `""` | Git base ref or SHA for target deltas and architecture diff comparison (falls back to `pull_request.base.sha` or `origin/main`). |
+| `run-lint` | `"true"` | Run `pragma lint`. |
+| `run-check` | `"true"` | Run `pragma check` against the boundary policy. |
+| `comment` | `"true"` | Post or update the sticky Mermaid architecture diff PR comment. |
+| `dry-run` | `"false"` | Write the PR comment Markdown to disk without calling the GitHub API. |
+| `token` | `${{ github.token }}` | GitHub token (`pull-requests:write`) for posting PR comments. |
+| `ast-grep-version` | `"0.39.9"` | `ast-grep` release version installed automatically if `ast-grep` is absent on `PATH`. |
+
+- **Outputs:** `lint-errors`, `boundary-findings`, and `comment-body-file` (default `.pragma-comment.md`).
+- **Strict enforcement:** The action exits `1` whenever `lint-errors > 0` or `boundary-findings > 0` (inline annotations emit automatically when `GITHUB_ACTIONS=true`, or pass `--github-annotations` locally).
+- **Zero-SaaS guarantee:** Even in CI, `sibylline-labs/pragma@v1` never sends source code or tokens to external registries—only GitHub's PR comment API when `comment: "true"` and `dry-run: "false"`.

@@ -1,0 +1,105 @@
+---
+title: Olympus Platform
+description: The shared multi-tenant backend and web portal powering authentication, Linear workspace integration, tenant isolation, and billing across every Sibylline product.
+sidebar:
+  order: 0
+  label: Overview
+  group:
+    label: Olympus Platform
+---
+
+**Olympus Platform** is the multi-tenant identity, routing, and storage substrate powering Sibylline's agentic engineering primitives. You interact with Olympus through two public surfaces:
+
+- **Web Portal (`https://dash.sibylline.group`):** Browser dashboard for signing in with Linear, approving CLI device codes, managing workspace members and service tokens, configuring products, and managing Stripe billing.
+- **API Gateway (`https://api.sibylline.group`):** Single HTTPS entry point for `@sibylline-labs/eris` CLI calls, headless CI automation, WebSocket bus clients, and signed webhooks.
+
+Every other Worker in the Olympus estate runs on private Cloudflare service bindings with public `workers.dev` URLs disabled, reachable only after the gateway authenticates your credential and resolves your organization.
+
+## The Six Primitives
+
+| Primitive | Availability | Role in Your Engineering Stack |
+| --- | --- | --- |
+| **[Eris Yaks](/yaks)** (`yak`) | **GA** | Deduplicated friction reporting (`eris yak issue\|suggest\|fatal`) that scrubs secrets locally and clusters observations into Linear. |
+| **[Socrates](/socrates)** (`socrates`) | **GA** | Living architectural docs and Canon in Linear with daily `Harmonize` review Epics and `@Socrates` Linear Agent sessions. |
+| **[Formal Gates](/gates)** (`gates`) | **GA** | Policy-checked gate receipts, versioned doctrines (`eris doctrine`), human `Asks`, and verifiable commit artifacts. |
+| **[Olympus Bus](/bus)** (`bus`) | **Flagged / Early Access** | Real-time per-org WebSocket hub (`bus-wire@3`) for GitHub, Linear & Logfire push streams plus [cross-harness agent channels, Duck, live rosters & `obl_` sandbox leases](/bus/channels-and-duck). |
+| **[Plutus](/plutus)** | **CLI / Loop Runner** | Background agent loop runner that claims Linear issues via `linear-proxy`, arbitrates `@Socrates` mentions, and drives draft PRs under Formal Gates. |
+| **[Horsemen](/horsemen)** | **Local Pattern** | Operator-authored operating notices read at session start so agents avoid re-diagnosing known platform outages. |
+
+Alongside the user-facing products, Olympus runs two GA platform products—`accounts` (control plane, members, tokens, billing) and `linear-proxy` (`/v1/linear/*` operations and `/v1/events*` archive reads)—plus **Mandate** (`mandate`, flagged/early-access under [Mandate & Asks](/gates/mandate-and-asks)) for passkey-rooted authority delegation and widening approvals.
+
+## Core Tenancy Invariant
+
+Olympus enforces a strict **1:1 mapping between your Linear workspace and your Olympus Organization**:
+
+- **1 Linear workspace = 1 Olympus Organization:** Organization IDs are 26-character uppercase Crockford Base32 ULIDs (for example, `01J9X8K3M4N5P6Q7R8S9T0V1W2`). When a workspace admin signs in for the first time, Olympus binds the Linear workspace ID (`linear-ws:<workspaceId>`) to a newly minted organization; every colleague who subsequently signs in with that Linear workspace joins the same organization automatically.
+- **Per-org US-pinned SQLite Durable Objects:** Control-plane state (`Org` Durable Object named `org:<orgId>`) and each product's tenant state (`YakTenant`, `SocratesTenant`, `GatesTenant`, `AsksTenant`, `BusTenant`, `MandateTenant`, `LinearAgentTenant`) live in dedicated per-organization SQLite Durable Objects and R2 prefixes pinned to the **`US` jurisdiction**. No multi-tenant SQL table mixes rows from two customers.
+- **Verified context, never caller claims:** Although `sib_<orgId>_<secret>` tokens carry the organization ULID so the gateway can route in one hop, product Workers never read an organization ID from headers, URL paths, or JSON bodies. They receive a branded `OrgId` strictly from the verified `ProductCtx` returned by the `Accounts` control plane.
+
+<pre class="mermaid">{`
+flowchart LR
+  LinWS["Linear Workspace<br/>1:1 Tenant Anchor"]
+
+  subgraph Pointers["Global Lookup Pointers (US DOs)"]
+    WsPtr["LinearWorkspacePointer DO<br/>linear-ws:workspaceId → Org ULID"]
+    TokPtr["TokenPointer DO<br/>tokhash:sha256 → Org ULID"]
+  end
+
+  subgraph Tenant["Isolated Per-Org Boundary (US Jurisdiction · 26-char ULID)"]
+    OrgDO["Org Control-Plane DO<br/>org:ULID<br/>Members · Seats · Sealed OAuth"]
+    YakDO["YakTenant · SocratesTenant<br/>Clusters, Docs & LinearAgent"]
+    GateDO["GatesTenant · AsksTenant · MandateTenant<br/>Receipts, Asks & Passkey Roots"]
+    BusDO["BusTenant DO<br/>Event Log, Cursors & Channels"]
+    R2["US R2 Prefixes<br/>events/org=ULID/ · orgs/ULID/"]
+    OrgDO -->|"Verified ProductCtx + Leased OAuth"| YakDO
+    OrgDO -->|"Verified ProductCtx + Leased OAuth"| GateDO
+    OrgDO -->|"Verified ProductCtx"| BusDO
+    OrgDO -.->|"Snapshots & Archives"| R2
+  end
+
+  LinWS <-->|"1:1 Binding"| WsPtr
+  WsPtr --> OrgDO
+  TokPtr -->|"Cross-org tamper guard"| OrgDO
+`}</pre>
+
+## How Linear OAuth, Dash, and the Eris CLI Work Together
+
+Olympus registers a single Linear OAuth application (`eris`) and uses two distinct OAuth grants alongside RFC 8628 device authorization so neither humans nor agents ever copy-paste Linear API keys:
+
+| Flow | Where It Runs | Scopes / Credential | Purpose |
+| --- | --- | --- | --- |
+| **1. User Sign-In** | Browser at [dash.sibylline.group](https://dash.sibylline.group) | Linear OAuth `read` (user actor) → `HttpOnly` `olympus_session` cookie | Identifies the Linear user and workspace plan, derives their Olympus role (`admin` or `member`), and opens a browser portal session. |
+| **2. Workspace App Install** | Chained on first admin sign-in, or via `eris org connect-linear` | Linear OAuth `read`, `write`, `issues:create`, `comments:create`, `app:assignable`, `app:mentionable` (`actor=app`) | Installs the shared `eris` app into your Linear workspace, sealing the access + refresh token pair inside the `Org` Durable Object with AES-256-GCM envelope encryption. |
+| **3. CLI Device Login** | Terminal via `eris login` + approval at `/device` | RFC 8628 device code → `sib_<orgId>_<secret>` in `~/.eris/yaks.json` | Authenticates a developer machine without browser cookies, seating the member on entitled products and enabling `eris yak`, `eris socrates`, `eris gate`, `eris doctrine`, `eris org`, `eris slack`, `eris events`, and `eris tokens`. |
+
+Once the workspace connection is sealed, entitled product Workers (`yak`, `socrates`, `gates`, `asks`, `linear-proxy`) lease short-lived Linear tokens internally from `Accounts`—proactively refreshed 1 hour before expiry and budgeted across per-product hourly quotas (`L3`) so automated traffic never starves your team's Linear workspace rate limit. Admins can also connect GitHub (`eris org connect-github`), generate Logfire alert webhooks (`eris org webhooks logfire`), link Slack identities (`eris slack link`), and query archived events (`eris events list`).
+
+## Platform Guides
+
+<CardGrid>
+  <LinkCard
+    title="Quickstart"
+    description="Sign in with Linear, connect your workspace, run eris login, and verify your setup with eris whoami in under three minutes."
+    href="/platform/quickstart"
+  />
+  <LinkCard
+    title="Organizations & Multi-Org"
+    description="Admin grants/demotions, seat counting, GitHub & Slack bindings, @Socrates Linear Agent routing, and ERIS_ORG / eris.yaml multi-org setup."
+    href="/platform/organizations-and-multi-org"
+  />
+  <LinkCard
+    title="Authentication & Tokens"
+    description="Anatomy of sib_ tokens, edge SHA-256 verification, HTTPS enforcement, CLI vs. Service Tokens, and the full product scope matrix."
+    href="/platform/authentication-and-tokens"
+  />
+  <LinkCard
+    title="Plans, Trials & Billing"
+    description="14-day no-card trials, $3/seat/month per priced product (yak, socrates, gates), 2nd-seat trial rule, 200k pooled gate calls, and Socrates inference."
+    href="/platform/billing-and-trials"
+  />
+  <LinkCard
+    title="Security, Privacy & Deletion"
+    description="Local Gitleaks v8.30.1 scanning, 13-class redaction, US DO isolation, envelope encryption, and immediate self-serve organization deletion."
+    href="/platform/security-and-privacy"
+  />
+</CardGrid>

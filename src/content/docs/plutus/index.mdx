@@ -1,0 +1,77 @@
+---
+title: Plutus (Loops)
+description: Run org-authored autonomous loops as detached background sessions in isolated git worktrees, backed by server-side Linear issue claims and webhook arbitration.
+sidebar:
+  order: 0
+  label: Overview
+  group:
+    label: Plutus (Loops)
+---
+
+**Interactive terminals cap engineering throughput at one to three threads of human keyboard attention.**
+
+Even when a team scripts ad-hoc background agents, two failure modes appear immediately: parallel sessions collide on the same Linear issue (or fight the hosted Linear Agent for replies), and copy-pasted prompts drift in verification rigor across repositories.
+
+**Plutus** turns org-authored runbooks into **detached background loops** (`eris loop`) running in isolated git worktrees—coordinated by server-side issue claims, live policy synchronization, gate-receipt auto-renewal, and secret-scanned hand-backs to Linear.
+
+## How Plutus works across the stack
+
+Every loop run connects three layers across your machine, [Olympus Gates](/gates), and Linear:
+
+1. **Hosted loop runbooks (`bundle.loops`)**: Organization admins author named markdown runbooks (such as `one-shot`, `yak-expedite`, `follow-up`, or `improvement-loop`) in **[Dash Workflows](https://dash.sibylline.group/gates/workflows)** or push policy bundles with `eris doctrine push`. Loops are stored inside the org's Gates policy bundle and synced locally to `~/.eris/doctrine/<orgId>/loops/<slug>.md` (up to `256 KiB` per loop). Nothing on a developer's machine authors a loop outside the verified policy tree.
+2. **Detached worktree execution (`eris loop`)**: The public CLI verbs in `@sibylline-labs/eris` (`list`, `resolve`, `launch`, `resume`, `status`, `reap`, `stop`, `hand-back`) spawn loops as detached Claude Code background jobs (`claude --bg`) named `eris-loop-<slug>-<issue>` inside `--cwd`. Child processes inherit a scrubbed environment with `CLAUDECODE`, `CLAUDE_CODE_*`, and `ERIS_YAKS_TOKEN` stripped. Distributions can also plug in additional runtimes (such as OpenCode) through the `LoopDefaults` SDK in `eris/sdk`.
+3. **Server-side claim coordination (`/v1/linear/*`)**: Before spawning, `eris loop launch` reserves an exclusive claim per org and issue via `POST /v1/linear/issues/:key/claim` and records it in `~/.eris/loop/claims/<ISSUE>.json` (`0600`). Once the session starts, `eris loop` binds the session ID, moves the issue (and an unstarted parent) to `In Progress`, makes the platform Linear app the issue's delegate, and opens or adopts a Linear `AgentSession` titled `plutus · <loop> · <runtime> · <session>`.
+4. **Gate auto-renewal & webhook arbitration**: Every `POST /v1/gates/receipts` recorded against a claimed issue automatically renews the active claim and posts an `action` activity onto the session. At the Edge Gateway (`/v1/webhooks/linear`), incoming `AgentSessionEvent` deliveries check `claimedByPlutus` against Gates before forwarding so the hosted Linear Agent never collides with an active loop.
+5. **Secret-scanned hand-back & cleanup**: When finished, the loop pipes its report into `eris loop hand-back <ISSUE> --claim <id>`. Eris scans the body locally with vendored Gitleaks rules (`loop-secret-detected`, non-overridable), releases the claim on the gateway with the hand-back as the session response, and clears the delegate. `eris loop reap` tidies finished jobs, orphaned reservations, and clean merged worktrees.
+
+<pre class="mermaid">{`flowchart LR
+  Issue["Linear Issue / Yak ID<br/>(ABC-123 or ULID/UUID)"]
+  Launch["eris loop launch<br/>Normalise & check live sessions"]
+  Claim["Olympus Gates (/v1/linear)<br/>POST .../claim (reserve -> bind)"]
+  Tree["Policy Tree Sync<br/>~/.eris/doctrine/<orgId>/loops/<slug>.md"]
+  Session["Detached Worktree Session<br/>claude --bg (eris-loop-<slug>-<issue>)"]
+  Receipts["Gate Receipts<br/>POST /v1/gates/receipts<br/>Auto-renews claim + activity"]
+  HandBack["eris loop hand-back<br/>Gitleaks scan -> POST .../release"]
+  Reap["eris loop reap<br/>Stop done jobs + remove merged worktrees"]
+
+  Issue --> Launch
+  Launch -->|"1. Reserve claim"| Claim
+  Claim -->|"2. Check bundle_sha"| Tree
+  Tree -->|"3. Compose prompt"| Session
+  Session -->|"4. Record gates"| Receipts
+  Receipts -.->|"Renews lease"| Claim
+  Session -->|"5. Pipe stdin body"| HandBack
+  HandBack -->|"6. Clear delegate & post"| Claim
+  HandBack --> Reap`}</pre>
+
+## Key invariants
+
+- **No silent double-claiming**: The gateway enforces at most one live claim per organization and issue. A second launch on an already-claimed issue is refused with `linear-issue-claimed` (exit `3`) naming the active holder, unless `--unclaimed` is passed for a non-mutating follow-on loop.
+- **No stale loop prompts**: Every claim reply carries the org's live `bundle_sha`. If the local policy tree on disk does not match `bundle_sha`, `eris loop launch` automatically runs a verified policy pull before reading the loop body—while refusing to overwrite locally edited policy files (`doctrine-local-modified`).
+- **Environment & secret isolation**: Background child processes never inherit parent `CLAUDECODE` / `CLAUDE_CODE_*` session markers or `ERIS_YAKS_TOKEN`, and `eris loop hand-back` refuses any body matching a vendored Gitleaks rule before a single network request leaves the machine.
+- **Zero-credential local ledger**: `eris` holds no Linear OAuth secret on disk—every tracker read, state transition, claim, and release goes through the Olympus gateway using your `eris login` bearer token.
+
+## Explore the documentation
+
+<CardGrid>
+  <LinkCard
+    title="Quickstart"
+    description="Author or pull loop runbooks, resolve a Linear issue or Yak ID, launch a detached worktree loop, inspect status, hand back, and reap."
+    href="/plutus/quickstart"
+  />
+  <LinkCard
+    title="CLI Reference & SDK"
+    description="Complete command, flag, prompt format, local ledger, Gitleaks scan, exit code, JSON schema, and LoopDefaults SDK reference."
+    href="/plutus/cli-reference"
+  />
+  <LinkCard
+    title="Gated Delivery"
+    description="See how gate receipts recorded mid-loop automatically renew active claims and attach cryptographic evidence to the issue."
+    href="/gates"
+  />
+  <LinkCard
+    title="Horsemen"
+    description="Inject compact SessionStart notices so every parallel loop adapts immediately during CI freezes or upstream outages."
+    href="/horsemen"
+  />
+</CardGrid>

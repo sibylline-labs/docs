@@ -1,0 +1,49 @@
+---
+title: Gates Pricing & Tiers
+description: Gates costs per seat per month with pooled API calls, pay-as-you-go overage, an optional spend cap, and a read-only lapse that never loses your audit trail.
+sidebar:
+  order: 9
+  label: Pricing & Tiers
+---
+
+Gates is priced per seat, with a pool of API calls shared by the whole organization. Plan details here describe general availability; for the trial and enrolment rules that apply to every product, see [Plans, Trials & Billing](/platform/billing-and-trials).
+
+## What you pay
+
+| | Gates |
+|---|---|
+| Seat | **$3.00 per seat per month** |
+| Included usage | **200,000 Gates API calls per seat per month**, pooled across the organization |
+| Overage | **$1.00 per 100,000 calls**, billed at month end |
+| Spend cap | Optional monthly ceiling on API calls, set in [Dash Settings](/gates/dash#settings) |
+| Rate limit | 120 requests per 60 seconds |
+| Trial | The standard trial applies when Gates is generally available |
+
+A **seat** is an active organization member holding a live user (CLI) token for the product. Browser-only Dash viewers and service tokens (a CI `gates:read` token) add no seat.
+
+The call pool is shared. An organization with 10 seats includes 2,000,000 calls a month, however they are spread across people, CI and agents. Calls past the pool are billed as overage at month end, as one invoice item.
+
+## Tiers and the optional Mandate line
+
+Gates has a single tier. What changes between organizations is whether they hold **Mandate**, a separate product at $3.00 per seat per month:
+
+| | Gates only | Gates with Mandate |
+|---|---|---|
+| Org-wide policy, receipts, `gates` check, loops | yes | yes |
+| Who may loosen the policy | an organization admin's Dash session | an admin **plus a passkey approval** that proves a human, not a browser-driving agent, approved it |
+| Agent handles for skipping gates and signing doors | no | yes |
+
+## Spend cap
+
+Set **Monthly cap** in Dash to stop the organization's Gates calls at a ceiling you choose. At the cap, writes return `402` with a link to billing; reads keep working. Leave it blank for no cap.
+
+## If a payment fails
+
+1. **Grace (30 days).** A missed payment keeps Gates fully working for 30 days, with a warning in Dash.
+2. **Read-only.** After 30 days, Gates becomes read-only: every read stays available (`GET /v1/gates/*`, every Dash page, `eris gate check`, `eris surface lock`), while recording receipts, claiming issues and editing policy return `402` with a billing link.
+
+Your data is never deleted for a billing lapse. Fix the payment in [Dash billing](https://dash.sibylline.group/settings/billing) and writes resume where they stopped.
+
+## Retention
+
+Receipts live in your Linear workspace as comments and in your organization's Gates store. Deleting an organization (`eris org delete --confirm <workspace>` or the Danger Zone in Dash) immediately revokes tokens and triggers the purge of your organization's Gates store; comments already posted remain in your Linear workspace.

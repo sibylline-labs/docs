@@ -1,0 +1,737 @@
+---
+title: "Core Command Reference"
+description: "Complete CLI reference for authentication, organizations, API tokens, Slack ask linking, archived events, agent skills, self-discovery docs, shell completions, and updates in @sibylline-labs/eris."
+sidebar:
+  order: 4
+  label: "Core Command Reference"
+---
+
+This page documents every core and platform command shipped in `@sibylline-labs/eris` — covering device authentication, organization context and administration, API service tokens, Slack ask linking, archived events, Agent Skills installation and linting, schema introspection, shell completions, and version/update helpers.
+
+For product-specific subcommand trees, see:
+
+<CardGrid>
+  <LinkCard
+    title="Eris Yaks CLI Reference"
+    description="eris yak issue | suggest | fatal, ready, status, reports, clusters, show, retry, discover, and config get | set."
+    href="/yaks/cli-reference"
+  />
+  <LinkCard
+    title="Socrates CLI Reference"
+    description="eris socrates submit, classify, resolve, enrol, discover, consult, status, policy, evidence, and settings."
+    href="/socrates/cli-reference"
+  />
+  <LinkCard
+    title="Doctrine CLI & Policy Contract"
+    description="eris doctrine check, schema, gates, effect, set, pull, push, settings, history, and path."
+    href="/gates/doctrine"
+  />
+  <LinkCard
+    title="Gate Receipts & Surfaces CLI"
+    description="eris gate record, skip, check, ci and eris surface lock, unlock, digest."
+    href="/gates/receipts-and-surfaces"
+  />
+  <LinkCard
+    title="Plutus Loops CLI Reference"
+    description="eris loop list, resolve, launch, resume, status, reap, stop, and hand-back."
+    href="/plutus/cli-reference"
+  />
+</CardGrid>
+
+## Identity and credential flow
+
+Interactive operator terminals authenticate via browser device grant (`eris login`, which also pulls the org's doctrine tree), verify active organization context (`eris whoami`), administer workspace members, Linear/GitHub apps, billing, and webhooks (`eris org`), link their Slack account for interactive asks (`eris slack`), and mint scoped `sib_` service tokens (`eris tokens create`) for headless CI runners:
+
+<pre class="mermaid">{`flowchart LR
+  subgraph Human["Interactive Operator Terminal"]
+    Login["eris login<br/>RFC-8628 browser device grant<br/>Writes ~/.eris/yaks.json (0600)<br/>Auto-pulls ~/.eris/doctrine/<orgId>/"]
+    Whoami["eris whoami<br/>Inspect active org, token source,<br/>role & product entitlements"]
+    OrgAdmin["eris org<br/>members · connect-linear · github<br/>billing · webhooks · delete"]
+    Slack["eris slack<br/>link · unlink"]
+    Mint["eris tokens create<br/>Mint scoped sib_ service token<br/>(ls · create · revoke)"]
+  end
+
+  subgraph Headless["CI Runner / Ephemeral Sandbox"]
+    EnvAuth["ERIS_YAKS_TOKEN + ERIS_YAKS_URL<br/>Scoped product:access execution<br/>(yak · socrates · gate · doctrine · loop)"]
+  end
+
+  Login --> Whoami
+  Whoami --> OrgAdmin
+  Whoami --> Slack
+  Whoami --> Mint
+  Mint -->|"Export one-time sib_ secret"| EnvAuth`}</pre>
+
+## Global flags
+
+Every command accepts the global output flags (anywhere before `--`) and `--help` / `-h`:
+
+| Flag | Description |
+|---|---|
+| `--output text\|json` | Select human-readable `text` (default) or machine-readable `json` on `stdout`. Refused with [`output-json-unsupported`](/eris/errors#output-json-unsupported) on human-only commands. |
+| `--json` | Shorthand alias for `--output json`. When combined with `--help` (`eris <path> --help --json`), emits the `eris-help/1` schema for any command path. |
+| `--version` | Print build version and release repository (`eris --version` or `eris --version --json`). |
+| `--help`, `-h` | Print usage, subcommands, and flags for the target command path. |
+
+---
+
+## `eris login` {#eris-login}
+
+Authenticate this machine using an RFC-8628 browser device authorization grant and write the minted `sib_<org>_...` bearer token to `~/.eris/yaks.json` (mode `0600`).
+
+```sh
+eris login [--url <url>] [--no-browser]
+```
+
+### Flags & environment
+
+| Flag / Env Var | Description |
+|---|---|
+| `--url <url>` | Target gateway URL. Precedence: `--url` flag, then `ERIS_YAKS_URL`, then existing `url` in `~/.eris/yaks.json`, then `https://api.sibylline.group`. |
+| `--no-browser` | Print the verification URL and user code on `stderr` without attempting to launch a browser (`open` on macOS, `xdg-open` on Linux). |
+| `ERIS_YAKS_URL` | Default gateway URL when `--url` is omitted. |
+| `ERIS_YAKS_TOKEN` | If set in the environment, overrides `~/.eris/yaks.json` at runtime; `eris login` still writes the file and emits a `WARN` (`login-env-token-overrides`). |
+| `ERIS_ORG` | If the current directory selects a different org than the one approved in the browser, `eris login` stores the token under the approved org and emits `WARN` (`login-org-differs`). |
+
+### Behavior & output
+
+- `eris login` is a human-only surface (`--output json` is refused; `eris login --help --json` is supported).
+- Neither the polling `device_code` nor the minted `sib_` token is ever printed to `stdout` or `stderr`.
+- Approving the first login (or re-authenticating the default org) populates the top-level `url` and `token` in `~/.eris/yaks.json`. Approving while signed in to another organization adds an entry under `orgs.<ORG_ID>` without disturbing your default org.
+- Once the token is written, `eris login` automatically pulls the organization's hosted doctrine and policy tree into `~/.eris/doctrine/<orgId>/` (if that initial pull fails, it prints a non-fatal `WARN` on `stderr` and still exits `0`).
+- Endpoint URLs sent with a bearer token across all commands must use `https://` or loopback `http://` (`localhost`, `127.0.0.1`, `[::1]`), enforced via [`login-url-refused`](/eris/errors#login-url-refused).
+
+```text title="stderr (interactive prompt)"
+To sign this machine in, open:
+
+  https://dash.sibylline.group/device?code=WDJB-MJHT
+
+and check it shows the code: WDJB-MJHT
+Waiting for approval (the code expires in 10 min)...
+```
+
+```text title="stdout (on approval)"
+logged in: token "macbook (eris)" written to /Users/ada/.eris/yaks.json
+```
+
+---
+
+## `eris logout` {#eris-logout}
+
+Remove the stored bearer token for the organization the current directory acts as from `~/.eris/yaks.json`, preserving the default `url` and any other signed-in `orgs` entries.
+
+```sh
+eris logout
+```
+
+### Behavior & output
+
+- Respects `ERIS_ORG` and `eris.yaml` `repo.org`: running `eris logout` inside a repo pinned to a secondary org removes only that org's token.
+- Does not support `--output json` (`eris logout --help --json` works).
+- Note on `stderr`: CLI tokens cannot self-revoke over the network; to invalidate a token server-side immediately, run `eris tokens revoke <id>` beforehand or revoke it under **Settings -> API Tokens** in the dashboard.
+
+```text title="stdout"
+logged out: removed the token from /Users/ada/.eris/yaks.json
+```
+
+---
+
+## `eris whoami` {#eris-whoami}
+
+Inspect which organization the current directory acts as, why that org was selected, where its bearer token comes from (never printing the token itself), every org signed in on this machine, and live organization details from `GET /v1/org/me`.
+
+```sh
+eris whoami [--json]
+```
+
+### Environment
+
+Reads `ERIS_ORG`, the nearest `eris.yaml` (`repo.org`), `ERIS_YAKS_TOKEN`, `ERIS_YAKS_URL`, and `~/.eris/yaks.json`. Exits `1` if the selected org has no token (`org-not-signed-in`), if the token is rejected (`yak-unauthorized`), or if the endpoint is unreachable (`yak-admin-unavailable`).
+
+### Output examples
+
+<CodeGroup titles={["Text", "JSON (--json)"]}>
+```text
+org: 01HZX3K5Q8W2N4R6T8V0Y2B4D6 (default)
+why: this machine's default org
+token: /Users/ada/.eris/yaks.json
+url: https://api.sibylline.group
+signed in to: 01HZX3K5Q8W2N4R6T8V0Y2B4D6 (default), 01J09R2M4P6Q8S0T2V4X6Z8B0D
+role: admin
+tier: free
+linear: connected
+deletion: none scheduled
+entitlements: accounts active, yak active, socrates active
+```
+
+```json
+{
+  "orgId": "01HZX3K5Q8W2N4R6T8V0Y2B4D6",
+  "memberId": "01HZX3K6A2C4E6G8J0M2P4R6T8",
+  "role": "admin",
+  "tier": "free",
+  "linear": {
+    "status": "connected"
+  },
+  "deletionScheduledAt": null,
+  "entitlements": {
+    "accounts": "active",
+    "yak": "active",
+    "socrates": "active"
+  }
+}
+```
+</CodeGroup>
+
+---
+
+## `eris org` {#eris-org}
+
+Manage organization members and admin roles, Linear and GitHub App connections, Stripe billing sessions, Logfire alert webhooks, and scheduled organization deletion for the active org (`eris whoami`). Bare `eris org` refuses `--output json`.
+
+### `eris org members` {#eris-org-members}
+
+List members of the active organization (`GET /v1/org/members`), deactivate a member (`POST /v1/org/members/:id/deactivate`), or grant/revoke admin privileges (`POST` / `DELETE /v1/org/members/:id/admin`). Deactivation and admin role changes require org admin privileges.
+
+```sh
+eris org members [deactivate <member-id> | admin grant|revoke <member-id>] [--json]
+```
+
+- `<member-id>` must be a 26-character ULID from the `ID` column (`memberId` in JSON).
+- `deactivate <member-id>` ends that member's active sessions, CLI tokens, and product seats immediately. You cannot deactivate yourself ([`org-cannot-deactivate-self`](/eris/errors#org-cannot-deactivate-self)).
+- `admin grant <member-id>` promotes a member to admin immediately; `admin revoke <member-id>` demotes an admin to member and is refused with [`org-last-admin`](/eris/errors#org-last-admin) (`409`) if it would leave the org with no other active admin. Invalid actions fail with [`org-admin-action-invalid`](/eris/errors#org-admin-action-invalid).
+
+<CodeGroup titles={["List (text)", "List (--json)", "Deactivate (--json)", "Admin grant/revoke (--json)"]}>
+```text
+NAME   EMAIL              ROLE    STATUS  SEATS                     ID
+Ada    ada@example.com    admin   active  Accounts, Yaks, Socrates  01HZX3K6A2C4E6G8J0M2P4R6T8
+Grace  grace@example.com  member  active  Accounts, Yaks            01HZX4M8B0D2F4H6K8N0Q2S4V6
+```
+
+```json
+{
+  "members": [
+    {
+      "memberId": "01HZX3K6A2C4E6G8J0M2P4R6T8",
+      "name": "Ada",
+      "email": "ada@example.com",
+      "role": "admin",
+      "status": "active",
+      "seats": ["accounts", "yak", "socrates"]
+    }
+  ]
+}
+```
+
+```json
+{
+  "memberId": "01HZX4M8B0D2F4H6K8N0Q2S4V6",
+  "status": "deactivated"
+}
+```
+
+```json
+{
+  "memberId": "01HZX4M8B0D2F4H6K8N0Q2S4V6",
+  "role": "admin",
+  "roleSource": "manual"
+}
+```
+</CodeGroup>
+
+### `eris org connect-linear` {#eris-org-connect-linear}
+
+Connect or reconnect the active organization's Linear workspace through the browser and poll until connected (org admin required).
+
+```sh
+eris org connect-linear [--no-browser] [--json]
+```
+
+| Flag | Description |
+|---|---|
+| `--no-browser` | Print the single-use 10-minute install URL on `stderr` without opening a browser automatically. |
+
+- If the org's Linear workspace is already connected, prints `already connected` on `stdout` (or the `GET /v1/org/me` JSON object under `--json`) and exits `0` without minting a link.
+- Non-admin callers are refused by the server with [`org-admin-required`](/eris/errors#org-admin-required) before any browser window opens.
+- Polls `GET /v1/org/me` every 2 seconds until `linear.status === "connected"` (`connected` on `stdout`, exit `0`) or until the 10-minute link expires ([`org-connect-timeout`](/eris/errors#org-connect-timeout)).
+
+### `eris org github`, `connect-github`, and `disconnect-github` {#eris-org-github}
+
+Inspect, bind, or unbind a GitHub App installation so pull request, review, comment, and CI events flow onto the org's bus (requires org admin privileges and an active `bus` product entitlement; otherwise refused with [`org-scope-denied`](/eris/errors#org-scope-denied) or [`org-bus-lapsed`](/eris/errors#org-bus-lapsed)).
+
+```sh
+eris org github [--json]
+eris org connect-github --account <github-org> [--no-browser] [--json]
+eris org disconnect-github [--json]
+```
+
+| Flag | Description |
+|---|---|
+| `--account <github-org>` | Required on `connect-github`. GitHub organization login (`1..39` alphanumeric/single-hyphen characters; personal accounts cannot be proven). |
+| `--no-browser` | Print the `https://github.com/apps/...` install URL on `stderr` without opening a browser automatically. |
+
+- **Prerequisites for `connect-github`:** Requires the GitHub CLI (`gh`) on `PATH` signed in (`gh auth login`) as an **owner** of `<github-org>` (`--hostname github.com`). If the App is not yet installed, `eris` opens the App's install page and polls `gh api orgs/<github-org>/installations` every 3 seconds for up to 10 minutes ([`org-github-timeout`](/eris/errors#org-github-timeout)).
+- **One-time ownership proof:** Once listed, `eris` sends your `gh auth token` once to `POST /v1/github/installation` so the gateway can verify organization ownership via GitHub's owner-only API without storing the token (`redirect: "error"`).
+- **Idempotency & unbinding:** Already bound to the same installation prints `already bound: installation <id> since ...` and exits `0`; bound to a different installation fails with [`org-github-org-bound`](/eris/errors#org-github-org-bound). `disconnect-github` posts `/v1/github/installation/unbind`, printing `unbound` (the installation remains reserved to this org until uninstalled on GitHub).
+- **Exit codes:** `0` on success; `1` on failure ([`org-github-account-invalid`](/eris/errors#org-github-account-invalid), [`org-gh-unavailable`](/eris/errors#org-gh-unavailable), [`org-github-not-owner`](/eris/errors#org-github-not-owner), [`org-github-unproven`](/eris/errors#org-github-unproven), [`org-github-unconfigured`](/eris/errors#org-github-unconfigured), [`org-github-bound-elsewhere`](/eris/errors#org-github-bound-elsewhere)).
+
+<CodeGroup titles={["Text (github / connect-github)", "JSON (--json)"]}>
+```text
+bound: installation 12345678 since 2026-11-10T12:00:00.000Z
+```
+
+```json
+{
+  "installation": {
+    "installation_id": 12345678,
+    "bound_at": "2026-11-10T12:00:00.000Z"
+  },
+  "app": {
+    "id": 987654,
+    "slug": "sibylline-bus",
+    "install_url": "https://github.com/apps/sibylline-bus/installations/new"
+  }
+}
+```
+</CodeGroup>
+
+### `eris org billing checkout` and `portal` {#eris-org-billing}
+
+Mint a short-lived Stripe Checkout Session URL to subscribe the org, or a Stripe Billing Portal URL to manage an existing subscription and payment method (`POST /v1/org/billing/checkout` and `POST /v1/org/billing/portal`, org admin required).
+
+```sh
+eris org billing checkout [--json]
+eris org billing portal [--json]
+```
+
+- `eris` verifies the returned URL is a clean `https://*.stripe.com` page, prints it on `stdout` (with guidance on `stderr`), and never opens a browser or collects card details itself.
+- Bare `eris org billing` refuses `--output json`.
+- **Exit codes:** `0` on success; `1` on failure ([`org-admin-required`](/eris/errors#org-admin-required), [`org-billing-unavailable`](/eris/errors#org-billing-unavailable) when billing is disabled or Stripe is unconfigured, [`org-billing-nothing-to-bill`](/eris/errors#org-billing-nothing-to-bill) when no product needs a new subscription, [`org-connect-unconfigured`](/eris/errors#org-connect-unconfigured)).
+
+<CodeGroup titles={["Text", "JSON (--json)"]}>
+```text
+https://checkout.stripe.com/c/pay/cs_live_example
+```
+
+```json
+{
+  "url": "https://checkout.stripe.com/c/pay/cs_live_example"
+}
+```
+</CodeGroup>
+
+### `eris org webhooks logfire` {#eris-org-webhooks}
+
+Read or rotate the webhook URL that posts this org's Logfire alerts onto its bus (`GET /v1/org/webhooks/logfire` and `POST /v1/org/webhooks/logfire/revoke`, org admin required).
+
+```sh
+eris org webhooks logfire [revoke] [--json]
+```
+
+- **Credential handling:** The printed URL embeds a secret path token (`/v1/webhooks/logfire/<orgId>/<token>`); keep it out of chat and logs.
+- **Active `bus` check:** Reading the URL while the org's `bus` entitlement is inactive prints a `WARN` on `stderr` noting that deliveries will receive `402`. Passing `revoke` requires an active `bus` entitlement ([`org-bus-lapsed`](/eris/errors#org-bus-lapsed)) and immediately invalidates the previous URL.
+- **Exit codes:** `0` on success; `1` on failure ([`org-admin-required`](/eris/errors#org-admin-required), [`org-bus-lapsed`](/eris/errors#org-bus-lapsed), [`org-unknown-verb`](/eris/errors#org-unknown-verb)).
+
+<CodeGroup titles={["Text", "JSON (--json)"]}>
+```text
+https://api.sibylline.group/v1/webhooks/logfire/01HZX3K5Q8W2N4R6T8V0Y2B4D6/example_token_43_characters_long_0000000000
+```
+
+```json
+{
+  "url": "https://api.sibylline.group/v1/webhooks/logfire/01HZX3K5Q8W2N4R6T8V0Y2B4D6/example_token_43_characters_long_0000000000",
+  "path": "/v1/webhooks/logfire/01HZX3K5Q8W2N4R6T8V0Y2B4D6/example_token_43_characters_long_0000000000",
+  "generation": 1
+}
+```
+</CodeGroup>
+
+### `eris org delete` {#eris-org-delete}
+
+Export the active organization's profile, members, and token metadata (`--export`, without deleting anything) or trigger **immediate, irreversible** organization deletion (`POST /v1/org/deletion`). Requires org admin privileges.
+
+```sh
+eris org delete (--export | --confirm <workspace>) [--json]
+```
+
+| Flag | Description |
+|---|---|
+| `--export` | Export the org profile, members, and token metadata to JSON (`GET /v1/org/{me,members,tokens}`) without deleting anything. |
+| `--confirm <workspace>` | Trigger immediate, irreversible deletion. `<workspace>` must match the organization's stored Linear workspace name exactly ([`org-confirmation-mismatch`](/eris/errors#org-confirmation-mismatch) otherwise). |
+
+<Aside type="caution" title="Deletion is immediate and revokes all CLI tokens">
+  Running `eris org delete --confirm <workspace>` immediately revokes every CLI and service token held by the org — including the token on the machine that ran the command — and starts the purge. Deletion cannot be cancelled; run `eris org delete --export` first if you need a snapshot, and see [Security & Privacy](/platform/security-and-privacy#self-serve-organization-deletion) for the full purge sequence.
+</Aside>
+
+<CodeGroup titles={["Confirm (--json)", "Export (--json)"]}>
+```json
+{
+  "dueAt": "2026-12-11T00:00:00.000Z",
+  "cause": "requested_by_admin"
+}
+```
+
+```json
+{
+  "exportedAt": "2026-12-11T00:00:00.000Z",
+  "org": { "orgId": "01HZX3K5Q8W2N4R6T8V0Y2B4D6" },
+  "members": [],
+  "tokens": []
+}
+```
+</CodeGroup>
+
+---
+
+## `eris slack` {#eris-slack}
+
+Bind or remove the Slack account linked to your signed-in member so pressing ask buttons in Slack answers as you (`POST /v1/asks/slack/link/preview`, `/slack/link`, and `/slack/unlink`). Requires a human `eris login` token carrying the `linear-proxy` scope (`ERIS_YAKS_TOKEN` service tokens are refused with [`slack-member-required`](/eris/errors#slack-member-required)). Bare `eris slack` refuses `--output json`.
+
+```sh
+eris slack link <link-url> [--confirm] [--json]
+eris slack unlink [--json]
+```
+
+| Subcommand / Flag | Description |
+|---|---|
+| `link <link-url>` | Preview which Slack account owns the single-use `Link Slack account` URL Slack sent you (`<dash>/slack/link?code=...`, valid 10 minutes), binding nothing yet. Pass the **full URL**, never a bare code. |
+| `--confirm` | Bind the previewed Slack account to your signed-in member. |
+| `unlink` | Remove your existing Slack link. |
+
+- **Safety:** Invalid URLs or stray flags never echo the argument in error output because the URL carries a live single-use code ([`slack-link-not-url`](/eris/errors#slack-link-not-url)).
+- **Exit codes:** `0` on success; `1` on failure ([`slack-code-missing`](/eris/errors#slack-code-missing), [`slack-code-invalid`](/eris/errors#slack-code-invalid), [`slack-code-unknown`](/eris/errors#slack-code-unknown), [`slack-already-linked`](/eris/errors#slack-already-linked), [`slack-unavailable`](/eris/errors#slack-unavailable), [`slack-scope-denied`](/eris/errors#slack-scope-denied), [`slack-rate-limited`](/eris/errors#slack-rate-limited)).
+
+<CodeGroup titles={["Preview (--json)", "Confirm (--json)", "Unlink (--json)"]}>
+```json
+{
+  "slackUserId": "U01ABCDEF",
+  "slackTeamId": "T01ABCDEF",
+  "realName": "Ada Lovelace",
+  "displayName": "ada"
+}
+```
+
+```json
+{
+  "linked": true,
+  "slackUserId": "U01ABCDEF",
+  "slackTeamId": "T01ABCDEF"
+}
+```
+
+```json
+{
+  "unlinked": 1
+}
+```
+</CodeGroup>
+
+---
+
+## `eris events` {#eris-events}
+
+Read archived platform events for the active organization (`GET /v1/events`), or inspect lines parked as invalid (`GET /v1/events/parked`, operator organization only — all other organizations receive `404` -> [`events-not-found`](/eris/errors#events-not-found)). Bare `eris events` refuses `--output json`.
+
+```sh
+eris events list --product <product> [--day <YYYY-MM-DD>] [--cursor <c>] [--limit <1..500>] [--json]
+eris events parked [--day <YYYY-MM-DD>] [--cursor <c>] [--limit <1..500>] [--json]
+```
+
+| Flag | Description |
+|---|---|
+| `--product <product>` | Required on `list`. Lowercase product name (for example `yak`). |
+| `--day <YYYY-MM-DD>` | UTC calendar date (defaults to today UTC). |
+| `--cursor <c>` | Pagination cursor (`1..64` chars) from the previous page (`INFO next cursor: <c>` on `stderr` in text mode, or `next_cursor` in JSON). |
+| `--limit <1..500>` | Maximum rows per page (`1..500`). |
+
+- **Exit codes:** `0` on success; `1` on invalid query flags ([`events-invalid`](/eris/errors#events-invalid)), missing route ([`events-not-found`](/eris/errors#events-not-found)), missing `linear-proxy` entitlement / `5xx` ([`events-unavailable`](/eris/errors#events-unavailable)), or `401` ([`yak-unauthorized`](/eris/errors#yak-unauthorized)).
+
+<CodeGroup titles={["list (--json)", "parked (--json)"]}>
+```json
+{
+  "events": [
+    {
+      "event_id": "01JABCDEF0123456789ABCDEFG",
+      "org_id": "01HZX3K5Q8W2N4R6T8V0Y2B4D6",
+      "product": "yak",
+      "stream": "ingest",
+      "seq": 42,
+      "type": "yak.observation.recorded",
+      "occurred_at": "2026-11-18T12:00:00.000Z",
+      "actor": "member:01HZX3K6A2C4E6G8J0M2P4R6T8",
+      "payload": {}
+    }
+  ],
+  "next_cursor": null
+}
+```
+
+```json
+{
+  "lines": [
+    {
+      "message_id": "msg-01",
+      "enqueued_at": "2026-11-18T12:00:00.000Z",
+      "attempts": 3,
+      "body": {}
+    }
+  ],
+  "next_cursor": null
+}
+```
+</CodeGroup>
+
+---
+
+## `eris tokens` {#eris-tokens}
+
+Manage organization API tokens (`GET / POST /v1/org/tokens` and `DELETE /v1/org/tokens/:id`). Requires a user login token from `eris login` — service tokens (`ERIS_YAKS_TOKEN`) carry no account-management scope and are refused with [`tokens-forbidden`](/eris/errors#tokens-forbidden).
+
+### `eris tokens ls` {#eris-tokens-ls}
+
+List tokens visible to the caller (admins see all org tokens; members see their own) along with live service-token quota on `stderr`. Never prints secret values.
+
+```sh
+eris tokens ls [--json]
+```
+
+<CodeGroup titles={["Text", "JSON (--json)"]}>
+```text
+id                          name            kind     scope                   created               last used
+01HZX5P0C2E4G6J8L0N2Q4S6U8  macbook (eris)  user     accounts:write,yak:...  2026-11-01T10:00:00Z  2026-11-11T09:15:00Z
+01HZX6R2D4F6H8K0M2P4R6T8V0  ci-runner       service  yak:write               2026-11-05T14:20:00Z  never
+# stderr: INFO service tokens: 1 of 3 live
+```
+
+```json
+{
+  "tokens": [
+    {
+      "id": "01HZX6R2D4F6H8K0M2P4R6T8V0",
+      "name": "ci-runner",
+      "kind": "service",
+      "scopes": [{ "product": "yak", "access": "write" }],
+      "createdAt": "2026-11-05T14:20:00Z",
+      "lastUsedAt": null
+    }
+  ],
+  "entitled": ["yak", "socrates"],
+  "serviceTokens": {
+    "live": 1,
+    "limit": 3
+  }
+}
+```
+</CodeGroup>
+
+### `eris tokens create` {#eris-tokens-create}
+
+Mint a new `sib_` **service token** (org admin required; free tier allows up to 3 live service tokens). The plaintext secret is written to `stdout` **once** and cannot be retrieved again.
+
+```sh
+eris tokens create --name <name> --scope <product:access> [--scope <product:access>...] [--json]
+```
+
+| Flag | Rules |
+|---|---|
+| `--name <name>` | Required. Non-empty token label, `<= 128` characters. |
+| `--scope <product:access>` | Required, repeatable (`1..16` scopes). Format: `<product>:<read\|write\|admin>` for an entitled product (for example `yak:write`, `socrates:write`). |
+
+<CodeGroup titles={["Capture secret in shell (text)", "JSON (--json)"]}>
+```sh
+SERVICE_TOKEN="$(eris tokens create --name ci-yaks --scope yak:write)"
+# stdout: sib_01HZX3K5Q8W2N4R6T8V0Y2B4D6_<43-char-secret>
+# stderr: INFO ✓ minted service token 01HZX6R2D4F6H8K0M2P4R6T8V0 'ci-yaks' (yak:write); the secret on stdout is shown once and cannot be read again
+```
+
+```json
+{
+  "token": "sib_01HZX3K5Q8W2N4R6T8V0Y2B4D6_<secret>",
+  "tokenId": "01HZX6R2D4F6H8K0M2P4R6T8V0",
+  "name": "ci-yaks",
+  "scopes": [{ "product": "yak", "access": "write" }]
+}
+```
+</CodeGroup>
+
+### `eris tokens revoke` {#eris-tokens-revoke}
+
+Immediately revoke a user or service token by ID.
+
+```sh
+eris tokens revoke <id> [--json]
+```
+
+<CodeGroup titles={["Text", "JSON (--json)"]}>
+```text
+revoked 01HZX6R2D4F6H8K0M2P4R6T8V0
+```
+
+```json
+{
+  "tokenId": "01HZX6R2D4F6H8K0M2P4R6T8V0"
+}
+```
+</CodeGroup>
+
+---
+
+## `eris skills install` {#eris-skills-install}
+
+Install the Agent Skills bundled with this `eris` build (`eris-yaks`, `yak-filing`, `eris-socrates`, `socrates-consult`, `socrates-capture`, `socrates-resolve`) into `~/.agents/skills/<skill>` and, when `~/.claude` exists, link them under `~/.claude/skills/<skill>`.
+
+```sh
+eris skills install [<skill>...] [--json]
+```
+
+- When `<skill>...` is omitted, installs **all** bundled skills.
+- Idempotent: skills report `installed`, `updated`, or `unchanged` (and Claude Code symlinks report `linked`, `replaced`, or `unchanged`).
+- Refuses before touching disk if an unknown skill is named ([`skills-unknown`](/eris/errors#skills-unknown)) or a target path holds unrelated content ([`skills-target-occupied`](/eris/errors#skills-target-occupied)).
+
+<CodeGroup titles={["Text", "JSON (--json)"]}>
+```text
+installed eris-yaks -> ~/.agents/skills/eris-yaks
+  claude-code: ~/.claude/skills/eris-yaks (linked)
+unchanged yak-filing -> ~/.agents/skills/yak-filing
+  claude-code: ~/.claude/skills/yak-filing (unchanged)
+```
+
+```json
+{
+  "skills": [
+    {
+      "name": "eris-yaks",
+      "path": "/Users/ada/.agents/skills/eris-yaks",
+      "state": "installed",
+      "links": [
+        {
+          "agent": "claude-code",
+          "path": "/Users/ada/.claude/skills/eris-yaks",
+          "state": "linked"
+        }
+      ]
+    }
+  ]
+}
+```
+</CodeGroup>
+
+---
+
+## `eris skills lint` {#eris-skills-lint}
+
+Validate every `SKILL.md` under `<dir>/skills/*/SKILL.md` and `<dir>/.claude/skills/*/SKILL.md` (default `.`) against the structural contract of its `kind:` (`tool`, `rubric`, `reference`, `workflow`, `gate`, `mode`) offline with zero network calls or writes.
+
+```sh
+eris skills lint [<dir>] [--json]
+```
+
+- **Exit codes:** `0` when zero findings exist; `1` when one or more findings are reported or when `<dir>` does not exist / is not a directory ([`skills-lint-unreadable`](/eris/errors#skills-lint-unreadable)).
+- See [Agent Skills & Discovery](/eris/agent-skills#linting-skill-trees-eris-skills-lint) for the full table of all 6 skill kinds and 10 finding codes.
+
+<CodeGroup titles={["Text", "JSON (--json)"]}>
+```text
+review-shape: rubric-no-judge: no kind: gate skill names it
+# stderr: 1 finding(s) over 12 skills
+```
+
+```json
+{
+  "skills": 12,
+  "findings": [
+    {
+      "skill": "review-shape",
+      "rule": "rubric-no-judge",
+      "message": "no kind: gate skill names it"
+    }
+  ]
+}
+```
+</CodeGroup>
+
+---
+
+## `eris docs` {#eris-docs}
+
+Print the complete command reference composed into this `eris` build — every command path, usage signature, summary, and flag — offline with zero file or network I/O.
+
+```sh
+eris docs [--json]
+```
+
+- **Text mode:** Prints each composed command's `Usage:` line, summary, and flags (`(repeatable)` noted where applicable).
+- **JSON mode (`--json`):** Emits `{ "schema": "eris-docs/1", "version": "<version>", "commands": [...] }` where `commands` contains the top-level `eris-help/1` object followed by one `eris-help/1` object per composed command in registry order. See [Agent Skills & Discovery](/eris/agent-skills#machine-readable-self-discovery-eris-docs-and-eris-help1) for the full schema.
+
+---
+
+## `eris completion` {#eris-completion}
+
+Emit shell tab-completion scripts generated statically from the composed verb registry. Does not accept `--output json` (`eris completion --help --json` works).
+
+```sh
+eris completion bash
+eris completion zsh
+```
+
+Load in your shell startup file (`~/.bashrc` or `~/.zshrc`):
+
+```sh
+source <(eris completion zsh)
+```
+
+---
+
+## `eris update` and `eris --version` {#eris-update}
+
+Inspect build identity or check upgrade commands.
+
+```sh
+eris --version [--json]
+eris update [--json]
+```
+
+### Standard npm package (`@sibylline-labs/eris`)
+
+`eris update` reads nothing, fetches nothing, mutates nothing, and exits `0`:
+
+<CodeGroup titles={["Text", "JSON (--json)"]}>
+```text
+eris v0.3.17. Run the latest release with:
+  npx @sibylline-labs/eris@latest <command>
+  bunx @sibylline-labs/eris@latest <command>
+or install it globally (bun runs it, so bun must be on PATH):
+  bun add -g @sibylline-labs/eris@latest
+```
+
+```json
+{
+  "current": "v0.3.17",
+  "commands": [
+    "npx @sibylline-labs/eris@latest <command>",
+    "bunx @sibylline-labs/eris@latest <command>",
+    "bun add -g @sibylline-labs/eris@latest"
+  ]
+}
+```
+</CodeGroup>
+
+### Compiled binary distributions (`RELEASE_UPDATE`)
+
+Distributions compiled into standalone binaries via `@sibylline-labs/eris/sdk` that compose `RELEASE_UPDATE` expose an in-place updater (`eris update [--check] [--to <tag>]`) reading `GH_TOKEN` / `GITHUB_TOKEN` and optional `ERIS_UPDATE_API`:
+
+- Verifies `SHA256SUMS` before atomic replacement, smoke-tests the new binary (`eris --output json --version`), and rolls back from `<binary>.old` on failure ([`update-smoke-failed`](/eris/errors#update-smoke-failed)).
+- `--check` exits `0` when up to date or `10` when a newer release exists.
+- `--json` emits `{"current":"v0.3.16","latest":"v0.3.17","update_available":true,"updated":true}`.
+
+---
+
+## Product plugins: Yaks, Socrates, Gates, Plutus, Asks, Mandate, and Bus
+
+In addition to core and platform commands above, `@sibylline-labs/eris` composes product plugins whose complete verb references live in their dedicated documentation sections:
+
+- **`eris yak`** (`issue`, `suggest`, `fatal`, `ready`, `status`, `reports`, `clusters`, `show`, `retry`, `checkpoint`, `discover`, `config get|set`) — [Yaks CLI Reference](/yaks/cli-reference)
+- **`eris socrates`** (`submit`, `classify`, `resolve`, `enrol`, `discover`, `consult`, `status`, `evidence`, `policy`, `settings`) — [Socrates CLI Reference](/socrates/cli-reference)
+- **`eris doctrine`** (`check`, `schema`, `gates`, `effect`, `set`, `pull`, `push`, `settings`, `history`, `path`) — [Doctrine Contract](/gates/doctrine)
+- **`eris gate`, `eris surface`, `eris gates init`, & `eris org-skills install`** (`gate record|skip|check|ci|monotone|schema|remediate`, `surface lock|unlock|digest`) — [Gates CLI Reference](/gates/cli-reference)
+- **`eris loop`** (`list`, `resolve`, `launch`, `resume`, `status`, `reap`, `stop`, `hand-back`) — [Plutus CLI Reference](/plutus/cli-reference)
+- **`eris ask` & `eris mandate`** (`ask [wait|list|withdraw|stats]`, `mandate use|request|mint|revoke|inspect`) — [Mandate & Operator Asks](/gates/mandate-and-asks)
+- **`eris bus`** (`run`, `status`, `subscribe`, `unwatch`, `pending`, `pull`, `ack`, `unsubscribe`, `bind`, `register`, `send`, `duck`, `roster`, `lease`, `channel`) — [Olympus Bus](/bus)

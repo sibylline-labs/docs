@@ -1,0 +1,117 @@
+---
+title: CLI, Security & Limits
+description: Complete CLI and slash-command reference, single-writer lease state machine, pre-flight secret scanning, error catalog, and interim v0.1.0 limitations for @sibylline-labs/opencode-teleport.
+sidebar:
+  order: 4
+  label: CLI, Security & Limits
+---
+
+## CLI Command Reference (`teleport`)
+
+Both `teleport` and `opencode-teleport` invoke the same CLI binary:
+
+| Command | Purpose |
+|---|---|
+| `teleport login` | Sign in to Sibylline Cloud via RFC-8628 browser device flow. |
+| `teleport logout` | Remove saved Sibylline Cloud credentials for the target host. |
+| `teleport whoami` | Show current Sibylline Cloud login status and token metadata. |
+| `teleport cloud` | Push live session + dirty git workspace to Sibylline Cloud and auto-attach on TTY. |
+| `teleport local` | Pull the sole handed-off session + workspace back from cloud or remote server. |
+| `teleport push` | Push live session + dirty git workspace to a remote server or cloud. |
+| `teleport pull [runId]` | Pull session + workspace back by cloud `<runId>` or `--session <ses_id>`. |
+| `teleport attach` | Attach local OpenCode V2 client to a remote session (`--remote` / `--session`). |
+| `teleport status` | Show local git state (`branch`, `headSha`, `dirtyCount`) and `.git/teleport-leases.json` leases. |
+
+### Flags
+
+| Flag | Env / Config Fallback | Description |
+|---|---|---|
+| `--session, -s <ses_id>` | — | Explicit OpenCode V2 session ID (`ses_...`). |
+| `--run <run_id>` | positional `[runId]` on `pull` | Explicit 26-character ULID Sibylline Cloud run ID. |
+| `--dir, -d <path>` | `cwd` | Local git repository directory. |
+| `--server <url>` | `OPENCODE_SERVER_URL` / `.opencode-teleport.json` `serverUrl` | Local `opencode serve` URL. |
+| `--password <pw>` | `OPENCODE_SERVER_PASSWORD` | Local server Basic auth password. |
+| `--remote <url>` | `TELEPORT_REMOTE_URL` / `remoteUrl` | Remote `opencode serve` URL. |
+| `--remote-password <pw>` | `TELEPORT_REMOTE_PASSWORD` | Remote server Basic auth password. |
+| `--remote-dir <path>` | `TELEPORT_REMOTE_DIR` / `remoteDir` | Remote git repository path. |
+| `--url, --cloud-url <url>` | `TELEPORT_CLOUD_URL` / `cloudUrl` | Sibylline Cloud API URL (default: `https://api.sibylline.group`). |
+| `--device <name>` | — | Device label displayed during `teleport login`. |
+| `--ssh <user@host>` | `TELEPORT_SSH` / `sshHost` | SSH host for stock remote `opencode serve` transport. |
+| `--transport <cloud\|local\|rpc\|ssh>` | `TELEPORT_TRANSPORT` / `transport` | Explicit transport adapter. |
+| `--max-untracked-bytes <n>` | `maxUntrackedBytes` | Override max untracked archive uncompressed byte cap (default `10 MiB`). |
+| `--attach` / `--no-attach` | — | Force attaching on `push`, or skip auto-attach on `teleport cloud`. |
+| `--no-browser` | — | Print device-login verification URL instead of opening a browser window. |
+| `--force` | — | Override single-writer lease conflict or local `workspace_diverged` guard. |
+| `--dry-run` | — | Print `teleport attach` command without executing it. |
+| `--json` | — | Emit machine-readable JSON on `stdout`. |
+
+### Slash Commands (`/teleport`)
+
+Inside any OpenCode V2 session with the `@sibylline-labs/opencode-teleport` plugin loaded:
+- `/teleport status`
+- `/teleport push [--remote <url> --remote-dir <path>] [--transport <rpc|ssh|local|cloud>] [--ssh <user@host>] [--force]`
+- `/teleport cloud [--url <cloud_url>] [--force]`
+- `/teleport pull [<run_id>] [--remote <url> --remote-dir <path>] [--force]`
+- `/teleport local [--force]`
+
+---
+
+## Single-Writer Lease Invariants
+
+Every session tracked in `.git/teleport-leases.json` transitions under an atomic `O_EXCL` lockfile and temp-file rename:
+
+- **Local state machine:** `local_active` → `handing_off(op_token)` → `handed_off(lease_id, remote, handoff_fingerprint)` → `local_active`.
+- **Compensating abort:** If `teleport push` fails before the remote target commits, `abortLocalHandoff` automatically reverts `handing_off(op_token)` back to `local_active`.
+- **Prompt-admission guard:** While a session is `handed_off`, the OpenCode plugin's `session.hook("prompt")` refuses new local prompts (`lease_handed_off`) until `teleport pull` reclaims local ownership or `--force` is used.
+- **Divergence guard:** On `teleport pull`, Teleport computes the current workspace fingerprint and refuses (`workspace_diverged`) if uncommitted edits were made locally after handoff unless `--force` is passed.
+- **Remote side:** Records `remote_active(lease_id, from_host)` on receive and `released(lease_id)` on export.
+
+---
+
+## Pre-Flight Security Guardrails
+
+1. **Fail-closed secret scanning:** Before any network call, Teleport scans both dirty diff additions (`git diff`) and untracked files—blocking `.env`, `.secret.env`, `.dev-credentials`, private keys, cloud/provider tokens, and high-entropy credential assignments (`secret_detected`, exit `4`). Raw secret values are **never** printed in error messages or logs.
+2. **Binary & archive safety:** Untracked files containing NUL bytes are refused (`binary_file_refused`), and POSIX ustar archives reject absolute paths, `..` traversal segments, symlinks, and special files (`unsafe_archive_entry`).
+3. **Origin-bound authentication:** Basic auth and `TELEPORT_CLOUD_TOKEN` bearer headers are verified against the exact configured origin and never forwarded across HTTP redirects (`auth_origin_mismatch`).
+
+---
+
+## Interim `v0.1.0` Limitations
+
+<Aside type="caution" title="Current interim scope (v0.1.0)">
+  Review these boundaries before adopting `@sibylline-labs/opencode-teleport@0.1.0` in daily workflows:
+
+  - **Size caps:** Git bundles (`base_sha..HEAD`) are capped at **25 MiB**, `worktree_patch` at **10 MiB**, untracked files at **5 MiB per file** and **10 MiB total**, and **Sibylline Cloud** HTTP payloads at **16 MiB total** (`DEFAULT_CLOUD_BODY_MAX_BYTES`). Push large commits to your git remote first if a bundle exceeds 16 MiB / 25 MiB.
+  - **Single-session scope:** Each teleport transfers one explicit OpenCode V2 session (`ses_...`); spawned subagent child sessions are not bundled recursively.
+  - **Shared commit ancestry required:** The destination repository (BYO or Cloud) must share `base_sha` with your local repository (`git_error` otherwise).
+  - **Cloud mode requirements:** Sibylline Cloud requires a `github.com` `origin` remote without embedded credentials and a human member account (`teleport login`).
+</Aside>
+
+---
+
+## Error Catalog & Exit Codes
+
+| Error Code | Exit Code | Cause & Remediation |
+|---|---|---|
+| `invalid_arguments` | `2` | Invalid or missing CLI flag. Run `teleport --help`. |
+| `config_missing` | `2` | Missing `--server`, `--remote`, `--remote-dir`, or `runId`. |
+| `auth_required` | `2` | Missing/expired cloud credential or unsafe file mode on `credentials.json` (`chmod 600`). Run `teleport login`. |
+| `invalid_bundle` | `3` | Bundle failed `teleport-bundle@1` schema validation or cloud `github.com` remote check. |
+| `secret_detected` | `4` | Fail-closed scanner flagged diff additions or untracked files listed in `rejected.secrets`. Remove or `.gitignore` them. |
+| `binary_file_refused` | `4` | Untracked file contains NUL bytes. Commit via git or add to `.gitignore`. |
+| `size_limit_exceeded` | `4` | Git bundle (> 25 MiB), patch (> 10 MiB), untracked (> 5 MiB file / 10 MiB total), or Cloud body (> 16 MiB) exceeded cap. |
+| `unsafe_archive_entry` | `4` | Untrusted ustar archive contained absolute path, `..`, symlink, or special file. |
+| `entitlement_required` | `4` | Organization cloud entitlement is inactive (`402`). Existing runs can still be pulled with `teleport pull <run_id>`. |
+| `lease_conflict` | `5` | Session lease is already `handed_off` (or held by another active cloud run). Run `teleport pull` or pass `--force`. |
+| `lease_in_flight` | `5` | Another teleport operation holds `handing_off`. Wait or pass `--force` if crashed. |
+| `lease_handed_off` | `5` | Attempted local prompt on a vacated session. Continue remotely or `teleport pull`. |
+| `lease_not_handed_off` | `5` | Attempted `pull` on a `local_active` session without `--force`. |
+| `workspace_diverged` | `5` | Local edits occurred after handoff. Commit/stash local changes or pass `--force`. |
+| `git_error` | `6` | Missing git repo, missing `base_sha`, or unbundle failure. |
+| `patch_apply_failed` | `6` | Patch apply failed cleanly; destination worktree rolled back automatically. |
+| `opencode_server_error` | `7` | `opencode serve` unreachable or returned unexpected response (`OPENCODE_SERVER_PASSWORD`). |
+| `session_not_found` | `7` | `ses_...` session ID not found on target `opencode serve`. |
+| `transport_error` | `8` | `rpc`, `ssh`, `local`, or `cloud` transport failed to connect or execute. |
+| `auth_origin_mismatch` | `8` | Credential origin mismatch or unexpected redirect on authenticated call. |
+| `auth_failed` | `8` | Device login denied/expired, `403 human_required`, or `403 not_run_owner`. |
+| `cloud_run_failed` | `8` | Cloud run failed, cancelled, timed out, `404 run_not_found`, or `409 export_failed` (retry `teleport pull <run_id>`). |

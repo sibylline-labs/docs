@@ -1,0 +1,143 @@
+---
+title: "Mandate (@sibylline-labs/mandate)"
+description: "Hardware-backed WebAuthn ES256 passkey authority, monotonic capability attenuation, and per-request HTTP Proof-of-Possession for AI agents, Agent Browsers, Executor apps, and MCP servers."
+sidebar:
+  order: 0
+  label: "Overview"
+---
+
+**Mandate** is Sibylline Labs' open-source (**MIT**) cryptographic authorization protocol and zero-dependency WebCrypto TypeScript SDK for AI agents, Agent Browsers, edge WAFs, tool routers, and privileged automation.
+
+Instead of handing autonomous agents blanket API keys or click-through approval popups, Mandate roots every capability tree in a **hardware-backed WebAuthn ES256 (P-256) passkey ceremony** (`UP=1`, `UV=1`), lets agents delegate strictly narrowing child capabilities down a bounded chain using the deterministic `narrows()` containment lattice, and binds outbound HTTP requests to the leaf agent's ephemeral `cnf.jwk` private key via **HTTP Request Proof-of-Possession** (`X-Mandate-Proof` + `X-Mandate-Pop`).
+
+<Aside type="tip" title="Try the Live Touch ID Passkey Playground — No git clone Required">
+  Enrol a real WebAuthn passkey (Touch ID, Windows Hello, or YubiKey — or use the clearly badged Simulated Software Key mode), attenuate scopes live across all six `narrows()` dimensions, test `< 1 ms` Edge HTTP Request Proof-of-Possession, and flip 1 byte to watch pure browser WebCrypto fail closed — 100% client-side with zero backend calls.
+
+  <div class="mt-3">
+    <LinkButton href="https://docs.sibylline.group/mandate/playground/" variant="primary" icon>
+      Try the Live Touch ID Passkey Playground (/mandate/playground/)
+    </LinkButton>
+  </div>
+</Aside>
+
+<PackageManagers pkg="@sibylline-labs/mandate" />
+
+## Why Mandate Exists
+
+Prompt-level guardrails, session cookies, and static bearer tokens collapse the moment an autonomous agent opens a browser, calls external APIs, spawns sub-agents, or ingests untrusted content:
+
+- **No human-presence proof**: A static secret or bot-identity signature cannot prove that a human inspected the exact parameters of a high-consequence action (`max_amount`, `target`, `methods`, `exp`) with biometric or hardware verification.
+- **No monotonic delegation**: Handing an upstream token to a sub-agent grants the entire blast radius instead of narrowing authority to one repository, one URL prefix, one refund ceiling, or one tool call.
+- **Bearer theft & replay at HTTP edges**: Without Proof-of-Possession bound to a leaf private key, a proof copied from logs, proxy traces, or a compromised tab can be replayed across paths and methods until expiry.
+- **No cross-runtime verifiability**: Proprietary approval hooks lock verification into one backend instead of letting Browsers, Node.js, Bun, and Cloudflare Workers verify the same proof in `< 1 ms` of pure WebCrypto.
+
+Mandate solves all four with a two-tier protocol built on the exact same canonical scope lattice (`narrows()`):
+
+<pre class="mermaid">{`flowchart LR
+  Human["Human Signer<br/>WebAuthn ES256 Passkey<br/>(Touch ID · YubiKey · UP=1 UV=1)"]
+  Root["Root Mandate<br/>Canonical JSON + SHA-256 Challenge<br/>(mandate-proof@1 or /v1/mandates/roots)"]
+  Child["Attenuated Leaf Agent<br/>narrows() Lattice + Ephemeral cnf.jwk<br/>(ES256 link JWS or mnd_ handle)"]
+  Edge["Tier 1 — Offline & HTTP Edge PoP<br/>Pure WebCrypto · <1 ms · 0 Network Calls<br/>X-Mandate-Proof + X-Mandate-Pop · workerd"]
+  Tier2["Tier 2 — Online Authority<br/>Single-Use Spend · Instant Subtree Revocation<br/>ES256 MandateStamp + /.well-known/jwks.json"]
+
+  Human -->|"Hardware assertion"| Root
+  Root -->|"Monotonic attenuation"| Child
+  Child -->|"Stateless proof + PoP"| Edge
+  Child -->|"Stateful handle (mnd_)"| Tier2`}</pre>
+
+## Zero-Dependency Workspace Packages
+
+All three published packages in [`sibylline-labs/mandate`](https://github.com/sibylline-labs/mandate) ship under the **MIT License** with `"dependencies": {}` and run in pure WebCrypto across Browsers, Node.js `>= 20`, Bun, and Cloudflare `workerd` (without `nodejs_compat`):
+
+| Package | Purpose | Runtime Plane |
+| --- | --- | --- |
+| **`@sibylline-labs/mandate`** | Core verifier, canonical JSON, WebAuthn P-256 assertion verification, `narrows()` 6-type lattice, `CORE_MANDATE_REGISTRY` & `GOVERNANCE_MANDATE_REGISTRY`, HTTP Request PoP (`signHttpRequest` / `verifyHttpRequest`), WYSIWYS scope descriptions, Tier 2 HTTP + JWKS client, in-memory authority, and the `mandate` CLI (`verify`, `inspect`, `attenuate`, `exec`). | Pure WebCrypto + Fetch (`cli/` is Node/Bun-only) |
+| **`@sibylline-labs/mandate-executor`** | Drop-in `withMandateApprovals()` / `withMandateApproval()` middleware for Executor `apps` routers with automatic `mnd_` / `mct_` redaction and structured `sign_url` denials. | Pure WebCrypto + Fetch (`peerDependencies: @sibylline-labs/mandate, apps`) |
+| **`@sibylline-labs/mandate-mcp`** | Drop-in `createMcpMandateMiddleware()` for MCP `tools/call` handlers, JSON-RPC 2.0 servers, and HTTP fetch proxies (`X-Mandate` / `X-Mandate-Proof` / `X-Mandate-Session` extraction and header stripping). | Pure WebCrypto + Fetch (`peerDependencies: @sibylline-labs/mandate`) |
+
+## Clean Open-Standard Registry (`CORE_MANDATE_REGISTRY`)
+
+`@sibylline-labs/mandate` separates general-purpose open-standard agent capabilities from workflow governance presets so external security, anti-fraud, and agent-runtime teams can verify a minimal surface without importing governance verbs:
+
+- **`CORE_MANDATE_REGISTRY`** (6 open-standard verbs): `exec:run`, `tool:call`, `http:request`, `file:write`, `git:push`, and `browser:act`. Pass `{ registry: CORE_MANDATE_REGISTRY }` to `verifyOfflineProof()`, `verifyHttpRequest()`, or `narrows()` to accept only core open-standard capabilities (or compose `{ ...CORE_MANDATE_REGISTRY, ...yourDomainVerbs }` validated with `checkMandateRegistry()`).
+- **`GOVERNANCE_MANDATE_REGISTRY`** (21 workflow/governance verbs): `gate:skip`, `door:signoff`, `review:endorse`, `org:configure`, `role:tpm@1..3`, and related CI/governance primitives.
+- **`MANDATE_REGISTRY`**: Backwards-compatible default combining `{ ...CORE_MANDATE_REGISTRY, ...GOVERNANCE_MANDATE_REGISTRY }`.
+
+## Live Zero-Backend Touch ID Passkey Playground
+
+Launch the hosted **[Touch ID Passkey Playground](https://docs.sibylline.group/mandate/playground/)** directly in your browser (zero backend calls, zero `localStorage` persistence, and automatic Relying Party ID detection for Touch ID / YubiKey):
+
+1. **Enrol & sign** a real WebAuthn ES256 root mandate with Touch ID or a security key (or the clearly badged **Simulated Software Key** mode on non-biometric devices) while inspecting the plain-English WYSIWYS sentences, grant diff, canonical request bytes, and SHA-256 challenge digest.
+2. **Attenuate live** across all six `narrows()` lattice dimensions (`int`, `timestamp`, `set`, `level`, `enum`, `ref`) — try widening a scope to watch `narrows()` refuse it immediately.
+3. **Test Edge HTTP Request PoP & 1-byte tamper lab** — send an authorized GET, replay on a different path, strip the PoP signature, or flip 1 byte in the scope, DER signature, `UV` authenticator flag, or child JWS and watch pure browser WebCrypto reject it in `< 1 ms`.
+4. **Export `mandate-proof.json`** and verify it locally with `npx @sibylline-labs/mandate verify` or the built-in **Verify Any Proof** tab.
+
+Want to run the Playground offline on `localhost` instead?
+
+```bash
+git clone https://github.com/sibylline-labs/mandate.git
+cd mandate && bun install --frozen-lockfile
+bun run build:playground
+bun run playground:dev
+# Open http://localhost:4173/
+```
+
+## Explore the Guides
+
+<CardGrid>
+  <LinkCard
+    title="Live Touch ID Passkey Playground"
+    description="Sign real ES256 passkey mandates, attenuate scopes live, test Edge HTTP PoP, and run the 1-byte tamper lab in pure browser WebCrypto."
+    href="https://docs.sibylline.group/mandate/playground/"
+  />
+  <LinkCard
+    title="HTTP Edge PoP & Agent Browsers"
+    description="Bind HTTP requests to leaf cnf.jwk keys with signHttpRequest() / verifyHttpRequest(), run <1 ms Cloudflare Worker WAF checks, and authorize Agent Browsers."
+    href="/mandate/http-edge"
+  />
+  <LinkCard
+    title="Security & Threat Model"
+    description="Anti-fraud adversary model, replay/theft/phishing/prompt-injection defenses, protocol comparison matrix, and Tier 1 vs. Tier 2 revocation boundaries."
+    href="/mandate/security"
+  />
+  <LinkCard
+    title="Tier 1 Offline vs. Tier 2 Online"
+    description="Compare stateless WebCrypto proof chains against stateful online authorities, revocation, single-use spending, and JWKS stamps."
+    href="/mandate/tiers"
+  />
+  <LinkCard
+    title="Quickstart & CLI"
+    description="Verify, inspect, attenuate, and exec proofs with npx @sibylline-labs/mandate, use CORE_MANDATE_REGISTRY, and integrate verifyOfflineProof() in TypeScript."
+    href="/mandate/quickstart"
+  />
+  <LinkCard
+    title="Scopes & the narrows() Lattice"
+    description="Canonical mandate:<domain>:<action> URI grammar, all 6 typed constraint dimensions, CORE_MANDATE_REGISTRY, role scopes, and WYSIWYS sentences."
+    href="/mandate/narrows-lattice"
+  />
+  <LinkCard
+    title="Executor & MCP Middleware"
+    description="Guard Executor routers with withMandateApprovals() and MCP tools/call endpoints with createMcpMandateMiddleware()."
+    href="/mandate/executor-and-mcp"
+  />
+  <LinkCard
+    title="Tier 2 OpenAPI 3.1 Protocol"
+    description="Authentication schemes, endpoint groups, JWKS verification, and the interactive Mandate Authority API Reference."
+    href="/mandate/openapi"
+  />
+  <LinkCard
+    title="Interactive Mandate API Explorer"
+    description="Browse all 20 paths and 23 operations of the Mandate Authority OpenAPI 3.1 specification with schemas and status codes."
+    href="/mandate-api"
+  />
+  <LinkCard
+    title="Error & Refusal Catalog"
+    description="Stable machine-readable error codes for offline verification, HTTP Request PoP, online authority refusals, JWKS stamps, and middleware denials."
+    href="/mandate/errors"
+  />
+  <LinkCard
+    title="Hosted Mandate in Formal Gates"
+    description="See how Olympus Cloud runs Mandate inside Formal Gates for widening doctrine pushes, Dash passkeys, and Operator Asks."
+    href="/gates/mandate-and-asks"
+  />
+</CardGrid>

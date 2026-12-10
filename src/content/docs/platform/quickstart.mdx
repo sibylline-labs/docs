@@ -1,0 +1,246 @@
+---
+title: Olympus Platform Quickstart
+description: Connect your Linear workspace, authenticate the Eris CLI via RFC 8628 device code, and verify your organization and product trials in under three minutes.
+sidebar:
+  order: 1
+  label: Quickstart
+---
+
+Set up your Olympus organization, bind your Linear workspace, and authenticate `@sibylline-labs/eris` on your developer machine in under three minutes.
+
+Olympus powers six engineering primitives: **Eris Yaks** (`yak`), **Socrates** (`socrates`), and **Formal Gates** (`gates`) are generally available out of the box alongside platform `accounts` and `linear-proxy`; **Olympus Bus** (`bus`) and **Mandate** (`mandate`) are per-org flagged early-access products; **[Plutus](/plutus)** coordinates background loops over `linear-proxy` and Formal Gates; and **[Horsemen](/horsemen)** runs as a local operator notice file.
+
+## Prerequisites
+
+- **A Linear account:** Creating a new Olympus organization and installing the workspace integration requires a Linear workspace **Admin** or **Owner** (on Linear's Free plan, where Linear marks every user as an admin, the first user to sign in becomes the Olympus `admin`). Joining an existing organization is open to any active workspace member.
+- **[Bun](https://bun.sh) (`>= 1.4.4`) or Node.js (`npx`):** `@sibylline-labs/eris` is published to npm and runs on Bun. See [Eris Installation](/eris/installation) for global and standalone binary options.
+
+## Setup Steps
+
+<pre class="mermaid">{`
+sequenceDiagram
+  participant Term as Developer Terminal (eris CLI)
+  participant Browser as Browser (dash.sibylline.group)
+  participant Olympus as Olympus Cloud (api.sibylline.group)
+  participant Linear as Linear OAuth
+
+  Browser->>Linear: 1a. Sign in with Linear (user read scope)
+  Linear-->>Olympus: Provision US Org DO (14-day free trial) + session cookie
+  Browser->>Linear: 1b. Chained workspace install (actor=app OAuth)
+  Linear-->>Olympus: Seal workspace OAuth pair (AES-256-GCM in Org DO)
+  Term->>Olympus: 2a. eris login (POST /v1/device/code)
+  Olympus-->>Term: 8-consonant code (XXXX-XXXX) + verification URL
+  Browser->>Olympus: 2b. Approve at /device?code=XXXX-XXXX
+  Term->>Olympus: 2c. Poll POST /v1/device/token
+  Olympus-->>Term: Issue sib_orgId_secret user token
+  Note over Term: Write ~/.eris/yaks.json atomically (0600)
+  Term->>Olympus: 3. eris whoami (GET /v1/org/me)
+  Olympus-->>Term: Verified org ULID, role, Linear & trial status
+`}</pre>
+
+<Steps>
+  <Step title="Sign in with Linear and connect your workspace">
+    Open [dash.sibylline.group](https://dash.sibylline.group) and click **Sign in with Linear**.
+
+    1. **User sign-in (`read` scope):** Linear asks you to confirm your identity. If your Linear workspace does not have an Olympus organization yet, Olympus creates one automatically and starts a **14-day free trial** on all generally available products (`yak`, `socrates`, `gates`, and platform `accounts` / `linear-proxy`)—no credit card required.
+    2. **Chained workspace install (`actor=app`):** If you are an organization `admin` and the workspace has not connected the `eris` Linear app yet, Olympus immediately redirects your browser into the `actor=app` installation grant (`read`, `write`, `issues:create`, `comments:create`, `app:assignable`, `app:mentionable`). Approve the installation for the **same** Linear workspace you signed in with.
+
+    <Aside type="note" title="Connecting or reconnecting Linear from the CLI">
+      Already signed in on the CLI as an `admin` (or reconnecting a disconnected workspace)? You can trigger the workspace installation directly from your terminal:
+
+      ```bash
+      eris org connect-linear
+      ```
+
+      `eris` mints a single-use, 10-minute link to `https://dash.sibylline.group/connect-linear`, opens your browser (pass `--no-browser` over SSH to print the URL instead), and polls `GET /v1/org/me` until `linear.status` reports `connected`.
+    </Aside>
+  </Step>
+
+  <Step title="Authenticate your machine with eris login">
+    Run `eris login` in your terminal to start an RFC 8628 device-authorization flow against `https://api.sibylline.group`:
+
+    <Tabs syncKey="eris-runner">
+      <TabItem label="npx">
+        ```bash
+        npx @sibylline-labs/eris@latest login
+        ```
+      </TabItem>
+      <TabItem label="bunx">
+        ```bash
+        bunx @sibylline-labs/eris@latest login
+        ```
+      </TabItem>
+      <TabItem label="Global eris">
+        ```bash
+        eris login
+        ```
+      </TabItem>
+    </Tabs>
+
+    `eris` prints an 8-consonant verification code (from the vowel-free alphabet `BCDFGHJKLMNPQRSTVWXZ`, formatted `XXXX-XXXX`) and opens `https://dash.sibylline.group/device` in your default browser:
+
+    ```text
+    To sign this machine in, open:
+
+      https://dash.sibylline.group/device?code=BCDF-GHJK
+
+    and check it shows the code: BCDF-GHJK
+    Waiting for approval (the code expires in 10 min)...
+    ```
+
+    Confirm the code matches and click **Approve** in Dash. Your terminal redeems the device grant once and writes your `sib_<orgId>_<secret>` user token atomically to `~/.eris/yaks.json` with `0600` permissions:
+
+    ```text
+    logged in: token "macbook-pro (eris)" written to /Users/alex/.eris/yaks.json
+    ```
+
+    <Aside type="tip" title="SSH, Devcontainers, and Headless Environments">
+      On a remote machine with no local browser, pass `--no-browser` so `eris login` prints the verification URL without invoking `open` or `xdg-open`:
+
+      ```bash
+      eris login --no-browser
+      ```
+
+      Open the printed `https://dash.sibylline.group/device?code=...` link on your laptop to approve it. For non-interactive CI runners, mint a scoped **Service Token** instead—see [Authentication & Tokens](/platform/authentication-and-tokens).
+    </Aside>
+  </Step>
+
+  <Step title="Verify your identity, Linear status, and trials">
+    Run `eris whoami` to confirm which organization your current directory resolves to, your derived role, your Linear workspace connection, and your product entitlements. Neither human text mode nor JSON mode ever prints your secret token.
+
+    <Tabs syncKey="whoami-output">
+      <TabItem label="Human output">
+        ```bash
+        eris whoami
+        ```
+
+        ```text
+        org: 01J9X8K3M4N5P6Q7R8S9T0V1W2 (default)
+        why: this machine's default org
+        token: /Users/alex/.eris/yaks.json
+        url: https://api.sibylline.group
+        signed in to: 01J9X8K3M4N5P6Q7R8S9T0V1W2 (default)
+        role: admin
+        tier: free
+        linear: connected
+        deletion: none scheduled
+        entitlements: accounts trialing, yak trialing, graph none, socrates trialing, linear-proxy trialing, gates trialing, bus none, mandate none
+        ```
+      </TabItem>
+      <TabItem label="JSON output (--output json)">
+        ```bash
+        eris --output json whoami
+        ```
+
+        ```json
+        {
+          "orgId": "01J9X8K3M4N5P6Q7R8S9T0V1W2",
+          "memberId": "01J9X8M2N3P4Q5R6S7T8V9W0XY",
+          "role": "admin",
+          "workspaceName": "Acme",
+          "tier": "free",
+          "limits": {
+            "serviceTokens": 3,
+            "yakComponents": 50,
+            "yakCapMax": 10000
+          },
+          "linear": {
+            "status": "connected"
+          },
+          "deletionScheduledAt": null,
+          "trialEndsAt": "2026-11-25T14:30:00.000Z",
+          "entitlements": {
+            "accounts": "trialing",
+            "yak": "trialing",
+            "graph": "none",
+            "socrates": "trialing",
+            "linear-proxy": "trialing",
+            "gates": "trialing",
+            "bus": "none",
+            "mandate": "none"
+          }
+        }
+        ```
+      </TabItem>
+    </Tabs>
+  </Step>
+</Steps>
+
+## Optional Workspace Integrations
+
+Once your core workspace login is active, admins and members can wire up the remaining platform integrations directly from the CLI:
+
+- **Connect a GitHub Organization *(requires `bus`)*:** Bind your GitHub App installation so pull request, review, comment, and CI events stream onto your org's Bus. Requires the `gh` CLI signed in as an owner of the GitHub organization:
+
+  ```bash
+  eris org connect-github --account acme-corp
+  eris org github            # inspect current binding
+  eris org disconnect-github # unbind from this org
+  ```
+
+- **Create a Logfire Alert Webhook *(requires `bus`)*:** Print (or rotate) your org's capability URL for forwarding Logfire alert webhooks onto the Bus:
+
+  ```bash
+  eris org webhooks logfire
+  eris org webhooks logfire revoke
+  ```
+
+- **Link Your Slack Identity:** When you press an Ask button in Slack, Slack returns a one-time `<dash>/slack/link?code=...` URL. Preview and bind it so Slack responses authenticate as your Olympus member:
+
+  ```bash
+  eris slack link 'https://dash.sibylline.group/slack/link?code=...'
+  eris slack link 'https://dash.sibylline.group/slack/link?code=...' --confirm
+  eris slack unlink
+  ```
+
+- **Inspect Archived Events:** Query your organization's archived event stream by product and UTC date (`GET /v1/events`):
+
+  ```bash
+  eris events list --product yak --day 2026-11-18
+  ```
+
+## Equip Your Coding Agents
+
+Once your machine is signed in, install the official Sibylline skills globally (`-g`) so `Claude Code`, `OpenCode`, `Cursor`, and `Codex` know how to consult living docs and file harness yaks across every repository:
+
+```bash
+npx skills add sibylline-labs/eris -g --skill eris-yaks --skill yak-filing
+npx skills add sibylline-labs/eris -g --skill eris-socrates --skill socrates-consult --skill socrates-capture --skill socrates-resolve
+```
+
+See [Agent Skills](/eris/agent-skills) for details on global vs. repository-scoped skill installation.
+
+## Next Steps
+
+<CardGrid>
+  <LinkCard
+    title="Configure Eris Yaks"
+    description="Pick the Linear team where deduplicated [Yak] clusters land and send a test report."
+    href="/yaks/quickstart"
+  />
+  <LinkCard
+    title="Enroll a Project in Socrates"
+    description="Initialize living documents in Linear and run your first classification."
+    href="/socrates/quickstart"
+  />
+  <LinkCard
+    title="Formal Gates & Mandate"
+    description="Configure policy doctrines, record commit-pinned gate receipts, and manage passkey approvals."
+    href="/gates"
+  />
+  <LinkCard
+    title="Olympus Bus"
+    description="Connect machine listeners over bus-wire@3 WebSockets and route GitHub/Logfire/Linear events."
+    href="/bus"
+  />
+  <LinkCard
+    title="Organizations & Multi-Org"
+    description="Work across multiple Linear workspaces on one laptop using ERIS_ORG and eris.yaml."
+    href="/platform/organizations-and-multi-org"
+  />
+  <LinkCard
+    title="Authentication & Tokens"
+    description="Create scoped Service Tokens for CI pipelines and manage active credentials."
+    href="/platform/authentication-and-tokens"
+  />
+</CardGrid>

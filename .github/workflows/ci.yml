@@ -1,0 +1,45 @@
+name: ci
+
+# The gate for the docs site: the public-surface scrub, the tests, the Nimbus content check, the type check and a full build.
+# There is no deploy step: a deploy is a `wrangler deploy` run by the release owner, and the gate
+# password is a wrangler secret that CI never holds.
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  docs:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: sibylline-labs/eris
+          ref: f466c32a9d19c05703d87ac1f6bf174622a45aaa # v0.4.1
+          path: .eris-public
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: "1.4.4"
+      - run: bun install --frozen-lockfile
+      - run: bun run scrub
+      - run: bun run check:cli -- --eris-dir .eris-public
+      - run: bun run test
+      - run: bun run typecheck
+      - run: bun run build
+      # check:nimbus reads the built dist/, so it runs after the build.
+      - run: bun run check:nimbus
+      # The scrub scans dist/, so it runs again over the built output.
+      - name: scrub built output
+        run: bun run scrub

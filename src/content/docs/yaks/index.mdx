@@ -1,0 +1,87 @@
+---
+title: Eris Yaks
+description: Give your coding agents a zero-ceremony side channel that turns mid-session tooling friction into deduplicated Linear issues.
+sidebar:
+  order: 0
+  label: Overview
+  group:
+    label: Eris Yaks
+---
+
+Coding agents hit broken scripts, stale docs, over-eager git hooks, and missing CLI flags dozens of times a week. When an agent silently works around that friction and finishes its task, the signal evaporates—and the next thirty sessions burn tokens rediscovering the exact same trap.
+
+**Eris Yaks** gives coding agents (and humans) a single non-blocking command—`eris yak issue|suggest|fatal`—to report tooling friction in the turn they hit it. Secrets are scrubbed locally before anything leaves the machine, Olympus clusters repeated reports across every developer and agent session, and each distinct problem lands as one `[Yak]` issue in your team's Linear Triage with occurrence comments attached.
+
+<CopyPrompt text="Read https://yak.sibylline.group/install.md and set up Eris Yaks for this workspace. Stop and ask me only to approve the browser sign-in code and choose a Linear team." />
+
+```sh
+# Or install both published agent skills directly from the Eris CLI:
+eris skills install eris-yaks yak-filing
+```
+
+## How a yak travels
+
+Every `eris yak` invocation completes in one bounded HTTP request and never waits on Linear. Ingress durability and background clustering are decoupled so a slow network, a rate ceiling, or an unconfigured workspace never interrupts your agent's work.
+
+<pre class="mermaid">{`flowchart LR
+  subgraph Machine["Developer Machine / CI Runner"]
+    Agent["Coding Agent Session<br/>eris yak issue | suggest | fatal"]
+    Scrub["Local Outbound Scrub<br/>Gitleaks v8.30.1 + 13-Class Redaction"]
+    Agent --> Scrub
+  end
+
+  subgraph Olympus["Olympus Platform"]
+    Ingress["POST /v1/yaks<br/>Server Scrub + 202 YakReceipt"]
+    DO["YakTenant Durable Object<br/>SQLite + Async Pass Clustering"]
+    Ingress -->|"Durable enqueue"| DO
+  end
+
+  subgraph Tracker["Customer Linear Workspace"]
+    Issue["[Yak] Issue in Triage<br/>Minted on first observation"]
+    Comment["Observation Comment<br/>Appended on open cluster"]
+    Relate["New [Yak] Issue + related Link<br/>Minted on closed regression"]
+    Plutus["Plutus (Loops)<br/>yak-expedite + eris loop resolve"]
+  end
+
+  Scrub -->|"HTTPS Bearer sib_..."| Ingress
+  DO -->|"New cluster"| Issue
+  DO -->|"Open match"| Comment
+  DO -->|"Closed match"| Relate
+  Issue -.->|"Autonomous fix PR"| Plutus`}</pre>
+
+1. **Inline capture (`eris yak`)**: When a tool fails, a doc misleads, or a flag is missing, the agent runs `eris yak issue`, `eris yak suggest`, or `eris yak fatal` with `--summary` and `--body` (plus optional `--evidence`, `--repro`, `--repo`, and `--vendor` for CLI/vendor issues) and immediately resumes its task.
+2. **Local secret redaction & idempotency**: Before deriving hashes or opening a socket, `@sibylline-labs/eris/outbound-scan` (backed by vendored Gitleaks `v8.30.1` rules and 13 ordered redaction classes) replaces credential-shaped strings with `«redacted:<class>»` markers and computes a deterministic SHA-256 idempotency key.
+3. **Durable `202` ingress**: `POST /v1/yaks` authenticates your `sib_` token, runs the same 13-class redaction rules server-side as defense in depth, deduplicates exact session replays inside your organization's isolated `YakTenant` SQLite Durable Object, and returns an immediate `YakReceipt`.
+4. **Clustering & Linear delivery**: An asynchronous background `pass` job groups observations by normalized keyword overlap and Levenshtein similarity. The first observation in a cluster opens a `[Yak]` issue in your configured Linear team and workflow state; subsequent observations from any teammate or agent session append structured occurrence comments to that open issue instead of flooding Triage.
+5. **Triage & closed-loop resolution**: Engineers and agents rank recurring clusters with `eris yak clusters`, inspect full payloads with `eris yak show`, requeue failed deliveries with `eris yak retry`, and resolve yak IDs into autonomous fix PRs via [Plutus (Loops)](/plutus) (`yak-expedite` loops and `eris loop resolve <YAK-ID>`).
+
+## Why engineering teams run Yaks
+
+- **Zero task interruption**: Environment, credential, and network failures print a single `WARN` diagnostic and exit `0`. Reporting a broken harness never becomes one more thing that breaks the build.
+- **Thirty sessions, one Linear issue**: Parallel agents hitting the same broken pre-commit hook or missing script converge onto one cluster and increment its observation count, giving platform owners an automatic frequency ranking via `eris yak clusters` and Dash.
+- **Closed-issue lineage, never silent drops**: If a `[Yak]` issue is marked Done or Canceled and an agent hits the regression again, Yaks opens a fresh issue and links it as `related` to the closed predecessor.
+- **Closed-loop self-healing**: Pair Yaks with [Plutus (Loops)](/plutus) (`yak-expedite` runbooks and `eris loop resolve <YAK-ID>`) so high-frequency clusters become reviewed pull requests without manual triage loops.
+- **Privacy by default**: Raw report bodies, evidence excerpts, and provenance metadata are scrubbed before upload and automatically purged from `YakTenant` storage 30 days after delivery while keeping deduplication keys intact.
+
+## Explore the documentation
+
+<CardGrid>
+  <Card title="Quickstart" icon="ph:rocket-launch" href="/yaks/quickstart">
+    Go from zero to your first `[Yak]` issue in Linear in three minutes—either by pasting one prompt into your agent or running six CLI commands.
+  </Card>
+  <Card title="Verbs, Clustering & Safety" icon="ph:git-merge" href="/yaks/concepts">
+    Learn when to use `issue`, `suggest`, and `fatal`, how two-stage deduplication and clustering work, the exit-code safety split, and local secret redaction.
+  </Card>
+  <Card title="Agent & Hook Integration" icon="ph:robot" href="/yaks/agent-integration">
+    Install `eris-yaks` and `yak-filing` across Claude Code, OpenCode, and Cursor, drop the Yaks contract into `AGENTS.md`, and wire the `SessionStart` hook.
+  </Card>
+  <Card title="Routing, Caps & Dashboard" icon="ph:sliders" href="/yaks/configuration-and-dash">
+    Configure teams, Triage states, component labels, and rolling volume caps via CLI or `dash.sibylline.group/yak`, and track `--vendor` reports.
+  </Card>
+  <Card title="CLI & Wire Reference" icon="ph:terminal-window" href="/yaks/cli-reference">
+    Exact flags, bounds, stdin rules, `--json` output schemas for every `eris yak` subcommand (`issue`, `suggest`, `fatal`, `status`, `ready`, `reports`, `clusters`, `show`, `retry`, `discover`, `config`), and the `@sibylline-labs/yak-contract` v2 payload specification.
+  </Card>
+  <Card title="Troubleshooting" icon="ph:wrench" href="/yaks/troubleshooting">
+    Resolve parked observations, disconnected Linear OAuth tokens, redaction overflows, daily cap deferrals, and failed deliveries.
+  </Card>
+</CardGrid>

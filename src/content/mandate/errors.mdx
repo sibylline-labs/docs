@@ -1,0 +1,92 @@
+---
+title: "Error & Refusal Catalog"
+description: "Stable machine-readable error and refusal codes across Tier 1 offline verification, HTTP Request Proof-of-Possession, Tier 2 online authorities, JWKS stamps, and Executor/MCP middleware."
+sidebar:
+  order: 8
+  label: "Error Codes"
+---
+
+Every Mandate failure returns a closed, snake_case machine-readable `code`. HTTP failures on Tier 2 authorities serialize as RFC 7807 `application/problem+json` (`type: "urn:hera:error:<code>"`), never echoing secret `mnd_` handles, `mct_` claim tokens, or private JWK material.
+
+## Tier 1 Offline Verification (`OfflineErrorCode`)
+
+Returned in `{ ok: false, code, detail, checks }` by `verifyOfflineProof()` and `attenuateOfflineProof()`:
+
+| Code | Cause | Remediation |
+| --- | --- | --- |
+| `invalid_format` | Unrecognized proof `version` or unparseable top-level structure. | Supply a `mandate-proof@1` (or legacy `mandate-offline-proof@1`) JSON bundle. |
+| `invalid_structure` | Missing or malformed required fields in `root.request`, `root.webauthn`, or `links`. | Re-generate the bundle using canonical schema fields and non-empty scopes. |
+| `digest_mismatch` | Computed canonical digest does not match an explicitly supplied digest. | Re-sign the unmodified canonical JSON request. |
+| `invalid_client_data` | `clientDataJSON` is not valid base64url UTF-8 JSON. | Pass the unmodified browser `AuthenticatorAssertionResponse.clientDataJSON`. |
+| `invalid_client_data_type` | `clientDataJSON.type` is not `"webauthn.get"`. | Sign with `navigator.credentials.get()`, not registration (`webauthn.create`). |
+| `challenge_mismatch` | `clientDataJSON.challenge` does not match `rootRequestDigest(root.request)` — indicates post-sign tampering of scopes, limits, or expiry. | Restore the exact bytes signed during the passkey ceremony or re-sign. |
+| `origin_mismatch` | `clientDataJSON.origin` does not match `options.expectedOrigin`. | Verify against the expected origin or sign from the authorized host. |
+| `invalid_authenticator_data` | `authenticatorData` is shorter than 37 bytes or invalid base64url. | Supply unmodified WebAuthn `authenticatorData`. |
+| `user_presence_required` | WebAuthn `UP` flag bit (`0x01`) is cleared. | Re-sign with physical user presence confirmation. |
+| `user_verification_required` | WebAuthn `UV` flag bit (`0x04`) is cleared. | Request `userVerification: "required"` (Touch ID, Windows Hello, or PIN-verified security key). |
+| `rp_id_mismatch` | `SHA-256(expectedRpId)` does not match `authenticatorData[0..32]`. | Sign under the verifier's relying party ID or update `expectedRpId`. |
+| `invalid_public_key` | `root.public_key_jwk` or `cnf.jwk` is not a valid ECDSA P-256 public key. | Export an ES256 (`kty: "EC"`, `crv: "P-256"`) public JWK. |
+| `invalid_signature` | ECDSA P-256 verification failed on the root WebAuthn assertion or a child link JWS. | Confirm bytes were not altered and the signing key matches `public_key_jwk` / parent `cnf.jwk`. |
+| `bad_jws` | A child link is not a valid 3-segment compact JWS with `typ: "mandate-link+jws"`. | Mint child links with `attenuateOfflineProof()`. |
+| `unsupported_alg` | Protected JWS header algorithm is not `"ES256"`. | Sign links exclusively with ECDSA P-256 (`ES256`). |
+| `chain_link_broken` | Child `parent_digest` does not equal the SHA-256 digest of the preceding hop. | Rebuild the delegation chain in order from the root proof. |
+| `depth_exceeded` | Link count exceeds `root.max_depth` or a child's `max_depth` is not strictly less than its parent's. | Mint a root with higher `max_depth` or delegate fewer hops. |
+| `widened` | Child scopes, `max_uses`, or `exp` widen parent authority under `narrows()`. | Tighten child scopes, uses, and expiry to fall within parent bounds. |
+| `expired` | Current time exceeds `exp` on the root or a child link. | Sign a fresh root mandate or attenuate with a valid future expiry. |
+| `not_covered` | Leaf mandate scopes do not cover `options.requiredScope`. | Request a mandate covering the target scope URI. |
+| `direct_root_only` | A direct-root-only scope (such as `mandate:org:configure`) appeared in a delegated child link. | Present the direct passkey-signed root mandate without attenuation. |
+| `scope_unregistered` | Scope verb or parameter is absent from the verifier's `MandateRegistry`. | Use a registered canonical scope or register your custom scope definition. |
+| `missing_cnf_jwk` | Parent or leaf hop has no `cnf.jwk` public key, so no child link or HTTP PoP can be verified against it. | Include an ephemeral `cnf.jwk` holder key on every delegatable or HTTP-signing hop. |
+| `argv_sha256_mismatch` | Executed command's canonical `argv` digest does not match `argv_sha256` in the scope. | Run the exact approved argument vector or re-sign for the new arguments. |
+
+## HTTP Request Proof-of-Possession (`HttpPopErrorCode`)
+
+Returned by `verifyHttpRequest()` alongside `OfflineErrorCode` (`VerifyHttpErrorCode = OfflineErrorCode | HttpPopErrorCode`):
+
+| Code | Cause | Remediation |
+| --- | --- | --- |
+| `missing_proof` | HTTP request omitted `X-Mandate-Proof` (and no `proof` override was passed). | Attach a valid `mandate-proof@1` bundle in `X-Mandate-Proof` (base64url UTF-8 JSON or single-line JSON). |
+| `missing_pop` | HTTP request carried `X-Mandate-Proof` without an `X-Mandate-Pop` proof-of-possession header. | Sign the request with `signHttpRequest()` using the leaf mandate's `cnf.jwk` private key and attach `X-Mandate-Pop`. |
+| `invalid_pop` | `X-Mandate-Pop` is malformed, exceeds size bounds (`4 KiB`), uses an `alg` other than `"ES256"` or `typ` other than `"mandate-pop+jws"`, or omits/corrupts required PoP claims (`v: 1`, `method`, `origin`, `path`, `query`, `iat`, `jti`, `chain_digest`). | Mint `X-Mandate-Pop` with `signHttpRequest()` over the exact HTTP request components. |
+| `pop_invalid_signature` | `X-Mandate-Pop` ES256 signature failed verification under the verified leaf `cnf.jwk` public key. | Sign with the private key matching the leaf `cnf.jwk` without mutating the JWS bytes. |
+| `pop_chain_mismatch` | PoP payload `chain_digest` does not match the verified `mandate-proof@1` bundle's `chainDigest`. | Sign the HTTP PoP against the exact proof bundle sent in `X-Mandate-Proof`. |
+| `pop_request_mismatch` | PoP payload `method`, `origin`, `path`, or `query` disagrees with the incoming HTTP request (or `expectedRequestOrigin`). | Mint a fresh PoP JWS bound to the exact HTTP method, origin, pathname, and query string. |
+| `pop_body_mismatch` | PoP `body_sha256` disagrees with `base64url(SHA-256(body))`, or a non-empty body arrived without a signed `body_sha256` (or `requireBodyHash` was set). | Hash the unmodified request body bytes via `signHttpRequest()` and do not alter the body in transit. |
+| `pop_expired` | PoP `iat` is older than `maxPopAgeSeconds` (default `60 s`) or further ahead of verifier clock than `maxClockSkewSeconds` (default `30 s`). | Sign `X-Mandate-Pop` immediately before sending the request and synchronize client/verifier clocks. |
+| `pop_replayed` | PoP `jti` nonce was already consumed by the configured `ReplayStore` within its freshness window. | Generate a unique `jti` for every HTTP request; never reuse a prior `X-Mandate-Pop` header. |
+| `invalid_http_request` | Incoming HTTP method or URL could not be parsed as a valid `http:` or `https:` request without embedded URL credentials. | Supply a valid HTTP method and absolute `http://` or `https://` request URL. |
+| `scope_mapping_failed` | Configured `scopeMapper` threw or returned an empty/invalid scope URI (or a value containing a bearer token prefix). | Return either a canonical registered Mandate scope literal or `null` from `scopeMapper`. |
+
+## Tier 2 Online Authority Refusals (`MandateRefusalCode` & `MandateRequestRefusalCode`)
+
+Returned in `{ _tag: "refused", code }` or `{ _tag: "request_refused", code }` from `/v1/mandates/*`:
+
+| Code | Meaning |
+| --- | --- |
+| `agent_root` | A non-human service principal attempted to mint a root mandate directly (roots require a human passkey ceremony). |
+| `widened` | Requested child terms widen parent scopes, `max_depth`, `max_uses`, or `exp`. |
+| `mandate_out_of_path` | Presenting `session` does not match the mandate's bound holder session. |
+| `revoked` | The mandate or one of its ancestors (or its signer grant) has been revoked. |
+| `expired` | The mandate's `exp` timestamp has passed. |
+| `not_covered` | Requested action `scope` is not covered by the mandate's leaf scopes. |
+| `exhausted` | All `max_uses` on the mandate have already been spent. |
+| `unknown_mandate` | Handle hash or mandate ID does not exist in this organization. |
+| `unknown_request` | Async request ID does not exist in this organization. |
+| `request_expired` | Async request TTL elapsed before signing or claiming. |
+| `already_signed` | Async request was already signed by a human owner. |
+| `already_claimed` | Async request's one-time `mct_` claim token was already redeemed. |
+
+## JWKS Stamp & Middleware Denials
+
+### Stamp Verification (`MandateStampRefusal`)
+- **`jwks_unavailable`**: Issuer `/.well-known/jwks.json` could not be fetched or parsed.
+- **`malformed`**: `attestation` is not a well-formed compact `mandate-use+jws`.
+- **`unknown_key`**: No JWK in the Authority's key set matches the JWS `kid`.
+- **`bad_signature`**: ES256 signature verification against the matched JWK failed.
+- **`stamp_mismatch`**: Signed JWS claims (`id`, `use_id`, `root_id`, `scope`, `chain_digest`, `used_at`) disagree with the surrounding stamp metadata.
+
+### Executor & MCP Middleware (`EXECUTOR_DENIAL_CODES` / `MCP_DENIAL_CODES`)
+- **`missing_mandate`**: Guarded tool invocation carried neither a Tier 1 proof nor a Tier 2 handle.
+- **`invalid_credential`**: Presented header or `_meta` credential exceeded size limits or failed parsing.
+- **`scope_mapping_failed`**: Configured `scopeMapper` threw or returned a malformed scope URI (fail closed).
+- **`authority_error`**: Tier 2 Authority HTTP call failed or returned an unexpected transport/status error.

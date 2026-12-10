@@ -1,0 +1,308 @@
+---
+title: "Quickstart"
+description: "Build a typed Cloudflare Worker route, SQLite TenantDurableObject, and deterministic unit test with @sibylline-labs/hera on Effect v4 LTS."
+sidebar:
+  order: 1
+  label: "Quickstart"
+---
+
+This guide walks through building a complete multi-tenant billing slice with `@sibylline-labs/hera`: nominal branded identifiers, 3-state secret loading, a traced `Hera.fn` domain operation, an authenticated Cloudflare Worker route, an atomic SQLite `TenantDurableObject` with transactional outbox staging, and a deterministic `HeraTest` unit suite.
+
+## End-to-End Request Architecture
+
+<pre class="mermaid">{`flowchart LR
+  Req["HTTP POST /invoices<br/>JSON payload + Bearer auth"] --> Route["Hera.authedRoute<br/>HeraSchema decode +<br/>HeraAuthedCtx / HeraTenantCtx"]
+  Route -->|"400 / 401 / 403 / 429"| Problem["RFC 7807 Response<br/>application/problem+json<br/>Zero input echo"]
+  Route -->|"Validated CreateInvoiceInput"| Fn["Hera.fn('Invoice.create')<br/>Traced Effect generator"]
+  Fn --> Tx["TenantDurableObject.transactWithOutbox<br/>Synchronous SyncTx boundary"]
+  Tx --> Sqlite["Tenant SQLite Commit<br/>invoices row + _hera_outbox row"]
+  Sqlite -->|"DO alarm() drain"| Queue["Cloudflare Queue<br/>At-least-once FIFO batch"]`}</pre>
+
+## Prerequisites
+
+- **Bun** `>= 1.2` or **Node.js** `>= 22.6` (with experimental `node:sqlite` available for in-memory Durable Object tests)
+- **TypeScript** `>= 5.8` with `"strict": true` and `"moduleResolution": "bundler"`
+- **Effect v4 LTS** (`effect@^4.0.0`)
+
+`@sibylline-labs/hera` is MIT-licensed and follows `0.x` semver (minor `0.x.0` releases may break APIs; patch `0.x.y` releases are backwards-compatible). `effect` is its only hard runtime dependency—optional agent peers (`agents@0.30.1` and `@earendil-works/*@1.4.0`) are needed only if you import `/agent`, `/agent/telemetry`, or `/testing/agent`.
+
+Install `@sibylline-labs/hera` alongside `effect`:
+
+<PackageManagers pkg="@sibylline-labs/hera" args="effect" />
+
+For Cloudflare Worker projects and Vitest suites, add the type definitions and test runner as development dependencies:
+
+<PackageManagers pkg="@cloudflare/workers-types" args="@types/node vitest" dev />
+
+## Build Your First Hera Service
+
+<Steps>
+  <Step title="Define branded IDs and 3-state configuration">
+    Use `HeraSchema.brandedId` so an `InvoiceId` can never be confused with an `OrgId` or raw `string`, and use `HeraConfig` to load secrets wrapped in Effect `Redacted<T>` with automatic trailing-newline stripping.
+
+    ```ts title="src/domain/schema.ts"
+    import * as Schema from "effect/Schema";
+    import { Hera, HeraConfig, HeraSchema } from "@sibylline-labs/hera";
+
+    export const InvoiceId = HeraSchema.brandedId(
+      "InvoiceId",
+      /^inv_[0-9A-HJKMNP-TV-Z]{26}$/,
+      { description: "Prefixed ULID invoice identifier (inv_<ULID>)" },
+    );
+    export type InvoiceId = typeof InvoiceId.Type;
+
+    export const CreateInvoiceInput = Schema.Struct({
+      invoiceId: InvoiceId,
+      amountCents: Schema.Number,
+      currency: Schema.Literals(["USD", "EUR", "GBP"]),
+    });
+    export type CreateInvoiceInput = typeof CreateInvoiceInput.Type;
+
+    export const readBillingKey = Hera.fn("BillingConfig.readKey")(function* () {
+      // Yields Redacted<string>; fails with 503 billing_api_key_unconfigured when unset
+      const apiKey = yield* HeraConfig.secret("BILLING_API_KEY", Schema.NonEmptyString);
+      return HeraConfig.unwrap(apiKey);
+    });
+    ```
+  </Step>
+
+  <Step title="Write a traced domain operation with Hera.fn and HeraError">
+    Author business logic inside `Hera.fn("Service.op")(function* () { ... })`. Yield `HeraTenantCtx.current` to read the verified organization context and pre-bound structured logger. Because `issueInvoice` yields `HeraTenantCtx`, TypeScript tracks `HeraTenantCtx` in its `R` (requirements) channel—making it impossible to invoke from an unauthenticated route.
+
+    ```ts title="src/domain/billing.ts"
+    import * as Schema from "effect/Schema";
+    import { Hera, HeraError, HeraTenantCtx, OrgId } from "@sibylline-labs/hera";
+    import type { CreateInvoiceInput } from "./schema";
+
+    export class QuotaExceededError extends HeraError.define("QuotaExceededError", {
+      code: "quota_exceeded",
+      status: 429,
+      publicMessage: "Invoice amount exceeds tenant transaction limit",
+      fields: {
+        orgId: OrgId,
+        limitCents: Schema.Number,
+      },
+    }) {}
+
+    const MAX_INVOICE_CENTS = 100_000_00;
+
+    export const issueInvoice = Hera.fn("BillingService.issueInvoice")(function* (
+      input: CreateInvoiceInput,
+    ) {
+      const ctx = yield* HeraTenantCtx.current;
+      yield* ctx.logger.info("billing.invoice.issuing", {
+        invoiceId: input.invoiceId,
+        currency: input.currency,
+      });
+
+      if (input.amountCents > MAX_INVOICE_CENTS) {
+        return yield* new QuotaExceededError({
+          orgId: ctx.orgId,
+          limitCents: MAX_INVOICE_CENTS,
+        });
+      }
+
+      const issuedAt = yield* ctx.now;
+      return {
+        invoiceId: input.invoiceId,
+        orgId: ctx.orgId,
+        amountCents: input.amountCents,
+        currency: input.currency,
+        issuedAt,
+      };
+    });
+    ```
+  </Step>
+
+  <Step title="Expose typed Worker routes and a SQLite TenantDurableObject">
+    Wire your domain operation to an HTTP boundary with `Hera.authedRoute` and `Hera.router`, and persist tenant state atomically alongside an outbox event using `TenantDurableObject` and `this.db.transactWithOutbox`.
+
+    ```ts title="src/worker.ts"
+    import {
+      Hera,
+      HeraTenantCtx,
+      TenantDurableObject,
+      type HeraMigration,
+      type HeraOutboxRecord,
+    } from "@sibylline-labs/hera";
+    import { issueInvoice } from "./domain/billing";
+    import { CreateInvoiceInput } from "./domain/schema";
+
+    const MIGRATIONS: ReadonlyArray<HeraMigration> = [
+      {
+        version: 1,
+        name: "create_invoices",
+        sql: `
+          CREATE TABLE invoices (
+            id TEXT PRIMARY KEY,
+            org_id TEXT NOT NULL,
+            amount_cents INTEGER NOT NULL,
+            currency TEXT NOT NULL
+          );
+        `,
+      },
+    ];
+
+    export class InvoiceTenantDO extends TenantDurableObject.configure({
+      service: "billing-do",
+      migrations: MIGRATIONS,
+    }) {
+      recordInvoice(
+        invoiceId: string,
+        amountCents: number,
+        currency: string,
+      ): Promise<{ readonly id: string; readonly outboxId: string }> {
+        const db = this.db;
+        return this.runWithTenantCtx(
+          Hera.fn("InvoiceTenantDO.recordInvoice")(function* () {
+            const ctx = yield* HeraTenantCtx.current;
+            return yield* db.transactWithOutbox(function* (tx) {
+              yield* tx.exec(
+                "INSERT INTO invoices (id, org_id, amount_cents, currency) VALUES (?, ?, ?, ?)",
+                [invoiceId, ctx.orgId, amountCents, currency],
+              );
+              const outbox = yield* tx.enqueueOutbox({
+                type: "billing.invoice_recorded",
+                payload: { invoiceId, orgId: ctx.orgId, amountCents, currency },
+              });
+              return { id: invoiceId, outboxId: outbox.id };
+            });
+          })(),
+        );
+      }
+
+      protected override deliverOutboxBatch(records: ReadonlyArray<HeraOutboxRecord>) {
+        return Hera.fn("InvoiceTenantDO.deliverOutboxBatch")(function* () {
+          void records;
+        })();
+      }
+    }
+
+    export const HealthRoute = Hera.publicRoute({
+      method: "GET",
+      path: "/healthz",
+      service: "billing-api",
+      handler: ({ requestId }) =>
+        Hera.fn("Health.check")(function* () {
+          return { status: "ok", requestId };
+        })(),
+    });
+
+    export const IssueInvoiceRoute = Hera.authedRoute({
+      method: "POST",
+      path: "/invoices",
+      service: "billing-api",
+      scopes: ["billing:write"],
+      maxBodyBytes: 16_384,
+      body: CreateInvoiceInput,
+      handler: ({ body }) => issueInvoice(body),
+    });
+
+    export const apiRouter = Hera.router([HealthRoute, IssueInvoiceRoute], {
+      prefix: "/v1",
+    });
+    ```
+  </Step>
+
+  <Step title="Verify deterministically with HeraTest">
+    Map `cloudflare:workers` to `@sibylline-labs/hera/testing/cloudflare-workers` in `vitest.config.ts` so your Worker and Durable Object classes run directly in Vitest without spinning up a local emulator:
+
+    ```ts title="vitest.config.ts"
+    import { defineConfig } from "vitest/config";
+
+    export default defineConfig({
+      resolve: {
+        alias: {
+          "cloudflare:workers": "@sibylline-labs/hera/testing/cloudflare-workers",
+        },
+      },
+    });
+    ```
+
+    Now exercise your domain Effect, RFC 7807 error serialization, and SQLite Durable Object outbox in milliseconds with a controllable `TestClock`:
+
+    ```ts title="test/billing.test.ts"
+    import { describe, expect, it } from "vitest";
+    import * as Option from "effect/Option";
+    import type { HeraOutboxRecord } from "@sibylline-labs/hera";
+    import { HeraTest } from "@sibylline-labs/hera/testing/durable-object";
+    import { InvoiceId } from "../src/domain/schema";
+    import { InvoiceTenantDO, IssueInvoiceRoute } from "../src/worker";
+
+    const SAMPLE_INVOICE_ID = InvoiceId.make("inv_01HZX8VQXZ9K0M1N2P3Q4R5S6T");
+
+    describe("BillingService & InvoiceTenantDO", () => {
+      it("returns RFC 7807 problem+json on quota refusal without leaking raw inputs", async () => {
+        const res = await IssueInvoiceRoute.handle(
+          HeraTest.makeTestRouteRequest({
+            method: "POST",
+            path: "/invoices",
+            body: {
+              invoiceId: SAMPLE_INVOICE_ID,
+              amountCents: 250_000_00,
+              currency: "USD",
+            },
+          }),
+          {
+            tenant: {
+              orgId: HeraTest.SAMPLE_IDS.orgId,
+              requestId: HeraTest.SAMPLE_IDS.requestId,
+              actorId: Option.some(HeraTest.SAMPLE_IDS.actorId),
+              service: "billing-api",
+              scopes: ["billing:write"],
+            },
+          },
+        );
+
+        expect(res.status).toBe(429);
+        expect(res.headers.get("content-type")).toContain("application/problem+json");
+        const problem = await HeraTest.parseProblemDetailsResponse(res);
+        expect(problem.code).toBe("quota_exceeded");
+        expect(problem.type).toBe("urn:hera:error:quota_exceeded");
+      });
+
+      it("commits SQLite rows and drains outbox events on alarm", async () => {
+        const delivered: Array<ReadonlyArray<HeraOutboxRecord>> = [];
+        const harness = HeraTest.makeTestTenantDoHarness(InvoiceTenantDO, {
+          orgId: HeraTest.SAMPLE_IDS.orgId,
+          deliverOutboxBatch: (batch) => {
+            delivered.push(batch);
+          },
+        });
+
+        await harness.instance.recordInvoice(SAMPLE_INVOICE_ID, 4_500, "USD");
+        expect(harness.inspectOutbox()).toHaveLength(1);
+
+        const afterAlarm = await harness.triggerAlarm();
+        expect(delivered).toHaveLength(1);
+        expect(afterAlarm.outbox).toHaveLength(0);
+      });
+    });
+    ```
+  </Step>
+</Steps>
+
+## Next Steps
+
+<CardGrid>
+  <LinkCard
+    title="Functions, Context & HTTP"
+    description="Understand Hera.fn span enrichment, context progression, and outbound HTTP/OAuth2/R2 clients."
+    href="/hera/core-and-context"
+  />
+  <LinkCard
+    title="Workers, Routes, RPC & Queues"
+    description="Explore route capability gates, webhook HMAC verification, Worker RPC, and Cloudflare Queues."
+    href="/hera/workers-routes-and-rpc"
+  />
+  <LinkCard
+    title="SQLite Durable Objects & Outbox"
+    description="Dive into lazy SQLite migrations, SyncTx atomicity, queue sinks, and named cron jobs."
+    href="/hera/durable-objects-and-outbox"
+  />
+  <LinkCard
+    title="Deterministic Testing"
+    description="Learn how to advance clocks, inject RPC transport faults, and script AI agent turns."
+    href="/hera/testing"
+  />
+</CardGrid>

@@ -1,0 +1,110 @@
+---
+title: Plutus Quickstart
+description: Author or pull loop runbooks from Dash Workflows, resolve a Linear issue or Yak ID, launch a detached loop in a git worktree, monitor status, hand back, and reap.
+sidebar:
+  order: 1
+  label: Quickstart
+---
+
+This walkthrough takes you from your organization's loop runbooks in Dash to launching, monitoring, handing back, and reaping a detached background loop on a Linear issue.
+
+## Prerequisites
+
+- `@sibylline-labs/eris` installed and authenticated (`eris login`) with a connected Linear workspace (`eris org connect-linear`). See [Platform Quickstart](/platform/quickstart).
+- `claude` CLI on `PATH` (for the built-in `claude` background-job runtime).
+- A local clone (and optionally a dedicated git worktree) for the target repository.
+
+<Steps>
+  <Step title="Author or inspect loop runbooks in Dash Workflows">
+    Loops live in your organization's Gates policy bundle (`bundle.loops`), not as ad-hoc local prompts.
+
+    Open **[Dash Workflows](https://dash.sibylline.group/gates/workflows)** (`dash.sibylline.group/gates/workflows`) to inspect existing loop slugs (for example `one-shot` or `yak-expedite`) or create a new kebab-case loop body (`loops/<slug>.md`, up to `256 KiB`).
+
+    If your workflow policy is managed via CLI, you can also push an updated local bundle with `eris doctrine push`.
+  </Step>
+
+  <Step title="Pull the verified policy tree and list loops">
+    Sync your organization's signed policy bundle to `~/.eris/doctrine/<orgId>/` and verify which loops are available for the repository in your current directory:
+
+    ```sh
+    eris doctrine pull
+    eris loop list
+    ```
+
+    `eris loop list` prints one sorted loop slug per line (or `{"loops": [...]}` with `--output json`). If your machine has no pulled policy tree yet, `eris loop list` pulls it automatically—provided there are no uncommitted local edits (`doctrine-local-modified`).
+  </Step>
+
+  <Step title="Resolve a Linear issue key or Yak ID">
+    Loops target a Linear issue key such as `ABC-123`. If you are starting from a [Yak](/yaks) observation ID (a 26-character ULID or 36-character UUID), resolve it to its cluster's Linear issue first—or pass the Yak ID directly to `launch`:
+
+    ```sh
+    # Issue keys normalize offline to uppercase
+    eris loop resolve abc-123
+
+    # Yak ULIDs/UUIDs resolve through the gateway to their cluster's Linear issue
+    eris loop resolve 01JC8X9M4P2Q7R8S9T0V1W2X3Y --output json
+    ```
+
+    If the Yak observation has not yet been clustered onto a Linear issue, `resolve` exits `2` (`yak-unresolved`).
+  </Step>
+
+  <Step title="Launch a detached loop in a worktree">
+    Create or `cd` into the repository (or an isolated git worktree for the issue) and launch the loop. Both `--cwd` (an absolute directory that is never `$HOME`) and `--model` are required:
+
+    ```sh
+    git worktree add .claude/worktrees/abc-123 -b feat/abc-123 origin/main
+    cd .claude/worktrees/abc-123
+
+    eris loop launch one-shot ABC-123 --cwd "$PWD" --model sonnet
+    ```
+
+    <Aside type="tip" title="What launch does automatically">
+      1. Reserves an exclusive server-side claim (`POST /v1/linear/issues/ABC-123/claim`) and writes `~/.eris/loop/claims/ABC-123.json` (`0600`).
+      2. Checks `bundle_sha` against your local tree and pulls if the org's loop runbook changed.
+      3. Spawns `claude --bg` named `eris-loop-one-shot-abc-123` with `CLAUDECODE`, `CLAUDE_CODE_*`, and `ERIS_YAKS_TOKEN` scrubbed from its environment.
+      4. Binds the session ID, adopts a Linear `AgentSession`, and moves `ABC-123` (and any unstarted parent) to `In Progress`.
+    </Aside>
+
+    On success, `eris loop launch` prints:
+
+    ```text
+    delegated ABC-123 → loop one-shot · <session-id> · model sonnet
+    ```
+  </Step>
+
+  <Step title="Monitor progress with status">
+    Inspect the running loop at any time by issue key, session name, or session ID:
+
+    ```sh
+    eris loop status ABC-123
+    ```
+
+    `status` outputs text only (`<id> · <name> · <state>`), along with the active `claim:` ledger entry, any `in-flight:` tool calls (flagging `stalled:` if a call exceeds the 25-minute budget), and the tail of the session's `last message:`.
+
+    If you need to stop a loop early, run `eris loop stop ABC-123` to terminate the job, release the claim (`aborted`), and return an `In Progress` issue to `Todo`. To continue a finished or failed session, run `eris loop resume ABC-123 --prompt "..."`.
+  </Step>
+
+  <Step title="Hand back results to Linear">
+    The loop prompt includes a `Claim:` ID and the exact `Hand-back:` command. When work finishes, pipe a concise markdown summary on `stdin`:
+
+    ```sh
+    eris loop hand-back ABC-123 --claim <claim-id> < result.md
+    ```
+
+    Before any network request leaves the machine, `hand-back` validates that the body is non-empty, `<= 65,536` characters, and free of secrets via vendored Gitleaks rules (`loop-secret-detected`). It then releases the claim on the gateway (posting the body as the Linear `AgentSession` response and clearing the delegate) or falls back to a Linear comment if the claim was already superseded.
+  </Step>
+
+  <Step title="Reap finished sessions, claims, and merged worktrees">
+    Periodically preview and clean up completed sessions, orphaned reservations (older than 15 minutes), and merged worktrees across repositories tracked in `~/.eris/clones.json`:
+
+    ```sh
+    # Preview every action without changing sessions, claims, or git worktrees
+    eris loop reap --dry-run
+
+    # Apply cleanup safely (never uses git worktree remove --force)
+    eris loop reap
+    ```
+
+    Worktrees that are dirty, have open PRs, have an active process cwd inside them, or are not yet merged (`origin/main`, `main`, or closed/merged PR) are automatically preserved and counted in the final `reap:` summary line.
+  </Step>
+</Steps>

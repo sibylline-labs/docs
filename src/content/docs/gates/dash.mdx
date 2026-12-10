@@ -1,0 +1,49 @@
+---
+title: Gates in Dash
+description: The /gates pages in Dash - policy versions and receipts, doctrines, workflows, settings, and passkey approvals for loosening saves.
+sidebar:
+  order: 8
+  label: Dash Overview
+---
+
+Open [`dash.sibylline.group/gates`](https://dash.sibylline.group/gates). Every member of the organization can read these pages. Only workspace **admins** can save changes. A policy change reaches a machine the next time it runs `eris doctrine pull`; a bearer token (a CLI or CI `sib_` token) can never change the policy, because the save routes exist only behind an admin's Dash session (or an admin's `eris doctrine push`).
+
+The pages are four tabs: **Overview**, **Doctrines**, **Workflows** and **Settings**.
+
+## Overview
+
+- **Active posture.** The posture every gate reads today, with *Switch posture*. Switching to a looser posture asks for confirmation, because agents then run fewer or lighter gates.
+- **Set up a developer machine.** Three commands: `eris login`, `eris org-skills install` (installs your organization's configured skills repo — default `sibylline-labs/harness`; `eris skills install` installs the bundled Yaks and Socrates CLI skills instead), and `eris gates init`.
+- **Recent policy versions.** The org's policy history: each saved version, who saved it and when. This is the audit trail of the rules themselves; policy is append-only and every save is a new version.
+- **Recent receipts.** The latest gate receipts across your Linear issues. Each opens a permalink at `/gates/receipt/<id>` showing the verdict, the artifact's hash, the evidence and the policy it ran under. Doctrine snapshots and review reports have permalinks at `/gates/doctrine/<id>` and `/gates/review/<id>`.
+
+## Doctrines
+
+A doctrine is a named **posture** (for example a stricter one for an incident or a looser one for a prototype). Each posture carries a description and a `policy:` block that says, per gate, whether it is on, off, or once-at-end, plus the profile its issues default to. The page shows a posture's fields and, before you save, **What saving changes**: one sentence per effect, such as which gates a loosened posture turns off.
+
+No posture can lower the user-impact floor for `U2` and `U3` changes or turn off `final-gates`. The editor and the store both reject it.
+
+## Workflows
+
+- **Profiles.** A profile is a list of gates a unit of work requires (`Requires`) and, optionally, gates it forbids (`Forbids`). Your org starts with `spine` and `deep`. `eris gate check --profile <name>` and the `gates` check read these.
+- **Loops.** A loop is a Markdown body that `eris loop launch` runs as a background session on a Linear issue. Pick one on the left to edit it, or add a new one.
+- Each save shows **What saving changes** and keeps a **History** of earlier loop versions.
+
+## Settings
+
+| Section | Setting | What it does |
+|---|---|---|
+| Skills | Skills repository | The `owner/repo` every developer machine installs its org skills, agents and rules from with `eris org-skills install` (distinct from `eris skills install`, which installs the bundled Yaks and Socrates CLI skills). Blank uses the starter harness (`sibylline-labs/harness`). Your own repository is cloned with each developer's own git credentials; Olympus never holds a token for it. |
+| Policy freshness | Out-of-date machines | *Warn, and send the live version*, or *Refuse until the machine pulls*. With refuse, a machine on an older policy cannot record receipts until it runs `eris doctrine pull`. |
+| CI | Check the profile | Fail the `gates` check when a gate the issue's profile requires has no passing receipt. |
+| CI | Pull requests with no Linear issue | *Block*, *Warn* or *Allow*. Bots on the allowlist are always let through. |
+| Spend | Monthly cap | A ceiling on the organization's Gates API calls each month. Leave blank for no cap. See [Pricing & Tiers](/gates/pricing). |
+
+## Approvals
+
+Tightening saves (adding a gate, switching to a stricter posture, tightening a setting) need only an admin session. **Loosening** saves (switching to a looser posture, removing or lightening a gate, loosening staleness or CI settings, editing loop text, or changing the skills repository) are different:
+
+- An organization **with Mandate** must approve each loosening with a passkey. Dash opens an approval dialog; one approval covers that save and the next five minutes. From the CLI, approve at `/gates/approve`, then pass the one-use handle as `ERIS_GATES_APPROVAL` to `eris doctrine push`.
+- An organization **without Mandate** needs only the admin session. Every version is still recorded in *Recent policy versions*.
+
+Mandate is a separate product with its own seat price; see [Pricing & Tiers](/gates/pricing#tiers-and-the-optional-mandate-line).

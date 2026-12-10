@@ -1,0 +1,214 @@
+---
+title: Troubleshooting Eris Yaks
+description: Diagnose and fix parked observations, disconnected Linear tokens, permission errors, redaction overflows, volume cap deferrals, and failed Linear deliveries.
+sidebar:
+  order: 6
+  label: Troubleshooting
+---
+
+Because `eris yak issue|suggest|fatal` is designed never to break a coding agent's task over environment or network conditions, operational issues typically appear as a `WARN` slug on `stderr` (or `error.slug` under `--json`) with exit code `0`. Find the symptom or slug below to resolve it quickly, or browse the complete CLI slug catalog in [Eris Errors](/eris/errors).
+
+<pre class="mermaid">{`flowchart LR
+  Symptom{"Top Symptom<br/>or Slug"}
+
+  Symptom --> S1["yak-parked-unconfigured<br/>(WARN on stderr)"]
+  S1 --> F1["eris yak config set --team PLAT<br/>Drains parked queue automatically"]
+
+  Symptom --> S2["401 yak-unauthorized<br/>or org-not-signed-in"]
+  S2 --> F2["eris login<br/>(or set ERIS_YAKS_TOKEN + URL)"]
+
+  Symptom --> S3["409 yak-linear-disconnected<br/>(OAuth missing or expired)"]
+  S3 --> F3["eris org connect-linear<br/>(or Reconnect in /yak/settings)"]
+
+  Symptom --> S4["Pending queue growing<br/>(recorded, not yet in Linear)"]
+  S4 --> F4["Rolling cap deferral (20/60m)<br/>Auto-drains or raise in /yak/settings"]
+
+  Symptom --> S5["Terminal failed status<br/>(after 10 backoff attempts)"]
+  S5 --> F5["eris yak show + eris yak retry<br/>(or Retry in Dash /yak/reports/id)"]`}</pre>
+
+## `WARN yak <id> is parked: this org has no destination` (`yak-parked-unconfigured`)
+
+**What happened**: Your observation was authenticated, redacted, and durably saved in your organization's `YakTenant` Durable Object (`recorded: <id>`), but no admin has configured which Linear team should receive `[Yak]` issues yet (`configured: false`).
+
+**How to fix it**:
+1. Have a Linear workspace admin discover available teams and set a destination:
+   ```sh
+   eris yak discover teams
+   eris yak config set --team <KEY> --state Triage
+   ```
+   Or configure the destination in the browser at [dash.sibylline.group/yak/settings](https://dash.sibylline.group/yak/settings).
+2. Confirm with `eris yak status` (`configured: yes`). All parked observations drain and file into Linear automatically on the immediate `pass` job armed by saving the config.
+
+---
+
+## `not signed in` (`yak-token-unresolved`) or `401` (`yak-unauthorized`)
+
+**What happened**: Either no credential was found in `~/.eris/yaks.json` / `ERIS_YAKS_TOKEN`, or the endpoint rejected the stored `sib_` token because it was revoked, expired, or belonged to a deactivated member or deleted organization.
+
+**How to fix it**:
+- On a developer machine, run `eris login` and approve the short code in your browser:
+  ```sh
+  eris login
+  eris yak ready
+  ```
+- On a headless CI runner using `ERIS_YAKS_TOKEN`, check active service tokens with `eris tokens ls` from an admin machine, mint a replacement if needed (`eris tokens create --name ci --scope yak:write`), and update both `ERIS_YAKS_TOKEN` and `ERIS_YAKS_URL=https://api.sibylline.group`.
+
+---
+
+## `ERIS_YAKS_TOKEN is set but ERIS_YAKS_URL is not` (`yak-url-unresolved`)
+
+**What happened**: When authenticating via `ERIS_YAKS_TOKEN` (rather than `~/.eris/yaks.json` written by `eris login`), Eris refuses to guess the target endpoint URL so a token minted for one environment is never accidentally sent to another.
+
+**How to fix it**: Export `ERIS_YAKS_URL` alongside `ERIS_YAKS_TOKEN`:
+
+```sh
+export ERIS_YAKS_URL="https://api.sibylline.group"
+```
+
+---
+
+## `org-not-signed-in` or `org-token-mismatch` in a multi-org checkout
+
+**What happened**: The current repository's `eris.yaml` sets `repo.org: <orgId>` (or `ERIS_ORG` is set in the shell), and either `~/.eris/yaks.json` has no login for that organization ULID (`org-not-signed-in`) or `ERIS_YAKS_TOKEN` carries a `sib_<otherOrgId>_...` prefix for a different organization (`org-token-mismatch`). Eris fails closed rather than filing your report into the wrong company's Linear workspace.
+
+**How to fix it**:
+1. Inspect how the directory resolves its organization:
+   ```sh
+   eris whoami
+   ```
+2. Sign in to the required Linear workspace in your browser and run `eris login` (which adds the second workspace under `orgs[<orgId>]` in `~/.eris/yaks.json` without overwriting your default org), or unset a stale `ERIS_ORG` / `ERIS_YAKS_TOKEN` override. See [Organizations & Multi-Org](/platform/organizations-and-multi-org).
+
+---
+
+## `~/.eris/yaks.json` refused (`yak-config-permissive` or `yak-config-malformed`)
+
+**What happened**: `~/.eris` is mode `0755`, so `~/.eris/yaks.json` itself must be mode `0600` (owner read/write only). If group or world permissions are set, Eris refuses to parse the file (`yak-config-permissive`). If the JSON was hand-edited and broken, it raises `yak-config-malformed`.
+
+**How to fix it**:
+
+```sh
+# Fix permissive file mode:
+chmod 600 ~/.eris/yaks.json
+
+# Or rewrite a corrupted file cleanly via device login:
+eris login
+```
+
+---
+
+## Linear workspace disconnected or `invalid_grant` (`yak-linear-disconnected` / HTTP `409`)
+
+**What happened**: Your organization's Linear OAuth connection (`actor=app` installation) is missing, was uninstalled in Linear settings, or failed token refresh (`invalid_grant`). Incoming yaks continue to be accepted and parked safely in `YakTenant`, while `eris yak discover` and `eris yak config set` exit `1` with `yak-linear-disconnected`.
+
+**How to fix it**:
+- From an organization admin terminal, run:
+  ```sh
+  eris org connect-linear
+  ```
+  Approve the Linear OAuth installation in the browser window that opens; the CLI polls until Linear reads `connected` and exits `0`.
+- Or open [dash.sibylline.group/yak/settings](https://dash.sibylline.group/yak/settings) as a workspace admin and click **Reconnect Linear** in the warning banner. Once reconnected, queued observations resume draining within 15 minutes (or immediately when you save settings).
+
+---
+
+## `only an admin member of this org can discover Linear or set the yak config` (`yak-admin-required`)
+
+**What happened**: `eris yak discover` and `eris yak config set` require a user token belonging to an **organization admin** (a member who holds admin permissions in the connected Linear workspace). Service tokens (`ERIS_YAKS_TOKEN`) and non-admin member logins can file yaks and run `status` / `ready` / `config get`, but receive `403 admin_required` on `discover` and `config set`.
+
+**How to fix it**:
+- If `ERIS_YAKS_TOKEN` is exported in your shell, unset it (`unset ERIS_YAKS_TOKEN`) so `eris` uses your admin user login in `~/.eris/yaks.json`.
+- Otherwise, have a Linear workspace admin run `eris login` and `eris yak config set`, or configure the destination at [dash.sibylline.group/yak/settings](https://dash.sibylline.group/yak/settings).
+
+---
+
+## Redaction overflow (`yak-redaction-overflow`), over-length fields, or `yak-payload-too-large`
+
+**What happened**:
+- **`yak-summary-too-long` / `yak-body-too-long` / `yak-evidence-too-long` / `yak-repro-too-long` / `yak-repo-too-long`** (exit `1`): An input exceeded its contract bound (`summary` `200`, `body` `4,000`, `evidence` `20,000`, `repro` `2,000`, `repo` `200` chars). Eris fails locally rather than truncating server-side so client and server idempotency keys never drift.
+- **`yak-redaction-overflow`** (`WARN`, exit `0`): Your raw field was within its character limit, but replacing matched tokens with `«redacted:<class>»` markers pushed the post-redaction string slightly over the limit.
+- **`yak-payload-too-large`** (`WARN`, exit `0`): Total serialized JSON exceeded `256 KiB` (`262,144` bytes), usually due to large `--evidence` combined with oversized shell environment strings in provenance.
+
+**How to fix it**:
+- Trim `--summary` to a concise headline and move stack traces or log dumps from `--body` into `--evidence` (trimmed to the relevant failure lines).
+- Only if `yak-redaction-overflow` was triggered by non-secret prose assignments (and you have verified the text contains zero credentials), retry with shorter text or `--no-redact`.
+
+---
+
+## `--body-file - reads stdin, but stdin is a terminal` (`yak-stdin-is-a-tty` / `yak-stdin-conflict`)
+
+**What happened**:
+- `yak-stdin-is-a-tty` (exit `1`): `--body-file -` or `--evidence-file -` was passed without piping input on `stdin`. Eris checks `process.stdin.isTTY` up front so an agent never hangs indefinitely waiting on terminal input.
+- `yak-stdin-conflict` (exit `1`): Both `--body-file -` and `--evidence-file -` were passed on the same command.
+
+**How to fix it**: Pipe a heredoc or file into `stdin` for one field, and pass the other inline or via a file path:
+
+```sh
+eris yak issue --summary "build script fails" --evidence "exit 2" --body-file - <<'EOF'
+Detailed multi-line description piped via stdin.
+EOF
+```
+
+---
+
+## `recorded: <id>` succeeded, why isn't the issue in Linear yet
+
+**What happened**: `POST /v1/yaks` returns `202` as soon as `YakTenant` stores the observation in SQLite. If `eris yak status` shows `pending` greater than `0` after a minute, check four possibilities:
+
+1. **Rolling volume cap tripped (`new_issue_cap` or `comments_per_cluster_cap`)**: By default, `YakTenant` files at most `20` new issues per `60`-minute rolling window and `50` comments per cluster. Excess observations are **deferred** (`next_attempt_at` set to the next window opening, `attempts` unchanged)—never dropped. Admins can inspect or raise caps at [dash.sibylline.group/yak/settings](https://dash.sibylline.group/yak/settings).
+2. **Cluster matched an existing open `[Yak]` issue**: Check [dash.sibylline.group/yak/activity](https://dash.sibylline.group/yak/activity)! If your observation scored a `strong` or `possible` similarity match against an open cluster, it was delivered as a **comment** on that existing Linear issue rather than minting a new issue ID.
+3. **Destination unconfigured or Linear disconnected**: Check `eris yak status` and [dash.sibylline.group/yak](https://dash.sibylline.group/yak) for a parked or disconnected banner.
+4. **Workspace Linear GraphQL quota backoff**: Under heavy burst traffic (`L4` quota), the `pass` job automatically reschedules after Linear's retry window.
+
+---
+
+## Observation shows `failed` in the dashboard or CLI
+
+**What happened**: When Linear returns an error during filing (for example, a configured `project_id`, `state_id`, or `label_id` was deleted or archived in Linear, or Linear's API experienced prolonged downtime), `YakTenant` retries automatically with exponential backoff (`2m`, `4m`, `8m`, ..., up to `60m`) across **`10` attempts**. After the 10th failed attempt, the observation transitions to terminal `status: "failed"` so it stops burning quota.
+
+**How to fix it**:
+1. Inspect the affected cluster and observation from either the CLI or Dash:
+   - **CLI**: Run `eris yak clusters` to find the cluster ID, then `eris yak show <cluster-id>` and `eris yak show <observation-id>` (when signed in as an org admin, `last_error` displays the exact Linear error).
+   - **Dash**: Open [dash.sibylline.group/yak/activity](https://dash.sibylline.group/yak/activity), click the affected cluster, and open the failed observation (`/yak/reports/<id>`) to read **Linear said**.
+2. If a target project, workflow state, or label was deleted in Linear, update your routing in [dash.sibylline.group/yak/settings](https://dash.sibylline.group/yak/settings) (or run `eris yak config set`).
+3. Requeue the failed observation from the terminal or Dash:
+   ```sh
+   eris yak retry <observation-id>
+   ```
+   Or click **Retry** on `/yak/reports/<id>` (or inline on `/yak/clusters/<id>`). Retrying resets `attempts` to `0`, clears `last_error`, and immediately triggers a fresh filing pass.
+
+---
+
+## `this workspace is not entitled to Yaks` (`yak-not-entitled` / HTTP `402`)
+
+**What happened**: Your organization's 14-day trial expired without an active subscription, or all paid seats are occupied and your account does not hold an active seat.
+
+**How to fix it**: Have a workspace admin review billing and seat assignments at [dash.sibylline.group](https://dash.sibylline.group). See [Billing & Trials](/platform/billing-and-trials) for seat licensing details.
+
+---
+
+## Quick reference: Yaks error & warning slugs
+
+| Slug | Exit code | Meaning |
+|---|---|---|
+| `yak-parked-unconfigured` | `0` (`WARN`) | Observation stored, waiting for an admin to set a Linear team (`eris yak config set --team <KEY>`). |
+| `yak-token-unresolved` | `0` (`WARN`) | No token in `~/.eris/yaks.json` or `ERIS_YAKS_TOKEN`; run `eris login`. |
+| `yak-unauthorized` | `0` (filing) / `1` (admin) | Bearer token rejected (`401`); re-authenticate with `eris login`. |
+| `yak-not-entitled` | `0` (`WARN`) | Workspace trial ended or caller lacks an active Yaks seat (`402`). |
+| `yak-url-unresolved` | `0` (`WARN`) | `ERIS_YAKS_TOKEN` is set without `ERIS_YAKS_URL`. |
+| `yak-unreachable` / `yak-timeout` | `0` (`WARN`) | Network unreachable or endpoint exceeded the 30s submission deadline. |
+| `yak-payload-too-large` | `0` (`WARN`) | Request exceeded `256 KiB` (`413` or local pre-check). |
+| `yak-redaction-overflow` | `0` (`WARN`) | Redaction markers expanded an in-bounds field past its max length. |
+| `yak-key-mismatch` | `0` (`WARN`) | Delivered, but client and server idempotency derivations differed; run `eris update`. |
+| `yak-deps-not-installed` | `0` | Incomplete checkout `node_modules`; run `bun install` in your `eris` directory. |
+| `yak-summary-required` / `yak-body-required` | `1` | Missing required `--summary` or `--body` / `--body-file`. |
+| `yak-positional-arg` | `1` | Bare positional argument passed instead of `--summary` / `--body`. |
+| `yak-stdin-is-a-tty` / `yak-stdin-conflict` | `1` | `-` passed with no piped `stdin`, or `-` passed to both body and evidence. |
+| `yak-admin-required` | `1` | `discover` or `config set` called by a non-admin or service token (`403`). |
+| `yak-linear-disconnected` | `1` | Workspace Linear OAuth missing or revoked (`409`); run `eris org connect-linear`. |
+| `yak-config-no-match` / `yak-team-not-found` | `1` | Name or ID did not uniquely match `eris yak discover` output. |
+| `yak-reports-forbidden` / `yak-reports-unconfigured` / `yak-reports-unavailable` | `1` | `eris yak reports` refused (`403`), vendor mirror unconfigured (`503`), or endpoint failed (`404`/`5xx`). |
+| `yak-clusters-invalid` / `yak-clusters-unavailable` | `1` | `eris yak clusters` given out-of-range `--days`/`--limit`/`--min-sightings` locally, or endpoint failed. |
+| `yak-show-missing-id` / `yak-show-not-found` / `yak-show-unavailable` | `1` | `eris yak show` omitted `<id>`, matched neither cluster nor observation (`404`), or endpoint failed. |
+| `yak-retry-missing-id` / `yak-retry-not-found` / `yak-retry-admin-required` / `yak-retry-unavailable` | `1` | `eris yak retry` omitted `<observation-id>`, matched no observation (`404`), required an org admin (`403`), or endpoint failed. |
+| `yak-unresolved` | `2` | `eris loop resolve <YAK-ID>` (or `loop launch`) targeted a yak observation not yet linked to a Linear issue. |
+
+For every CLI slug across `eris`, `login`, `org`, `tokens`, `yak`, `loop`, and `socrates`, see [Eris Errors](/eris/errors).

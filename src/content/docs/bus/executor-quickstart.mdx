@@ -1,0 +1,235 @@
+---
+title: Executor Quickstart (5-Minute Sleep-Proof Wake)
+description: Connect Executor MCP Events (2026-07-28) to Olympus Bus so local OpenCode, Claude Code, Cursor, or SDK coding agents wake immediately and replay missed events across laptop sleep.
+sidebar:
+  order: 3
+  label: Executor Quickstart
+---
+
+Executor Cloud's `2026-07-28` MCP Events specification is webhook-only and does not offer server-side cursor replay (`cursor` is `null`). When a developer closes their laptop or an agent process restarts, webhooks cannot reach `localhost`.
+
+Connecting **Executor** to **Olympus Bus** gives every local coding agent a durable, sleep-proof cursor log in under five minutes:
+
+<pre class="mermaid">{`flowchart LR
+  Exec["Executor Cloud<br/>MCP Events (2026-07-28)<br/>events/subscribe (7-day TTL)"]
+  Ingest["Olympus Bus Ingest<br/>POST /v1/webhooks/executor/:org/:token<br/>Standard Webhooks whsec_ HMAC"]
+  Log["BusTenant Durable Log<br/>bus-envelope@1 · delivery_id Dedupe<br/>30-Day Ordered Retention"]
+  Local["Local Laptop / Coding Agent<br/>@sibylline-labs/agent-bus or eris bus<br/>FileCursorStore + Explicit ack(seq)"]
+
+  Exec -->|"Signed Standard Webhook"| Ingest
+  Ingest -->|"Content-free executor.event"| Log
+  Log <-->|"bus-wire@3 WebSocket<br/>Sleep-Proof Replay + Explicit Ack"| Local`}</pre>
+
+- **Zero missed events across laptop sleep:** Every signed Executor delivery lands in your organization's ordered 30-day `BusTenant` log, deduplicated on `delivery_id`.
+- **Content-free security boundary:** Olympus Bus verifies the `whsec_` signature, strips untrusted app payload prose, and pushes only a compact `bus-envelope@1` pointer (`app`, `event`, `event_id`, `subscription_id`). Your agent fetches full context on demand through Executor MCP.
+- **Automatic 7-day renewal:** `@sibylline-labs/agent-bus` (`SubscriptionRenewer`) and `@sibylline-labs/agent-bus-executor-app` proactively renew expiring Executor webhook subscriptions make-before-break 24 hours before expiry.
+
+---
+
+## Prerequisites
+
+- An Olympus organization with the `bus` product entitlement active (`eris whoami` shows `bus active`).
+- Organization admin standing for Step 1 (`eris org webhooks executor`), or an admin who shares the printed URL and `whsec_` signing secret over a secure channel.
+- `@sibylline-labs/eris` installed locally, or Bun / Node 20+ for `@sibylline-labs/agent-bus`.
+
+---
+
+## Step 1: Mint your organization's Executor webhook credentials
+
+Run `eris org webhooks executor` as an org admin to print your organization's capability webhook URL and Standard Webhooks `whsec_` signing secret:
+
+```bash
+# Print the Executor webhook URL and Standard Webhooks whsec_ secret
+eris org webhooks executor
+
+# Structured JSON output for automation: { url, path, secret, generation, secretGeneration }
+eris --output json org webhooks executor
+```
+
+<Aside type="caution" title="Treat both URL and signing secret as credentials">
+  Anyone holding the webhook URL and `whsec_` secret can inject signed `executor.event` envelopes into your organization's Bus. Keep them out of chat logs, commit messages, and SQLite tables.
+</Aside>
+
+Use `rotate` for zero-downtime secret rotation (5-minute dual-secret overlap on the same URL) or `revoke` to immediately replace both URL and secret:
+
+```bash
+# Rotate only the whsec_ signing secret (5-minute overlap on the same URL)
+eris org webhooks executor rotate
+
+# Immediately invalidate both URL and signing secret and issue a fresh pair
+eris org webhooks executor revoke
+```
+
+---
+
+## Step 2: Subscribe an Executor MCP Event to Olympus Bus
+
+Pass the `url` and `secret` from Step 1 into Executor's `2026-07-28` `events/subscribe` RPC—either via `@sibylline-labs/agent-bus`, the deployable `@sibylline-labs/agent-bus-executor-app`, or a direct JSON-RPC call.
+
+<Tabs>
+  <TabItem label="@sibylline-labs/agent-bus (TypeScript)">
+    Install the zero-dependency public client SDK:
+
+    ```bash
+    bun add @sibylline-labs/agent-bus
+    ```
+
+    Subscribe with `SubscriptionRenewer` so the 7-day Executor subscription renews make-before-break automatically without writing your `whsec_` secret to disk:
+
+    ```ts
+    import {
+      ExecutorEventsClient,
+      FileCursorStore,
+      SubscriptionRenewer,
+    } from "@sibylline-labs/agent-bus";
+
+    const store = new FileCursorStore("./.agent-bus/cursor.json");
+
+    const executor = new ExecutorEventsClient({
+      endpoint: "https://mcp.executor.sh/mcp",
+      token: process.env.EXECUTOR_TOKEN,
+    });
+
+    const renewer = new SubscriptionRenewer({
+      client: executor,
+      store,
+      getDeliveryCredentials: () => ({
+        url: process.env.OLYMPUS_EXECUTOR_WEBHOOK_URL!,
+        secret: process.env.OLYMPUS_EXECUTOR_WEBHOOK_SECRET!,
+      }),
+    });
+
+    // Triggers Executor's signed verification challenge against Olympus Bus
+    const sub = await renewer.ensureSubscribed("tracker.issue.opened");
+    console.log("Subscribed:", sub.subscriptionId, "refresh before:", sub.refreshBefore);
+    ```
+  </TabItem>
+  <TabItem label="Executor App (@sibylline-labs/agent-bus-executor-app)">
+    Install or deploy `@sibylline-labs/agent-bus-executor-app` into your Executor workspace (`defineApp` with SQLite route persistence and a live React 19 delivery monitor), then call its MCP tools:
+
+    1. `config.configure` with `olympusUrl`, `webhookUrl`, `webhookSecret`, and `olympusToken` (secrets stay in memory / Executor secrets and are never written to SQLite).
+    2. `routes.subscribe` with `{ eventName: "tracker.issue.opened" }` to bridge the event and schedule its 7-day renewal.
+    3. `routes.renewDue` on a daily schedule to renew expiring subscriptions make-before-break.
+    4. `channel.sendWake` (`agent.steer` / `agent.nudge`) or `channel.postContext` (`duck.context`) to coordinate directly with live sessions on your Bus.
+  </TabItem>
+  <TabItem label="Direct JSON-RPC (2026-07-28)">
+    Send `events/subscribe` to `https://mcp.executor.sh/mcp` (`executor >= 2.0.0-beta.83`) with the `MCP-Method: events/subscribe` header and `delivery.mode = "webhook"`:
+
+    ```http
+    POST https://mcp.executor.sh/mcp HTTP/1.1
+    Authorization: Bearer <EXECUTOR_TOKEN>
+    Content-Type: application/json
+    Accept: application/json, text/event-stream
+    MCP-Protocol-Version: 2026-07-28
+    MCP-Method: events/subscribe
+    ```
+
+    ```json
+    {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "method": "events/subscribe",
+      "params": {
+        "name": "tracker.issue.opened",
+        "arguments": {},
+        "ttlMs": 604800000,
+        "delivery": {
+          "mode": "webhook",
+          "url": "https://api.sibylline.group/v1/webhooks/executor/<org-ulid>/<token>",
+          "secret": "whsec_<base64-secret>"
+        },
+        "_meta": {}
+      }
+    }
+    ```
+
+    Executor Cloud responds with `{ "id": "<subscription-id>", "refreshBefore": "<iso-timestamp>" }` after Olympus Bus verifies Executor's signed `{ "type": "verification", "challenge": "..." }` POST and echoes `{ "challenge": "..." }` automatically:
+
+    ```json
+    {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "result": {
+        "id": "sub_01J9X8K3M4N5P6Q7R8S9T0V1W2",
+        "refreshBefore": "2026-08-03T12:00:00.000Z"
+      }
+    }
+    ```
+  </TabItem>
+</Tabs>
+
+---
+
+## Step 3: Wake your local coding agent (and survive laptop sleep)
+
+Choose either the `eris bus` daemon (built into `@sibylline-labs/eris` for OpenCode and Claude Code sessions) or `@sibylline-labs/agent-bus` (`LocalWakeBridge` / `agent-bus` CLI) for custom runtimes and scripts.
+
+<Tabs>
+  <TabItem label="Eris Bus Daemon (OpenCode / Claude Code)">
+    ```bash
+    # Subscribe your active session to all Executor app events or one specific event
+    eris bus subscribe 'executor:*' --from-now
+    eris bus subscribe executor:event:tracker.issue.opened
+
+    # Inspect unhandled events replayed after sleep and ack them explicitly
+    eris bus pending
+    eris bus ack 42
+    ```
+
+    When an Executor event arrives, your session receives a compact untrusted pointer (`executor.event`, `facts.app`, `facts.event`, `facts.event_id`, `facts.subscription_id`) and can immediately call Executor MCP to inspect the live record.
+  </TabItem>
+  <TabItem label="@sibylline-labs/agent-bus SDK">
+    ```ts
+    import { connect, FileCursorStore, LocalWakeBridge } from "@sibylline-labs/agent-bus";
+
+    const store = new FileCursorStore("./.agent-bus/cursor.json");
+    const bus = connect({
+      url: "https://api.sibylline.group",
+      token: process.env.OLYMPUS_TOKEN!,
+      machine: "dev-laptop-1",
+      store,
+    });
+
+    const bridge = new LocalWakeBridge(bus, {
+      patterns: ["executor:*", "!executor:event:noisy.heartbeat"],
+      target: "opencode",
+      renewer, // optional: runs renewDue() on wake and every 6 hours
+      onWake: async (wake) => {
+        console.log("Woke local agent:", wake.summary);
+        // Returning cleanly commits ack(wake.seq).
+        // Throwing keeps the event pending in FileCursorStore for replay on reconnect.
+      },
+    });
+
+    await bridge.start();
+    ```
+  </TabItem>
+  <TabItem label="agent-bus CLI">
+    ```bash
+    export AGENT_BUS_TOKEN="<your-sib-token-or-obl-lease>"
+
+    # Stream wakes and maintain a durable local cursor across restarts/sleep
+    npx @sibylline-labs/agent-bus listen \
+      --machine dev-laptop-1 \
+      --store ./.agent-bus/cursor.json \
+      --pattern 'executor:*'
+    ```
+  </TabItem>
+</Tabs>
+
+---
+
+## What happens when your laptop sleeps?
+
+1. While your laptop is offline, Executor Cloud delivers signed Standard Webhooks to `POST /v1/webhooks/executor/:org/:token`.
+2. Olympus Bus verifies each signature, deduplicates webhook retries on `delivery_id`, strips app payload prose, and appends a durable `bus-envelope@1` row (`seq` `#2`, `#3`, ...).
+3. When your laptop wakes up, `AgentBusClient` (or `eris bus run`) reconnects over `bus-wire@3`, receives `hello { seq_head, cursor, floor }`, buffers any concurrent live pushes while replaying missed pages, and delivers every missed event in strictly ascending `seq` order.
+4. Your local cursor advances **only** after `ack(seq)` commits—never on push, disconnect, or a handler exception.
+
+---
+
+## Next steps
+
+- Review the full `executor.event` verification bounds, subject grammar, and rotation overlap contract in **[Ingest & Webhooks](/bus/ingest-and-webhooks#executor-mcp-events-ingest-olympus-ingest-executor)**.
+- Coordinate across multiple running sessions (`claude-code`, `opencode`, `sdk`) with standing-gated wakes and passive `duck.context` broadcasts in **[Agent Channels & Duck](/bus/channels-and-duck)**.
+- Explore the MIT-licensed client SDK and deployable Executor App source at [`sibylline-labs/agent-bus`](https://github.com/sibylline-labs/agent-bus).

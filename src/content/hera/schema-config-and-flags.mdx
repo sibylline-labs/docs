@@ -1,0 +1,261 @@
+---
+title: "Schemas, Config & Flags"
+description: "Branded nominal IDs, value-stripping Effect Schema decoders, 3-state cryptographic secret & keyring readers, Logfire dial groups, and OFREP dynamic feature flags."
+sidebar:
+  order: 3
+  label: "Schemas, Config & Flags"
+---
+
+Untrusted inputs, environment secrets, operational dials, and runtime feature flags enter a service at different trust boundaries—and each boundary fails differently when mishandled. `@sibylline-labs/hera/schema`, `@sibylline-labs/hera/config`, and `@sibylline-labs/hera/flags` enforce nominal typing, zero-echo validation, zero-downtime key rotation, bounded dial overrides, and fail-safe flag evaluation across Workers and CLIs.
+
+## Branded Identifiers & Value-Stripping Decoders (`./schema`)
+
+### Built-In & Custom Branded IDs
+
+Hera wraps `effect/Schema` (`HeraSchema`) with nominal brands so an `OrgId`, `ActorId`, `RequestId`, or custom domain ID cannot be swapped accidentally at compile time or forged at runtime.
+
+| Schema | Format / Pattern | Example |
+| --- | --- | --- |
+| `HeraSchema.OrgId` (`OrgId`) | `org_<ULID>` (or bare 26-char Crockford Base32 `<ULID>`, preserved verbatim) | `"org_01HZX8VQXZ9K0M1N2P3Q4R5S6T"` |
+| `HeraSchema.ActorId` (`ActorId`) | `act_<ULID>` | `"act_01HZX8VQXZ9K0M1N2P3Q4R5S6T"` |
+| `HeraSchema.RequestId` (`RequestId`) | `req_<ULID>` | `"req_01HZX8VQXZ9K0M1N2P3Q4R5S6T"` |
+| `HeraSchema.Ulid` (`Ulid`) | 26-char Crockford Base32 ULID | `"01HZX8VQXZ9K0M1N2P3Q4R5S6T"` |
+| `EventId` / `DeliveryId` / `SubscriptionId` / `AccountId` / `MemberId` / `ClusterId` | Prefixed ULIDs (`evt_`, `dlv_`, `sub_`, `acc_`, `mem_`, `cls_`) | `"evt_01HZX8VQXZ9K0M1N2P3Q4R5S6T"` |
+| `HeraSchema.KeyHash` / `HeraSchema.KeyPrefix` | 64-hex SHA-256 key digest / key prefix | `"sib_test_01234567"` |
+| `HeraSchema.YakId` | `yak-<hex>` (4 to 16 lowercase hex chars) | `"yak-0123abcd"` |
+| `HeraSchema.LinearIdentifier` | `<TEAM>-<NUMBER>` (team key may carry digits; `SAMPLE_IDS.linearIdentifier` is `"ABC-123"`) | `"ABC-123"`, `"4U-12"` |
+| `HeraSchema.Srn` (`Srn`) | `srn:sibylline:<service>:<env>:<kind>:<id>` or compact `srn:<kind>:<locator>` (parsed via `parseSrn`) | `"srn:sibylline:billing-api:prod:secret:STRIPE_KEY"` |
+| `HeraSchema.ServiceName` (`ServiceName`) | Lowercase kebab-case service identifier | `"billing-api"` |
+| `HeraSchema.EnvName` (`EnvName`) | Kebab-case environment slug (`local`, `dev`, `staging`, `prod`, `prod-uc1`, `preview`, `test`, `global`) | `"prod"` |
+| `HeraSchema.KeyName` (`KeyName`) | `UPPER_SNAKE_CASE` configuration or secret slot name | `"BILLING_MASTER_KEY"` |
+| `HeraSchema.GcpProjectId` (`GcpProjectId`) | Google Cloud project id (6 to 30 chars, starts with a letter) | `"example-proj-01"` |
+| `HeraSchema.LogfireProject` (`LogfireProject`) | Logfire project name (1 to 50 lowercase alphanumerics with single inner hyphens) | `"billing-api"` |
+| `HeraSchema.ErrorSlug` (`ErrorSlug`) | Lowercase kebab-case diagnostic slug | `"missing-api-token"` |
+
+Create service-specific branded identifiers with `HeraSchema.brandedId(brandName, pattern, meta?)`:
+
+```ts
+import { HeraSchema } from "@sibylline-labs/hera/schema";
+
+export const ProjectId = HeraSchema.brandedId(
+  "ProjectId",
+  /^prj_[0-9A-HJKMNP-TV-Z]{26}$/,
+  {
+    identifier: "ProjectId",
+    description: "Prefixed ULID project identifier (prj_<ULID>)",
+  },
+);
+export type ProjectId = typeof ProjectId.Type;
+
+const projectId = ProjectId.make("prj_01HZX8VQXZ9K0M1N2P3Q4R5S6T");
+```
+
+### Value-Stripping Decoders (`decode`, `decodeResult`, `decodeResultStrict`)
+
+Default schema libraries format parse errors by quoting the offending value (for example, `Expected OrgId, actual "sk_live_98a7f..."`). When a caller accidentally passes a bearer token or PII field into the wrong JSON property, echoing that value into an HTTP 400 response or structured log creates an immediate credential leak.
+
+`HeraSchema.decode` (Effectful) and `HeraSchema.decodeResult` (synchronous `Result`) strip every rejected input value and emit only `{ path, code, expected, message }`:
+
+<pre class="mermaid">{`flowchart LR
+  Raw["Untrusted Payload<br/>JSON body, query, RPC, or CLI args<br/>(may carry misplaced secret or PII)"] --> Decode["HeraSchema.decode<br/>Trust Boundary Validator"]
+  Decode -->|"Valid"| Branded["Valid Branded Type<br/>InvoiceId / OrgId<br/>Safe for domain + SQLite"]
+  Decode -->|"Invalid"| Error["Validation Error (HeraSchemaError)<br/>Field paths + expected pattern only<br/>Raw secret / PII value stripped"]`}</pre>
+
+```ts
+import * as Result from "effect/Result";
+import * as Schema from "effect/Schema";
+import { Hera, HeraSchema, OrgId } from "@sibylline-labs/hera";
+
+const WebhookConfigSchema = Schema.Struct({
+  orgId: OrgId,
+  endpointUrl: Schema.NonEmptyString,
+});
+
+// 1. Inside an Effect generator: yields HeraSchemaError on failure (auto-mapped to 400 by routes)
+export const validateWebhookConfig = Hera.fn("Webhooks.validate")(function* (
+  raw: unknown,
+) {
+  return yield* Hera.decode(WebhookConfigSchema, raw);
+});
+
+// 2. Strict mode for operator-authored YAML/JSON files: rejects typos on unknown keys!
+const OperatorPolicySchema = Schema.Struct({
+  retries: Schema.Number,
+  regions: Schema.Array(Schema.String),
+});
+
+const strictResult = HeraSchema.decodeResultStrict(OperatorPolicySchema, {
+  retries: 3,
+  regions: ["eu"],
+  retyr: 5, // Typo! Reported at path ["$key"] with code "UnexpectedKey"; neither key nor value echoed
+});
+
+if (Result.isFailure(strictResult)) {
+  console.error(strictResult.failure.issues);
+}
+```
+
+<Aside type="tip" title="Wire contracts vs. operator config">
+  Use `HeraSchema.decode` / `HeraSchema.decodeResult` on HTTP and RPC payloads so forward-compatible fields added by newer senders are stripped harmlessly. Use `HeraSchema.decodeResultStrict` / `HeraSchema.decodeUnknownEffectStrict` on human-authored config files so misspelled keys fail loudly instead of silently falling back to defaults.
+</Aside>
+
+### Wire Contracts Live Outside Hera
+
+As of `@sibylline-labs/hera@0.2.0`, Hera carries **no product wire contracts** or product OpenAPI operation tables. Versioned wire contracts that services share belong in the product packages that own them, taking `@sibylline-labs/hera` and `effect` as peer dependencies and decoding with `HeraSchema`.
+
+## 3-State Secrets & Versioned Keyrings (`./config`)
+
+In distributed edge deployments, an environment binding is not simply present or absent—it can be **unset**, **present but malformed** (for example, truncated hex or a trailing newline piped into `wrangler secret put`), or **valid**.
+
+`@sibylline-labs/hera/config` models every secret in three states and maps configuration failures to deterministic `503` service-unavailable codes without exposing raw values:
+
+| State | Condition | Resulting `HeraError` Mapping |
+| --- | --- | --- |
+| `Unconfigured` | Env slot is `undefined` or empty | `503 <lower_key>_unconfigured` (e.g. `billing_signing_key_unconfigured`) |
+| `Invalid` | Env slot is present but fails schema, hex length, or keyring grammar | `503 <lower_key>_invalid_config` |
+| `Valid<T>` | Trimmed of one trailing `\r?\n`, schema-validated, and wrapped in `Redacted<T>` | Succeeds with `Redacted<T>` |
+
+### Secrets, Hex Keys, and Zero-Downtime Keyring Rotation
+
+`HeraConfig.keyring(envKey, options?)` parses comma-separated versioned keys (`v1:<hex>,v2:<hex>`). The highest version number (`v2`) becomes `activeVersion` / `activeKey` for encrypting or signing new records, while historical versions (`keyring.get("v1")`) remain available to decrypt existing ciphertexts or verify in-flight webhooks during rotation.
+
+<pre class="mermaid">{`flowchart LR
+  Env["Keyring Env Binding<br/>v1:hex,v2:hex (+ legacy slot)"] --> Parse["HeraConfig.keyring<br/>3-State Parse + Redacted Ring"]
+  Parse -->|"Unset or malformed"| Refused["503 key_unconfigured /<br/>key_invalid_config"]
+
+  Seals["New Seal / Sign Writes"] --> Active["Active Primary Key (v2)<br/>ring.activeVersion + ring.activeKey"]
+  Ciphertexts["Existing Ciphertexts +<br/>In-Flight Webhooks"] --> RingLookup["Versioned Ring Decrypt / Verify<br/>Matches v2, v1, or legacy slot"]
+
+  Parse --> Active
+  Parse --> RingLookup`}</pre>
+
+```ts
+import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
+import { Hera, HeraConfig } from "@sibylline-labs/hera";
+
+export const loadCryptoMaterial = Hera.fn("Crypto.loadMaterial")(function* () {
+  // 1. Validated string secret (strips one trailing \n or \r\n automatically)
+  const webhookSecret = yield* HeraConfig.secret("STRIPE_WEBHOOK_SECRET", Schema.NonEmptyString);
+
+  // 2. Fixed 32-byte (64-hex-char) symmetric key -> Redacted<Uint8Array>
+  const signingKey = yield* HeraConfig.hexKey("TOKEN_SIGNING_KEY", 32);
+
+  // 3. Versioned keyring with zero-downtime migration from a legacy base64 single-key slot
+  const kekRing = yield* HeraConfig.keyring("TENANT_DEK_KEYRING", {
+    byteLength: 32,
+    legacy: {
+      key: "LEGACY_TENANT_KEK_B64",
+      encoding: "base64",
+      version: "v1",
+    },
+  });
+
+  const ring = HeraConfig.unwrap(kekRing);
+  return {
+    activeVersion: ring.activeVersion,
+    activeBytes: ring.activeKey.byteLength,
+    canDecryptV1: ring.has("v1"),
+    signingBytes: HeraConfig.unwrap(signingKey).byteLength,
+    hasWebhookSecret: HeraConfig.unwrap(webhookSecret).length > 0,
+  };
+});
+
+// Provide Worker `env` bindings at the boundary via HeraConfig.layer(env)
+export const runWithEnv = (env: Record<string, unknown>) =>
+  loadCryptoMaterial().pipe(Effect.provide(HeraConfig.layer(env)));
+```
+
+### Dynamic Operational Variables (`HeraConfig.managedVariables`)
+
+When an operational value needs to be tuned live without redeploying Workers, `HeraConfig.managedVariables({ token, base?, ttlMs? })` evaluates rollout weights from Logfire managed variables (`GET {base}/v1/variables/{name}/`), caches settled answers per isolate in a `HeraCache` (`ttlMs` default 60s), and **never fails**: if the endpoint is unconfigured, unreachable, or returns invalid data, `vars.get(name, schema, fallback)` returns `{ value: fallback, source: "fallback", reason }` where `reason` is `"unconfigured" | "unreachable" | "rejected" | "absent" | "unparseable" | "invalid"`.
+
+### Dial Groups (`HeraConfig.dials` & `HeraConfig.dialReaders`)
+
+When related operational numbers (such as batch size, retry delay, and rate limits) travel together, declare a dial group with `HeraConfig.dials({ name, defaults, overrides, timeoutMs? })` backed by a single JSON-object Logfire managed variable merged over code defaults:
+
+- **`overrides`**: An `effect/Schema` struct of the group's keys, each optional and bounded (e.g. `Schema.optional(Schema.Int.check(Schema.isGreaterThan(0)))`). Out-of-bounds remote values are rejected as `invalid` and fall back cleanly to every code default.
+- **`read(variables)`**: Returns `{ values, source }` (error type `never`). Each key present in the variable overrides its default; omitted keys keep their defaults; unconfigured, unreachable, or invalid reads return every code default with `source` set to the `HeraManagedValueReason`. Default wait is bounded to `1_500` ms (`timeoutMs`) so request paths stay fast.
+- **`HeraConfig.dialReaders({ ttlMs?, timeoutMs?, fetch? })`**: Hold one `dialReaders()` factory at module scope per isolate. Calling `readers.reader({ token, base })` returns a shared `HeraManagedVariables` instance keyed by `(base, token)`, built lazily on first read so all dial groups in the isolate share one cache. `base` is required: a token with an absent or blank `base` resolves as `unconfigured` without issuing any HTTP call.
+
+```ts
+import * as Schema from "effect/Schema";
+import { Hera, HeraConfig } from "@sibylline-labs/hera";
+
+declare const env: {
+  readonly LOGFIRE_READ_TOKEN?: string;
+  readonly LOGFIRE_BASE_URL?: string;
+};
+
+// One shared reader cache per isolate; performs zero I/O at module init
+const readers = HeraConfig.dialReaders({ ttlMs: 60_000 });
+
+const Positive = Schema.Number.check(Schema.isFinite(), Schema.isGreaterThan(0));
+const ingestDials = HeraConfig.dials({
+  name: "ingest_dials",
+  defaults: { batch: 25, retryMs: 60_000 },
+  overrides: Schema.Struct({
+    batch: Schema.optional(Schema.Int.check(Schema.isGreaterThan(0))),
+    retryMs: Schema.optional(Positive),
+  }),
+});
+
+export const resolveIngestBatch = Hera.fn("Ingest.batch")(function* () {
+  const reader = readers.reader({
+    token: env.LOGFIRE_READ_TOKEN,
+    base: env.LOGFIRE_BASE_URL,
+  });
+  const dials = yield* ingestDials.read(reader);
+  return dials.values.batch;
+});
+```
+
+## Dynamic Per-Tenant Feature Flags (`./flags`)
+
+`@sibylline-labs/hera/flags` evaluates per-organization feature flags over the **OpenFeature Remote Evaluation Protocol (OFREP)** (`POST {base}/v1/ofrep/v1/evaluate/flags`).
+
+Key guarantees:
+- **Fail-closed host pinning**: `base` is required so an API token is only ever sent to the explicit host it was minted for.
+- **Bulk evaluation + `ETag` revalidation**: One bulk POST evaluates all flags for a targeting context (`{ targetingKey: orgId }`, automatically stamped as `attributes.org_id`), holds the snapshot in a reader-owned `HeraCache` (`ttlMs` default 60s, negative-cached on outage so an unreachable flag server costs at most one call per minute per context), and revalidates with `If-None-Match` (`304 Not Modified`) when the TTL expires.
+- **Guaranteed fallback**: `bool`, `value`, and `evaluate` have error type `never`. Any failure returns the code fallback with a closed `HeraFlagReason` (`unconfigured`, `unreachable`, `rejected`, `unparseable`, `absent`, `errored`, or `invalid`) and emits at most one `hera.flags.fallback` warning per TTL window.
+
+```ts
+import * as Redacted from "effect/Redacted";
+import * as Schema from "effect/Schema";
+import { Hera, HeraFlags, HeraTenantCtx } from "@sibylline-labs/hera";
+
+export function makeTenantFlags(token: string | undefined) {
+  // Instantiate per Durable Object instance or per request (never at mutable module scope)
+  return HeraFlags.ofrep({
+    token: token ? Redacted.make(token) : undefined,
+    base: "https://flags.acme.example",
+    ttlMs: 60_000,
+    timeoutMs: 5_000,
+  });
+}
+
+const ModelRolloutSchema = Schema.Literals(["standard", "extended"]);
+
+export const checkTenantCapabilities = Hera.fn("Billing.capabilities")(function* (
+  flags: ReturnType<typeof makeTenantFlags>,
+) {
+  const ctx = yield* HeraTenantCtx.current;
+  const target = { targetingKey: ctx.orgId };
+
+  const realtimeExport = yield* flags.bool("realtime-invoice-export", target, false);
+  const tierEvaluation = yield* flags.evaluate(
+    "audit-tier",
+    ModelRolloutSchema,
+    target,
+    "standard",
+  );
+
+  return {
+    realtimeExport,
+    auditTier: tierEvaluation.value,
+    flagSource: tierEvaluation.source, // "flag" | "fallback"
+  };
+});
+```
+
+In unit tests, replace the OFREP transport with `HeraTest.flags(spec)` from `@sibylline-labs/hera/testing`—it runs the exact same schema decoder and `hera.flags.fallback` warning path in memory without mocking `fetch` (see [Deterministic Testing](/hera/testing)).

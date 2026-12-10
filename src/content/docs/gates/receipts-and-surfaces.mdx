@@ -1,0 +1,174 @@
+---
+title: Receipts & Surfaces
+description: Record SHA-bound gate receipts, verify profiles and derived @floor/@door/@asks checks, and manage tier-1 surface registries and kill-switches.
+sidebar:
+  order: 3
+  label: Receipts & Surfaces
+---
+
+Formal Gates records every gate decision as a structured **`gate-receipt@v2`** (or Mandate-stamped **`gate-receipt@v3`**) entry in your organization's `GatesTenant` Durable Object and appends a human-readable summary comment with a record SHA footer directly to the Linear issue.
+
+`eris gate check` and `eris gate ci` always evaluate the stored JSON record — never by scraping Linear comment prose.
+
+## Recording Receipts (`eris gate record`)
+
+```sh
+eris gate record <gate> \
+  --issue <KEY> \
+  --verdict PASS|AMENDED|BLOCKING \
+  --artifact <path> \
+  [--rubric <name@version>]... \
+  [--doctrine <path>] \
+  [--impact U0|U1|U2|U3] \
+  [--authorized <grant>] \
+  [--evidence <text>]... \
+  [--log|--test-run|--e2e|--screenshot|--video <file>]... \
+  [--actor <who>]
+```
+
+Key guarantees and limits:
+- **Committed & pushed artifact pinning:** When `--artifact` resides inside a git checkout with a hosted `origin`, `eris` records `{ repo, branch, commit, path }` and the file's SHA-256. The artifact **must be committed at `HEAD` and `HEAD` pushed to `origin`** (`gate-artifact-uncommitted`, exit `3` otherwise). Files outside git are hashed by absolute path.
+- **Stored artifact copy (`<= 48 KiB`):** On `PASS` or `AMENDED`, `eris` attaches a gzipped base64 copy of the artifact (up to `48 KiB` encoded) so `eris gate check` can still re-verify the hash after a feature branch is deleted. Binary/non-UTF-8 files and files matching local secret scan rules omit the stored copy with a `WARN` on stderr (requiring the live file at check time).
+- **Inline text evidence (`<= 16 KiB`):** `--evidence <text>` (repeatable) and `--log`, `--test-run`, `--e2e <file>` (each up to `16 KiB`) are carried inline with their SHA-256 digests.
+- **Media uploads (`<= 25 MiB`):** `--screenshot` (`.png`, `.jpg`, `.jpeg`, `.gif`, `.webp`) and `--video` (`.mp4`, `.webm`, `.mov`) up to `25 MiB` are uploaded privately to your organization's Linear workspace via `POST /v1/gates/assets`; `eris gate check` re-verifies stored media digests via `GET /v1/gates/assets/digest`.
+- **Impact tier & downgrades:** `--impact U0|U1|U2|U3` declares the issue's user-impact class. Once `U2` or `U3` is recorded, a later receipt may only lower the class when accompanied by a human `--authorized` grant.
+- **Idempotent retries:** `eris` generates a deterministic `comment_id` and retries rate-limited `429` writes safely without creating duplicate Linear comments. Stdout emits the `comment_id` for use with `eris gate check --expect`.
+
+## Recording Skips (`eris gate skip`)
+
+```sh
+eris gate skip <gate> \
+  --issue <KEY> \
+  --reason "<why, >= 12 characters>" \
+  --authorized <grant> \
+  --artifact <path> \
+  [--doctrine <path>] [--impact U0|U1|U2|U3] [--actor <who>]
+```
+
+`--authorized` is mandatory (missing it exits `2`) and accepts only three grant forms:
+
+| Grant Form | When It Holds |
+|---|---|
+| `'<name> asked: <request>'` | Recorded verbatim as a human grant. |
+| `doctrine:<posture>` | Holds only when the active posture sets `gates.<gate>: off` (re-evaluated on every `check`). |
+| `repo:no-eris-yaml` | Holds only when `<gate>` is `define-future` and the git repo has no root `eris.yaml`. |
+
+Any other string starting with `doctrine` or `repo` is rejected (`gate-skip-unauthorized`, exit `3`). A skipped requirement **never** satisfies the user-impact floor (`@floor`).
+
+## Checking Gates (`eris gate check`)
+
+```sh
+eris gate check \
+  --issue <KEY> \
+  (--gates <a,b,...> | --profile <name> [--profiles <file>]) \
+  [--doctrine <file>] [--ladder <file>] \
+  [--expect <comment-id,...>] \
+  [--burden <rubric.yaml> --base <ref>] \
+  [--pr <N>] [--asks] [--dry-run]
+```
+
+`eris gate check` reads all receipts on `<KEY>`, takes the latest receipt per gate by store timestamp, prints `<gate>\t<status>\t<verdict>` rows on stdout, and exits `0` only if every row passes (and `3` otherwise).
+
+### Read-Lag Polling (`--expect`)
+
+Store reads can lag writes by a few seconds. Pass the comment ID(s) printed by `eris gate record` to `--expect <id,...>` so `check` polls for ~30 seconds until every expected ID appears in the listing, failing closed with `gate-receipt-unseen` (exit `3`) if any expected ID is still missing.
+
+### Receipt Statuses
+
+| Status | Meaning | Passes |
+|---|---|---|
+| `pass` | `PASS` or `AMENDED` and the artifact (or verified stored copy) hashes identically | Yes |
+| `skipped` | `SKIPPED` on a grant that still holds | Yes |
+| `deferred` | Posture sets the gate to `once-at-end`, and `final-gates` is not being checked | Yes |
+| `absent` | Forbidden by the active profile and no receipt exists | Yes |
+| `missing` | No receipt recorded for a required gate | No |
+| `bad-digest` | Inline evidence or stored asset no longer matches its recorded SHA-256 | No |
+| `blocking` | Latest receipt is `BLOCKING`, or contains an unjudged `review-report` payload | No |
+| `unresolved` | Artifact's repo checkout is unavailable locally (or in `~/.eris/clones.json`) and no stored copy verifies | No |
+| `drift` | Artifact bytes changed after the passing receipt was recorded | No |
+| `unauthorized-skip` | `SKIPPED` receipt lacks a valid grant | No |
+| `doctrine-stale` | A `doctrine:` or `repo:no-eris-yaml` skip is no longer backed by the active posture or repo | No |
+| `forbidden` | Receipt exists for a gate listed under the profile's `forbid:` | No |
+
+### Derived Rows
+
+After the requested gate rows, `eris gate check` prints derived verification rows in fixed order:
+
+1. **`burden\t<pass|unmet>\t<kinds>`** *(with `--burden <rubric.yaml> --base <ref>`)*: Maps paths changed since `--base` through the root `eris.yaml`'s `discover.paths` (most specific claim wins) and verifies passing receipts carry all required evidence kinds. Estates with leaf `eris.yaml` files fail (`gate-burden-unresolved`).
+2. **Floor & Door rows** *(when `final-gates` or `user-impact` is checked)*: Emits one row per requirement of the issue's user-impact class (`revert-path`, `zero-downtime`, `e2e`, `rollback-rehearsal`), followed by `@floor\t<pass|unmet|unclassified>\t<class>` and `@door\t<rung>\t<class>`. At rung `R0`, `check` fails unless a `door-signoff` receipt passes with a human grant.
+3. **`@remediate\tunsupported\t-`**: Emitted (and fails exit `3`) if an unhandled `remediate` receipt is present.
+4. **`@asks\t<clear|open>\t<n>`** *(when `final-gates` is checked, or `--asks`)*: Checks open blocking asks bound to `--issue` (and `--pr <N>` when given). Any open blocking ask — or an unreachable asks store — fails exit `3`. Passing `--asks` also prints a single `{"asks":{...}}` JSON line.
+
+### Exit Codes (`eris gate` & `eris surface`)
+
+| Code | Meaning |
+|---|---|
+| `0` | Success (all checked gates and derived rows pass, or receipt/lock recorded) |
+| `1` | Unknown subcommand or missing required CLI flag (`gate-usage`) |
+| `2` | Invalid flag value or malformed argument (e.g. invalid `--verdict`, `--verdict SKIPPED`, `gate-evidence-too-large`) |
+| `3` | Gate check failed, precondition unmet, or store/policy refusal (`gate-check-failed`, `gate-artifact-uncommitted`, `gate-skip-unauthorized`, `gate-receipt-unseen`, `gate-monotone-wider`, `gate-unlock-human`, `surface-lock-unauthorized`, `doctrine-out-of-date`) |
+
+## Tier-1 Surface Registry (`.claude/surfaces.yml`)
+
+Repositories declare sensitive areas (auth, secrets, CORS, webhooks, billing) in `.claude/surfaces.yml`. The parser is strict: unknown keys, YAML anchors/aliases, merge keys (`<<`), and multi-document files are rejected (`gate-surfaces-invalid`).
+
+```yaml
+surfaces:
+  auth:
+    paths:
+      - "src/auth/**"
+      - "src/middleware/session.ts"
+    class_taxonomy: ".claude/vocabularies/auth.md"
+    severity_floor: high               # critical | high | medium | low (default: low)
+    description: "Authentication and session verification paths."
+    one_way_unlock:
+      merge:
+        - posture-check
+        - adversarial-review:max       # effort qualifier on review-report@1
+        - integration-tests:clean      # :clean requires PASS (not AMENDED)
+    audit_ttl: 30d                     # <n>d or <n>h (default: 30d)
+    change_budget: 10                  # unlocked merges per audit (default: 10)
+    ledger: ABC-100                    # distinct Linear issue key per surface
+
+review_skills:
+  posture-check:
+    checklist: "skills/posture-check/references/classes.md"
+```
+
+- Every `ledger:` key must be unique across `surfaces:`. The ledger issue holds the surface's `audit-surfaces` baseline, `unlocked-merge` receipts, and `surface-lock` kill-switch state.
+- Any `one_way_unlock` action (`merge`, `deploy`, `effect`) omitted from the registry stays human-signed even when `signoff.unlock: on` is active in doctrine.
+
+## Surface Kill-Switch & Digest (`eris surface`)
+
+Operators can freeze autonomous one-way unlocks on any surface that declares a `ledger:` immediately with no PR required:
+
+```sh
+# Lock a surface immediately (human grant required; doctrine: grants are refused)
+eris surface lock auth \
+  --reason "Investigating session token regression" \
+  --authorized "Alice asked: lock auth surface until incident closes"
+
+# Lift the lock when resolved
+eris surface unlock auth \
+  --reason "Regression fixed and verified" \
+  --authorized "Alice asked: unlock auth surface"
+
+# Roll up unlocked actions and lock states across all registered surfaces (default 24h)
+eris surface digest --since 7d
+```
+
+- Both `lock` and `unlock` record a `surface-lock` receipt (`PASS` to lock, `AMENDED` to unlock) on the surface's `ledger:` issue, printing the comment ID on stdout (or `-` if already in that state).
+- Calling `lock` or `unlock` without a human `--authorized` grant exits `3` (`surface-lock-unauthorized`) before contacting the network. Unreadable lock receipts and timestamp ties fail closed as **locked**.
+- `eris surface digest` prints `<surface>\t<ledger|->\t<merge>\t<deploy>\t<effect>\t<locked|open|->` per surface plus one `@digest` summary line.
+
+## Dash Permalinks
+
+Every confirmed receipt, posture snapshot, review report, and stored artifact has a permanent permalink in Dash:
+
+| URL | Contents |
+|---|---|
+| `https://dash.sibylline.group/gates` | Active posture, recent receipts, policy version history, and monthly call usage |
+| `https://dash.sibylline.group/gates/receipt/<id>` | Full `gate-receipt@v2/v3` payload, evidence, and Mandate stamp (by 64-hex SHA or 12+ hex prefix) |
+| `https://dash.sibylline.group/gates/doctrine/<id>` | Doctrine posture snapshot cited by a receipt |
+| `https://dash.sibylline.group/gates/review/<id>` | Machine-checked `review-report@1` breakdown |
+| `https://dash.sibylline.group/gates/artifact/<id>` | Content-addressed gzipped artifact copy (by 64-hex `sha256`) |

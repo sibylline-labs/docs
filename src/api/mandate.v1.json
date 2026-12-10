@@ -1,0 +1,4884 @@
+{
+  "openapi": "3.1.0",
+  "jsonSchemaDialect": "https://json-schema.org/draft/2020-12/schema",
+  "info": {
+    "title": "Mandate Authority API",
+    "version": "mandate-contract/v1",
+    "description": "Tier 2 stateful Mandate v1 HTTP + JWKS authority protocol (`/v1/mandates/*` and `/.well-known/jwks.json`): passkey-signed root minting, monotonic `narrows()` attenuation, atomic use stamping, async request/sign/claim, instant subtree revocation, and public ES256 JWKS verification."
+  },
+  "servers": [
+    {
+      "url": "https://api.sibylline.group"
+    }
+  ],
+  "paths": {
+    "/.well-known/jwks.json": {
+      "get": {
+        "operationId": "mandate_jwks",
+        "summary": "Fetch public ES256 JWK Set for verifying MandateStamp attestations",
+        "responses": {
+          "200": {
+            "description": "Public ECDSA P-256 JSON Web Key Set (`cache-control: public, max-age=300`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "keys": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "kty": {
+                            "type": "string",
+                            "enum": [
+                              "EC"
+                            ]
+                          },
+                          "crv": {
+                            "type": "string",
+                            "enum": [
+                              "P-256"
+                            ]
+                          },
+                          "x": {
+                            "type": "string"
+                          },
+                          "y": {
+                            "type": "string"
+                          },
+                          "kid": {
+                            "type": "string"
+                          },
+                          "alg": {
+                            "type": "string",
+                            "enum": [
+                              "ES256"
+                            ]
+                          },
+                          "use": {
+                            "type": "string",
+                            "enum": [
+                              "sig"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "kty",
+                          "crv",
+                          "x",
+                          "y",
+                          "kid",
+                          "alg",
+                          "use"
+                        ],
+                        "additionalProperties": true
+                      }
+                    }
+                  },
+                  "required": [
+                    "keys"
+                  ],
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "RFC 7807 problem+json refusal carrying a stable machine-readable `code`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "integer",
+                      "minimum": 400,
+                      "maximum": 599
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "request_id": {
+                      "anyOf": [
+                        {
+                          "$ref": "#/components/schemas/RequestId"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "retry_after": {
+                      "anyOf": [
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "string",
+                          "enum": [
+                            "Infinity",
+                            "-Infinity",
+                            "NaN"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "title",
+                    "status",
+                    "detail",
+                    "code"
+                  ],
+                  "additionalProperties": true
+                }
+              }
+            }
+          }
+        },
+        "security": []
+      }
+    },
+    "/v1/mandates": {
+      "get": {
+        "operationId": "mandate_list",
+        "summary": "List mandates and uses visible to the caller",
+        "parameters": [
+          {
+            "name": "session",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/MandateSessionClaim"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Visibility-scoped mandate tree (`org`, `subtree`, or `leaf`).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "visibility": {
+                      "type": "string",
+                      "enum": [
+                        "org",
+                        "subtree",
+                        "leaf"
+                      ]
+                    },
+                    "nodes": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "$ref": "#/components/schemas/Ulid"
+                          },
+                          "parent_id": {
+                            "anyOf": [
+                              {
+                                "$ref": "#/components/schemas/Ulid"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "root_id": {
+                            "$ref": "#/components/schemas/Ulid"
+                          },
+                          "digest": {
+                            "$ref": "#/components/schemas/MandateDigest"
+                          },
+                          "claims": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "$ref": "#/components/schemas/Ulid"
+                              },
+                              "parent": {
+                                "anyOf": [
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "id": {
+                                        "$ref": "#/components/schemas/Ulid"
+                                      },
+                                      "digest": {
+                                        "$ref": "#/components/schemas/MandateDigest"
+                                      }
+                                    },
+                                    "required": [
+                                      "id",
+                                      "digest"
+                                    ],
+                                    "additionalProperties": true
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "root_id": {
+                                "$ref": "#/components/schemas/Ulid"
+                              },
+                              "iat": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 253402300799
+                              },
+                              "exp": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 253402300799
+                              },
+                              "max_depth": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 16
+                              },
+                              "max_uses": {
+                                "type": "integer",
+                                "minimum": 1,
+                                "maximum": 10000
+                              },
+                              "scopes": {
+                                "$ref": "#/components/schemas/MandateScopes"
+                              },
+                              "principal": {
+                                "anyOf": [
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "_tag": {
+                                        "type": "string",
+                                        "enum": [
+                                          "member"
+                                        ]
+                                      },
+                                      "member_id": {
+                                        "$ref": "#/components/schemas/MemberId"
+                                      }
+                                    },
+                                    "required": [
+                                      "_tag",
+                                      "member_id"
+                                    ],
+                                    "additionalProperties": true
+                                  },
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "_tag": {
+                                        "type": "string",
+                                        "enum": [
+                                          "session"
+                                        ]
+                                      },
+                                      "session_id": {
+                                        "$ref": "#/components/schemas/MandateSessionId"
+                                      }
+                                    },
+                                    "required": [
+                                      "_tag",
+                                      "session_id"
+                                    ],
+                                    "additionalProperties": true
+                                  }
+                                ]
+                              },
+                              "holder_session": {
+                                "anyOf": [
+                                  {
+                                    "$ref": "#/components/schemas/MandateSessionId"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "parent",
+                              "root_id",
+                              "iat",
+                              "exp",
+                              "max_depth",
+                              "max_uses",
+                              "scopes",
+                              "principal",
+                              "holder_session"
+                            ],
+                            "additionalProperties": true
+                          },
+                          "jws": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "maxLength": 4096
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "revoked": {
+                            "type": "boolean"
+                          },
+                          "revoked_at": {
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "uses_spent": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "signer_grant_id": {
+                            "anyOf": [
+                              {
+                                "$ref": "#/components/schemas/Ulid"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "created_at": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "parent_id",
+                          "root_id",
+                          "digest",
+                          "claims",
+                          "jws",
+                          "revoked",
+                          "revoked_at",
+                          "uses_spent",
+                          "signer_grant_id",
+                          "created_at"
+                        ],
+                        "additionalProperties": true
+                      }
+                    },
+                    "uses": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "use_id": {
+                            "$ref": "#/components/schemas/Ulid"
+                          },
+                          "mandate_id": {
+                            "$ref": "#/components/schemas/Ulid"
+                          },
+                          "scope": {
+                            "$ref": "#/components/schemas/MandateScope"
+                          },
+                          "used_at": {
+                            "type": "string"
+                          },
+                          "widened_by": {
+                            "type": "array",
+                            "items": {
+                              "$ref": "#/components/schemas/Ulid"
+                            }
+                          }
+                        },
+                        "required": [
+                          "use_id",
+                          "mandate_id",
+                          "scope",
+                          "used_at",
+                          "widened_by"
+                        ],
+                        "additionalProperties": true
+                      }
+                    }
+                  },
+                  "required": [
+                    "visibility",
+                    "nodes",
+                    "uses"
+                  ],
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "RFC 7807 problem+json refusal carrying a stable machine-readable `code`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "integer",
+                      "minimum": 400,
+                      "maximum": 599
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "request_id": {
+                      "anyOf": [
+                        {
+                          "$ref": "#/components/schemas/RequestId"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "retry_after": {
+                      "anyOf": [
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "string",
+                          "enum": [
+                            "Infinity",
+                            "-Infinity",
+                            "NaN"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "title",
+                    "status",
+                    "detail",
+                    "code"
+                  ],
+                  "additionalProperties": true
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/v1/mandates/break-glass/{id}/veto": {
+      "post": {
+        "operationId": "mandate_break_glass_veto",
+        "summary": "Veto a pending 72-hour break-glass recovery ceremony",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Ulid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Vetoed break-glass record.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "$ref": "#/components/schemas/Ulid"
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "vetoed"
+                      ]
+                    },
+                    "vetoed_at": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "status",
+                    "vetoed_at"
+                  ],
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "RFC 7807 problem+json refusal carrying a stable machine-readable `code`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "integer",
+                      "minimum": 400,
+                      "maximum": 599
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "request_id": {
+                      "anyOf": [
+                        {
+                          "$ref": "#/components/schemas/RequestId"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "retry_after": {
+                      "anyOf": [
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "string",
+                          "enum": [
+                            "Infinity",
+                            "-Infinity",
+                            "NaN"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "title",
+                    "status",
+                    "detail",
+                    "code"
+                  ],
+                  "additionalProperties": true
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/v1/mandates/children": {
+      "post": {
+        "operationId": "mandate_children_mint",
+        "summary": "Attenuate a parent mandate into a strictly narrower child handle",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "parent": {
+                    "$ref": "#/components/schemas/MandateHandle"
+                  },
+                  "session": {
+                    "$ref": "#/components/schemas/MandateSessionId"
+                  },
+                  "child": {
+                    "type": "object",
+                    "properties": {
+                      "exp": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 253402300799
+                      },
+                      "max_depth": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 16
+                      },
+                      "max_uses": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 10000
+                      },
+                      "scopes": {
+                        "$ref": "#/components/schemas/MandateScopes"
+                      },
+                      "principal": {
+                        "anyOf": [
+                          {
+                            "type": "object",
+                            "properties": {
+                              "_tag": {
+                                "type": "string",
+                                "enum": [
+                                  "member"
+                                ]
+                              },
+                              "member_id": {
+                                "$ref": "#/components/schemas/MemberId"
+                              }
+                            },
+                            "required": [
+                              "_tag",
+                              "member_id"
+                            ],
+                            "additionalProperties": true
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "_tag": {
+                                "type": "string",
+                                "enum": [
+                                  "session"
+                                ]
+                              },
+                              "session_id": {
+                                "$ref": "#/components/schemas/MandateSessionId"
+                              }
+                            },
+                            "required": [
+                              "_tag",
+                              "session_id"
+                            ],
+                            "additionalProperties": true
+                          }
+                        ]
+                      }
+                    },
+                    "required": [
+                      "exp",
+                      "max_depth",
+                      "max_uses",
+                      "scopes",
+                      "principal"
+                    ],
+                    "additionalProperties": true
+                  }
+                },
+                "required": [
+                  "parent",
+                  "session",
+                  "child"
+                ],
+                "additionalProperties": true
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Minted child mandate node and one-time `mnd_` bearer handle.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "_tag": {
+                      "type": "string",
+                      "enum": [
+                        "minted"
+                      ]
+                    },
+                    "mandate_id": {
+                      "$ref": "#/components/schemas/Ulid"
+                    },
+                    "handle": {
+                      "$ref": "#/components/schemas/MandateHandle"
+                    },
+                    "digest": {
+                      "$ref": "#/components/schemas/MandateDigest"
+                    },
+                    "claims": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "$ref": "#/components/schemas/Ulid"
+                        },
+                        "parent": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "id": {
+                                  "$ref": "#/components/schemas/Ulid"
+                                },
+                                "digest": {
+                                  "$ref": "#/components/schemas/MandateDigest"
+                                }
+                              },
+                              "required": [
+                                "id",
+                                "digest"
+                              ],
+                              "additionalProperties": true
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "root_id": {
+                          "$ref": "#/components/schemas/Ulid"
+                        },
+                        "iat": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 253402300799
+                        },
+                        "exp": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 253402300799
+                        },
+                        "max_depth": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 16
+                        },
+                        "max_uses": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 10000
+                        },
+                        "scopes": {
+                          "$ref": "#/components/schemas/MandateScopes"
+                        },
+                        "principal": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "_tag": {
+                                  "type": "string",
+                                  "enum": [
+                                    "member"
+                                  ]
+                                },
+                                "member_id": {
+                                  "$ref": "#/components/schemas/MemberId"
+                                }
+                              },
+                              "required": [
+                                "_tag",
+                                "member_id"
+                              ],
+                              "additionalProperties": true
+                            },
+                            {
+                              "type": "object",
+                              "properties": {
+                                "_tag": {
+                                  "type": "string",
+                                  "enum": [
+                                    "session"
+                                  ]
+                                },
+                                "session_id": {
+                                  "$ref": "#/components/schemas/MandateSessionId"
+                                }
+                              },
+                              "required": [
+                                "_tag",
+                                "session_id"
+                              ],
+                              "additionalProperties": true
+                            }
+                          ]
+                        },
+                        "holder_session": {
+                          "anyOf": [
+                            {
+                              "$ref": "#/components/schemas/MandateSessionId"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "parent",
+                        "root_id",
+                        "iat",
+                        "exp",
+                        "max_depth",
+                        "max_uses",
+                        "scopes",
+                        "principal",
+                        "holder_session"
+                      ],
+                      "additionalProperties": true
+                    }
+                  },
+                  "required": [
+                    "_tag",
+                    "mandate_id",
+                    "handle",
+                    "digest",
+                    "claims"
+                  ],
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "RFC 7807 problem+json refusal carrying a stable machine-readable `code`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "integer",
+                      "minimum": 400,
+                      "maximum": 599
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "request_id": {
+                      "anyOf": [
+                        {
+                          "$ref": "#/components/schemas/RequestId"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "retry_after": {
+                      "anyOf": [
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "string",
+                          "enum": [
+                            "Infinity",
+                            "-Infinity",
+                            "NaN"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "title",
+                    "status",
+                    "detail",
+                    "code"
+                  ],
+                  "additionalProperties": true
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/v1/mandates/leaf": {
+      "post": {
+        "operationId": "mandate_leaf_read",
+        "summary": "Inspect the leaf mandate bound to a handle and session",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "handle": {
+                    "$ref": "#/components/schemas/MandateHandle"
+                  },
+                  "session": {
+                    "$ref": "#/components/schemas/MandateSessionId"
+                  }
+                },
+                "required": [
+                  "handle",
+                  "session"
+                ],
+                "additionalProperties": true
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Read-only leaf mandate claims, digest, revocation state, and uses.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "claims": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "$ref": "#/components/schemas/Ulid"
+                        },
+                        "parent": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "id": {
+                                  "$ref": "#/components/schemas/Ulid"
+                                },
+                                "digest": {
+                                  "$ref": "#/components/schemas/MandateDigest"
+                                }
+                              },
+                              "required": [
+                                "id",
+                                "digest"
+                              ],
+                              "additionalProperties": true
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "root_id": {
+                          "$ref": "#/components/schemas/Ulid"
+                        },
+                        "iat": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 253402300799
+                        },
+                        "exp": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 253402300799
+                        },
+                        "max_depth": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 16
+                        },
+                        "max_uses": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 10000
+                        },
+                        "scopes": {
+                          "$ref": "#/components/schemas/MandateScopes"
+                        },
+                        "principal": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "_tag": {
+                                  "type": "string",
+                                  "enum": [
+                                    "member"
+                                  ]
+                                },
+                                "member_id": {
+                                  "$ref": "#/components/schemas/MemberId"
+                                }
+                              },
+                              "required": [
+                                "_tag",
+                                "member_id"
+                              ],
+                              "additionalProperties": true
+                            },
+                            {
+                              "type": "object",
+                              "properties": {
+                                "_tag": {
+                                  "type": "string",
+                                  "enum": [
+                                    "session"
+                                  ]
+                                },
+                                "session_id": {
+                                  "$ref": "#/components/schemas/MandateSessionId"
+                                }
+                              },
+                              "required": [
+                                "_tag",
+                                "session_id"
+                              ],
+                              "additionalProperties": true
+                            }
+                          ]
+                        },
+                        "holder_session": {
+                          "anyOf": [
+                            {
+                              "$ref": "#/components/schemas/MandateSessionId"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "parent",
+                        "root_id",
+                        "iat",
+                        "exp",
+                        "max_depth",
+                        "max_uses",
+                        "scopes",
+                        "principal",
+                        "holder_session"
+                      ],
+                      "additionalProperties": true
+                    },
+                    "digest": {
+                      "$ref": "#/components/schemas/MandateDigest"
+                    },
+                    "jws": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "maxLength": 4096
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "revoked": {
+                      "type": "boolean"
+                    },
+                    "uses_spent": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "uses": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "use_id": {
+                            "$ref": "#/components/schemas/Ulid"
+                          },
+                          "mandate_id": {
+                            "$ref": "#/components/schemas/Ulid"
+                          },
+                          "scope": {
+                            "$ref": "#/components/schemas/MandateScope"
+                          },
+                          "used_at": {
+                            "type": "string"
+                          },
+                          "widened_by": {
+                            "type": "array",
+                            "items": {
+                              "$ref": "#/components/schemas/Ulid"
+                            }
+                          }
+                        },
+                        "required": [
+                          "use_id",
+                          "mandate_id",
+                          "scope",
+                          "used_at",
+                          "widened_by"
+                        ],
+                        "additionalProperties": true
+                      }
+                    }
+                  },
+                  "required": [
+                    "claims",
+                    "digest",
+                    "jws",
+                    "revoked",
+                    "uses_spent",
+                    "uses"
+                  ],
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "RFC 7807 problem+json refusal carrying a stable machine-readable `code`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "integer",
+                      "minimum": 400,
+                      "maximum": 599
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "request_id": {
+                      "anyOf": [
+                        {
+                          "$ref": "#/components/schemas/RequestId"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "retry_after": {
+                      "anyOf": [
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "string",
+                          "enum": [
+                            "Infinity",
+                            "-Infinity",
+                            "NaN"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "title",
+                    "status",
+                    "detail",
+                    "code"
+                  ],
+                  "additionalProperties": true
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/v1/mandates/passkeys": {
+      "post": {
+        "operationId": "mandate_passkeys_enrol",
+        "summary": "Complete WebAuthn passkey enrolment for the authenticated member",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "rawId": {
+                    "type": "string"
+                  },
+                  "type": {
+                    "type": "string",
+                    "enum": [
+                      "public-key"
+                    ]
+                  },
+                  "response": {
+                    "type": "object",
+                    "properties": {
+                      "clientDataJSON": {
+                        "type": "string"
+                      },
+                      "attestationObject": {
+                        "type": "string"
+                      },
+                      "transports": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "maxLength": 32
+                        },
+                        "maxItems": 8
+                      }
+                    },
+                    "required": [
+                      "clientDataJSON",
+                      "attestationObject"
+                    ],
+                    "additionalProperties": true
+                  },
+                  "clientExtensionResults": {
+                    "type": "object"
+                  },
+                  "authenticatorAttachment": {
+                    "type": "string",
+                    "enum": [
+                      "platform",
+                      "cross-platform"
+                    ]
+                  }
+                },
+                "required": [
+                  "id",
+                  "rawId",
+                  "type",
+                  "response",
+                  "clientExtensionResults"
+                ],
+                "additionalProperties": true
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Enrolled passkey credential identifier and owner standing.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "credential_id": {
+                      "type": "string"
+                    },
+                    "owner": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "credential_id",
+                    "owner"
+                  ],
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "RFC 7807 problem+json refusal carrying a stable machine-readable `code`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "integer",
+                      "minimum": 400,
+                      "maximum": 599
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "request_id": {
+                      "anyOf": [
+                        {
+                          "$ref": "#/components/schemas/RequestId"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "retry_after": {
+                      "anyOf": [
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "string",
+                          "enum": [
+                            "Infinity",
+                            "-Infinity",
+                            "NaN"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "title",
+                    "status",
+                    "detail",
+                    "code"
+                  ],
+                  "additionalProperties": true
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/v1/mandates/passkeys/options": {
+      "post": {
+        "operationId": "mandate_passkeys_options",
+        "summary": "Generate WebAuthn ES256 passkey registration options",
+        "responses": {
+          "200": {
+            "description": "WebAuthn `PublicKeyCredentialCreationOptionsJSON` challenge.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "RFC 7807 problem+json refusal carrying a stable machine-readable `code`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "integer",
+                      "minimum": 400,
+                      "maximum": 599
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "request_id": {
+                      "anyOf": [
+                        {
+                          "$ref": "#/components/schemas/RequestId"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "retry_after": {
+                      "anyOf": [
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "string",
+                          "enum": [
+                            "Infinity",
+                            "-Infinity",
+                            "NaN"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "title",
+                    "status",
+                    "detail",
+                    "code"
+                  ],
+                  "additionalProperties": true
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/v1/mandates/passkeys/remove": {
+      "post": {
+        "operationId": "mandate_passkeys_remove",
+        "summary": "Remove one of the caller's enrolled passkeys",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "credential_id": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 1024
+                  }
+                },
+                "required": [
+                  "credential_id"
+                ],
+                "additionalProperties": true
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Removal confirmation.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "removed": {
+                      "type": "boolean",
+                      "enum": [
+                        true
+                      ]
+                    }
+                  },
+                  "required": [
+                    "removed"
+                  ],
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "RFC 7807 problem+json refusal carrying a stable machine-readable `code`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "integer",
+                      "minimum": 400,
+                      "maximum": 599
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "request_id": {
+                      "anyOf": [
+                        {
+                          "$ref": "#/components/schemas/RequestId"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "retry_after": {
+                      "anyOf": [
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "string",
+                          "enum": [
+                            "Infinity",
+                            "-Infinity",
+                            "NaN"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "title",
+                    "status",
+                    "detail",
+                    "code"
+                  ],
+                  "additionalProperties": true
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/v1/mandates/policy": {
+      "get": {
+        "operationId": "mandate_policy_read",
+        "summary": "Read the organization mandate policy ceilings, defaults, and version history",
+        "responses": {
+          "200": {
+            "description": "Current organization mandate policy and version history.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "version": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "saved_at": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "policy": {
+                      "type": "object",
+                      "properties": {
+                        "ceilings": {
+                          "type": "object",
+                          "properties": {
+                            "exp_seconds": {
+                              "type": "integer",
+                              "minimum": 60,
+                              "maximum": 2592000
+                            },
+                            "max_depth": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 16
+                            },
+                            "max_uses": {
+                              "type": "integer",
+                              "minimum": 1,
+                              "maximum": 1000000
+                            }
+                          },
+                          "additionalProperties": true
+                        },
+                        "defaults": {
+                          "type": "object",
+                          "properties": {
+                            "exp_seconds": {
+                              "type": "integer",
+                              "minimum": 60,
+                              "maximum": 2592000
+                            },
+                            "max_depth": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 16
+                            },
+                            "max_uses": {
+                              "type": "integer",
+                              "minimum": 1,
+                              "maximum": 1000000
+                            }
+                          },
+                          "additionalProperties": true
+                        },
+                        "browser_mode": {
+                          "type": "string",
+                          "enum": [
+                            "off",
+                            "audit",
+                            "enforce"
+                          ]
+                        },
+                        "browser_deny": {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "maxLength": 253
+                          },
+                          "maxItems": 256
+                        }
+                      },
+                      "required": [
+                        "ceilings",
+                        "defaults",
+                        "browser_mode",
+                        "browser_deny"
+                      ],
+                      "additionalProperties": true
+                    },
+                    "history": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "version": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "saved_at": {
+                            "type": "string"
+                          },
+                          "saved_by": {
+                            "type": "string"
+                          },
+                          "widened": {
+                            "type": "boolean"
+                          },
+                          "reasons": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          },
+                          "use_id": {
+                            "anyOf": [
+                              {
+                                "$ref": "#/components/schemas/Ulid"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          }
+                        },
+                        "required": [
+                          "version",
+                          "saved_at",
+                          "saved_by",
+                          "widened",
+                          "reasons",
+                          "use_id"
+                        ],
+                        "additionalProperties": true
+                      }
+                    }
+                  },
+                  "required": [
+                    "version",
+                    "saved_at",
+                    "policy",
+                    "history"
+                  ],
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "RFC 7807 problem+json refusal carrying a stable machine-readable `code`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "integer",
+                      "minimum": 400,
+                      "maximum": 599
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "request_id": {
+                      "anyOf": [
+                        {
+                          "$ref": "#/components/schemas/RequestId"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "retry_after": {
+                      "anyOf": [
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "string",
+                          "enum": [
+                            "Infinity",
+                            "-Infinity",
+                            "NaN"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "title",
+                    "status",
+                    "detail",
+                    "code"
+                  ],
+                  "additionalProperties": true
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "put": {
+        "operationId": "mandate_policy_save",
+        "summary": "Save organization mandate policy (widening requires an org:configure handle)",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "policy": {
+                    "type": "object",
+                    "properties": {
+                      "ceilings": {
+                        "type": "object",
+                        "properties": {
+                          "exp_seconds": {
+                            "type": "integer",
+                            "minimum": 60,
+                            "maximum": 2592000
+                          },
+                          "max_depth": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 16
+                          },
+                          "max_uses": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 1000000
+                          }
+                        },
+                        "additionalProperties": true
+                      },
+                      "defaults": {
+                        "type": "object",
+                        "properties": {
+                          "exp_seconds": {
+                            "type": "integer",
+                            "minimum": 60,
+                            "maximum": 2592000
+                          },
+                          "max_depth": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 16
+                          },
+                          "max_uses": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 1000000
+                          }
+                        },
+                        "additionalProperties": true
+                      },
+                      "browser_mode": {
+                        "type": "string",
+                        "enum": [
+                          "off",
+                          "audit",
+                          "enforce"
+                        ]
+                      },
+                      "browser_deny": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "maxLength": 253
+                        },
+                        "maxItems": 256
+                      }
+                    },
+                    "required": [
+                      "ceilings",
+                      "defaults",
+                      "browser_mode",
+                      "browser_deny"
+                    ],
+                    "additionalProperties": true
+                  },
+                  "expected_version": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "handle": {
+                    "$ref": "#/components/schemas/MandateHandle"
+                  },
+                  "session": {
+                    "$ref": "#/components/schemas/MandateSessionId"
+                  }
+                },
+                "required": [
+                  "policy"
+                ],
+                "additionalProperties": true
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Saved policy version metadata.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "version": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "widened": {
+                      "type": "boolean"
+                    },
+                    "reasons": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "use_id": {
+                      "anyOf": [
+                        {
+                          "$ref": "#/components/schemas/Ulid"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "version",
+                    "widened",
+                    "reasons",
+                    "use_id"
+                  ],
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "RFC 7807 problem+json refusal carrying a stable machine-readable `code`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "integer",
+                      "minimum": 400,
+                      "maximum": 599
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "request_id": {
+                      "anyOf": [
+                        {
+                          "$ref": "#/components/schemas/RequestId"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "retry_after": {
+                      "anyOf": [
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "string",
+                          "enum": [
+                            "Infinity",
+                            "-Infinity",
+                            "NaN"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "title",
+                    "status",
+                    "detail",
+                    "code"
+                  ],
+                  "additionalProperties": true
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/v1/mandates/ratchet": {
+      "post": {
+        "operationId": "mandate_ratchet_enable",
+        "summary": "Enable the irreversible two-owner floor using an org:configure mandate",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "handle": {
+                    "$ref": "#/components/schemas/MandateHandle"
+                  },
+                  "session": {
+                    "$ref": "#/components/schemas/MandateSessionId"
+                  }
+                },
+                "required": [
+                  "handle",
+                  "session"
+                ],
+                "additionalProperties": true
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Two-owner floor confirmation and spent use id.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "two_owner_ratchet": {
+                      "type": "boolean",
+                      "enum": [
+                        true
+                      ]
+                    },
+                    "use_id": {
+                      "$ref": "#/components/schemas/Ulid"
+                    }
+                  },
+                  "required": [
+                    "two_owner_ratchet",
+                    "use_id"
+                  ],
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "RFC 7807 problem+json refusal carrying a stable machine-readable `code`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "integer",
+                      "minimum": 400,
+                      "maximum": 599
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "request_id": {
+                      "anyOf": [
+                        {
+                          "$ref": "#/components/schemas/RequestId"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "retry_after": {
+                      "anyOf": [
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "string",
+                          "enum": [
+                            "Infinity",
+                            "-Infinity",
+                            "NaN"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "title",
+                    "status",
+                    "detail",
+                    "code"
+                  ],
+                  "additionalProperties": true
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/v1/mandates/requests": {
+      "get": {
+        "operationId": "mandate_requests_list",
+        "summary": "List pending and recent root mandate requests for human signers",
+        "responses": {
+          "200": {
+            "description": "Signer inbox list of root mandate requests.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "requests": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "request_id": {
+                            "$ref": "#/components/schemas/Ulid"
+                          },
+                          "status": {
+                            "type": "string",
+                            "enum": [
+                              "pending",
+                              "signed",
+                              "claimed",
+                              "expired"
+                            ]
+                          },
+                          "terms": {
+                            "type": "object",
+                            "properties": {
+                              "exp": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 253402300799
+                              },
+                              "max_depth": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 16
+                              },
+                              "max_uses": {
+                                "type": "integer",
+                                "minimum": 1,
+                                "maximum": 10000
+                              },
+                              "scopes": {
+                                "$ref": "#/components/schemas/MandateScopes"
+                              }
+                            },
+                            "required": [
+                              "exp",
+                              "max_depth",
+                              "max_uses",
+                              "scopes"
+                            ],
+                            "additionalProperties": true
+                          },
+                          "iat": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 253402300799
+                          },
+                          "expires_at": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 253402300799
+                          },
+                          "mandate_id": {
+                            "anyOf": [
+                              {
+                                "$ref": "#/components/schemas/Ulid"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          }
+                        },
+                        "required": [
+                          "request_id",
+                          "status",
+                          "terms",
+                          "iat",
+                          "expires_at",
+                          "mandate_id"
+                        ],
+                        "additionalProperties": true
+                      },
+                      "maxItems": 100
+                    }
+                  },
+                  "required": [
+                    "requests"
+                  ],
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "RFC 7807 problem+json refusal carrying a stable machine-readable `code`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "integer",
+                      "minimum": 400,
+                      "maximum": 599
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "request_id": {
+                      "anyOf": [
+                        {
+                          "$ref": "#/components/schemas/RequestId"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "retry_after": {
+                      "anyOf": [
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "string",
+                          "enum": [
+                            "Infinity",
+                            "-Infinity",
+                            "NaN"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "title",
+                    "status",
+                    "detail",
+                    "code"
+                  ],
+                  "additionalProperties": true
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "post": {
+        "operationId": "mandate_requests_create",
+        "summary": "Create an async root mandate request with sign_url and one-time claim_token",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "terms": {
+                    "type": "object",
+                    "properties": {
+                      "exp": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 253402300799
+                      },
+                      "max_depth": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 16
+                      },
+                      "max_uses": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 10000
+                      },
+                      "scopes": {
+                        "$ref": "#/components/schemas/MandateScopes"
+                      }
+                    },
+                    "required": [
+                      "exp",
+                      "max_depth",
+                      "max_uses",
+                      "scopes"
+                    ],
+                    "additionalProperties": true
+                  },
+                  "ttl_seconds": {
+                    "type": "integer",
+                    "minimum": 60,
+                    "maximum": 86400
+                  }
+                },
+                "required": [
+                  "terms"
+                ],
+                "additionalProperties": true
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Created request id, browser `sign_url`, one-time `mct_` claim token, and expiry.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "request_id": {
+                      "$ref": "#/components/schemas/Ulid"
+                    },
+                    "sign_url": {
+                      "type": "string",
+                      "maxLength": 2048
+                    },
+                    "claim_token": {
+                      "$ref": "#/components/schemas/MandateClaimToken"
+                    },
+                    "expires_at": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 253402300799
+                    }
+                  },
+                  "required": [
+                    "request_id",
+                    "sign_url",
+                    "claim_token",
+                    "expires_at"
+                  ],
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "RFC 7807 problem+json refusal carrying a stable machine-readable `code`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "integer",
+                      "minimum": 400,
+                      "maximum": 599
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "request_id": {
+                      "anyOf": [
+                        {
+                          "$ref": "#/components/schemas/RequestId"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "retry_after": {
+                      "anyOf": [
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "string",
+                          "enum": [
+                            "Infinity",
+                            "-Infinity",
+                            "NaN"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "title",
+                    "status",
+                    "detail",
+                    "code"
+                  ],
+                  "additionalProperties": true
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/v1/mandates/requests/{id}/claim": {
+      "get": {
+        "operationId": "mandate_requests_claim",
+        "summary": "Redeem the one-time mandate-claim-token header for a signed root handle",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Ulid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Minted root handle once signed, or pending status while awaiting human signature.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "_tag": {
+                          "type": "string",
+                          "enum": [
+                            "minted"
+                          ]
+                        },
+                        "mandate_id": {
+                          "$ref": "#/components/schemas/Ulid"
+                        },
+                        "handle": {
+                          "$ref": "#/components/schemas/MandateHandle"
+                        },
+                        "digest": {
+                          "$ref": "#/components/schemas/MandateDigest"
+                        },
+                        "claims": {
+                          "type": "object",
+                          "properties": {
+                            "id": {
+                              "$ref": "#/components/schemas/Ulid"
+                            },
+                            "parent": {
+                              "anyOf": [
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "id": {
+                                      "$ref": "#/components/schemas/Ulid"
+                                    },
+                                    "digest": {
+                                      "$ref": "#/components/schemas/MandateDigest"
+                                    }
+                                  },
+                                  "required": [
+                                    "id",
+                                    "digest"
+                                  ],
+                                  "additionalProperties": true
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "root_id": {
+                              "$ref": "#/components/schemas/Ulid"
+                            },
+                            "iat": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 253402300799
+                            },
+                            "exp": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 253402300799
+                            },
+                            "max_depth": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 16
+                            },
+                            "max_uses": {
+                              "type": "integer",
+                              "minimum": 1,
+                              "maximum": 10000
+                            },
+                            "scopes": {
+                              "$ref": "#/components/schemas/MandateScopes"
+                            },
+                            "principal": {
+                              "anyOf": [
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "_tag": {
+                                      "type": "string",
+                                      "enum": [
+                                        "member"
+                                      ]
+                                    },
+                                    "member_id": {
+                                      "$ref": "#/components/schemas/MemberId"
+                                    }
+                                  },
+                                  "required": [
+                                    "_tag",
+                                    "member_id"
+                                  ],
+                                  "additionalProperties": true
+                                },
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "_tag": {
+                                      "type": "string",
+                                      "enum": [
+                                        "session"
+                                      ]
+                                    },
+                                    "session_id": {
+                                      "$ref": "#/components/schemas/MandateSessionId"
+                                    }
+                                  },
+                                  "required": [
+                                    "_tag",
+                                    "session_id"
+                                  ],
+                                  "additionalProperties": true
+                                }
+                              ]
+                            },
+                            "holder_session": {
+                              "anyOf": [
+                                {
+                                  "$ref": "#/components/schemas/MandateSessionId"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "parent",
+                            "root_id",
+                            "iat",
+                            "exp",
+                            "max_depth",
+                            "max_uses",
+                            "scopes",
+                            "principal",
+                            "holder_session"
+                          ],
+                          "additionalProperties": true
+                        }
+                      },
+                      "required": [
+                        "_tag",
+                        "mandate_id",
+                        "handle",
+                        "digest",
+                        "claims"
+                      ],
+                      "additionalProperties": true
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "_tag": {
+                          "type": "string",
+                          "enum": [
+                            "pending"
+                          ]
+                        },
+                        "request_id": {
+                          "$ref": "#/components/schemas/Ulid"
+                        },
+                        "expires_at": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 253402300799
+                        }
+                      },
+                      "required": [
+                        "_tag",
+                        "request_id",
+                        "expires_at"
+                      ],
+                      "additionalProperties": true
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "RFC 7807 problem+json refusal carrying a stable machine-readable `code`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "integer",
+                      "minimum": 400,
+                      "maximum": 599
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "request_id": {
+                      "anyOf": [
+                        {
+                          "$ref": "#/components/schemas/RequestId"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "retry_after": {
+                      "anyOf": [
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "string",
+                          "enum": [
+                            "Infinity",
+                            "-Infinity",
+                            "NaN"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "title",
+                    "status",
+                    "detail",
+                    "code"
+                  ],
+                  "additionalProperties": true
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": [],
+            "claimToken": []
+          }
+        ]
+      }
+    },
+    "/v1/mandates/requests/{id}/sign": {
+      "post": {
+        "operationId": "mandate_requests_sign",
+        "summary": "Sign a pending root mandate request with a human passkey assertion",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Ulid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "assertion": {
+                    "type": "object",
+                    "properties": {
+                      "credential_id": {
+                        "$ref": "#/components/schemas/Base64Url"
+                      },
+                      "client_data_json": {
+                        "$ref": "#/components/schemas/Base64Url"
+                      },
+                      "authenticator_data": {
+                        "$ref": "#/components/schemas/Base64Url"
+                      },
+                      "signature": {
+                        "$ref": "#/components/schemas/Base64Url"
+                      },
+                      "user_handle": {
+                        "$ref": "#/components/schemas/Base64Url"
+                      }
+                    },
+                    "required": [
+                      "credential_id",
+                      "client_data_json",
+                      "authenticator_data",
+                      "signature"
+                    ],
+                    "additionalProperties": true
+                  }
+                },
+                "required": [
+                  "assertion"
+                ],
+                "additionalProperties": true
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Signed request receipt or refusal.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "_tag": {
+                          "type": "string",
+                          "enum": [
+                            "signed"
+                          ]
+                        },
+                        "request_id": {
+                          "$ref": "#/components/schemas/Ulid"
+                        },
+                        "mandate_id": {
+                          "$ref": "#/components/schemas/Ulid"
+                        },
+                        "digest": {
+                          "$ref": "#/components/schemas/MandateDigest"
+                        }
+                      },
+                      "required": [
+                        "_tag",
+                        "request_id",
+                        "mandate_id",
+                        "digest"
+                      ],
+                      "additionalProperties": true
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "_tag": {
+                          "type": "string",
+                          "enum": [
+                            "refused"
+                          ]
+                        },
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "agent_root",
+                            "widened",
+                            "mandate_out_of_path",
+                            "revoked",
+                            "expired",
+                            "not_covered",
+                            "exhausted",
+                            "unknown_mandate"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "_tag",
+                        "code"
+                      ],
+                      "additionalProperties": true
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "_tag": {
+                          "type": "string",
+                          "enum": [
+                            "request_refused"
+                          ]
+                        },
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "unknown_request",
+                            "request_expired",
+                            "already_signed",
+                            "already_claimed"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "_tag",
+                        "code"
+                      ],
+                      "additionalProperties": true
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "RFC 7807 problem+json refusal carrying a stable machine-readable `code`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "integer",
+                      "minimum": 400,
+                      "maximum": 599
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "request_id": {
+                      "anyOf": [
+                        {
+                          "$ref": "#/components/schemas/RequestId"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "retry_after": {
+                      "anyOf": [
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "string",
+                          "enum": [
+                            "Infinity",
+                            "-Infinity",
+                            "NaN"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "title",
+                    "status",
+                    "detail",
+                    "code"
+                  ],
+                  "additionalProperties": true
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/v1/mandates/roots": {
+      "post": {
+        "operationId": "mandate_roots_mint",
+        "summary": "Mint a passkey-signed root mandate and return its one-time bearer handle",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "request": {
+                    "type": "object",
+                    "properties": {
+                      "request_id": {
+                        "$ref": "#/components/schemas/Ulid"
+                      },
+                      "iat": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 253402300799
+                      },
+                      "exp": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 253402300799
+                      },
+                      "max_depth": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 16
+                      },
+                      "max_uses": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 10000
+                      },
+                      "scopes": {
+                        "$ref": "#/components/schemas/MandateScopes"
+                      },
+                      "principal": {
+                        "type": "object",
+                        "properties": {
+                          "_tag": {
+                            "type": "string",
+                            "enum": [
+                              "member"
+                            ]
+                          },
+                          "member_id": {
+                            "$ref": "#/components/schemas/MemberId"
+                          }
+                        },
+                        "required": [
+                          "_tag",
+                          "member_id"
+                        ],
+                        "additionalProperties": true
+                      }
+                    },
+                    "required": [
+                      "request_id",
+                      "iat",
+                      "exp",
+                      "max_depth",
+                      "max_uses",
+                      "scopes",
+                      "principal"
+                    ],
+                    "additionalProperties": true
+                  },
+                  "assertion": {
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "credential_id": {
+                            "$ref": "#/components/schemas/Base64Url"
+                          },
+                          "client_data_json": {
+                            "$ref": "#/components/schemas/Base64Url"
+                          },
+                          "authenticator_data": {
+                            "$ref": "#/components/schemas/Base64Url"
+                          },
+                          "signature": {
+                            "$ref": "#/components/schemas/Base64Url"
+                          },
+                          "user_handle": {
+                            "$ref": "#/components/schemas/Base64Url"
+                          }
+                        },
+                        "required": [
+                          "credential_id",
+                          "client_data_json",
+                          "authenticator_data",
+                          "signature"
+                        ],
+                        "additionalProperties": true
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "request",
+                  "assertion"
+                ],
+                "additionalProperties": true
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Minted root mandate node and one-time `mnd_` bearer handle.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "_tag": {
+                      "type": "string",
+                      "enum": [
+                        "minted"
+                      ]
+                    },
+                    "mandate_id": {
+                      "$ref": "#/components/schemas/Ulid"
+                    },
+                    "handle": {
+                      "$ref": "#/components/schemas/MandateHandle"
+                    },
+                    "digest": {
+                      "$ref": "#/components/schemas/MandateDigest"
+                    },
+                    "claims": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "$ref": "#/components/schemas/Ulid"
+                        },
+                        "parent": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "id": {
+                                  "$ref": "#/components/schemas/Ulid"
+                                },
+                                "digest": {
+                                  "$ref": "#/components/schemas/MandateDigest"
+                                }
+                              },
+                              "required": [
+                                "id",
+                                "digest"
+                              ],
+                              "additionalProperties": true
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "root_id": {
+                          "$ref": "#/components/schemas/Ulid"
+                        },
+                        "iat": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 253402300799
+                        },
+                        "exp": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 253402300799
+                        },
+                        "max_depth": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 16
+                        },
+                        "max_uses": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 10000
+                        },
+                        "scopes": {
+                          "$ref": "#/components/schemas/MandateScopes"
+                        },
+                        "principal": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "_tag": {
+                                  "type": "string",
+                                  "enum": [
+                                    "member"
+                                  ]
+                                },
+                                "member_id": {
+                                  "$ref": "#/components/schemas/MemberId"
+                                }
+                              },
+                              "required": [
+                                "_tag",
+                                "member_id"
+                              ],
+                              "additionalProperties": true
+                            },
+                            {
+                              "type": "object",
+                              "properties": {
+                                "_tag": {
+                                  "type": "string",
+                                  "enum": [
+                                    "session"
+                                  ]
+                                },
+                                "session_id": {
+                                  "$ref": "#/components/schemas/MandateSessionId"
+                                }
+                              },
+                              "required": [
+                                "_tag",
+                                "session_id"
+                              ],
+                              "additionalProperties": true
+                            }
+                          ]
+                        },
+                        "holder_session": {
+                          "anyOf": [
+                            {
+                              "$ref": "#/components/schemas/MandateSessionId"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "parent",
+                        "root_id",
+                        "iat",
+                        "exp",
+                        "max_depth",
+                        "max_uses",
+                        "scopes",
+                        "principal",
+                        "holder_session"
+                      ],
+                      "additionalProperties": true
+                    }
+                  },
+                  "required": [
+                    "_tag",
+                    "mandate_id",
+                    "handle",
+                    "digest",
+                    "claims"
+                  ],
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "RFC 7807 problem+json refusal carrying a stable machine-readable `code`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "integer",
+                      "minimum": 400,
+                      "maximum": 599
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "request_id": {
+                      "anyOf": [
+                        {
+                          "$ref": "#/components/schemas/RequestId"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "retry_after": {
+                      "anyOf": [
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "string",
+                          "enum": [
+                            "Infinity",
+                            "-Infinity",
+                            "NaN"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "title",
+                    "status",
+                    "detail",
+                    "code"
+                  ],
+                  "additionalProperties": true
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/v1/mandates/signers": {
+      "get": {
+        "operationId": "mandate_signers_list",
+        "summary": "List signer grants visible to the caller",
+        "responses": {
+          "200": {
+            "description": "Active and revoked signer grants.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "grants": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "$ref": "#/components/schemas/Ulid"
+                          },
+                          "kind": {
+                            "type": "string",
+                            "enum": [
+                              "owner",
+                              "admin",
+                              "auditor"
+                            ]
+                          },
+                          "grantor_member_id": {
+                            "$ref": "#/components/schemas/MemberId"
+                          },
+                          "grantee_member_id": {
+                            "$ref": "#/components/schemas/MemberId"
+                          },
+                          "ceiling": {
+                            "anyOf": [
+                              {
+                                "$ref": "#/components/schemas/MandateScopes"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "exp": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 253402300799
+                          },
+                          "status": {
+                            "type": "string",
+                            "enum": [
+                              "active",
+                              "revoked"
+                            ]
+                          },
+                          "active": {
+                            "type": "boolean"
+                          },
+                          "created_at": {
+                            "type": "string"
+                          },
+                          "revoked_at": {
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "revoked_by": {
+                            "anyOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "kind",
+                          "grantor_member_id",
+                          "grantee_member_id",
+                          "ceiling",
+                          "exp",
+                          "status",
+                          "active",
+                          "created_at",
+                          "revoked_at",
+                          "revoked_by"
+                        ],
+                        "additionalProperties": true
+                      }
+                    }
+                  },
+                  "required": [
+                    "grants"
+                  ],
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "RFC 7807 problem+json refusal carrying a stable machine-readable `code`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "integer",
+                      "minimum": 400,
+                      "maximum": 599
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "request_id": {
+                      "anyOf": [
+                        {
+                          "$ref": "#/components/schemas/RequestId"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "retry_after": {
+                      "anyOf": [
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "string",
+                          "enum": [
+                            "Infinity",
+                            "-Infinity",
+                            "NaN"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "title",
+                    "status",
+                    "detail",
+                    "code"
+                  ],
+                  "additionalProperties": true
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "post": {
+        "operationId": "mandate_signers_grant",
+        "summary": "Grant owner, admin, or auditor signer standing via passkey ceremony",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "request": {
+                    "type": "object",
+                    "properties": {
+                      "request_id": {
+                        "$ref": "#/components/schemas/Ulid"
+                      },
+                      "iat": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 253402300799
+                      },
+                      "exp": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 253402300799
+                      },
+                      "scope": {
+                        "$ref": "#/components/schemas/MandateScope"
+                      },
+                      "principal": {
+                        "type": "object",
+                        "properties": {
+                          "_tag": {
+                            "type": "string",
+                            "enum": [
+                              "member"
+                            ]
+                          },
+                          "member_id": {
+                            "$ref": "#/components/schemas/MemberId"
+                          }
+                        },
+                        "required": [
+                          "_tag",
+                          "member_id"
+                        ],
+                        "additionalProperties": true
+                      },
+                      "grantee": {
+                        "$ref": "#/components/schemas/MemberId"
+                      },
+                      "ceiling": {
+                        "anyOf": [
+                          {
+                            "$ref": "#/components/schemas/MandateScopes"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      }
+                    },
+                    "required": [
+                      "request_id",
+                      "iat",
+                      "exp",
+                      "scope",
+                      "principal",
+                      "grantee",
+                      "ceiling"
+                    ],
+                    "additionalProperties": true
+                  },
+                  "assertion": {
+                    "type": "object",
+                    "properties": {
+                      "credential_id": {
+                        "$ref": "#/components/schemas/Base64Url"
+                      },
+                      "client_data_json": {
+                        "$ref": "#/components/schemas/Base64Url"
+                      },
+                      "authenticator_data": {
+                        "$ref": "#/components/schemas/Base64Url"
+                      },
+                      "signature": {
+                        "$ref": "#/components/schemas/Base64Url"
+                      },
+                      "user_handle": {
+                        "$ref": "#/components/schemas/Base64Url"
+                      }
+                    },
+                    "required": [
+                      "credential_id",
+                      "client_data_json",
+                      "authenticator_data",
+                      "signature"
+                    ],
+                    "additionalProperties": true
+                  }
+                },
+                "required": [
+                  "request",
+                  "assertion"
+                ],
+                "additionalProperties": true
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Created signer grant.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "$ref": "#/components/schemas/Ulid"
+                    },
+                    "kind": {
+                      "type": "string",
+                      "enum": [
+                        "owner",
+                        "admin",
+                        "auditor"
+                      ]
+                    },
+                    "grantor_member_id": {
+                      "$ref": "#/components/schemas/MemberId"
+                    },
+                    "grantee_member_id": {
+                      "$ref": "#/components/schemas/MemberId"
+                    },
+                    "ceiling": {
+                      "anyOf": [
+                        {
+                          "$ref": "#/components/schemas/MandateScopes"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "exp": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 253402300799
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "active",
+                        "revoked"
+                      ]
+                    },
+                    "active": {
+                      "type": "boolean"
+                    },
+                    "created_at": {
+                      "type": "string"
+                    },
+                    "revoked_at": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "revoked_by": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "kind",
+                    "grantor_member_id",
+                    "grantee_member_id",
+                    "ceiling",
+                    "exp",
+                    "status",
+                    "active",
+                    "created_at",
+                    "revoked_at",
+                    "revoked_by"
+                  ],
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "RFC 7807 problem+json refusal carrying a stable machine-readable `code`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "integer",
+                      "minimum": 400,
+                      "maximum": 599
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "request_id": {
+                      "anyOf": [
+                        {
+                          "$ref": "#/components/schemas/RequestId"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "retry_after": {
+                      "anyOf": [
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "string",
+                          "enum": [
+                            "Infinity",
+                            "-Infinity",
+                            "NaN"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "title",
+                    "status",
+                    "detail",
+                    "code"
+                  ],
+                  "additionalProperties": true
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/v1/mandates/signers/{id}/revoke": {
+      "post": {
+        "operationId": "mandate_signers_revoke",
+        "summary": "Revoke an active signer grant without a passkey ceremony",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Ulid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Revoked signer grant summary and count of ended mandates.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "$ref": "#/components/schemas/Ulid"
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "revoked"
+                      ]
+                    },
+                    "ended": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "status",
+                    "ended"
+                  ],
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "RFC 7807 problem+json refusal carrying a stable machine-readable `code`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "integer",
+                      "minimum": 400,
+                      "maximum": 599
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "request_id": {
+                      "anyOf": [
+                        {
+                          "$ref": "#/components/schemas/RequestId"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "retry_after": {
+                      "anyOf": [
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "string",
+                          "enum": [
+                            "Infinity",
+                            "-Infinity",
+                            "NaN"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "title",
+                    "status",
+                    "detail",
+                    "code"
+                  ],
+                  "additionalProperties": true
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/v1/mandates/status": {
+      "get": {
+        "operationId": "mandate_status",
+        "summary": "Read organization owner standing, passkeys, ratchet, and break-glass status",
+        "responses": {
+          "200": {
+            "description": "Organization and caller mandate standing.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "has_owner": {
+                      "type": "boolean"
+                    },
+                    "two_owner_ratchet": {
+                      "type": "boolean"
+                    },
+                    "active_owner_count": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "frozen": {
+                      "type": "boolean"
+                    },
+                    "break_glass": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "id": {
+                              "$ref": "#/components/schemas/Ulid"
+                            },
+                            "status": {
+                              "type": "string",
+                              "enum": [
+                                "pending",
+                                "vetoed",
+                                "completed"
+                              ]
+                            },
+                            "initiated_at": {
+                              "type": "string"
+                            },
+                            "completes_at": {
+                              "type": "string"
+                            },
+                            "notified_at": {
+                              "anyOf": [
+                                {
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "vetoed_at": {
+                              "anyOf": [
+                                {
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "vetoed_by": {
+                              "anyOf": [
+                                {
+                                  "$ref": "#/components/schemas/MemberId"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "completed_at": {
+                              "anyOf": [
+                                {
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "target_member_ids": {
+                              "type": "array",
+                              "items": {
+                                "$ref": "#/components/schemas/MemberId"
+                              }
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "status",
+                            "initiated_at",
+                            "completes_at",
+                            "notified_at",
+                            "vetoed_at",
+                            "vetoed_by",
+                            "completed_at",
+                            "target_member_ids"
+                          ],
+                          "additionalProperties": true
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "me": {
+                      "type": "object",
+                      "properties": {
+                        "member_id": {
+                          "$ref": "#/components/schemas/MemberId"
+                        },
+                        "owner": {
+                          "type": "boolean"
+                        },
+                        "passkeys": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "keys": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "credential_id": {
+                                "type": "string"
+                              },
+                              "created_at": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "credential_id",
+                              "created_at"
+                            ],
+                            "additionalProperties": true
+                          }
+                        },
+                        "pending_owner": {
+                          "type": "boolean"
+                        },
+                        "admin_signer": {
+                          "type": "boolean"
+                        },
+                        "auditor": {
+                          "type": "boolean"
+                        },
+                        "break_glass_target": {
+                          "type": "boolean"
+                        },
+                        "can_enrol": {
+                          "type": "boolean"
+                        },
+                        "can_sign": {
+                          "type": "boolean"
+                        },
+                        "can_veto_break_glass": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "member_id",
+                        "owner",
+                        "passkeys",
+                        "keys",
+                        "pending_owner",
+                        "admin_signer",
+                        "auditor",
+                        "break_glass_target",
+                        "can_enrol",
+                        "can_sign",
+                        "can_veto_break_glass"
+                      ],
+                      "additionalProperties": true
+                    }
+                  },
+                  "required": [
+                    "has_owner",
+                    "two_owner_ratchet",
+                    "active_owner_count",
+                    "frozen",
+                    "break_glass",
+                    "me"
+                  ],
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "RFC 7807 problem+json refusal carrying a stable machine-readable `code`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "integer",
+                      "minimum": 400,
+                      "maximum": 599
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "request_id": {
+                      "anyOf": [
+                        {
+                          "$ref": "#/components/schemas/RequestId"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "retry_after": {
+                      "anyOf": [
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "string",
+                          "enum": [
+                            "Infinity",
+                            "-Infinity",
+                            "NaN"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "title",
+                    "status",
+                    "detail",
+                    "code"
+                  ],
+                  "additionalProperties": true
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/v1/mandates/use": {
+      "post": {
+        "operationId": "mandate_use",
+        "summary": "Spend one use of a mandate handle and return an ES256-signed MandateStamp",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "handle": {
+                    "$ref": "#/components/schemas/MandateHandle"
+                  },
+                  "session": {
+                    "$ref": "#/components/schemas/MandateSessionId"
+                  },
+                  "scope": {
+                    "$ref": "#/components/schemas/MandateScope"
+                  }
+                },
+                "required": [
+                  "handle",
+                  "session",
+                  "scope"
+                ],
+                "additionalProperties": true
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Granted use and signed `mandate-use+jws` attestation.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "_tag": {
+                      "type": "string",
+                      "enum": [
+                        "granted"
+                      ]
+                    },
+                    "id": {
+                      "$ref": "#/components/schemas/Ulid"
+                    },
+                    "use_id": {
+                      "$ref": "#/components/schemas/Ulid"
+                    },
+                    "root_id": {
+                      "$ref": "#/components/schemas/Ulid"
+                    },
+                    "scope": {
+                      "$ref": "#/components/schemas/MandateScope"
+                    },
+                    "chain_digest": {
+                      "$ref": "#/components/schemas/MandateDigest"
+                    },
+                    "attestation": {
+                      "type": "string",
+                      "maxLength": 4096
+                    },
+                    "used_at": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 253402300799
+                    }
+                  },
+                  "required": [
+                    "_tag",
+                    "id",
+                    "use_id",
+                    "root_id",
+                    "scope",
+                    "chain_digest",
+                    "attestation",
+                    "used_at"
+                  ],
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "RFC 7807 problem+json refusal carrying a stable machine-readable `code`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "integer",
+                      "minimum": 400,
+                      "maximum": 599
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "request_id": {
+                      "anyOf": [
+                        {
+                          "$ref": "#/components/schemas/RequestId"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "retry_after": {
+                      "anyOf": [
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "string",
+                          "enum": [
+                            "Infinity",
+                            "-Infinity",
+                            "NaN"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "title",
+                    "status",
+                    "detail",
+                    "code"
+                  ],
+                  "additionalProperties": true
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/v1/mandates/{id}": {
+      "get": {
+        "operationId": "mandate_read",
+        "summary": "Read one mandate node's claims, digest, revocation state, and use log",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Ulid"
+            }
+          },
+          {
+            "name": "session",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/MandateSessionClaim"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Mandate node read model.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "claims": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "$ref": "#/components/schemas/Ulid"
+                        },
+                        "parent": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "id": {
+                                  "$ref": "#/components/schemas/Ulid"
+                                },
+                                "digest": {
+                                  "$ref": "#/components/schemas/MandateDigest"
+                                }
+                              },
+                              "required": [
+                                "id",
+                                "digest"
+                              ],
+                              "additionalProperties": true
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "root_id": {
+                          "$ref": "#/components/schemas/Ulid"
+                        },
+                        "iat": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 253402300799
+                        },
+                        "exp": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 253402300799
+                        },
+                        "max_depth": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 16
+                        },
+                        "max_uses": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 10000
+                        },
+                        "scopes": {
+                          "$ref": "#/components/schemas/MandateScopes"
+                        },
+                        "principal": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "_tag": {
+                                  "type": "string",
+                                  "enum": [
+                                    "member"
+                                  ]
+                                },
+                                "member_id": {
+                                  "$ref": "#/components/schemas/MemberId"
+                                }
+                              },
+                              "required": [
+                                "_tag",
+                                "member_id"
+                              ],
+                              "additionalProperties": true
+                            },
+                            {
+                              "type": "object",
+                              "properties": {
+                                "_tag": {
+                                  "type": "string",
+                                  "enum": [
+                                    "session"
+                                  ]
+                                },
+                                "session_id": {
+                                  "$ref": "#/components/schemas/MandateSessionId"
+                                }
+                              },
+                              "required": [
+                                "_tag",
+                                "session_id"
+                              ],
+                              "additionalProperties": true
+                            }
+                          ]
+                        },
+                        "holder_session": {
+                          "anyOf": [
+                            {
+                              "$ref": "#/components/schemas/MandateSessionId"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "parent",
+                        "root_id",
+                        "iat",
+                        "exp",
+                        "max_depth",
+                        "max_uses",
+                        "scopes",
+                        "principal",
+                        "holder_session"
+                      ],
+                      "additionalProperties": true
+                    },
+                    "digest": {
+                      "$ref": "#/components/schemas/MandateDigest"
+                    },
+                    "jws": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "maxLength": 4096
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "revoked": {
+                      "type": "boolean"
+                    },
+                    "uses_spent": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "uses": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "use_id": {
+                            "$ref": "#/components/schemas/Ulid"
+                          },
+                          "mandate_id": {
+                            "$ref": "#/components/schemas/Ulid"
+                          },
+                          "scope": {
+                            "$ref": "#/components/schemas/MandateScope"
+                          },
+                          "used_at": {
+                            "type": "string"
+                          },
+                          "widened_by": {
+                            "type": "array",
+                            "items": {
+                              "$ref": "#/components/schemas/Ulid"
+                            }
+                          }
+                        },
+                        "required": [
+                          "use_id",
+                          "mandate_id",
+                          "scope",
+                          "used_at",
+                          "widened_by"
+                        ],
+                        "additionalProperties": true
+                      }
+                    }
+                  },
+                  "required": [
+                    "claims",
+                    "digest",
+                    "jws",
+                    "revoked",
+                    "uses_spent",
+                    "uses"
+                  ],
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "RFC 7807 problem+json refusal carrying a stable machine-readable `code`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "integer",
+                      "minimum": 400,
+                      "maximum": 599
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "request_id": {
+                      "anyOf": [
+                        {
+                          "$ref": "#/components/schemas/RequestId"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "retry_after": {
+                      "anyOf": [
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "string",
+                          "enum": [
+                            "Infinity",
+                            "-Infinity",
+                            "NaN"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "title",
+                    "status",
+                    "detail",
+                    "code"
+                  ],
+                  "additionalProperties": true
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/v1/mandates/{id}/revoke": {
+      "post": {
+        "operationId": "mandate_revoke",
+        "summary": "Revoke a mandate node and its entire descendant subtree immediately",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Ulid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "handle": {
+                    "$ref": "#/components/schemas/MandateHandle"
+                  },
+                  "session": {
+                    "$ref": "#/components/schemas/MandateSessionId"
+                  }
+                },
+                "additionalProperties": true
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Identifiers of all revoked mandate nodes in the subtree.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "revoked": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/Ulid"
+                      }
+                    }
+                  },
+                  "required": [
+                    "revoked"
+                  ],
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "RFC 7807 problem+json refusal carrying a stable machine-readable `code`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "integer",
+                      "minimum": 400,
+                      "maximum": 599
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "request_id": {
+                      "anyOf": [
+                        {
+                          "$ref": "#/components/schemas/RequestId"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "retry_after": {
+                      "anyOf": [
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "string",
+                          "enum": [
+                            "Infinity",
+                            "-Infinity",
+                            "NaN"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "title",
+                    "status",
+                    "detail",
+                    "code"
+                  ],
+                  "additionalProperties": true
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "Base64Url": {
+        "type": "string"
+      },
+      "MandateClaimToken": {
+        "type": "string",
+        "title": "Mandate claim token",
+        "description": "One-time bearer mct_<43 base64url secret>; stored only as its SHA-256, never in a view, event or log"
+      },
+      "MandateDigest": {
+        "type": "string"
+      },
+      "MandateHandle": {
+        "type": "string",
+        "title": "Mandate handle",
+        "description": "Bearer capability mnd_<orgUlid>_<43 base64url secret>; never written to a receipt, event or log"
+      },
+      "MandateScope": {
+        "type": "string"
+      },
+      "MandateScopes": {
+        "type": "array",
+        "prefixItems": [
+          {
+            "$ref": "#/components/schemas/MandateScope"
+          }
+        ],
+        "minItems": 1,
+        "items": {
+          "$ref": "#/components/schemas/MandateScope"
+        },
+        "maxItems": 16
+      },
+      "MandateSessionClaim": {
+        "type": "string"
+      },
+      "MandateSessionId": {
+        "type": "string"
+      },
+      "MemberId": {
+        "type": "string",
+        "title": "Member ID",
+        "description": "Prefixed ULID member identifier (mem_<ULID>)"
+      },
+      "RequestId": {
+        "type": "string",
+        "title": "Request ID",
+        "description": "Prefixed ULID request correlation identifier (req_<ULID>)"
+      },
+      "Ulid": {
+        "type": "string",
+        "title": "ULID",
+        "description": "26-character uppercase Crockford Base32 ULID"
+      }
+    },
+    "securitySchemes": {
+      "bearer": {
+        "type": "http",
+        "scheme": "bearer",
+        "description": "An API bearer token (`sib_...`) with `mandate:read` or `mandate:write` access."
+      },
+      "claimToken": {
+        "type": "apiKey",
+        "in": "header",
+        "name": "mandate-claim-token",
+        "description": "One-time `mct_` claim token returned by `POST /v1/mandates/requests`."
+      }
+    }
+  }
+}

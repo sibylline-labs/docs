@@ -1,0 +1,415 @@
+---
+title: "Workers, Routes, RPC & Queues"
+description: "Worker boundary guards (Hera.worker), capability- and authority-gated HTTP routes, SSE streams, constant-time HMAC webhooks, propagating Worker RPC, Cloudflare Queues consumers, and token-bucket rate limiting."
+sidebar:
+  order: 6
+  label: "Workers, Routes, RPC & Queues"
+---
+
+`@sibylline-labs/hera/server` (along with the ambient-free `@sibylline-labs/hera/routes` and `@sibylline-labs/hera/rpc` subpaths) adapts Cloudflare Workers HTTP handlers, `WorkerEntrypoint` / Durable Object RPC bindings, Cloudflare Queues, and multi-tier rate limiters onto Hera's Effect v4 execution model.
+
+## Worker Entrypoint Guard (`Hera.worker`)
+
+Wrap your Worker's exported `{ fetch, queue, scheduled }` handler with `Hera.worker(handler, { service })` so unhandled exceptions never reach Cloudflare's raw log backstop:
+
+- **`fetch` throws**: Logs `hera.worker.defect` (`defect_name` and `exception_fingerprint` only) and returns `503 internal_unavailable` (`application/problem+json`).
+- **`queue` or `scheduled` throws**: Logs `hera.worker.defect` and rethrows a fixed-message `HeraBoundaryDefect` so Cloudflare Queues or Cron Triggers still retry.
+- **`ctx.waitUntil` rejection**: Catches rejected promises passed to `ctx.waitUntil` and logs `hera.worker.wait_until_rejected`.
+
+```ts
+import { Hera, HeraTelemetry } from "@sibylline-labs/hera";
+
+declare const telemetry: ReturnType<typeof HeraTelemetry.make>;
+declare const apiRouter: (
+  request: Request,
+  opts?: { readonly telemetry?: { readonly telemetry: typeof telemetry; readonly waitUntil: (p: Promise<unknown>) => void } },
+) => Promise<Response>;
+
+export default Hera.worker(
+  {
+    fetch: (request: Request, _env: unknown, ctx: ExecutionContext) =>
+      apiRouter(request, {
+        telemetry: { telemetry, waitUntil: (p) => ctx.waitUntil(p) },
+      }),
+  },
+  { service: "billing-api" },
+);
+```
+
+See [Telemetry & Authority](/hera/telemetry-and-authority) for full `HeraTelemetry` ring-buffer configuration and tail promotion rules.
+
+## HTTP Route Boundaries & Capability Gates (`./routes`)
+
+Each route builder works in two modes:
+1. **HTTP Boundary Spec (`Hera.publicRoute(spec)`, `Hera.authedRoute(spec)`)**: Validates HTTP method, caps body size (`maxBodyBytes`), decodes `params`, `query`, `headers`, and `body` via value-stripping `HeraSchema`, enforces auth/scopes/principal kinds (and optional `authority`), provides the scoped context layer, and converts returns or failures into `Response` objects.
+2. **Compile-Time Capability Gate (`Hera.publicRoute(effect)`, `Hera.tenantRoute(effect)`)**: Constrains an Effect's `R` channel without wrapping an HTTP `Request`, ensuring sub-handlers never require more authority than their enclosing route provides.
+
+```ts
+import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
+import {
+  Hera,
+  HeraError,
+  HeraHttp,
+  HeraSchema,
+  HeraTenantCtx,
+  OrgId,
+} from "@sibylline-labs/hera";
+
+// 1. Public route (form-encoded or JSON, capped at 4 KiB, bare JSON response via HeraHttp.raw)
+export const DeviceTokenRoute = Hera.publicRoute({
+  method: "POST",
+  path: "/oauth/device/token",
+  service: "auth-gateway",
+  maxBodyBytes: 4_096,
+  bodyFormat: "json-or-form",
+  body: Schema.Struct({
+    grant_type: Schema.Literal("urn:ietf:params:oauth:grant-type:device_code"),
+    device_code: Schema.NonEmptyString,
+    client_id: Schema.NonEmptyString,
+  }),
+  handler: ({ body }) =>
+    Effect.succeed(
+      HeraHttp.raw(
+        { access_token: "tok_example", token_type: "Bearer", device_code: body.device_code },
+        { status: 200 },
+      ),
+    ),
+});
+
+// 2. Authenticated tenant route with scope & actorKind gates
+export const CreateSubscriptionRoute = Hera.authedRoute({
+  method: "POST",
+  path: "/orgs/:orgId/subscriptions",
+  service: "billing-api",
+  scopes: ["subscriptions:write"], // Every listed scope required (`anyOfScopes` requires >= 1)
+  actorKind: ["user", "service"],
+  maxBodyBytes: 16_384,
+  params: Schema.Struct({ orgId: OrgId }),
+  body: Schema.Struct({ planSlug: HeraSchema.ServiceName }),
+  handler: ({ params, body }) =>
+    Hera.tenantRoute(
+      Hera.fn("Subscriptions.create")(function* () {
+        const ctx = yield* HeraTenantCtx.current;
+        if (params.orgId !== ctx.orgId) {
+          return yield* HeraError.unauthorized("Organization mismatch", {
+            code: "org_mismatch",
+          });
+        }
+        return { orgId: ctx.orgId, planSlug: body.planSlug };
+      })(),
+    ),
+});
+```
+
+### Authority-Guarded Routes (`Hera.authedRoute({ authority })`)
+
+Routes performing privileged acts can attach `authority: { verb, credential, params?, verifier }` to `Hera.authedRoute`. After tenant auth and request decoding, Hera calls the `HeraAuthorityVerifier` port (`@sibylline-labs/hera/authority`) and passes a branded `HeraAuthorityCtx<V>` as the second argument to `handler(ctx, authority)` only when granted:
+
+```ts
+import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
+import { Hera } from "@sibylline-labs/hera";
+import { HeraAuthorityVerifier } from "@sibylline-labs/hera/authority";
+
+declare const verifier: HeraAuthorityVerifier["Service"];
+
+export const SkipGateRoute = Hera.authedRoute({
+  name: "Gates.skip",
+  method: "POST",
+  path: "/v1/gates/:gate/skip",
+  params: Schema.Struct({ gate: Schema.String }),
+  authority: {
+    verb: "gate:skip",
+    credential: ({ request }) => request.headers.get("x-grant") ?? undefined,
+    params: ({ params }) => ({ gate: params.gate }),
+    verifier: HeraAuthorityVerifier.layer(verifier),
+  },
+  handler: ({ params }, authority) =>
+    Effect.succeed({ gate: params.gate, grantId: authority.grant.id }),
+});
+```
+
+Missing credentials fail `403` (`slug: "authority-credential-missing"`), verifier refusals render `403` with `code: "forbidden"` and their `slug`, verifier outages map to retryable `503 authority-verifier-unavailable`, and unexpected throws die with `HeraAuthorityVerifierDefect`. See [Telemetry & Authority](/hera/telemetry-and-authority) for the full contract.
+
+### Envelope vs. Raw, SSE Streams & Upgrade Replies
+
+- **Default envelope**: Returning a plain object wraps it as `{ ok: true, data: value, request_id }` (spreading object keys at the top level) with `Cache-Control: no-store` and `X-Request-Id`.
+- **Bare JSON (`HeraHttp.raw`)**: Returning `HeraHttp.raw(value, { status?, cacheControl? })` serializes `JSON.stringify(value)` directly while keeping RFC 7807 `application/problem+json` on every error path.
+- **Server-Sent Events (`HeraHttp.sse`)**: Returning `HeraHttp.sse(source, options?)` streams `200 text/event-stream; charset=utf-8` (`cache-control: no-store`) with data frames, idle keepalives, an optional terminal sentinel (`[DONE]`), static error frames, and `disconnect: request.signal` cancellation while stamping `x-request-id` (see [Functions, Context & HTTP](/hera/core-and-context#server-sent-events-herahttpsse)).
+- **WebSocket `101` upgrades**: Returning a `Response` with `status: 101` or a non-null `webSocket` passes the runtime `Response` through untouched so `workerd` preserves the upgraded socket.
+
+### Route Tables (`Hera.router`) & Gateway Prefix Routing (`Hera.prefixRouter`)
+
+- **`Hera.router(routes, { prefix? })`** compiles a list of routes into `(request, opts?) => Promise<Response>`. Supports `:param` and OpenAPI `{param}` segments, returns `404 route_not_found` (`application/problem+json`) on unknown paths, and returns `405 method_not_allowed` with an `Allow` header when another method matches the path. Use `resolveRequestId(request)` when building `opts.tenant` in a custom gateway.
+- **`Hera.prefixRouter(rows)`** routes API gateway traffic by longest segment-boundary prefix (`/v1/billing` matches `/v1/billing/invoices` and never `/v1/billingx`) and maps each HTTP method explicitly to an access tier (`read` / `write`), returning problem+json `404` / `405` before touching downstream Worker bindings:
+
+```ts
+import { Hera } from "@sibylline-labs/hera";
+
+const gateway = Hera.prefixRouter([
+  {
+    prefix: "/v1/invoices",
+    binding: "INVOICES_SVC",
+    access: { GET: "read", POST: "write", PUT: "write" },
+  },
+  {
+    prefix: "/v1/webhooks",
+    binding: "WEBHOOKS_SVC",
+    access: { GET: "read", POST: "write" },
+  },
+] as const);
+
+declare function authenticateAndForward(
+  req: Request,
+  binding: "INVOICES_SVC" | "WEBHOOKS_SVC",
+  access: "read" | "write",
+): Promise<Response>;
+
+export const handleGateway = (request: Request): Promise<Response> =>
+  gateway.handle(request, ({ route, access }) =>
+    authenticateAndForward(request, route.binding, access),
+  );
+```
+
+<Aside type="note" title="Local workerd jurisdiction fallback">
+  When routing to Durable Objects pinned with `{ jurisdiction: "eu" }`, `getTenantStub` and `getTenantRunStub` only fall back from local `workerd`'s `"Jurisdiction restrictions are not implemented"` error when `env` sets `HERA_LOCAL_WORKERD="1"` (for example in `.dev.vars` or `wrangler dev --var HERA_LOCAL_WORKERD:1`).
+</Aside>
+
+## Constant-Time Webhook Verification (`HeraWebhook`)
+
+Webhook deliveries authenticate via an HMAC signature over the raw request payload rather than a bearer token. `HeraWebhook.verifyHmac` verifies webhook signatures with WebCrypto `crypto.subtle.verify` (constant-time comparison) while preventing body-memory exhaustion, replay attacks, and secret-rotation downtime:
+
+- **Body size cap**: Enforces `maxBytes` (default 64 KiB) on both `content-length` and the byte stream before importing keys (`413 payload_too_large`).
+- **Multi-secret & `Keyring` rotation**: Pass `[currentSecret, previousSecret]` or a `HeraConfig.keyring(...)`—any matching key admits the delivery with no early exit.
+- **Anti-replay timestamp binding**: Supports body timestamps (`{ read, toleranceMs }`, evaluated *after* HMAC passes, as used by Linear) or signed header timestamps (`{ header, payload, toleranceMs }` or `{ signed: true, payload, toleranceMs }` with `parse`, requiring `payload(ts, body)` at the type level so an unauthenticated header timestamp can never be replayed).
+- **Single external refusal**: Every invalid, missing, or stale signature returns identical `401 invalid_signature` on the wire; inspect the internal cause (`unconfigured`, `missing_signature`, `malformed_signature`, `bad_signature`, `missing_timestamp`, `stale`, `too_large`) strictly for server logs via `HeraWebhook.refusalReason(error)`.
+
+```ts
+import * as Effect from "effect/Effect";
+import { Hera, HeraError, HeraWebhook } from "@sibylline-labs/hera";
+
+declare const env: {
+  readonly STRIPE_WEBHOOK_SECRET?: string;
+  readonly LINEAR_WEBHOOK_SECRET?: string;
+  readonly LINEAR_WEBHOOK_SECRET_PREV?: string;
+};
+
+// Built-in Stripe preset (`stripe-signature`: `t=...,v1=...`, 300s default tolerance)
+export const verifyStripeWebhook = HeraWebhook.stripe({
+  secret: env.STRIPE_WEBHOOK_SECRET ?? "",
+});
+
+// Linear webhook verifier (HMAC-SHA256 hex header + signed JSON `webhookTimestamp`)
+const verifyLinearWebhook = HeraWebhook.verifyHmac({
+  secret: [env.LINEAR_WEBHOOK_SECRET ?? "", env.LINEAR_WEBHOOK_SECRET_PREV ?? ""],
+  header: "linear-signature",
+  timestamp: {
+    read: (bytes) => {
+      const parsed: unknown = JSON.parse(new TextDecoder().decode(bytes));
+      const ts =
+        typeof parsed === "object" && parsed !== null
+          ? Reflect.get(parsed, "webhookTimestamp")
+          : undefined;
+      return typeof ts === "number" ? ts : undefined;
+    },
+    toleranceMs: 60_000,
+  },
+});
+
+export const ingestLinearEvent = Hera.fn("Webhooks.ingestLinear")(function* (
+  request: Request,
+) {
+  const rawBytes = yield* verifyLinearWebhook(request).pipe(
+    Effect.tapError((err: HeraError) =>
+      Effect.logWarning("webhooks.linear.rejected", {
+        reason: HeraWebhook.refusalReason(err),
+      }),
+    ),
+  );
+  return { receivedBytes: rawBytes.byteLength };
+});
+```
+
+## Typed Worker & Durable Object RPC (`./rpc`)
+
+Cloudflare Workers RPC (`WorkerEntrypoint` and Durable Object methods) uses Structured Clone, which strips custom prototype chains and turns unhandled exceptions into opaque remote errors. `@sibylline-labs/hera/rpc` wraps both sides in a Structured-Clone-safe `HeraRpcResult<A>` envelope (`{ ok: true, value }` or `{ ok: false, status, code, error, message, ... }`):
+
+<pre class="mermaid">{`sequenceDiagram
+  participant Caller as Caller Worker (Hera.rpcClient)
+  participant Binding as Cloudflare Service Binding Envelope
+  participant Target as Target WorkerEntrypoint (Hera.rpcMethod)
+
+  Caller->>Binding: Invoke RPC method (input + requestId/traceparent meta)
+  alt Transient transport reset or DO eviction
+    Binding--xCaller: Retryable workerd transport fault
+    Note over Caller: Jittered backoff on Clock + fresh stub (exhausted maps to 503)
+    Caller->>Binding: Retry invocation on fresh binding stub
+  end
+  Binding->>Target: Deliver Structured Clone payload
+  Note over Target: HeraSchema input decode + traced Hera.fn
+  alt Domain success
+    Target-->>Binding: HeraRpcResult (ok: true, typed value)
+    Binding-->>Caller: Structured Clone envelope
+    Note over Caller: Yield typed value to caller Effect
+  else Expected HeraError refusal (never retried)
+    Target-->>Binding: HeraRpcResult (ok: false, status, code, fields, retryAfter)
+    Binding-->>Caller: Serialized HeraError envelope
+    Note over Caller: Rehydrate yieldable HeraError via catalog + codes
+  end`}</pre>
+
+### Callee (`Hera.rpcMethod`) & Caller (`Hera.rpcClient`)
+
+```ts
+import * as Schema from "effect/Schema";
+import {
+  Hera,
+  HeraError,
+  OrgId,
+  type HeraRpcInvokeMeta,
+  type HeraRpcResult,
+} from "@sibylline-labs/hera";
+
+export const EntitlementsCodes = HeraError.codes("entitlements", {
+  plan_archived: { status: 409, publicMessage: "Plan is archived" },
+});
+
+// 1. Callee WorkerEntrypoint method
+export const CheckSeatRpc = Hera.rpcMethod({
+  name: "checkSeat",
+  service: "entitlements",
+  input: Schema.Struct({
+    orgId: OrgId,
+    feature: Schema.NonEmptyString,
+  }),
+  handler: (input, ctx) =>
+    Hera.fn("EntitlementsRpc.checkSeat")(function* () {
+      return { allowed: true, checkedFeature: input.feature, requestId: ctx.requestId };
+    })(),
+});
+
+// 2. Caller Worker wrapping the service binding (or `() => getTenantStub(...)`)
+interface CallerEnv {
+  readonly ENTITLEMENTS: {
+    checkSeat(
+      input: { readonly orgId: string; readonly feature: string },
+      meta?: HeraRpcInvokeMeta,
+    ): Promise<
+      HeraRpcResult<{
+        readonly allowed: boolean;
+        readonly checkedFeature: string;
+        readonly requestId: string;
+      }>
+    >;
+  };
+}
+
+export function createEntitlementsClient(env: CallerEnv) {
+  // Pass `() => env.ENTITLEMENTS` so retries re-acquire a fresh stub after a broken connection!
+  return Hera.rpcClient(() => env.ENTITLEMENTS, {
+    service: "entitlements",
+    codes: [EntitlementsCodes],
+    propagate: true, // Forward correlation + W3C traceparent / baggage to Hera.rpcMethod callees
+    retry: {
+      attempts: 3,
+      backoff: { baseMs: 50, maxMs: 1_000 }, // Full-jitter exponential backoff on Effect Clock
+      timeoutMs: 5_000,
+    },
+  });
+}
+```
+
+Key RPC invariants:
+- **Exact `HeraError` rehydration**: Expected `{ ok: false }` envelopes (and RFC 7807 objects) rehydrate back into `HeraError` with `status`, `code`, `fields`, `issues`, and `retryAfter` intact—and **never** trigger transport retries.
+- **Cloudflare-aware transport retry**: `isRetryableTransportError` respects `workerd` flags—never retrying `overloaded` errors (which would amplify an outage) or non-retryable `remote` application throws, while retrying transient network resets and Durable Object evictions. Exhausted transport failures map cleanly to `503 <service>_unavailable` with `fields: { retryable, attempts, timedOut }`.
+- **Opt-in trace propagation (`propagate: true`)**: Appends a marked `HeraRpcInvokeMeta` (`{ __heraRpcMeta: true, requestId, orgId, actorId, traceparent, baggage }`) as the trailing argument. The receiving `Hera.rpcMethod` strips it cleanly via `extractTrailingRpcMeta` and parents its `rpc.<service>.<method>` span under the caller's span.
+  - A caller's `orgId` / `actorId` in the trailing meta is used strictly for **log correlation**, never to construct `HeraTenantCtx` (which still requires `meta.tenant`, explicit `meta.orgId`, or `input.orgId`).
+  - `baggage` is forwarded opaquely hop-to-hop (dropped if over `MAX_BAGGAGE_LENGTH = 8192` chars or containing line breaks) and is never logged or written to span attributes.
+  - Default is `propagate: false` so calls to un-upgraded callees or plain methods do not bind an unexpected trailing meta parameter.
+
+### Propagating Traces Over Plain Stubs (`propagatingStub`)
+
+When calling a plain Durable Object or Worker RPC method that returns a raw value (not a `HeraRpcResult` envelope) and handles tracing via `runDoor` / `runDoorSync`, wrap the stub with `propagatingStub(stub, traceparent)` from `@sibylline-labs/hera/rpc`:
+
+- `propagatingStub` returns a `HeraFilledStub<T>` whose type turns every optional method parameter into a required `X | undefined` (preventing the caller from omitting an optional slot where the trailing `{ __heraRpcMeta: true, traceparent }` would collide).
+- On the callee side, read optional parameters via `givenOptional(arg)` so both `propagatingStub` callers and plain callers are handled identically. See [Plain-Stub Doors](/hera/durable-objects-and-outbox#plain-stub-doors-rundoor-propagatingstub).
+
+## Cloudflare Queues Batch Settlement (`Hera.queueConsumer`)
+
+`Hera.queueConsumer` turns a `Hera.fn` handler into a resilient Cloudflare Queues consumer that decodes messages individually and settles the batch deterministically:
+
+- **Poison-pill isolation**: Messages that fail `schema` decode do **not** fail the batch; Hera logs `hera.queue.message_invalid` (paths and codes only, zero raw payload values) and hands them to your handler in `batch.invalid` so you can dead-letter or park them while processing valid messages in `batch.messages`.
+- **Producer trace links**: Bodies sent by `HeraOutbox.queueSink({ trace: true })` arrive wrapped as `{ __heraTrace: { v: 1, traceparent?, requestId? }, payload }`. `Hera.queueConsumer` unwraps the envelope before `schema` decode, sets `traceparent` and `requestId` on each message, opens its consumer span with a `SpanLink` per valid producer `traceparent`, and adopts a shared `requestId` when all traced messages carry the same one.
+- **Deterministic exit settlement**:
+  - Handler succeeds → `batch.ackAll()`
+  - Handler fails with `HeraError` carrying `fields: { retryable: true }` → `batch.retryAll({ delaySeconds })` (using `error.retryAfter ?? retryDelaySeconds`, clamped `0`–`43200`)
+  - Any other typed failure or uncaught defect → `batch.retryAll()` so Cloudflare Queues' `max_retries` advances the batch toward its configured DLQ.
+
+```ts
+import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
+import { Hera, HeraError, OrgId, type HeraQueueBatch } from "@sibylline-labs/hera";
+
+const InvoiceEventSchema = Schema.Struct({
+  eventId: Schema.String,
+  orgId: OrgId,
+  amountCents: Schema.Number,
+});
+
+interface QueueEnv {
+  readonly LEDGER_BUCKET: { put(key: string, value: string): Promise<unknown> };
+}
+
+export const consumeInvoiceEvents = Hera.queueConsumer({
+  name: "BillingQueue.archive",
+  service: "billing-worker",
+  schema: InvoiceEventSchema,
+  retryDelaySeconds: 45,
+  handler: Hera.fn("BillingQueue.archive")(function* (
+    batch: HeraQueueBatch<typeof InvoiceEventSchema.Type>,
+    env: QueueEnv,
+  ) {
+    const ndjson = batch.messages.map((m) => JSON.stringify(m.body)).join("\n");
+    yield* Effect.tryPromise({
+      try: () => env.LEDGER_BUCKET.put(`batches/${batch.queue}-${Date.now()}.ndjson`, ndjson),
+      catch: (cause) =>
+        HeraError.serviceUnavailable("Archive bucket unavailable", {
+          fields: { retryable: true },
+          cause,
+        }),
+    });
+  }),
+});
+```
+
+## Token-Bucket Rate Limiting (`HeraRateLimit`)
+
+`HeraRateLimit` provides a single continuous token-bucket algorithm (`{ capacity, refillPerSecond }`) across five storage tiers. Every refusal raises `429 rate_limited` with `retryAfter >= 1` whole seconds so HTTP boundaries emit `Retry-After` automatically:
+
+| Tier | API | Persistence & Scope |
+| --- | --- | --- |
+| **Pure math** | `HeraRateLimit.bucket(limit)` | Stateless `{ tokens, updatedAt }` values (`refill`, `waitMs`, `take`, `drained`) for custom multi-bucket admission |
+| **Isolate memory** | `HeraRateLimit.memory(limit)` | Single bucket per isolate/DO timed on the Effect `Clock` (`take()`) |
+| **Bounded per-key map** | `HeraRateLimit.keyed(limit, { maxKeys })` | Up to `maxKeys` caller buckets in memory; reclaims full buckets before refusing unknown-key floods |
+| **Durable SQLite** | `HeraRateLimit.sqlStore(tx, key, { ...limit, now })` | Atomic `SyncEffect` inside `TenantDurableObject`'s `transactSync`—survives DO eviction and composes transactionally across multiple keys |
+| **Cloudflare Edge Binding** | `HeraRateLimit.binding(env.LIMITER, key, opts?)` | Wraps Cloudflare `ratelimits` bindings; fails open by default with one structured error log, or fails closed (`503`) with `onUnavailable: "refuse"` |
+
+```ts
+import { Hera, HeraRateLimit, type HeraRateLimitBinding } from "@sibylline-labs/hera";
+
+declare const env: { readonly EDGE_LIMITER?: HeraRateLimitBinding };
+
+const isolateBurst = HeraRateLimit.memory({ capacity: 500, refillPerSecond: 25 });
+
+export const guardIngestEdge = Hera.fn("Gateway.guardIngest")(function* (orgId: string) {
+  // L1: Cloudflare edge rate-limit binding (fail-closed if binding is missing)
+  yield* HeraRateLimit.binding(env.EDGE_LIMITER, orgId, {
+    onUnavailable: "refuse",
+    code: "service_unavailable",
+    retryAfterSeconds: 60,
+  });
+
+  // L2: Per-isolate burst bucket timed by Effect Clock
+  yield* isolateBurst.take(1);
+});
+```

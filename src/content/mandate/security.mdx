@@ -1,0 +1,106 @@
+---
+title: "Security & Threat Model"
+description: "Anti-fraud threat model, adversary analysis, replay/theft/phishing/prompt-injection defenses, protocol comparison matrix, and Tier 1 offline vs. Tier 2 online revocation boundaries for Mandate v1."
+sidebar:
+  order: 6
+  label: "Security & Threat Model"
+---
+
+This document specifies the **Mandate v1** security boundary for anti-fraud, Agent Browser, edge WAF, and platform security engineering teams. It states what Mandate proves cryptographically, which attacks it defeats, where stateless verification ends, and how Mandate compares honestly against existing authentication and capability standards.
+
+## Security Goals
+
+Mandate is designed to guarantee four verifiable properties at any relying party (API server, Cloudflare Worker edge WAF, MCP gateway, or CLI wrapper):
+
+1. **Verifiable Human Presence & Intent (WYSIWYS)**: Every capability tree is anchored in a hardware-backed WebAuthn ES256 (`P-256`) passkey assertion with both User Presence (`UP=1`) and User Verification (`UV=1`) set, signing the exact SHA-256 digest of the canonical JSON root request whose scopes were rendered in plain English before signing.
+2. **Strict Monotonic Attenuation**: An agent holding a valid capability may delegate narrower authority to a sub-agent (tighter scopes across all 6 `narrows()` dimensions, shorter `exp`, strictly lower `max_depth`, non-increasing `max_uses`), and can never widen any bound.
+3. **Holder-Bound HTTP Request Proof-of-Possession**: Outbound HTTP requests carry a fresh ES256 JWS (`X-Mandate-Pop`, `typ: "mandate-pop+jws"`) signed by the leaf's `cnf.jwk` private key and bound to the exact `(method, origin, path, query, body_sha256?, chain_digest, iat, jti)`, neutralizing stolen proof bundles and cross-path replay.
+4. **Fail-Closed Cross-Runtime Verification**: Untrusted inputs are typed as `unknown`, bounded against memory/CPU abuse, and verified in `< 1 ms` of pure WebCrypto across Browsers, Node.js, Bun, and Cloudflare `workerd` (zero `nodejs_compat`, zero runtime dependencies). Any unknown verb, unknown parameter, malformed encoding, or failed check rejects execution.
+
+## Trust Assumptions & Non-Goals
+
+Every cryptographic protocol rests on explicit assumptions. Mandate assumes:
+
+- **Authenticator integrity**: The human signer's WebAuthn platform authenticator (Touch ID, Windows Hello, YubiKey) protects its P-256 private key and enforces biometric/PIN verification before setting `UV=1`.
+- **Origin & Relying Party hygiene**: The relying party pins `expectedRpId` (and `expectedOrigin` on `verifyOfflineProof()`, or `expectedWebAuthnOrigin` + `expectedRequestOrigin` on `verifyHttpRequest()`) rather than trusting attacker-controlled headers.
+- **Clock accuracy**: Verifiers maintain synchronized wall clocks within the configured `maxClockSkewSeconds` window (default `30 s`).
+- **Transport confidentiality**: TLS 1.2+ protects payloads in transit; Mandate enforces cryptographic authorization and request integrity, not payload encryption.
+
+**Non-goals**:
+- Mandate does **not** replace TLS, mTLS, network segmentation, or upstream user authentication — it authorizes **what a delegated agent is permitted to do on behalf of a verified human**.
+- Mandate does **not** magically prevent a prompt-injected agent from performing an action that lies **inside** its already-granted narrow scope (for example, issuing a `$15` refund when the human explicitly authorized up to `$25`). Mandate bounds the blast radius strictly to the signed capability.
+
+## Adversary Model & Defenses
+
+### 1. Prompt-Injected Agent
+- **Attack vector**: Untrusted webpage, email, or tool output tricks an agent into calling a disallowed endpoint, widening a dollar cap, traversing into another path/tenant, or executing an arbitrary shell command.
+- **Mandate defense**: Deterministic 6-type `narrows()` lattice over closed `CORE_MANDATE_REGISTRY` (or custom registry); ordering-independent full-array scope scan; segment-boundary `url:` / `path:` prefix checks (rejecting `.`, `..`, and `/v10` under `/v1`); canonical `argv_sha256` pinning with `shell: false` in `exec`.
+- **Refusal codes**: `not_covered`, `widened`, `scope_unregistered`, `argv_sha256_mismatch`.
+
+### 2. Compromised Sub-Agent
+- **Attack vector**: A worker agent holding a narrowed child proof attempts to mint a wider link, extend `exp`, exceed `max_depth`, or delegate a `direct_root_only` capability (such as `org:configure` or `secret:read`).
+- **Mandate defense**: Every hop in `links[]` is an ES256 JWS signed by its parent's `cnf.jwk`, chained via `parent_digest`, and enforced for `child.max_depth < parent.max_depth`, `child.exp <= parent.exp`, `child.max_uses <= parent.max_uses`, and `narrowsAll(parent.scopes, child.scopes)`. Direct-root-only verbs require `max_depth === 0` and zero links.
+- **Refusal codes**: `widened`, `depth_exceeded`, `chain_link_broken`, `direct_root_only`, `invalid_signature`.
+
+### 3. Network / Log Proof Thief
+- **Attack vector**: Attacker extracts `X-Mandate-Proof` from proxy logs, browser storage, telemetry traces, or an intercepted request and replays it from another host or bot.
+- **Mandate defense**: `verifyHttpRequest()` requires `X-Mandate-Pop` signed by the leaf mandate's private `cnf.jwk` key (which never leaves the holder process). A stolen `mandate-proof@1` bundle without that private key fails immediately. On Tier 2, `mnd_` handles are SHA-256 hashed at the door, locked to one holder session, stripped before upstream proxies, and redacted from all error strings.
+- **Refusal codes**: `missing_pop`, `pop_invalid_signature`, `missing_cnf_jwk`, `mandate_out_of_path`.
+
+### 4. Replay & Request-Substitution Attacker
+- **Attack vector**: Attacker captures a valid `(X-Mandate-Proof, X-Mandate-Pop)` pair from `GET /v1/orders` and replays it against `DELETE /v1/orders/99`, mutates query or body bytes, or replays the identical request later.
+- **Mandate defense**: `X-Mandate-Pop` signs `{ method, origin, path, query, body_sha256?, iat, jti, chain_digest }`. Mutating any HTTP component fails binding checks; stale `iat` fails freshness (`maxPopAgeSeconds: 60`, `maxClockSkewSeconds: 30`); reusing `jti` fails the pluggable `ReplayStore`. Crucially, `ReplayStore.consume()` runs **after** cryptographic and scope verification so unauthenticated traffic cannot pollute or DoS the replay store.
+- **Refusal codes**: `pop_request_mismatch`, `pop_body_mismatch`, `pop_chain_mismatch`, `pop_expired`, `pop_replayed`.
+
+### 5. Phishing & Blind-Signing Attacker
+- **Attack vector**: Malicious frontend tricks a human into approving a broader scope than displayed, or downgrades WebAuthn to a presence-only tap without biometric/PIN verification (`UV=0`).
+- **Mandate defense**: WebAuthn binds `rpIdHash` and `origin` inside hardware-signed `authenticatorData` + `clientDataJSON`; verifiers require both `UP=1` and `UV=1`. The WebAuthn `challenge` is `base64url(SHA-256(canonicalJson(root.request)))`, binding the exact parameters rendered by `describeMandateScope()`. Modifying a single byte after display breaks verification.
+- **Refusal codes**: `challenge_mismatch`, `rp_id_mismatch`, `origin_mismatch`, `user_presence_required`, `user_verification_required`.
+
+### 6. Tampering & Algorithm-Downgrade Attacker
+- **Attack vector**: Attacker changes `alg` to `"none"`, substitutes HS256/RS256, flips 1 byte in a DER/P1363 signature, sends non-canonical base64url trailing bits, or floods oversized headers/scopes.
+- **Mandate defense**: Strict algorithm allow-list (`ES256` P-256 only), strict `typ` checks (`mandate-link+jws`, `mandate-pop+jws`, `mandate-use+jws`), strict canonical base64url + ASN.1 DER parsing, and explicit byte/count ceilings (`X-Mandate-Proof <= 32 KiB`, `X-Mandate-Pop <= 4 KiB`, `scopes <= 16`, `scope length <= 512`).
+- **Refusal codes**: `unsupported_alg`, `bad_jws`, `invalid_pop`, `invalid_signature`, `invalid_structure`.
+
+## Protocol Comparison Matrix
+
+Security and anti-fraud teams frequently evaluate Mandate alongside OAuth 2.0, static API keys, RFC 9421 Web Bot Auth, and capability tokens (UCAN / Biscuit / Macaroons). Each solves a distinct part of the stack:
+
+| Capability | **Mandate v1** (Tier 1 + Tier 2) | **OAuth 2.0 / OBO (RFC 8693)** | **Static API Keys / PATs** | **RFC 9421 / Web Bot Auth** | **UCAN / Biscuit / Macaroons** |
+| --- | --- | --- | --- | --- | --- |
+| **Hardware human-presence proof (`UP=1`, `UV=1`)** | **Native** — WebAuthn ES256 root assertion per mandate | Session login only (IdP-mediated, not per-task hardware proof) | None | None (identifies bot operator, not consenting end user) | Optional / outside core spec |
+| **WYSIWYS parameter binding** | **Native** — `challenge = SHA-256(canonicalJson(root.request))` + deterministic scope templates | Coarse string scopes; parameters rarely bound in consent signature | None | Covers HTTP headers, not human-approved semantic caps | Application-defined caveats |
+| **Offline monotonic attenuation** | **Native** — deterministic 6-type `narrows()` lattice (`int`, `timestamp`, `set`, `level`, `enum`, `ref`) | Requires online token exchange with Authorization Server | None (copying key grants full blast radius) | None (operator key signs directly) | **Yes** (Datalog / HMAC / UCAN chains) |
+| **Per-request HTTP PoP** | **Native** — `X-Mandate-Pop` (`mandate-pop+jws`) bound to leaf `cnf.jwk` + `body_sha256` + `jti` | Optional via DPoP (RFC 9449) / mTLS | None (pure bearer) | **Native** — HTTP Message Signatures over request components | Usually added externally |
+| **Edge WAF latency & runtime** | **`< 1 ms` pure WebCrypto** (`dependencies: {}`, zero `nodejs_compat`, `workerd`-native) | Introspection requires network round-trip; JWT needs JWKS fetch | DB/KV lookup per request | **`< 1 ms`** asymmetric signature check + directory key lookup | `< 1 ms` (often requires native/WASM crypto bindings) |
+| **Instant subtree revocation & single-use spend** | **Tier 2 Online Authority** (`POST /v1/mandates/{id}/revoke` + atomic `max_uses` + JWKS `MandateStamp`); Tier 1 is expiry-bounded | Authorization Server introspection / revocation | Key deletion in DB | Key directory rotation | External revocation list / online check |
+| **Best fit / complementarity** | **Task-scoped human-to-agent delegation & edge authorization.** Pairs cleanly with OAuth (user identity) and RFC 9421 (bot operator identity). | Coarse enterprise SSO and long-lived app integrations | Simple server-to-server scripts without delegation | Identifying verified crawler/agent *operators* at CDN edges | General distributed object-capability systems |
+
+<Aside type="note" title="Complementing RFC 9421 Web Bot Auth">
+  **RFC 9421 Web Bot Auth** answers *"which verified bot operator sent this HTTP request?"* **Mandate** answers *"did a real human biometrically authorize this specific agent chain to invoke this exact path, method, and semantic limit right now?"* Anti-fraud edges can verify both together: operator reputation from Web Bot Auth plus per-user cryptographic intent from Mandate.
+</Aside>
+
+## Tier 1 Offline vs. Tier 2 Online Revocation & Accounting Boundaries
+
+Honest threat modeling requires naming what stateless cryptography **cannot** do on its own:
+
+| Security Property | Tier 1 Stateless Offline (`mandate-proof@1` + HTTP PoP) | Tier 2 Stateful Online Authority (`/v1/mandates/*`) |
+| --- | --- | --- |
+| **Cryptographic root & chain integrity** | Enforced offline (`< 1 ms`) | Enforced at mint + verified via JWKS `MandateStamp` |
+| **Per-request theft & substitution defense** | Enforced via `X-Mandate-Pop` bound to leaf `cnf.jwk` | Enforced via single-session holder lock (`mandate_out_of_path`) + optional PoP |
+| **Single-request replay (`jti`)** | Enforced per-verifier via `ReplayStore` (`createMemoryReplayStore()` per isolate, or Cloudflare KV / Durable Object / Redis globally) | Enforced globally via atomic single-use ledger |
+| **Cross-process `max_uses` budget** | **Cannot enforce across stateless nodes** without shared state (local counter only protects one process/isolate) | **Enforced atomically** across all ancestors (`exhausted` once `uses_spent == max_uses`) |
+| **Pre-expiry instant revocation** | **Not possible offline** — a valid proof stays valid until `exp` unless checked against an edge revocation list | **Instant subtree revocation** via `POST /v1/mandates/{id}/revoke` (no passkey needed); departing members auto-revoked |
+| **Recommended TTL** | **Short-lived (5–15 minutes)** with narrow `target`, `methods`, and `max_amount` bounds | Minutes to hours, backed by org policy ceilings, two-owner ratchet, and 72-hour vetoable break-glass |
+
+### Operational Recommendations for Edge & Anti-Fraud Deployments
+
+1. **Always pin `expectedRpId` and `expectedRequestOrigin`** in `verifyHttpRequest()` / `verifyOfflineProof()` so proofs minted for another relying party or staging host are rejected (`rp_id_mismatch`, `pop_request_mismatch`).
+2. **Use `CORE_MANDATE_REGISTRY` (or a minimal custom registry)** at external edges so only the exact verbs your service expects can ever pass (`scope_unregistered`).
+3. **Wire a shared `ReplayStore` for multi-region high-value mutations**: `createMemoryReplayStore()` eliminates isolate-local replays with zero latency, while a Durable Object or Redis `ReplayStore` eliminates cross-PoP replays within the 60-second `maxPopAgeSeconds` window.
+4. **Upgrade irreversible or high-value actions to Tier 2**: Whenever an operation requires strict global `max_uses === 1` enforcement (for example, wire transfers, irreversible deletions, or production policy changes) or instant human kill-switch revocation, point the exact same scope grammar at a Tier 2 Mandate Authority and archive the returned ES256 `MandateStamp` for tamper-evident audit logs.
+5. **Keep `@sibylline-labs/mandate/testing` out of production bundles**: Enforce via bundler/lint rules that software test authenticators never enter deployed edge workers or API servers.
+
+## Reporting Vulnerabilities
+
+To report a cryptographic or implementation vulnerability in `@sibylline-labs/mandate`, follow the private disclosure process in [`SECURITY.md`](https://github.com/sibylline-labs/mandate/blob/main/SECURITY.md).

@@ -1,0 +1,161 @@
+---
+title: Authentication & Tokens
+description: Anatomy of sib_ bearer tokens, edge SHA-256 verification, HTTPS transport enforcement, CLI user tokens vs. Service Tokens, and the product scope matrix.
+sidebar:
+  order: 3
+  label: Authentication & Tokens
+---
+
+Every CLI and automated API call to `https://api.sibylline.group` authenticates with an `Authorization: Bearer sib_...` credential. Olympus shares one wire format across interactive developer tokens and headless CI tokens while separating how they are minted, scoped, and seated.
+
+## Anatomy of a `sib_` Token
+
+Every Olympus API token has an exact, fixed-width 74-character structure:
+
+```text
+sib_01J9X8K3M4N5P6Q7R8S9T0V1W2_Ab3_9xKpLmN2qRsTuVwXyZ0123456789aBcDeFgHiJk
+│   └───────────┬────────────┘ └────────────────────┬────────────────────┘
+│          26-char ULID                   43-char base64url secret
+└─ literal prefix                         (32 random bytes / 256 bits)
+```
+
+- **Prefix (`sib_`):** Identifies the credential to local secret scanners (`@sibylline-labs/outbound-scan` and GitHub secret scanning) and server-side log redactors.
+- **Claimed Organization (`<orgId>`):** 26 uppercase Crockford Base32 characters (`[0-9A-HJKMNP-TV-Z]{26}`). Because both segments are fixed-width, the `_` separator is unambiguous even when the base64url secret contains `_`.
+- **Secret (`<secret>`):** 43 unpadded base64url characters generated from 32 cryptographically random bytes (`256` bits of entropy). Shown **once** at creation and never stored in plaintext.
+
+### Edge SHA-256 Verification (Zero Plaintext Storage)
+
+<pre class="mermaid">{`
+flowchart LR
+  Client["Client / CI Runner<br/>Authorization: Bearer sib_ULID_secret"]
+  GW["Gateway L1 Rate Limit<br/>Parse Claimed Org ULID<br/>Compute SHA-256 Token Hash"]
+  OrgDO["Accounts Org DO (US)<br/>verify(orgId, hash, requiredScope)<br/>Uncached SQLite Check"]
+  Strip["Gateway Boundary<br/>Strip Authorization & Cookie Headers"]
+  Prod["Downstream Product Worker<br/>Private WorkerEntrypoint RPC<br/>Verified ProductCtx Only"]
+
+  Client -->|"HTTPS"| GW
+  GW -->|"claimedOrgId + tokenHash"| OrgDO
+  OrgDO -->|"Verified Principal + Entitlement"| Strip
+  Strip -->|"ProductCtx"| Prod
+`}</pre>
+
+When a request arrives at `https://api.sibylline.group` with `Authorization: Bearer <token>`:
+
+1. **L1 edge shed & syntax check:** `apps/gateway` applies per-IP edge rate limiting (`600 req/60s` per Cloudflare location) and validates the exact `^sib_([0-9A-HJKMNP-TV-Z]{26})_([A-Za-z0-9_-]{43})$` grammar. Malformed strings fail immediately with `401 invalid_token`.
+2. **Gateway SHA-256 hashing:** The gateway computes the lowercase hex SHA-256 digest of the full token string. Only `{ claimedOrgId, tokenHash }` crosses the internal RPC boundary to `apps/accounts`—the plaintext token never leaves the gateway isolate and never enters SQLite or logs.
+3. **Uncached single-hop `Org` lookup:** `Accounts` addresses the `Org` Durable Object `org:<claimedOrgId>` and checks the token hash, revocation state, expiration, member status, `<product>:<access>` scope, product entitlement, seat row, and L2 token buckets in one synchronous SQLite read. For flagged products (`bus`, `mandate`), the gateway also verifies the organization's per-org feature flag (`403 feature_disabled` when off). There is **zero verification caching**: revoking a token or deactivating a member takes effect on the very next request.
+4. **Cross-org mismatch detection:** If the hash is absent in `org:<claimedOrgId>`, `Accounts` checks `TokenPointer` (`tokhash:<tokenHash>`). If a caller tampered with the ULID prefix of another organization's token, Olympus rejects it with `401 org_mismatch`.
+5. **Header stripping:** Before calling the downstream product Worker (`yak`, `socrates`, `gates`, etc.), the gateway deletes `Authorization` and forwarding headers and passes only the verified `ProductCtx`.
+
+### HTTPS & Loopback Enforcement (`login-url-refused`)
+
+Before `eris` opens a socket for any org-bound command, it validates the resolved gateway URL (`--url`, `ERIS_YAKS_URL`, or `~/.eris/yaks.json`). Any URL that is not `https:`—or `http:` on a host other than `localhost`, `127.0.0.1`, or `[::1]`—is refused immediately before any request leaves the machine with **`login-url-refused`**, ensuring bearer tokens never traverse cleartext HTTP.
+
+## User Tokens vs. Service Tokens
+
+| Property | User (CLI) Token (`kind: "user"`) | Service Token (`kind: "service"`) |
+| --- | --- | --- |
+| **Intended for** | Developer laptops, workstations, SSH devboxes | CI/CD pipelines, GitHub Actions, headless automation |
+| **How minted** | `eris login` (RFC 8628 device code) or **Headless machine** on `/settings/tokens` | `eris tokens create` or **Service tokens** on `/settings/tokens` |
+| **Who can mint** | Any active `member` or `admin` *(never minted by another bearer on `/v1/org/tokens`)* | Organization `admin` only |
+| **Attribution** | Bound to `memberId` (member's Linear display name & user ID) and `device` label | Bound to token `name` (`1–128` chars) |
+| **Scopes** | Automatic: every admitting product on the org (`admin` access for admins, `write` for members, capped dynamically at the member's live role) | Explicit least-privilege `--scope <product:access>` list (`1–16` scopes; excludes `accounts`) |
+| **Consumes seat** | **Yes** — activates 1 seat per scoped priced product for that `memberId` | **No** — capped at **`3` live service tokens** on the `free` tier (`409 service_token_limit`) |
+| **Lifecycle** | Invalidated on `eris tokens revoke`, Dash revoke, member deactivation, or org deletion | Invalidated on `eris tokens revoke`, Dash revoke, optional `expiresAt`, or org deletion |
+
+### Signing Out vs. Revoking a Token
+
+Running `eris logout` removes the selected organization's token from `~/.eris/yaks.json` on your local machine (preserving other organizations' entries in a multi-org file). Because bearer tokens cannot self-revoke without `accounts` write access, `eris logout` prints a reminder that the credential remains live server-side until revoked via `eris tokens revoke <id>` or `https://dash.sibylline.group/settings/tokens`.
+
+## Managing Tokens From the CLI and Dash
+
+Admins can view and manage all organization tokens—and members can view and revoke their own CLI tokens—at [dash.sibylline.group/settings/tokens](https://dash.sibylline.group/settings/tokens) or via `eris tokens`:
+
+### List Active Tokens
+
+```bash
+eris tokens ls
+```
+
+```text
+id                          name                        kind     scope                                                                            created                   last used
+01J9X8T1M2N3P4Q5R6S7T8V9W0  macbook-pro (eris)          user     accounts:admin,yak:admin,socrates:admin,linear-proxy:admin,gates:admin         2026-11-11T10:12:04.112Z  2026-11-11T14:20:19.804Z
+01J9X9C4D5E6F7G8H9J0K1M2N3  github-actions-yaks         service  yak:write                                                                        2026-11-11T11:05:30.000Z  2026-11-11T13:58:01.440Z
+```
+
+`eris tokens ls` never outputs a token hash or secret, and reports your live service token usage (`INFO service tokens: 1 of 3 live`) on `stderr`.
+
+### Mint a Headless Service Token
+
+Requires an organization `admin`'s CLI login. Pass `--name` (max 128 characters) and one or more `--scope <product:access>` flags:
+
+```bash
+eris tokens create --name github-actions-ci --scope yak:write --scope gates:write
+```
+
+- On the default `free` tier, organizations can hold at most **`3`** live Service Tokens (`tokens-service-limit` / `409 service_token_limit` on a 4th); revoking an existing token frees a slot immediately.
+- In text mode, **stdout** prints **only** the `sib_<orgId>_<secret>` line so you can pipe it directly into a secret manager (`eris tokens create ... | gh secret set ERIS_YAKS_TOKEN`), while confirmation metadata prints on `stderr`.
+- In JSON mode (`eris --output json tokens create ...`), stdout prints `{ "token", "tokenId", "name", "scopes", "expiresAt" }`.
+
+### Revoke a Token
+
+Admins can revoke any token in the organization; members can revoke their own user tokens:
+
+```bash
+eris tokens revoke 01J9X9C4D5E6F7G8H9J0K1M2N3
+```
+
+Revocation is immediate and idempotent.
+
+## Product and Access Scope Matrix
+
+Every token grant is a `<product>:<access>` pair. Access levels are ordered **`admin ⊇ write ⊇ read`**: a token holding `yak:admin` automatically satisfies routes requiring `yak:write` and `yak:read`.
+
+<pre class="mermaid">{`
+flowchart LR
+  Admin["product:admin<br/>Org & policy administration"]
+  Write["product:write<br/>Mutations, submissions & receipts"]
+  Read["product:read<br/>Status, consult & configuration reads"]
+
+  Admin -->|"Includes (admin ⊇ write)"| Write
+  Write -->|"Includes (write ⊇ read)"| Read
+`}</pre>
+
+| Product Slug | Availability | `read` | `write` | `admin` |
+| --- | --- | --- | --- | --- |
+| `accounts` | GA *(CLI user tokens only)* | `GET /v1/org/me`, `members`, `tokens`, `billing/inference` (`eris whoami`, `eris org members`, `eris tokens ls`) | `POST /v1/org/tokens`, `DELETE /v1/org/tokens/:id`, `POST /v1/org/billing/checkout`, `portal`, plus admin-checked member, Linear connect, and org deletion routes | Full org control-plane access (subject to live member `role` checks) |
+| `yak` | GA | `GET /v1/yaks/*` (`eris yak status`, `discover`, `config get`, `clusters`, `show`, `reports`) | `POST /v1/yaks` (`eris yak issue\|suggest\|fatal`), `PUT /v1/yaks/config` *(admin)*, `POST /v1/yaks/observations/:id/retry` *(admin)* | Includes `write` and `read` |
+| `socrates` | GA | `eris socrates status`, `consult`, `classify`, `policy`, `settings` reads | `eris socrates submit`, `evidence`, `unfit`, `resolve`, and admin-gated settings writes | Full Socrates access |
+| `gates` | GA | `GET /v1/gates/*` (records, doctrine, reviews, artifacts, recent receipts, usage, retention, archive), `GET /v1/asks/*` | `POST /v1/gates/*` (receipts & artifacts), `PUT /v1/gates/{policy,settings,retention}` *(admin; loosening saves require `ERIS_GATES_APPROVAL` passkey handle when Mandate is active)*, `POST /v1/asks/*` | Includes `write` and `read` |
+| `linear-proxy` | GA | `GET /v1/linear/*` (issue/project reads), `GET /v1/events*` (`eris events list`) | `POST /v1/linear/*` (issue transitions, creates, Plutus claims & hand-back) | Includes `write` and `read` |
+| `graph` | Early Access | `GET /v1/graph/*` and `POST /v1/graph/nodes:batchGet` | `POST /v1/graph/*` (ingest, selector compile, sweeps, node intents) | Includes `write` and `read` |
+| `bus` | Flagged / Early Access | `GET /v1/bus/connect` (`bus-wire@3` WebSocket upgrade via `sib_` user token or `obl_` sandbox lease), `GET /v1/github`, `GET /v1/org/webhooks/logfire*` | `POST /v1/bus/{leases,publish}`, `DELETE /v1/bus/leases/:id`, `DELETE /v1/bus/machines/:machine`, `POST /v1/github/installation*`, `POST /v1/org/webhooks/logfire/revoke` | Includes `write` and `read` |
+| `mandate` | Flagged / Early Access | `GET /v1/mandates/status`, `GET /v1/mandates/:id` *(public `GET /.well-known/jwks.json` is unauthenticated and IP rate-limited)* | `POST /v1/mandates/*`, `GET /v1/mandates/requests/:id/claim` (mints one-time `mnd_` handle); `ERIS_GATES_APPROVAL` (`mnd_` handle) | Includes `write` and `read` |
+
+<Aside type="note" title="Compatibility between gates and linear-proxy">
+  `gates` and `linear-proxy` share a scope, seat, and L2 rate-budget family (`PRODUCT_FAMILY`) so existing `eris login` tokens carrying `linear-proxy` keep authenticating against `/v1/gates/*` and `/v1/asks/*`. However, **entitlements are always verified independently**: `/v1/gates/*` and `/v1/asks/*` require the organization's `gates` entitlement, while `/v1/linear/*` and `/v1/events*` require `linear-proxy`.
+</Aside>
+
+<Aside type="caution" title="Service tokens can only request entitled products">
+  Minting a Service Token for a product whose entitlement is `none`, `lapsed`, or `payment_required`—or requesting the `accounts` scope on a Service Token—is rejected with `400 invalid_spec`. Run `eris --output json tokens ls` to inspect the `"entitled"` array for your organization.
+</Aside>
+
+## Using `ERIS_YAKS_TOKEN` in CI/CD
+
+In GitHub Actions, GitLab CI, or containerized build runners, pass your Service Token via environment variables instead of writing `~/.eris/yaks.json`:
+
+```yaml title=".github/workflows/ci.yml"
+env:
+  ERIS_YAKS_URL: https://api.sibylline.group
+  ERIS_YAKS_TOKEN: ${{ secrets.ERIS_YAKS_TOKEN }}
+```
+
+<Aside type="caution" title="Always pair ERIS_YAKS_TOKEN with ERIS_YAKS_URL">
+  By design, `eris` refuses to send an environment-supplied `ERIS_YAKS_TOKEN` to an implicit built-in host (`yak-url-unresolved`). Whenever you set `ERIS_YAKS_TOKEN`, set `ERIS_YAKS_URL=https://api.sibylline.group` alongside it (or pass `--url https://api.sibylline.group`). This prevents a token minted for a custom or isolated endpoint from ever leaking to the public gateway by omission.
+</Aside>
+
+## Credential Security Best Practices
+
+- **Scope CI tokens narrowly:** Mint dedicated Service Tokens per workflow (for example, `--scope yak:write` for CI harness reporting or `--scope socrates:read` for read-only architectural checks) rather than exporting an admin's personal CLI token.
+- **Keep `~/.eris/yaks.json` at `0600`:** Before reading a single byte of `~/.eris/yaks.json`, `eris` runs `stat()` and refuses the file (`yak-config-permissive`) if group-read or world-read bits (`0o044`) are set.
+- **Rotate tokens without downtime:** On the `free` tier, you can hold up to `3` live Service Tokens simultaneously—mint the replacement token, update your CI secret, verify `lastUsedAt` via `eris tokens ls`, and revoke the old token ID.

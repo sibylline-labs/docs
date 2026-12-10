@@ -1,0 +1,152 @@
+---
+title: "Telemetry & Authority"
+description: "Per-invocation OTLP/JSON traces and logs via HeraTelemetry, Worker boundary guards via Hera.worker, and product-neutral capability grants via HeraAuthorityVerifier."
+sidebar:
+  order: 5
+  label: "Telemetry & Authority"
+---
+
+`@sibylline-labs/hera/telemetry`, `Hera.worker`, and `@sibylline-labs/hera/authority` harden the outer edges of Workers, Durable Objects, and CLIs—exporting scrubbed OTLP/JSON telemetry without OpenTelemetry SDK overhead, preventing unhandled Worker exceptions from leaking raw stacks, and separating authentication from explicit verb-level authority grants.
+
+## Per-Invocation OTLP/JSON Telemetry (`./telemetry`)
+
+`HeraTelemetry` (`@sibylline-labs/hera/telemetry`, re-exported from `@sibylline-labs/hera` and `@sibylline-labs/hera/core`) traces and logs one invocation at a time—a route request, RPC call, queue batch, or Durable Object alarm pass—and posts OTLP/JSON directly to `${baseUrl}/v1/traces` and `${baseUrl}/v1/logs`.
+
+- **Zero OpenTelemetry globals**: Built directly on Effect's native `Tracer` and `Logger`. Requires no `@opentelemetry/*` packages, no global tracer provider, and no `nodejs_compat`.
+- **Per-invocation ring buffer**: Holds up to `maxBufferedSpans` (`48`) spans and `maxBufferedLogs` (`32`) `info` records (and up to `32` `warn`/`error` records; `debug` never buffers).
+- **`waitUntil`-only export**: Posts only inside the invocation's `waitUntil` callback—never via background timers.
+
+<pre class="mermaid">{`flowchart LR
+  Run["Invocation Ring Buffer<br/>48 spans / 32 logs (debug skipped)"] --> Check{"Outcome / Sampling"}
+  Check -->|"Healthy, fast (&lt;= 1000ms),<br/>not head-sampled"| Drop["Spans + info dropped<br/>(warn exported alone if emitted)"]
+  Check -->|"Head-sampled (1%) /<br/>internal parent sampled=1"| Export["Tail / Head Export<br/>waitUntil POST /v1/traces + /v1/logs"]
+  Check -->|"Error log, 5xx, defect,<br/>error span, or &gt; slowThresholdMs"| Export`}</pre>
+
+### Tail Promotion & Log Capture Rules
+
+| Invocation Outcome | Spans & `info` Records | `warn` / `error` Records |
+| --- | --- | --- |
+| Healthy, faster than `slowThresholdMs` (`1_000` ms), not head-sampled | Dropped | — |
+| Emits a `warn` | Dropped | Each exported on its own |
+| Emits an `error`, ends `5xx`, dies, has an error span, or exceeds `slowThresholdMs` | Whole buffer exported (promoted) | Each exported |
+| Head-sampled (`headRate`, default `0.01`), or `internal` parent with `sampled=1` | Whole buffer exported | Each exported |
+
+While an invocation exports, Hera logger lines ship as OTLP log records and skip the logger's default console sink so lines never double-ship (create loggers with `teeSinkWhenCaptured: true` to keep writing to the underlying sink as well). Exported spans and logs omit `parentSpanId` / `spanId` whenever the parent span was dropped so records appear as clean roots in their trace rather than orphans.
+
+### Trace Context & Failed Span Attributes
+
+- **Ingress trust (`source`)**: `source: "external"` (default on HTTP routes) ignores any inbound `traceparent` so public callers cannot inject trace IDs or force `sampled=1`. `source: "internal"` (trusted service bindings and `rpcMethod`) parents under a valid `traceparent` and honors its sampled flag; when absent, it starts a fresh root trace. `resolveTraceContext` resolves the active `traceparent` / parent policy.
+- **Catalogued error fields on spans**:
+  - Any span that dies, fails uncatalogued, or fails with a catalogued status `>= 500` records status `ERROR`, an `exception` event, and `logfire.exception.fingerprint`.
+  - A catalogued `4xx` sets `error.code` without marking the span as an unhandled exception.
+  - Both `4xx` and `5xx` catalogued failures export up to `8` code-shaped `fields` under `error.field.<key>` (identifier keys; code-shaped strings of letter words joined by `_ . : -` up to 48 chars, finite numbers, and booleans). Free-text strings, bearer tokens, JWTs, hex digests, and UUIDs are dropped.
+- **Exception scrubbers**: `@sibylline-labs/hera/telemetry` exports `scrubExceptionStack(stack, name, { rules?, message? })` (rewrites line 1 to `Name: [REDACTED]`, strips URL query strings, applies `GITLEAKS_SHAPES`, caps at `50` frames), `exceptionFingerprint({ type, frames, code? })` (16-hex hash over type, frames, and catalogued code—never message text), and `describeException(value, rules)`.
+
+### Wiring `HeraTelemetry` and `Hera.worker`
+
+`Hera.worker(handler, { service })` wraps a Worker's exported `{ fetch, queue, scheduled }` handlers so unhandled exceptions never reach Cloudflare's raw log backstop:
+
+- A throwing `fetch` logs `hera.worker.defect` (with `defect_name` and `exception_fingerprint` only) and answers `503 internal_unavailable` (`application/problem+json`).
+- A throwing `queue` or `scheduled` handler logs `hera.worker.defect` and rethrows a fixed-message `HeraBoundaryDefect` so Cloudflare Queues / Cron Triggers still retry.
+- A rejected promise passed to `ctx.waitUntil` is caught and logged as `hera.worker.wait_until_rejected`.
+- Durable Object alarm rejections log `hera.alarm.defect` and rethrow `HeraBoundaryDefect` the same way.
+
+```ts
+import * as Effect from "effect/Effect";
+import * as Redacted from "effect/Redacted";
+import { createHeraLogger, Hera, HeraTelemetry } from "@sibylline-labs/hera";
+
+interface WorkerEnv {
+  readonly LOGFIRE_BASE_URL?: string;
+  readonly LOGFIRE_WRITE_TOKEN?: string;
+  readonly CF_VERSION_METADATA?: { readonly id?: string };
+}
+
+const log = createHeraLogger({ service: "inventory-api" });
+
+function makeIsolateTelemetry(env: WorkerEnv) {
+  // baseUrl is required whenever token is set (throws HeraConfigError otherwise).
+  // When token is unset, begin() emits one `hera.telemetry.unconfigured` warn and stays a no-op.
+  return HeraTelemetry.make({
+    service: "inventory-api",
+    environment: "prod",
+    version: env.CF_VERSION_METADATA?.id,
+    sink: {
+      baseUrl: env.LOGFIRE_BASE_URL,
+      token: env.LOGFIRE_WRITE_TOKEN ? Redacted.make(env.LOGFIRE_WRITE_TOKEN) : undefined,
+    },
+    onExport: ({ signal, outcome, records, dropped, promoted }) => {
+      void { signal, outcome, records, dropped, promoted };
+    },
+  });
+}
+
+const listItemsRoute = Hera.publicRoute({
+  method: "GET",
+  path: "/v1/items",
+  service: "inventory-api",
+  handler: () => log.info("items.listed").pipe(Effect.as({ items: [] })),
+});
+
+export default Hera.worker(
+  {
+    fetch: (request: Request, env: WorkerEnv, ctx: ExecutionContext) => {
+      const telemetry = makeIsolateTelemetry(env);
+      return listItemsRoute(request, {
+        telemetry: { telemetry, waitUntil: (p) => ctx.waitUntil(p) },
+      });
+    },
+  },
+  { service: "inventory-api" },
+);
+```
+
+For custom runners (such as `scheduled` handlers or scripts), wrap an Effect with `HeraTelemetry.run(telemetry, { name, source, waitUntil, traceparent? }, effect)`, `HeraTelemetry.scoped`, or `HeraTelemetry.layer`. For unit tests, use `HeraTest.telemetry` in [Deterministic Testing](/hera/testing).
+
+## Product-Neutral Authority Port (`./authority`)
+
+`@sibylline-labs/hera/authority` separates "who authenticated?" (`HeraAuthedCtx`) from "does this credential carry an active grant for verb `V`?" (`HeraAuthorityCtx<V>`).
+
+| Symbol | Purpose |
+| --- | --- |
+| `HeraAuthorityVerifier` | Effect v4 `Context.Service` port: `verify(request: HeraAuthorityRequest) => Effect<HeraAuthorityGrant, HeraAuthorityError>`; build a layer with `HeraAuthorityVerifier.layer(shape)` |
+| `HeraAuthorityRequest` | `{ verb, params, credential: Redacted<string>, command }` passed to `verify` |
+| `HeraAuthorityGrant` | `{ id, attributes? }` returned on grant |
+| `HeraAuthorityRefusal` / `refuseAuthority` | Yieldable `403` error (`code: "forbidden"`) carrying `{ slug, what, fix? }` built via `refuseAuthority(slug, { what, fix? })` |
+| `HeraAuthorityCtx<V>` | Branded proof handed to the guarded handler only on a grant (`{ verb, params, credential, grant }`); no public barrel exports its constructor |
+
+Both `Hera.authedRoute({ authority })` and `HeraCli.verb({ authority })` / `HeraCli.handler(args, { authority, run })` share the exact same port:
+
+- **HTTP routes (`Hera.authedRoute({ authority })`)**: After tenant auth and request decoding, reads `credential(ctx)` (wrapped in `Redacted`) and `params(ctx)`, calls `verifier`, and passes `HeraAuthorityCtx<V>` as the **second** argument to `handler(ctx, authority)`.
+  - Missing/empty credential → `403` with `code: "forbidden"`, `slug: "authority-credential-missing"` (verifier never called).
+  - Refusal whose `slug` echoes the credential or a credential shape → replaced with `slug: "authority-refused"`.
+  - Verifier HTTP/rate-limit failure → `503 service_unavailable`, `slug: "authority-verifier-unavailable"`, `retryable: true` (with `retry_after` if rate-limited).
+  - Unexpected throw in `credential`, `params`, or `verifier` → dies with `HeraAuthorityVerifierDefect` (closed `503`).
+- **CLI verbs (`HeraCli.verb({ authority })`)**: Reads `credential(args, ctx)` and `params(args)`, calls `verifier`, and passes `HeraAuthorityCtx<V>` as the **third** argument to `handler(args, ctx, authority)`. Missing credentials exit `3` (`authority-credential-missing`), `HeraAuthorityRefusal` exits `3` with the verifier's `slug:`, and HTTP errors map via `ErisError.fromHttpError` (`1` or `124`).
+
+```ts
+import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
+import { Hera } from "@sibylline-labs/hera";
+import { HeraAuthorityVerifier } from "@sibylline-labs/hera/authority";
+
+declare const verifier: HeraAuthorityVerifier["Service"];
+
+export const SkipGateRoute = Hera.authedRoute({
+  name: "Gates.skip",
+  method: "POST",
+  path: "/v1/gates/:gate/skip",
+  params: Schema.Struct({ gate: Schema.String }),
+  authority: {
+    verb: "gate:skip",
+    credential: ({ request }) => request.headers.get("x-grant") ?? undefined,
+    params: ({ params }) => ({ gate: params.gate }),
+    verifier: HeraAuthorityVerifier.layer(verifier),
+  },
+  handler: ({ params }, authority) =>
+    // authority: HeraAuthorityCtx<"gate:skip">; authority.credential stays Redacted
+    Effect.succeed({ gate: params.gate, grantId: authority.grant.id }),
+});
+```
+
+Test guarded routes and CLI verbs deterministically with `HeraTest.authority` (see [Deterministic Testing](/hera/testing)).

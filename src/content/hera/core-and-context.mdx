@@ -1,0 +1,437 @@
+---
+title: "Functions, Context & HTTP"
+description: "Traced Hera.fn generator functions, compile-time context progression, resilient outbound HTTP/OAuth2/GraphQL/SSE, per-isolate caching, conditional R2 object storage, and OpenAPI 3.1.0 generation."
+sidebar:
+  order: 2
+  label: "Functions, Context & HTTP"
+---
+
+The `@sibylline-labs/hera/core` plane provides runtime-agnostic building blocks built on **Effect v4 LTS** and Web Standard APIs (`fetch`, `Response`, `crypto.subtle`, `AbortController`, `DecompressionStream`). Every primitive in this plane runs identically inside a Cloudflare Worker, a SQLite Durable Object, or a compiled CLI binary.
+
+## Traced Functions & Boundary-Only Execution (`Hera.fn`)
+
+All domain and CLI operations in Hera are written with `Hera.fn("Service.op")`, exported from `@sibylline-labs/hera` and `@sibylline-labs/hera/fn`. Under the hood, `Hera.fn` wraps `Effect.fn` with `enrichSpanFromHeraCtx`, automatically stamping the active tracing span with `requestId`/`request_id`, `orgId`/`org_id`, `actorId`/`actor_id`, and `service` whenever an ambient Hera context is present on the fiber.
+
+```ts
+import * as Effect from "effect/Effect";
+import { Hera, HeraTenantCtx } from "@sibylline-labs/hera";
+
+// Generator form (recommended for sequential Effect workflows)
+export const reconcileLedger = Hera.fn("LedgerService.reconcile")(function* (
+  accountCode: string,
+) {
+  const ctx = yield* HeraTenantCtx.current;
+  yield* ctx.logger.info("ledger.reconciling", { accountCode });
+  const timestamp = yield* ctx.now;
+  return { orgId: ctx.orgId, accountCode, timestamp };
+});
+
+// Direct expression form
+export const pingLedger = Hera.fn("LedgerService.ping", () =>
+  Effect.succeed({ healthy: true }),
+);
+```
+
+### Why `Effect.run*` Is Confined to Boundaries
+
+Calling `Effect.runPromise`, `Effect.runSync`, or `Effect.runFork` inside domain code severes the fiber from its ambient `Context` (`HeraTenantCtx`, `HeraLoggerService`, `Clock`), orphans child spans, breaks fiber interruption, and bypasses boundary defect sanitization.
+
+<Aside type="caution" title="Never call Effect.run* in domain code">
+  Compose Effects with `yield*` inside `Hera.fn` generators and hand the resulting `Effect<A, E, R>` to a framework boundary runner:
+  - **HTTP routes**: `Hera.publicRoute`, `Hera.authedRoute`, `Hera.tenantRoute` ([Workers & Routes](/hera/workers-routes-and-rpc))
+  - **Worker RPC & Queues**: `Hera.rpcMethod`, `Hera.queueConsumer` ([Workers & Routes](/hera/workers-routes-and-rpc))
+  - **Durable Objects**: `this.runWithTenantCtx(...)`, `this.runDoor(...)` ([Durable Objects](/hera/durable-objects-and-outbox))
+  - **CLIs**: `HeraCli.verb`, `HeraCli.program` ([CLI & TUI](/hera/cli-and-tui))
+  - **Tests**: `HeraTest.runTest` ([Deterministic Testing](/hera/testing))
+</Aside>
+
+## Compile-Time Context Progression (`./ctx`)
+
+`@sibylline-labs/hera/ctx` (aliased at `./context`) models request authority as three distinct Effect v4 `Context.Service` classes (`import { Service } from "effect/Context"`). Rather than storing nullable `orgId?: string` fields that every handler must remember to assert at runtime, Hera encodes authority in the `R` type parameter of `Effect<A, E, R>`:
+
+<pre class="mermaid">{`flowchart LR
+  Pub["HeraPublicCtx<br/>requestId, service, logger, now"] -->|"Verified principal + scopes"| Auth["HeraAuthedCtx<br/>+ orgId, actorId, actorKind, scopes, productCtx"]
+  Auth -->|"Resolved tenant storage + alarms"| Tenant["HeraTenantCtx<br/>+ db, scheduleDomainAlarm"]
+
+  PubRunner["Hera.publicRoute"] -.->|"provides R"| Pub
+  AuthLayer["HeraAuthedCtx.layer"] -.->|"provides R"| Auth
+  TenantRunner["Hera.authedRoute /<br/>TenantDurableObject"] -.->|"provides R"| Tenant`}</pre>
+
+| Context Service | Provided By | Shape Fields |
+| --- | --- | --- |
+| `HeraPublicCtx` | `Hera.publicRoute`, `HeraPublicCtx.layer` | `requestId`, `service`, `logger` (pre-bound with `request_id`), `now` (`Effect<number>`) |
+| `HeraAuthedCtx` | `HeraAuthedCtx.layer` | Extends `HeraPublicCtx` with `orgId` (`OrgId`), `actorId` (`ActorId`), `actorKind` (`"user" \| "service" \| "admin" \| "service_key" \| "internal"`), `scopes` (`ReadonlySet<string>`), `productCtx` |
+| `HeraTenantCtx` | `Hera.authedRoute`, `Hera.tenantRoute`, `TenantDurableObject.runWithTenantCtx` | `orgId`, `requestId`, `actorId` (`Option<ActorId>`), `actorKind`, `scopes`, `service`, `db` (`HeraTenantResolvedDb`), `logger` (pre-bound with `{ service, org_id }`), `scheduleDomainAlarm`, `now` |
+
+Because `Hera.publicRoute` only provides `HeraPublicCtx | HeraCtx | HeraLoggerService`, passing a function that yields `HeraTenantCtx.current` (or `HeraAuthedCtx.current`) to `Hera.publicRoute` produces a TypeScript compile error before a single test runs:
+
+```ts
+import { Hera, HeraPublicCtx, HeraTenantCtx } from "@sibylline-labs/hera";
+
+const readTenantSecret = Hera.fn("Vault.read")(function* () {
+  const tenant = yield* HeraTenantCtx.current;
+  return { orgId: tenant.orgId };
+});
+
+const publicHealth = Hera.fn("Health.read")(function* () {
+  const pub = yield* HeraPublicCtx.current;
+  return { requestId: pub.requestId };
+});
+
+// Compiles: publicHealth only requires HeraPublicCtx
+export const HealthRoute = Hera.publicRoute({
+  method: "GET",
+  path: "/healthz",
+  handler: () => publicHealth(),
+});
+
+// Compile-time error if passed to Hera.publicRoute! Requires Hera.authedRoute:
+export const VaultRoute = Hera.authedRoute({
+  method: "GET",
+  path: "/v1/vault",
+  scopes: ["vault:read"],
+  handler: () => readTenantSecret(),
+});
+```
+
+## Outbound HTTP, GraphQL, SSE & OAuth 2.0 (`./http`)
+
+`@sibylline-labs/hera/http` wraps `fetch` with whole-exchange timeouts, bounded memory consumption, and explicit upstream error classification so a slow, oversized, or redirecting upstream can never hang an isolate or leak credentials across origins.
+
+### `HeraHttp` Whole-Exchange Client & GraphQL
+
+Every `HeraHttp.request` (plus `get`/`post`/`put`/`patch`/`delete` shorthands) and `HeraHttp.requestBytes` call runs under a single `AbortController` timer (`timeoutMs`, default `10_000` ms) spanning TCP/TLS connect, response headers, streaming body reads (`maxBytes`, default 64 KiB), and `HeraSchema` JSON decoding:
+
+```ts
+import * as Redacted from "effect/Redacted";
+import * as Schema from "effect/Schema";
+import { Hera, HeraHttp } from "@sibylline-labs/hera";
+
+const ProviderStatusSchema = Schema.Struct({
+  status: Schema.Literals(["operational", "degraded"]),
+});
+
+export const checkProvider = Hera.fn("Billing.checkProvider")(function* (url: string) {
+  const res = yield* HeraHttp.get(url, {
+    timeoutMs: 3_000,
+    maxBytes: 32_768,
+    schema: ProviderStatusSchema,
+  });
+  return res.data.status;
+});
+
+// GraphQL over the same bounded exchange; never follows 3xx redirects so auth stays on-origin
+const ViewerSchema = Schema.Struct({
+  viewer: Schema.Struct({ id: Schema.String, email: Schema.String }),
+});
+
+export const fetchViewer = Hera.fn("Tracker.viewer")(function* (
+  token: Redacted.Redacted<string>,
+) {
+  const { data } = yield* HeraHttp.graphql({
+    url: "https://api.acme.example/graphql",
+    auth: { bearer: token },
+    query: "query Viewer { viewer { id email } }",
+    schema: ViewerSchema,
+  });
+  return data.viewer;
+});
+```
+
+`HeraHttp.graphql` treats any non-empty (or non-list) `errors` array on a 2xx response as `HeraHttpError` with `reason: "GraphqlError"` and bounded entries on `graphqlErrors` (up to 20 items, 500 chars per message). Non-2xx JSON responses carrying `errors` (such as Linear's `400` with `code: "RATELIMITED"`) populate `graphqlErrors` on `HttpStatusError` as well.
+
+### Idempotent Creates & Complete Pagination (`createOnce`, `connectionPages`)
+
+Two GraphQL/HTTP helpers prevent split-brain writes and silent partial reads:
+
+- **`HeraHttp.createOnce({ create, find, owns?, definitive? })`**: Makes creating under a client-chosen id (e.g. an idempotent mutation with a pre-assigned UUID) safe to retry when replies drop:
+  - `create` succeeds → `{ _tag: "Created", value }`.
+  - `create` fails and `definitive(error)` is true (default: `RateLimitedError`, a `HeraHttpError` carrying a `RATELIMITED` GraphQL error, or `HeraError` with status `429`) → re-raises without spending a read-back.
+  - Otherwise `find` reads the id back: an entity accepted by `owns(found)` returns `{ _tag: "Found", value }`; one rejected by `owns` fails `HeraError` `409 conflict`; `null` re-raises the create's original error.
+- **`HeraHttp.connectionPages({ page, maxPages })`**: Collects every `nodes` entry across a GraphQL `{ nodes, pageInfo { hasNextPage, endCursor } }` connection in page order or fails—never returning a truncated slice as complete:
+  - `page(after, index)` runs once per page (`after` starts `null`) so fresh leases/tokens can be acquired per page.
+  - Missing `pageInfo.hasNextPage` fails `502 upstream_error` (`fields.reason: "missing_page_info"`); `hasNextPage: true` with a missing/empty `endCursor` fails `"missing_end_cursor"`; exceeding `maxPages` fails `"truncated"` (`fields.maxPages`) without requesting an extra page; non-positive-integer `maxPages` fails `500 internal_error` (`"invalid_max_pages"`).
+
+```ts
+import * as Effect from "effect/Effect";
+import * as Redacted from "effect/Redacted";
+import * as Schema from "effect/Schema";
+import { Hera, HeraHttp } from "@sibylline-labs/hera";
+
+const Comment = Schema.Struct({ id: Schema.String, body: Schema.String });
+const ProjectsPage = Schema.Struct({
+  projects: Schema.Struct({
+    nodes: Schema.Array(Schema.Struct({ id: Schema.String, name: Schema.String })),
+    pageInfo: Schema.Struct({
+      hasNextPage: Schema.Boolean,
+      endCursor: Schema.NullOr(Schema.String),
+    }),
+  }),
+});
+
+export const postCommentOnce = Hera.fn("Tracker.postComment")(function* (
+  token: Redacted.Redacted<string>,
+  input: { readonly id: string; readonly body: string },
+) {
+  const auth = { bearer: token };
+  return yield* HeraHttp.createOnce({
+    create: HeraHttp.graphql({
+      url: "https://api.acme.example/graphql",
+      auth,
+      query: "mutation($input: CommentInput!) { createComment(input: $input) { id body } }",
+      variables: { input },
+      schema: Schema.Struct({ createComment: Comment }),
+    }).pipe(Effect.map(({ data }) => data.createComment)),
+    find: HeraHttp.graphql({
+      url: "https://api.acme.example/graphql",
+      auth,
+      query: "query($id: String!) { comment(id: $id) { id body } }",
+      variables: { id: input.id },
+      schema: Schema.Struct({ comment: Schema.NullOr(Comment) }),
+    }).pipe(Effect.map(({ data }) => data.comment)),
+    owns: (found) => found.body === input.body,
+  });
+});
+
+export const listAllProjects = Hera.fn("Tracker.allProjects")(function* (
+  token: Redacted.Redacted<string>,
+) {
+  return yield* HeraHttp.connectionPages({
+    maxPages: 10,
+    page: (after) =>
+      HeraHttp.graphql({
+        url: "https://api.acme.example/graphql",
+        auth: { bearer: token },
+        query:
+          "query($after: String) { projects(first: 50, after: $after) { nodes { id name } pageInfo { hasNextPage endCursor } } }",
+        variables: { after },
+        schema: ProjectsPage,
+      }).pipe(Effect.map(({ data }) => data.projects)),
+  });
+});
+```
+
+### Bounded Request Bodies & Bomb-Safe Gzip
+
+- **`HeraHttp.readBody(request, { maxBytes, format })`**: Reads and parses a request body inside a handler *after* custom handler gates (such as `Origin` checks or rate limiters) run. Refuses declared `content-length` over `maxBytes` before reading a byte, streams at most `maxBytes`, supports `"json"` or `"json-or-form"` (`application/x-www-form-urlencoded`), and fails with `HeraBodyReadError` (`reason: "too_large" | "malformed"`).
+- **`HeraHttp.gunzipBounded(bytes, limit)` & `HeraHttp.gunzipBase64Bounded(base64, limit)`**: Streams compressed input through `DecompressionStream` and cancels the decoder the instant decompressed output exceeds `limit` bytes, returning `null` (corrupt gzip rejects). A 16 KiB gzip bomb that inflates to 100 MiB costs at most a single chunk of memory.
+
+```ts
+import * as Effect from "effect/Effect";
+import { Hera, HeraError, HeraHttp } from "@sibylline-labs/hera";
+
+export const CallbackRoute = Hera.publicRoute({
+  method: "POST",
+  path: "/oauth/device/decision",
+  handler: ({ request }) =>
+    Effect.gen(function* () {
+      if (request.headers.get("origin") !== "https://app.acme.example") {
+        return yield* HeraError.forbidden("Invalid origin", { code: "origin_denied" });
+      }
+      const form = yield* HeraHttp.readBody(request, {
+        maxBytes: 4_096,
+        format: "json-or-form",
+      }).pipe(
+        Effect.mapError((err) =>
+          err.reason === "too_large"
+            ? HeraError.payloadTooLarge()
+            : HeraError.badRequest("Malformed form body", { code: "invalid_request" }),
+        ),
+      );
+      return { userCode: String(form["user_code"] ?? "") };
+    }),
+});
+```
+
+### Server-Sent Events (`HeraHttp.sse`)
+
+`HeraHttp.sse(source, options?)` returns an `Effect<Response>` (`200 text/event-stream; charset=utf-8`, `cache-control: no-store`) for streaming routes (such as OpenAI-compatible `stream: true` completions). `source` accepts an `AsyncIterable`, an Effect `Stream`, or `(signal: AbortSignal) => AsyncIterable | Stream`. Route boundaries pass the `Response` through untouched and stamp `x-request-id`.
+
+| Frame Helper / Wire | Purpose |
+| --- | --- |
+| `sseDataFrame(value)` (`data: <JSON>\n\n`) | One frame per source item; throws `TypeError` on non-JSON values (`undefined`, `bigint`) |
+| `sseCommentFrame(text)` (`: <comment>\n\n`) | Emitted when `keepalive: { interval, comment? }` ticks with no frame sent since the previous tick |
+| `sseSentinelFrame(text)` (`data: <sentinel>\n\n`) | Emitted when `sentinel` is configured (e.g. `"[DONE]"`) and the source completes normally |
+| `sseErrorFrame(code, message)` (`data: {"error":{"code","message"}}\n\n`) | Emitted instead of the sentinel when the source fails or `signal` aborts after headers flush |
+
+Key guarantees:
+- **Static error messages**: `errors: { messages, classify }` maps failures to static public strings (`stream_failed` / `"Stream failed"` by default); raw causes never reach the wire.
+- **Disconnect & upstream cancellation**: Pass `disconnect: request.signal` (on Workers, requires the `enable_request_signal` compatibility flag). Cancellation or failure aborts the `AbortSignal` handed to the `source` factory so upstream fetches stop immediately.
+- **Virtual-clock keepalives & outcome hook**: Keepalive ticks follow the Effect `Clock` (testable via `HeraTest.advanceClock`), and `onEnd(outcome)` runs once with `{ _tag: "done" }`, `{ _tag: "cancelled" }`, or `{ _tag: "failed", code }`.
+
+```ts
+import * as Effect from "effect/Effect";
+import { Hera, HeraHttp } from "@sibylline-labs/hera";
+
+declare function upstreamChunks(signal: AbortSignal): AsyncIterable<Record<string, unknown>>;
+
+export const StreamCompletionsRoute = Hera.publicRoute({
+  method: "POST",
+  path: "/v1/chat/completions",
+  service: "gateway",
+  handler: ({ request }) =>
+    HeraHttp.sse((signal) => upstreamChunks(signal), {
+      sentinel: "[DONE]",
+      keepalive: { interval: "15 seconds", comment: "queued" },
+      disconnect: request.signal,
+      errors: {
+        messages: {
+          upstream_failed: "Upstream request failed",
+          upstream_timeout: "Upstream timed out",
+        },
+        classify: (cause) =>
+          cause instanceof Error && cause.name === "TimeoutError"
+            ? "upstream_timeout"
+            : "upstream_failed",
+      },
+      onEnd: (outcome) => {
+        if (outcome._tag === "failed") console.warn("stream failed", outcome.code);
+      },
+    }).pipe(Effect.withSpan("Completions.stream")),
+});
+```
+
+### `HeraOAuth2` Token Lifecycle Client
+
+`HeraOAuth2.client({ tokenUrl, revokeUrl, clientId, clientSecret })` wraps authorization-code exchange (`exchangeCode`), token rotation (`refresh`), and RFC 7009 revocation (`revoke`).
+
+- Credentials stay wrapped in `Redacted<string>` end-to-end (`accessToken` and `refreshToken` on `HeraOAuth2TokenPair`).
+- Redirects (`3xx`) are never followed so client secrets and refresh tokens never leave the configured origin.
+- Failures map to `HeraOAuth2Error` with three actionable reasons—`invalid_grant` (user must re-authenticate), `invalid_client` (service credentials misconfigured; never disconnect the user), or `upstream`—carrying only registered RFC 6749 / RFC 7009 error codes and never echoing upstream bodies or tokens.
+
+```ts
+import type * as Effect from "effect/Effect";
+import * as Redacted from "effect/Redacted";
+import { Hera, HeraOAuth2 } from "@sibylline-labs/hera";
+
+declare const clientSecret: Redacted.Redacted<string>;
+declare function saveRefreshToken(token: Redacted.Redacted<string>): Effect.Effect<void>;
+
+const oauth = HeraOAuth2.client({
+  tokenUrl: "https://auth.acme.example/oauth/token",
+  revokeUrl: "https://auth.acme.example/oauth/revoke",
+  clientId: "billing-integration",
+  clientSecret,
+});
+
+export const rotateToken = Hera.fn("OAuth.rotate")(function* (
+  refreshToken: Redacted.Redacted<string>,
+) {
+  const pair = yield* oauth.refresh(refreshToken);
+  // Persist the rotated refreshToken before using accessToken
+  yield* saveRefreshToken(pair.refreshToken);
+  return pair.accessToken;
+});
+```
+
+## Per-Isolate Caching (`HeraCache`)
+
+`HeraCache.make` (exported from `@sibylline-labs/hera` and `@sibylline-labs/hera/core`) is a keyed TTL cache held in memory—one per isolate or Durable Object—with LRU eviction (`maxEntries`, default `HeraCache.DEFAULT_MAX_ENTRIES = 10_000`) and explicit failure caching:
+
+- **Settled answers only (no single-flight)**: The cache stores only settled `Exit` results and their expiry, never an in-flight lookup. Concurrent misses on the same key run `lookup` independently in each caller's own fiber (the last to settle is held). On Cloudflare Workers, each incoming request owns an isolated I/O context—if request B resumed inside request A's shared lookup, B's subsequent I/O would die when A finishes and `workerd` would cancel B as hung.
+- **Negative TTLs**: Typed errors (`E`) are held for `negativeTtlMs` (default `ttlMs`; pass `0` to disable) so upstream `404` or outage storms settle quickly once cached. Uncaught defects and fiber interruptions are **never** held.
+- **Tenant-safe key-only lookup**: `lookup: (key: K) => Effect<V, E>` takes `R = never` (no ambient services) because a held answer is served to subsequent callers: a lookup reading `HeraTenantCtx` would leak one tenant's answer to another. Keys compare via `effect/Equal`, so encode the tenant `orgId` directly in string keys (e.g. `` `${orgId}:${projectSlug}` ``).
+
+```ts
+import * as Effect from "effect/Effect";
+import { HeraCache } from "@sibylline-labs/hera";
+
+declare function lookupPlanTier(compositeKey: string): Effect.Effect<string, "plan_not_found">;
+
+const planTierCache = HeraCache.make({
+  ttlMs: 5 * 60_000,
+  negativeTtlMs: 30_000,
+  maxEntries: 2_000,
+  lookup: lookupPlanTier,
+});
+
+export const getOrgPlanTier = (orgId: string, projectSlug: string) =>
+  planTierCache.get(`${orgId}:${projectSlug}`);
+```
+
+## Conditional Object Storage (`./object-store`)
+
+`@sibylline-labs/hera/object-store` provides `HeraObjectStore.r2S3(config)`, a WebCrypto SigV4-signed client for Cloudflare R2 (or S3-compatible endpoints) supporting atomic conditional writes (`ifMatch` and `ifNoneMatch: "*"`), unquoted ETags, and `customMetadata` from both Workers and standalone CLIs.
+
+- **API-token key derivation**: `HeraObjectStore.credentialsFromApiToken({ apiToken, accountId? })` derives `Redacted` S3 credentials (`accessKeyId` + SHA-256 `secretAccessKey`) directly from a Cloudflare API token.
+- **Optimistic concurrency**: A failed `ifMatch` or `ifNoneMatch: "*"` maps deterministically to `HeraError` `412 precondition_failed`.
+- **Path-traversal & metadata hygiene**: Keys reject `.` and `..` segments before signing; `customMetadata` enforces portable lowercase ASCII keys (`^[a-z0-9][a-z0-9_-]{0,127}$`) so values round-trip identically across S3 HTTP headers and Worker `R2Bucket` bindings.
+
+```ts
+import * as Effect from "effect/Effect";
+import * as Redacted from "effect/Redacted";
+import { HeraObjectStore } from "@sibylline-labs/hera/object-store";
+
+export const writeSnapshotOnce = (
+  apiToken: string,
+  accountId: string,
+  payload: Uint8Array,
+  expectedEtag: string,
+) =>
+  Effect.gen(function* () {
+    const credentials = yield* HeraObjectStore.credentialsFromApiToken({
+      apiToken: Redacted.make(apiToken),
+      accountId,
+    });
+    const store = HeraObjectStore.r2S3({
+      accountId,
+      bucket: "billing-snapshots",
+      credentials,
+    });
+
+    // Create-once: fails with 412 precondition_failed if the key already exists
+    yield* store.put("exports/2026-11.tar.gz", payload, {
+      ifNoneMatch: "*",
+      contentType: "application/gzip",
+      customMetadata: { format: "v1" },
+    });
+
+    // Compare-and-swap manifest update
+    const updated = yield* store.put("exports/latest.json", '{"version":2}', {
+      ifMatch: expectedEtag,
+    });
+
+    return updated.etag;
+  });
+```
+
+## Deterministic OpenAPI 3.1.0 Generation (`./openapi`)
+
+`@sibylline-labs/hera/openapi` generates an OpenAPI 3.1.0 specification directly from the same `effect/Schema` structs that validate your routes at runtime:
+
+- Uses Effect v4 `Schema.toJsonSchemaDocument` and rewrites named schema definitions into a shared `#/components/schemas/<name>` pool.
+- Deduplicates identical named schemas and throws a `TypeError` if two distinct schemas collide under the same identifier.
+- Sorts paths, HTTP methods, and component keys deterministically so regenerating `openapi.json` in CI produces a diff only when wire contracts genuinely change.
+- `Hera.router` natively matches OpenAPI `{param}` path segments alongside `:param` segments, so route definitions and `HeraOpenApi` share exact path strings.
+
+```ts
+import * as Schema from "effect/Schema";
+import { OrgId } from "@sibylline-labs/hera/schema";
+import { HeraOpenApi } from "@sibylline-labs/hera/openapi";
+
+const InvoiceResponse = Schema.Struct({
+  invoiceId: Schema.String,
+  orgId: OrgId,
+  amountCents: Schema.Number,
+}).annotate({ identifier: "InvoiceResponse" });
+
+export const billingOpenApi = HeraOpenApi.document({
+  info: { title: "Billing API", version: "1.0.0" },
+  servers: [{ url: "https://api.acme.example" }],
+  securitySchemes: {
+    bearerAuth: { type: "http", scheme: "bearer" },
+  },
+  operations: [
+    {
+      operationId: "getInvoice",
+      method: "get",
+      path: "/v1/orgs/{orgId}/invoices/{invoiceId}",
+      security: [{ bearerAuth: [] }],
+      params: Schema.Struct({ orgId: OrgId, invoiceId: Schema.String }),
+      responses: {
+        "200": { description: "Invoice details", schema: InvoiceResponse },
+      },
+    },
+  ],
+});
+```

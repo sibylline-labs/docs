@@ -1,0 +1,292 @@
+---
+title: "Agent Skills & Discovery"
+description: "Turn Claude Code, OpenCode, Cursor, Codex, and 70+ coding harnesses into autonomous Olympus operators with bundled SKILL.md playbooks, eris docs --json, and HAL _links."
+sidebar:
+  order: 2
+  label: "Agent Skills & Discovery"
+---
+
+`@sibylline-labs/eris` ships both the CLI executable and the [Agent Skills](https://agentskills.io/specification) that teach AI coding agents when and how to drive it. Combined with in-process JSON schema introspection (`eris docs --json`) and hypermedia `_links` on API responses, agents operate Yaks and Socrates reliably without bloating system prompts.
+
+## Installing bundled Agent Skills
+
+Every `@sibylline-labs/eris` release carries 6 version-matched skills inside its `skills/` directory. You can install them either directly with `eris skills install` (zero extra network calls, guaranteed to match your installed `eris` version) or through the open-source [`skills` CLI](https://github.com/vercel-labs/skills).
+
+<Tabs syncKey="skill-install">
+  <TabItem label="eris skills install (recommended)">
+    Install all 6 bundled skills at once, or name specific skills:
+
+    ```sh
+    # Install all 6 published skills globally
+    eris skills install
+
+    # Or install specific subsets
+    eris skills install eris-yaks yak-filing
+    eris skills install eris-socrates socrates-consult socrates-capture socrates-resolve
+    ```
+  </TabItem>
+  <TabItem label="npx skills add">
+    Install from `sibylline-labs/eris` using the `skills` CLI. Always pass `-g` so skills install into your home directory rather than writing `.agents/`, `.claude/skills/`, and `skills-lock.json` into the current repository:
+
+    ```sh
+    npx skills add sibylline-labs/eris -g --skill eris-yaks
+    npx skills add sibylline-labs/eris -g --skill yak-filing
+    npx skills add sibylline-labs/eris -g --skill eris-socrates
+    npx skills add sibylline-labs/eris -g --skill socrates-consult
+    npx skills add sibylline-labs/eris -g --skill socrates-capture
+    npx skills add sibylline-labs/eris -g --skill socrates-resolve
+    ```
+  </TabItem>
+</Tabs>
+
+### Destination layout and idempotency
+
+`eris skills install` writes the exact global layout expected by universal Agent Skills harnesses and Claude Code:
+
+<pre class="mermaid">{`flowchart LR
+  Bundle["@sibylline-labs/eris<br/>Bundled skills/ (6 playbooks)"]
+  Install["eris skills install<br/>Frontmatter & occupancy guard"]
+  Universal["~/.agents/skills/[skill]/SKILL.md<br/>Canonical atomic copy"]
+  ClaudeLink["~/.claude/skills/[skill]<br/>Relative symlink (when ~/.claude exists)"]
+  Harnesses["OpenCode · Codex · Cursor<br/>Amp · Cline · 70+ Harnesses"]
+  ClaudeCode["Claude Code"]
+
+  Bundle --> Install
+  Install -->|"Writes / updates"| Universal
+  Install -->|"../../.agents/skills/[skill]"| ClaudeLink
+  Universal --> Harnesses
+  ClaudeLink -.->|"Resolves to"| Universal
+  ClaudeLink --> ClaudeCode`}</pre>
+
+| Path | Harness Compatibility | Behavior |
+|---|---|---|
+| `~/.agents/skills/<skill>/SKILL.md` | Universal Agent Skills readers (**OpenCode**, **Codex**, **Cursor**, **Amp**, **Cline**, and 70+ compatible tools) | Copies the skill directory atomically. Re-running reports `unchanged` if byte-identical or `updated` when upgrading. |
+| `~/.claude/skills/<skill>` | **Claude Code** | Created **only when `~/.claude` exists** as a relative symlink (`../../.agents/skills/<skill>`). If `~/.claude` is itself a symlink, the relative target is resolved from `~/.claude`'s real path. |
+
+<Aside type="caution" title="Safe target protection">
+  `eris skills install` checks every target path before writing anything. It replaces an existing `~/.agents/skills/<skill>` directory (or a copy-mode `~/.claude/skills/<skill>` directory) **only** if its `SKILL.md` frontmatter declares `name: <skill>`. Any unrelated file, symlink elsewhere, or mismatched directory stops the entire command with [`skills-target-occupied`](/eris/errors#skills-target-occupied) before modifying disk.
+</Aside>
+
+Inspect installation results programmatically with `--json`:
+
+```sh
+eris skills install eris-socrates --json
+```
+
+```json
+{
+  "skills": [
+    {
+      "name": "eris-socrates",
+      "path": "/Users/ada/.agents/skills/eris-socrates",
+      "state": "installed",
+      "links": [
+        {
+          "agent": "claude-code",
+          "path": "/Users/ada/.claude/skills/eris-socrates",
+          "state": "linked"
+        }
+      ]
+    }
+  ]
+}
+```
+
+## Catalog of bundled skills
+
+Each skill has a focused trigger condition so agents load procedural instructions only on turns that need them:
+
+| Skill | Product | When It Triggers | What It Does |
+|---|---|---|---|
+| `eris-yaks` | [Eris Yaks](/yaks) | User asks to install, connect, or configure Yaks (`eris yak`) or route agent tooling friction to Linear. | Verifies Bun and `eris`, guides the user through connecting Linear on the dashboard and approving `eris login`, discovers teams (`eris yak discover teams`), sets the destination (`eris yak config set`), sends a test yak, and wires global agent instructions plus a `SessionStart` `eris yak ready` hook. |
+| `yak-filing` | [Eris Yaks](/yaks) | Unprompted, in the same turn an agent hits tooling friction (broken command, false-positive hook, stale doc flag, missing automation). | Selects `issue`, `suggest`, or `fatal`, files a redacted, deduplicated observation via `eris yak issue\|suggest\|fatal --summary ... --body ... [--repro ...]`, and continues the user's task without blocking. |
+| `eris-socrates` | [Socrates](/socrates) | User asks to set up, connect, or sign in to Socrates (`eris socrates`), or a Socrates verb fails because `eris` is missing or signed out. | Installs the four Socrates skills globally, verifies Bun and `@sibylline-labs/eris`, walks the user through `eris login`, and introduces the Socrates verb set. |
+| `socrates-consult` | [Socrates](/socrates) | Unprompted before planning, designing, choosing between approaches, changing conventions, or answering architecture questions on an enrolled project. | Runs `eris socrates consult --brief` (and `--canon` when touching house rules), cites entry IDs/titles for recorded decisions, flags pending review entries, and alerts the user before departing from Canon. |
+| `socrates-capture` | [Socrates](/socrates) | When a work session wraps up, whenever a session made or changed a decision/practice/PRD, or when the user asks to log decisions in Socrates. | Checks `eris socrates status`, lists unprocessed commits via `eris socrates discover`, checks candidates against `eris socrates consult --brief`, scores them locally with `eris socrates classify`, submits via `eris socrates submit` (with `--fragment` provenance), and advances the repo cursor. |
+| `socrates-resolve` | [Socrates](/socrates) | Unprompted when a Socrates review Epic closes in Linear, or when the user asks to resolve a reviewed Epic. | Checks whether `auto_resolve` already handled the Epic (`eris socrates settings policy`), inspects every child issue's state (`Done` / `Canceled` / open) and reviewer comments, warns on pending edit instructions, and executes `eris socrates resolve <epic>`. |
+
+<Aside type="tip" title="Documentation-hosted Agent Skills & Harness Starter Kit">
+  In addition to the 6 skills bundled inside `@sibylline-labs/eris`, this documentation site publishes remote discovery skills (`getting-started`, `eris-yaks`, `socrates`) at `https://docs.sibylline.group/.well-known/agent-skills/index.json` alongside `/llms.txt` and `.md` page mirrors. For teams adopting the full Formal Gates, Doctrine, and skill-kind workflow, see the [`sibylline-labs/harness` starter kit](/gates/harness).
+</Aside>
+
+## Linting skill trees (`eris skills lint`)
+
+`eris skills lint [<dir>]` checks every skill under `<dir>` (defaulting to the current directory `.`) against the structural contract of the `kind:` declared in its `SKILL.md` frontmatter. Skills are discovered from `<dir>/skills/*/SKILL.md` and `<dir>/.claude/skills/*/SKILL.md` in directory-name order (following symlinked skill directories), with zero network calls and zero writes.
+
+```sh
+eris skills lint            # check skills under the current directory
+eris skills lint ../agents  # check another skill repository
+eris skills lint --json     # machine-readable JSON output
+```
+
+### Declaring a skill `kind:`
+
+Every `SKILL.md` must declare exactly one `kind:` at column `0` of its leading YAML frontmatter block (`---`):
+
+```yaml
+---
+name: review-shape
+kind: rubric
+description: Criteria an implementation plan must meet before code is written.
+---
+```
+
+- A `kind:` line inside the Markdown body, indented under another key, or inside a folded `description:` is ignored.
+- Quoted values are taken whole; unquoted values strip trailing ` # ...` comments.
+
+### Skill kinds and contracts
+
+| Kind | Structural Contract |
+|---|---|
+| `tool` | Ships a non-empty `scripts/` directory (dotfiles count); `SKILL.md` provides judgment over the script. |
+| `rubric` | At most `60` lines; preloaded in the `skills:` frontmatter of an agent (`<dir>/agents/*.md`, `<dir>/.claude/agents/*.md`) or skill (its **producer**); and named as `<name>` or `<name>@<n>` in some `.md` file under a `gate` skill's directory (its **judge**). |
+| `reference` | Knowledge only: outside fenced code blocks (` ``` ` / `~~~`), holds no ordered list of two or more items and no `Step <N>` or `Phase <N>` heading. |
+| `workflow` | When over `200` lines, its stages must live in a `references/` directory holding at least one `.md` file. |
+| `gate` | No structural contract. |
+| `mode` | No structural contract. |
+
+### Lint finding codes
+
+| Rule | Meaning |
+|---|---|
+| `kind-missing` | Missing frontmatter block, missing top-level `kind:`, or empty `kind:` value. |
+| `kind-duplicate` | More than one top-level `kind:` declaration in frontmatter. |
+| `kind-unknown` | Value is not one of the six lowercase kinds (`tool`, `rubric`, `reference`, `workflow`, `gate`, `mode`). |
+| `tool-without-scripts` | A `tool` skill has no `scripts/` directory or an empty `scripts/` directory. |
+| `reference-has-procedure` | A `reference` skill contains a numbered procedure (`2+` ordered list items or a `Step N` / `Phase N` heading) outside fenced code. |
+| `workflow-stages-inline` | A `workflow` skill exceeds `200` lines without at least one `.md` file under `references/`. |
+| `rubric-too-long` | A `rubric` skill exceeds `60` lines. |
+| `rubric-no-producer` | No agent or skill preloads the `rubric` skill in its one-line `skills:` frontmatter (`skills: a, b` or `skills: [a, "b"]`). |
+| `rubric-no-judge` | No `gate` skill mentions the `rubric` skill (`<name>` or `<name>@<n>`) in its `.md` files. |
+| `skill-unreadable` | `SKILL.md` cannot be read (for example a dangling symlink or directory named `SKILL.md`). |
+
+### Output and exit codes
+
+<CodeGroup titles={["Text", "JSON (--json)"]}>
+```text
+# stdout: one finding per line (sorted: kind-* first, then contract findings)
+review-shape: rubric-no-judge: no kind: gate skill names it
+# stderr: summary count
+1 finding(s) over 12 skills
+```
+
+```json
+{
+  "skills": 12,
+  "findings": [
+    {
+      "skill": "review-shape",
+      "rule": "rubric-no-judge",
+      "message": "no kind: gate skill names it"
+    }
+  ]
+}
+```
+</CodeGroup>
+
+- Exits `0` when zero findings exist, and `1` when one or more findings exist (in both text and JSON modes).
+- Under `--json` / `--output json`, `stderr` stays empty.
+- Passing a path that does not exist or is not a directory refuses immediately with [`skills-lint-unreadable`](/eris/errors#skills-lint-unreadable) (exit `1`, nothing on `stdout`).
+- The same check is exported in-process as `lintSkills(dir)` and `readSkillKind(text)` from [`@sibylline-labs/eris/sdk`](/eris/packages).
+
+## Machine-readable self-discovery (`eris docs` and `eris-help/1`)
+
+Skills intentionally stay concise — instead of duplicating every flag in Markdown prose, they instruct agents to query the binary's own registry. Because every core and plugin command is declared as typed data in `src/cli/registry.ts` and `plugins/*/index.ts`, `eris` serves two machine-readable discovery schemas offline with `0` latency:
+
+### 1. Full build reference (`eris docs --json`)
+
+`eris docs --json` emits a single `eris-docs/1` JSON object containing the build version and an ordered array of `eris-help/1` documents — starting with the root CLI (`path: ""`) followed by every composed group and subcommand:
+
+```sh
+eris docs --json
+```
+
+```json
+{
+  "schema": "eris-docs/1",
+  "version": "v0.3.17",
+  "commands": [
+    {
+      "schema": "eris-help/1",
+      "path": "",
+      "usage": "eris <command>",
+      "summary": "eris command-line interface",
+      "commands": [
+        { "name": "completion", "summary": "Emit shell tab-completion script (bash, zsh)" },
+        { "name": "update", "summary": "Print how to get the latest eris release (npx, bunx)" },
+        { "name": "docs", "summary": "Print the verb reference: every command, its flags and summary" },
+        { "name": "skills", "summary": "Install the agent skills this build publishes, and lint skills against their kind" },
+        { "name": "yak", "summary": "Land a durable observation with a Yaks endpoint (issue, suggest, fatal)" },
+        { "name": "login", "summary": "Sign this machine in with a device code; writes the token 'eris yak' uses" },
+        { "name": "logout", "summary": "Remove this directory's org's token from ~/.eris/yaks.json" },
+        { "name": "org", "summary": "This org's members, Linear and GitHub connections, webhooks, billing, and deletion (members, connect-linear, github, connect-github, disconnect-github, webhooks, billing, delete)" },
+        { "name": "slack", "summary": "Link or unlink the Slack account you answer asks from (link, unlink)" },
+        { "name": "events", "summary": "This org's archived events, and the operator's parked lines (list, parked)" },
+        { "name": "whoami", "summary": "Show the org this directory acts as, why, and where its token comes from (never the token)" },
+        { "name": "tokens", "summary": "List, create and revoke this org's API tokens (ls, create, revoke)" },
+        { "name": "socrates", "summary": "Send decision candidates to a Socrates endpoint" },
+        { "name": "doctrine", "summary": "Doctrine policy: blocks (check, schema, gates, effect, set, pull, push, settings, history, path); the U2/U3 floor cannot be waived" },
+        { "name": "gate", "summary": "Gate receipts on tracker issues (record, skip, check, ci); not feature flags" },
+        { "name": "surface", "summary": "The per-surface kill switch and the unlock roll-up (lock, unlock, digest)" },
+        { "name": "loop", "summary": "Run the org's loops as background Claude Code sessions that hold an issue's claim" }
+      ],
+      "flags": [
+        { "name": "--output", "arg": "text|json", "summary": "Select the output rendering (default: text)" },
+        { "name": "--json", "summary": "Alias of --output json" },
+        { "name": "--version", "summary": "Print this build's version" },
+        { "name": "--help", "alias": "-h", "summary": "Print help" }
+      ]
+    }
+  ]
+}
+```
+
+### 2. Per-command help (`eris <path> --help --json`)
+
+Any command path — **even commands whose execution does not support `--output json`**, such as `eris login` or `eris completion bash` — serves its `eris-help/1` schema when `--help` (or `-h`) is combined with `--json`, or when a command group is invoked bare with `--json` (for example, `eris socrates --json`):
+
+```sh
+eris tokens create --help --json
+```
+
+```json
+{
+  "schema": "eris-help/1",
+  "path": "tokens create",
+  "usage": "eris tokens create --name <name> --scope <product:access> [--scope <product:access>...]",
+  "summary": "Mint a service token; its sib_ secret is printed once, on stdout only",
+  "commands": [],
+  "flags": [
+    { "name": "--name", "arg": "value" },
+    { "name": "--scope", "arg": "value", "repeatable": true },
+    { "name": "--help", "alias": "-h", "summary": "Print help" }
+  ]
+}
+```
+
+## How HAL `_links` and `fix:` lines steer agents
+
+Rather than hardcoding dashboard URLs, subscription flows, or gate-override syntax into agent prompts, Olympus endpoints and local scorers return RFC-7807 / HAL `_links` objects that `eris` surfaces directly in machine records and `fix:` lines:
+
+<pre class="mermaid">{`sequenceDiagram
+  participant Agent as Coding Agent
+  participant CLI as eris CLI (Local)
+  participant API as Olympus Gateway
+
+  Note over Agent,CLI: 1. Offline Skill & Schema Introspection (0 network calls)
+  Agent->>CLI: Read SKILL.md + run eris docs --json (eris-docs/1)
+  CLI-->>Agent: Composed verb paths, flags & schemas
+
+  Note over Agent,API: 2. Readiness & Workspace State Check
+  Agent->>CLI: eris yak ready --json / eris socrates status --json
+  CLI->>API: Authenticated readiness / status request
+  API-->>CLI: Status JSON or problem+json with HAL _links
+
+  Note over Agent,CLI: 3. Autonomous Self-Steering
+  CLI-->>Agent: JSON record + _links.settings / _links.subscribe / fix: lines
+  Agent->>Agent: Run exact fix: command or hand deep link to operator`}</pre>
+
+- **Entitlement & subscription links (`_links.subscribe`):** When a workspace calls an unentitled Socrates endpoint, the gateway returns a `problem+json` response carrying `_links.subscribe`. `eris` emits [`socrates-not-entitled`](/eris/errors#socrates-not-entitled) with the exact subscription URL on its `fix:` line so the agent can hand the link straight to the user.
+- **Configuration & Canon links (`_links.settings`):** When `eris socrates consult --canon` is called before an admin has chosen a Canon doc (HTTP `409`), or when evidence storage is disabled, the response carries `_links.settings`. `eris` surfaces that deep link in the `fix:` line (and in `unavailable[].settings` under `--json`), letting the agent point the operator to the exact settings view without inventing house rules.
+- **Gate override affordances (`meta._links.override`):** When `eris socrates classify` rejects a candidate on an overridable rubric gate, the JSON payload includes `meta._links.override` (`[{ href, method, gate, title }]`) and text mode prints the exact `--override <gate>=<one-line reason>` invocation. Only gates whose route is `reject` emit an override link — routing gates (`practice`, `key-assumption`) return `meta._links: {}`, preventing agents from attempting illegal overrides.
+- **Session-start readiness (`eris yak ready`):** Designed for agent `SessionStart` hooks, `eris yak ready` always exits `0` with empty `stderr` in `<= 3s` and returns `{ ready, signed_in, endpoint, configured, last_filed_issue_identifier, fix }`, steering the agent to `eris login` or `eris yak config set` only when action is needed.

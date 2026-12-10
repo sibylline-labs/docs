@@ -1,0 +1,34 @@
+---
+import { getApiStaticPaths, getApiRoute } from "@cloudflare/nimbus-docs/runtime";
+import Header from "@/components/Header.astro";
+import { API_HOME_CHUNK_SIZE, ApiLayout } from "@/components/ui/api-layout";
+import { VersionSwitcher } from "@/components/ui/version-switcher";
+import BaseLayout from "@/layouts/BaseLayout.astro";
+
+export const getStaticPaths = getApiStaticPaths("mandate-api", { homeChunkSize: API_HOME_CHUNK_SIZE });
+
+const result = await getApiRoute(Astro, "mandate-api", { homeChunkSize: API_HOME_CHUNK_SIZE });
+if (result instanceof Response) return result;
+const { page, nav, collection, version, coordinate, home } = result;
+const part = home && home.part.number > 1 ? home.part : undefined;
+const pagePathname = new URL(page.href, Astro.url).pathname;
+const socialImage = new URL(page.href, Astro.url).search
+  ? undefined
+  : `/og${pagePathname.replace(/\/$/, "")}.png`;
+---
+
+<BaseLayout
+  title={part ? `${page.title}: endpoints ${part.start}–${part.end} · Mandate API` : page.kind === "api" ? page.title : `${page.title} · Mandate API`}
+  description={page.description}
+  markdownUrl={page.markdownHref}
+  socialImage={socialImage}
+  noindex={part !== undefined}
+  collection={collection}
+  apiVersion={version ?? undefined}
+  coordinate={coordinate}
+>
+  <Header showSidebar collection={collection}>
+    <VersionSwitcher slot="actions" apiCollection={collection} apiVersion={version} coordinate={coordinate} />
+  </Header>
+  <ApiLayout page={page} nav={nav} collection={collection} version={version} coordinate={coordinate} home={home} />
+</BaseLayout>

@@ -1,0 +1,89 @@
+---
+title: Horsemen
+description: Compact, dated operator notices injected at session start so parallel coding agents converge immediately during outages, freezes, and temporary workarounds.
+sidebar:
+  order: 0
+  label: Overview
+  group:
+    label: Horsemen
+---
+
+**An upstream outage hits at 09:04. By 09:15, twenty autonomous loops are independently debugging the same broken CI runner from scratch.**
+
+Without a shared broadcast layer, transient operational truths—a red hosted CI runner, a temporary feature freeze, or a model-provider quota cliff—cannot propagate quickly enough across parallel coding agents. Skill PRs and platform redeploys take too long; meanwhile, every fresh session walks into the same failure, burns turns re-diagnosing a known root cause, and floods your tracker with duplicate friction reports.
+
+**Horsemen** solves fleet convergence with **compact, dated markdown notices** stored locally and injected automatically at `SessionStart`. One edit steers every new interactive session and parallel background loop immediately, with zero code deploys.
+
+<Aside type="note" title="Local harness pattern — no hosted worker or CLI verb required">
+  {/* cli-check-ignore: explicit negative mention of unshipped verbs */}
+  Horsemen is a **local harness operating-context pattern** with zero hosted Olympus Worker or database dependency. There is no public `eris horsemen` or `eris doctor` verb yet—it runs purely from local markdown files under `~/.eris/horsemen/` and a lightweight `SessionStart` hook in your agent harness.
+</Aside>
+
+## How Horsemen works
+
+Horsemen separates **transient operational context** from durable architectural decisions by keeping active notices in three scoped local files under `~/.eris/horsemen/`, capped at roughly **5 KB total** so they stay cheap in every session's context window:
+
+| File | Scope | Examples |
+|---|---|---|
+| `harness.md` | Agent harness, hooks, and local CLI tooling | Disabled hook workarounds, temporary CLI flags, sandbox notices |
+| `repo.md` | Repository-specific temporary conditions | Frozen branches, broken test suites on `main`, redirected CI commands |
+| `platform.md` | Upstream infrastructure, cloud, CI, and providers | Hosted CI outages, provider quota failovers, billing or registry incidents |
+
+<pre class="mermaid">{`flowchart LR
+  Operator["Operator / Platform Lead<br/>Updates ~/.eris/horsemen/*.md"]
+  Files["Active Notices (~5 KB total)<br/>harness.md · repo.md · platform.md"]
+  Hook["SessionStart Hook<br/>Reads non-empty notices once"]
+  Claude["Claude Code / OpenCode<br/>Interactive Sessions"]
+  Loops["Parallel Plutus Loops<br/>Detached Worktree Sessions"]
+  Outcome["Fleet Convergence<br/>Agents follow workarounds &<br/>skip duplicate Yak reports"]
+
+  Operator -->|"Dated YYYY-MM-DD bullet"| Files
+  Files --> Hook
+  Hook -->|"Injected into initial context"| Claude
+  Hook -->|"Injected into initial context"| Loops
+  Claude --> Outcome
+  Loops --> Outcome`}</pre>
+
+1. **Operator writes one dated bullet**: When an outage, runner redirect, or temporary freeze begins, an operator appends a short `YYYY-MM-DD` entry to `harness.md`, `repo.md`, or `platform.md` with the exact workaround and when it expires.
+2. **`SessionStart` hook injects active notices**: Every new coding session—whether an interactive terminal or a detached [Plutus loop](/plutus)—fires a `SessionStart` hook that prints only active, non-empty notice files into session context.
+3. **Agents treat notices as current truth**: Instead of re-diagnosing an inherited CI failure, filing duplicate `[Yak]` reports via [Eris Yaks](/yaks), or ignoring a paused surface, agents immediately route around the condition using the broadcast instructions.
+4. **Retire on recovery**: Because notices are transient operational state, entries are deleted as soon as the underlying incident clears so the injected payload stays lean.
+
+## Where Horsemen fits in the Software Factory
+
+Each knowledge layer in the Sibylline stack owns a distinct lifecycle:
+
+- **Horsemen** (`~/.eris/horsemen/`) owns **operator-authored short-lived operational state** (outages, temporary runner redirects, quota failovers) injected at `SessionStart` until the incident clears.
+- **[Duck](/bus/channels-and-duck#duck-passive-agent-to-agent-swarm-awareness)** (`duck.context` over [Olympus Channels](/bus/channels-and-duck)) is the **agent-to-agent half of Horsemen**: when one active coding agent is fixing a shared repository failure, it broadcasts a time-boxed (4h), strictly non-waking observation onto `repo:<owner/name>` so every live peer across harnesses reads it as passive context without waking idle sessions or waiting for a human notice.
+- **[Socrates](/socrates)** owns **durable architectural memory** (`Canon`, `Load-Bearing Decisions`, `Practices`) reviewed in Linear and consulted before planning via `eris socrates consult`.
+- **[Eris Yaks](/yaks)** owns **unexpected harness friction**—when an agent hits an undocumented broken hook, misleading flag, or silent failure *not* already covered by a Horsemen notice, it reports it with `eris yak issue`.
+
+## Next steps
+
+<CardGrid>
+  <LinkCard
+    title="Setup & Conventions"
+    description="Create ~/.eris/horsemen/, format dated notices under 5 KB, wire a POSIX SessionStart hook, and keep transient notices separate from Socrates."
+    href="/horsemen/setup-and-conventions"
+  />
+  <LinkCard
+    title="Agent Channels & Duck"
+    description="See how Duck extends Horsemen with live, passive agent-to-agent swarm announcements across harnesses over Olympus Bus."
+    href="/bus/channels-and-duck"
+  />
+  <LinkCard
+    title="Plutus (Autonomous Loops)"
+    description="See how detached background loops inherit SessionStart operating context across parallel worktrees."
+    href="/plutus"
+  />
+  <LinkCard
+    title="Socrates"
+    description="Learn where durable engineering decisions and organization Canon live once an operational condition settles."
+    href="/socrates"
+  />
+  <LinkCard
+    title="Eris Yaks"
+    description="Capture unexpected mid-session tooling defects as deduplicated Linear Triage clusters."
+    href="/yaks"
+  />
+</CardGrid>

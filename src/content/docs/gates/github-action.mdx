@@ -1,0 +1,88 @@
+---
+title: GitHub Action (CI)
+description: Enforce hosted doctrine profiles, monotonic surface governance, and tier-1 merge unlocks on pull requests with sibylline-labs/gates-action@v1.
+sidebar:
+  order: 4
+  label: GitHub Action (CI)
+---
+
+`sibylline-labs/gates-action@v1` runs `eris gate ci` as a required pull request check. It fetches your organization's live hosted policy and settings from `https://api.sibylline.group`, validates the pull request's receipts and `.claude/surfaces.yml` diff against the merge-base, and makes **strictly `GET`-only requests** (`gate-ci-write-refused` if any non-`GET` call is attempted).
+
+## Workflow Setup
+
+Add `.github/workflows/gates.yml` to your repository:
+
+```yaml
+name: gates
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, edited, ready_for_review]
+
+permissions:
+  contents: read
+
+jobs:
+  gates:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf88b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+      - uses: sibylline-labs/gates-action@v1
+        with:
+          token: ${{ secrets.GATES_TOKEN }}
+```
+
+- **`fetch-depth: 0` is mandatory:** `eris gate ci` computes the merge-base between the PR base and head (`HEAD^2` on two-parent GitHub PR merge commits) and reads `.claude/surfaces.yml` at the merge-base so a PR cannot lower its own bar. Shallow clones fail with `gate-unlock-unresolved`.
+- **Keep the job named `gates`:** Branch protection rulesets match the job name (`gates`).
+- **Keep all five `pull_request` types:** Re-running on `edited` ensures adding an issue key to a PR title (`ABC-123: ...`) re-evaluates the check immediately.
+
+## Action Inputs & Runner Requirements
+
+| Input | Required | Default | Description |
+|---|---|---|---|
+| `token` | Yes | — | Gates Service Token scoped strictly to `gates:read` (stored as `secrets.GATES_TOKEN`) |
+| `api-url` | No | `https://api.sibylline.group` | Base URL of the Gates API (`ERIS_YAKS_URL`) |
+| `eris-version` | No | Empty (latest release) | Specific `eris` release tag to install |
+| `eris-repository` | No | `sibylline-labs/eris` | GitHub repository hosting `eris` release binaries |
+| `eris-token` | No | `${{ github.token }}` | Token used to download releases from `eris-repository` |
+| `registry` | No | `.claude/surfaces.yml` | Path to the surfaces registry, relative to the repository root |
+
+### Token Scope & Supply-Chain Verification
+
+- **Least-privilege `GATES_TOKEN`:** Mint a Service Token with `gates:read` only (`eris tokens create --name "github-gates-ci" --scope gates:read`). The action passes it to `eris` via `ERIS_YAKS_TOKEN` and `ERIS_YAKS_URL` environment variables — never as a CLI argument.
+- **SHA-256 binary verification:** Before executing anything, the action downloads the platform binary from `eris-repository` releases and verifies its SHA-256 digest against the release's `SHA256SUMS` file. A missing or mismatched checksum fails the step before `chmod +x`.
+- **Runner requirements:** `linux-x64` or `darwin-arm64` runner with the GitHub CLI (`gh`) and `sha256sum` or `shasum` installed.
+
+## How `eris gate ci` Evaluates a PR
+
+`eris gate ci` always reads your organization's **hosted** policy and settings (ignoring any local `~/.eris/doctrine/` directory) and outputs structured rows starting with `@policy\t<bundle_sha>\t<active posture>` and `@issue\t<KEY|->\t<ref|title|none>`.
+
+It extracts the Linear issue key from the head branch name first (`<user>/abc-123-...`), then falls back to the PR title (`ABC-123: ...`).
+
+### The Three Ticketed Legs
+
+When a PR carries a Linear issue key, `eris gate ci` runs all three legs to completion and exits `3` with the first failing leg's diagnostic block:
+
+| Leg | When It Runs | What It Checks |
+|---|---|---|
+| `profile` | When `ci.check_profile_in_ci` is `on` | Evaluates the hosted posture's `profile_default` (default `spine`) against the issue's receipts, exactly like `eris gate check --profile --dry-run`. Gates set `off` by the posture print `skipped`. |
+| `monotone` | Always on ticketed PRs | Diffs `.claude/surfaces.yml`, surface `class_taxonomy` files, and `review_skills` checklists from merge-base to head. Any `@monotone` row marked `wider` fails (`gate-monotone-wider`) unless the issue's latest `surface-widen` receipt passes with a human grant and its artifact lists every wider row verbatim. |
+| `unlock` | Always on ticketed PRs | Checks whether any crossed surface may unlock `merge` autonomously. Emits `@unlock\tnot-needed` if no surface is crossed; `unlocked` if `signoff.unlock: on`, every bar gate (`one_way_unlock.merge` union `signoff.raise` union `posture-check`) passes bound to the PR head, the surface's `audit-surfaces` baseline is within `audit_ttl` and `change_budget`, the surface is unlocked, and no governance files changed; or `human-signed` if a human `door-signoff` receipt bound to the head carries `door: merge`. Otherwise fails (`gate-unlock-human`). |
+
+## Untracked PRs & Bot Allowlist
+
+Configure untracked pull request handling in [dash.sibylline.group/gates/settings](https://dash.sibylline.group/gates/settings) or via `eris doctrine settings set`:
+
+```sh
+# Require a Linear issue key on every PR (bots on allowlist still check surfaces)
+eris doctrine settings set ci.untracked_prs block
+
+# Warn or allow untracked PRs while still protecting registered surfaces
+eris doctrine settings set ci.untracked_prs warn
+eris doctrine settings set ci.bot_allowlist "dependabot[bot],renovate[bot]"
+```
+
+- When `ci.untracked_prs` is `block` and the PR author is not on `ci.bot_allowlist`, a PR with no issue key fails immediately with `gate-issue-missing`.
+- When the author is on `ci.bot_allowlist` (or `ci.untracked_prs` is `warn` or `allow`), `eris gate ci` runs the **`surfaces`** leg instead: if the merge-base diff touches `.claude/surfaces.yml` or any path matched by a registered surface (at either the merge-base or head), it emits `@surface-path\t<file>` and fails with `gate-ci-bot-surface`, requiring a tracked Linear issue.

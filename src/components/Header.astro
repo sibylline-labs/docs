@@ -1,0 +1,157 @@
+---
+import Logo from "./Logo.astro";
+import type { SidebarSection } from "@cloudflare/nimbus-docs/types";
+import Icon from "@cloudflare/nimbus-docs/components/Icon.astro";
+import { Button } from "./ui/button";
+import { LinkButton } from "./ui/link-button";
+import { ThemeToggle } from "./ui/theme-toggle";
+import SearchTrigger from "./ui/search/SearchTrigger.astro";
+import { config } from "virtual:nimbus/config";
+import { stripBase, withBase } from "@cloudflare/nimbus-docs/runtime";
+
+interface Props {
+  /** Astro collection id for the current page, forwarded from DocsLayout. */
+  collection?: string;
+  /** Astro entry id for the current page, forwarded from DocsLayout. */
+  entryId?: string;
+  /** Whether the page has a sidebar to open. Default `true`. */
+  showSidebar?: boolean;
+  sections?: SidebarSection[];
+}
+
+const { collection, showSidebar = true, sections: sectionsProp } = Astro.props;
+
+const currentSlug = stripBase(Astro.url.pathname, import.meta.env.BASE_URL).replace(/\/$/, "") || "/";
+const inApi = currentSlug === "/api" || currentSlug.startsWith("/api/");
+const inHera = currentSlug === "/hera" || currentSlug.startsWith("/hera/");
+const inMandate =
+  currentSlug === "/mandate" ||
+  currentSlug.startsWith("/mandate/") ||
+  currentSlug === "/mandate-api" ||
+  currentSlug.startsWith("/mandate-api/");
+
+const sections: SidebarSection[] = sectionsProp ?? [
+  {
+    label: "Platform & Products",
+    href: "/",
+    isActive: !inApi && !inHera && !inMandate && collection !== undefined,
+  },
+  {
+    label: "API Reference",
+    href: "/api",
+    isActive: inApi,
+  },
+  {
+    label: "Hera Framework",
+    href: "/hera",
+    isActive: inHera,
+  },
+  {
+    label: "Mandate",
+    href: "/mandate",
+    isActive: inMandate,
+  },
+];
+
+const showSections = sections.length >= 2;
+const homeHref = withBase("/", import.meta.env.BASE_URL);
+const resolveSectionHref = (href: string): string =>
+  withBase(href, import.meta.env.BASE_URL);
+---
+
+<header class="sticky top-0 z-30 border-b border-border bg-card/85 backdrop-blur-lg">
+  <div class="mx-auto flex items-center justify-between gap-3 h-14 px-4 lg:px-6">
+    <div class="flex items-center gap-3 min-w-0">
+      <slot name="brand">
+        <a href={homeHref} class="group flex shrink-0 items-center gap-2.5 text-foreground no-underline transition-opacity hover:opacity-80">
+          <Logo class="h-5 w-auto shrink-0" />
+          <span aria-hidden="true" class="h-4 w-px bg-border-strong" />
+          <span class="text-[0.8125rem] font-medium tracking-tight text-muted-foreground group-hover:text-foreground transition-colors">
+            Docs
+          </span>
+          <span class="sr-only">{config.title}</span>
+        </a>
+      </slot>
+
+      {showSections && (
+        <>
+          <span aria-hidden="true" class="hidden md:block h-5 w-px bg-border ms-2 shrink-0" />
+          <nav aria-label="Sections" class="hidden md:flex items-center gap-1 ms-1 min-w-0 overflow-x-auto overflow-y-hidden [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+            {sections.map((section) => (
+              <a
+                href={resolveSectionHref(section.href)}
+                aria-current={section.isActive ? "page" : undefined}
+                class:list={[
+                  "px-2.5 py-1 rounded-md text-[0.8125rem] font-medium no-underline transition-colors shrink-0 whitespace-nowrap",
+                  section.isActive
+                    ? "text-brand bg-accent"
+                    : "text-muted-foreground hover:text-foreground hover:bg-accent/60",
+                ]}
+              >
+                {section.label}
+              </a>
+            ))}
+          </nav>
+        </>
+      )}
+    </div>
+
+    <div class="flex items-center gap-2 shrink-0">
+      <slot name="actions" />
+      <a
+        href="https://dash.sibylline.group"
+        target="_blank"
+        rel="noopener"
+        class="hidden sm:inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-medium text-muted-foreground hover:text-foreground hover:bg-accent/60 no-underline transition-colors"
+      >
+        Dashboard
+        <Icon name="ph:arrow-up-right" class="w-3.5 h-3.5" />
+      </a>
+      {config.search !== false && <SearchTrigger />}
+      {config.github && (
+        <LinkButton
+          href={config.github}
+          variant="minimal"
+          shape="square"
+          size="sm"
+          aria-label="GitHub"
+          target="_blank"
+          rel="noopener"
+          class="text-muted-foreground"
+        >
+          <Icon name="ph:github-logo" class="w-4 h-4" />
+        </LinkButton>
+      )}
+      <ThemeToggle />
+      {showSidebar && (
+        <Button
+          variant="ghost"
+          shape="square"
+          size="sm"
+          icon="ph:list"
+          aria-label="Open navigation"
+          data-menu-btn
+          class="md:hidden text-muted-foreground"
+        />
+      )}
+    </div>
+  </div>
+  {showSections && (
+    <nav aria-label="Sections" data-nb-header-tabs class="md:hidden flex items-center gap-1 h-10 px-4 border-t border-border/60 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+      {sections.map((section) => (
+        <a
+          href={resolveSectionHref(section.href)}
+          aria-current={section.isActive ? "page" : undefined}
+          class:list={[
+            "px-2.5 py-1 rounded-md text-[0.8125rem] font-medium no-underline transition-colors shrink-0 whitespace-nowrap",
+            section.isActive
+              ? "text-brand bg-accent"
+              : "text-muted-foreground hover:text-foreground hover:bg-accent/60",
+          ]}
+        >
+          {section.label}
+        </a>
+      ))}
+    </nav>
+  )}
+</header>

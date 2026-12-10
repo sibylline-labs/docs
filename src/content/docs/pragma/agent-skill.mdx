@@ -1,0 +1,63 @@
+---
+title: Standalone Agent Skill
+description: Install the standalone pragma Agent Skill in Claude Code, OpenCode, Cursor, and Codex so coding agents maintain inline pragmas and pass boundary checks automatically.
+sidebar:
+  order: 5
+  label: Agent Skill
+---
+
+Coding agents routinely add new service calls, environment variables, queue bindings, and object transitions faster than human reviewers can spot missing annotations or accidental boundary crossings.
+
+Install the standalone **`pragma`** [Agent Skill](https://agentskills.io/specification) so `Claude Code`, `OpenCode`, `Cursor`, `Codex`, and 70+ compatible harnesses maintain `@pragma:*` declarations and pass `pragma lint` + `pragma check` before opening every pull request.
+
+## Install the Skill
+
+<Tabs syncKey="pragma-skill-install">
+  <TabItem label="skills CLI (GitHub)">
+    Install globally into `~/.agents/skills/` (and `~/.claude/skills/` when Claude Code is present):
+
+    ```sh
+    npx skills add sibylline-labs/pragma -g
+    ```
+  </TabItem>
+  <TabItem label="Sibylline Docs Discovery">
+    Or inspect and pull the standalone skill bundle published directly from this documentation site:
+
+    - Discovery index: [`https://docs.sibylline.group/.well-known/agent-skills/index.json`](https://docs.sibylline.group/.well-known/agent-skills/index.json)
+    - Skill Markdown: [`skills/pragma/SKILL.md`](https://docs.sibylline.group/.well-known/agent-skills/pragma/SKILL.md)
+  </TabItem>
+</Tabs>
+
+## What the `pragma` Skill Teaches Your Agents
+
+1. **Governance at the site of change:** Whenever an agent adds or modifies an external call, `*Env` / `BaseSettings` config key, feature-flag read, CDC event, Cloudflare Queue producer/consumer, or governed object `fail: open` fallback, it writes the matching `@pragma:*` annotation in the **same commit** using `/** ... */` JSDoc (TypeScript) or docstring / `#` comment runs (Python).
+2. **Never invent workarounds or restate derived rules:** Agents are instructed never to silence `key-undeclared` with `ungoverned:` without explicit permission, never to restate `fail: closed` in `@pragma:acts` (`acts-restates-derived`), and never to duplicate inline `@pragma:calls` / `@pragma:uses` inside `pragma.yaml`.
+3. **Pre-PR verification loop:** Before reporting a task complete, the agent runs:
+
+```sh
+bunx pragma lint
+bunx pragma check --base origin/main
+```
+
+and resolves every diagnostic slug directly using the [CLI & Error Reference](/pragma/cli-and-errors).
+
+## Repository Instructions Snippet
+
+Add a short pointer in your repository's `AGENTS.md` or `CLAUDE.md` so any session—even on a fresh machine—knows Pragma is active:
+
+````markdown title="AGENTS.md"
+## Architecture Governance (Pragma)
+
+This repository uses `@sibylline-labs/pragma`. When adding or changing service
+calls, environment/config keys, queue bindings, CDC events, or governed object
+exceptions:
+
+1. Author the matching `@pragma:calls|key|uses|emits|queue|acts` block at the
+   declaration site (`/** */` JSDoc in TS, docstring or `#` run in Python).
+2. Run `bunx pragma lint` and `bunx pragma check --base origin/main` before
+   pushing or opening a pull request.
+````
+
+<Aside type="tip" title="Composing with Formal Gates">
+  If your team also runs **[Formal Gates](/gates)**, `pragma check` and `sibylline-labs/pragma@v1` act as a deterministic `$0` structural gate alongside `sibylline-labs/gates-action@v1`—catching undeclared keys, vendor leaks, and isolated-plane calls before human or passkey sign-off.
+</Aside>

@@ -1,0 +1,149 @@
+---
+title: "Output Contract & Exit Codes"
+description: "The black-box stream separation, --output text|json rules, deterministic exit codes, structured failure blocks, and entitlement lock behavior guaranteed by Eris."
+sidebar:
+  order: 3
+  label: "Output Contract & Exit Codes"
+---
+
+What `eris` writes, which stream it writes to, and how it exits form a **strict compatibility contract** pinned by black-box integration tests (`tests/output-contract.test.ts`). Shell scripts, CI pipelines, and autonomous coding agents can rely on these invariants across every command and plugin.
+
+<pre class="mermaid">{`flowchart TD
+  Exec["Command Execution<br/>eris [--output text | json] [command]"] --> Outcome{"Execution Outcome"}
+
+  Outcome -->|"Success"| Stdout["stdout: Primary Payload Only<br/>Human table/text or bare JSON record<br/>(stderr: optional INFO lines)"]
+  Stdout --> Exit0["Exit 0 (Success)<br/>Exit 2 (Idempotent no-op)<br/>Exit 10 (eris update --check available)<br/>Exit 141 (EPIPE closed stdout pipe)"]
+
+  Outcome -->|"Yak telemetry env / network warn<br/>(eris yak issue | suggest | fatal)"| YakWarn["Non-Blocking Telemetry Drop<br/>Text mode: WARN + slug: on stderr<br/>JSON mode: error.{slug, reason} on stdout"]
+  YakWarn --> Exit0Yak["Exit 0<br/>Agent task never interrupted"]
+
+  Outcome -->|"Usage, validation, auth,<br/>policy, gate, or store failure"| HardErr["stderr: Single Failure Block<br/>ERROR + slug: + fix: + docs:<br/>(stdout: 0 bytes guaranteed)"]
+  HardErr --> Exit1["Exit 1 (Hard failure)<br/>Exit 2 (doctrine / gate / loop operand refusal)<br/>Exit 3 (doctrine / gate / surface / loop precondition)"]`}</pre>
+
+## 1. Stream separation (`stdout` vs `stderr`)
+
+**`stdout` carries the primary payload. `stderr` carries everything else. The two streams never merge.**
+
+| Stream | What It Carries | Consumer |
+|---|---|---|
+| `stdout` | Only the command's primary result: human tables/views in `text` mode, bare JSON documents in `json` mode, or shell scripts in `eris completion`. | Pipes (`\|`), command substitution `$(eris ...)`, JSON parsers |
+| `stderr` | Every diagnostic: `INFO` / `WARN` lines (including `INFO ✓ ...` confirmations), progress indicators, interactive browser login prompts, and structured `ERROR` failure blocks. | Terminal users, CI logs, error-handling wrappers |
+
+### Guarantees callers can depend on
+
+- **Clean command capture:** Capturing output via `TOKEN="$(eris tokens create --name ci --scope yak:write)"` captures **only** the `sib_...` token on `stdout` — the `INFO ✓ minted service token ...` confirmation goes to `stderr`.
+- **Silent `stdout` on failure:** Any hard failure (exit `1`) writes **zero bytes** to `stdout`. The entire failure block goes to `stderr`.
+- **TTY-gated ANSI:** `stderr` is never styled with ANSI escapes. `stdout` may emit ANSI sequences only when `stdout` is a TTY, `NO_COLOR` is unset/empty, and the output format is not `json`. Piped runs are guaranteed escape-free.
+
+<Aside type="note" title="Scoped exception: eris yak issue | suggest | fatal --json">
+  On `eris yak issue`, `eris yak suggest`, and `eris yak fatal` **only**, passing `--output json` (or `--json`) suppresses `stderr` completely — writing **zero bytes to `stderr`** across delivered, warn, and misuse outcomes alike (except `eris-bun-missing` before Bun starts). Diagnostic facts that text mode prints on `stderr` (`--no-redact`, key drift, unconfigured destination, or error slugs) travel inside the single `stdout` JSON object via `redactions.skipped`, `key_mismatch`, `configured`, and `error.{slug, reason}`. See [Yaks CLI Reference](/yaks/cli-reference) for the full record shape.
+</Aside>
+
+## 2. Output format flags (`--output` and `--json`)
+
+```sh
+eris [--output text|json | --json] <command> [args...]
+```
+
+`--output` is a **global flag** parsed once in the entrypoint before dispatch and stripped from `argv`. You can place `--output text`, `--output json`, or `--json` anywhere before `--` — before the group, between a group and subcommand, or at the end of the line:
+
+```sh
+# All four invocations are identical:
+eris --output json yak status
+eris --json yak status
+eris yak --json status
+eris yak status --json
+```
+
+### Strict format rules
+
+1. **No silent fallback to text:** Calling `--output json` or `--json` on a command that has no machine JSON surface (such as `eris login`, `eris logout`, `eris completion bash`, `eris gate *`, `eris surface *`, `eris loop status`, `eris doctrine schema|gates|set|path`, or bare parent groups) **fails closed** with [`output-json-unsupported`](/eris/errors#output-json-unsupported) (exit `1`, nothing on `stdout`). The refusal's `fix:` lines list every supported JSON surface and its schema shape.
+2. **No conflicting selectors:** Passing both `--json` and `--output text` fails with [`output-format-conflict`](/eris/errors#output-format-conflict). Passing an unknown value such as `--output yaml` fails with [`output-format-unknown`](/eris/errors#output-format-unknown). Note that `--json=<val>` is not a valid global flag spelling.
+3. **Deliberately no `ERIS_OUTPUT` environment variable:** An exported environment variable would silently mutate `stdout` shapes for existing shell scripts called in child processes. The CLI flag is the sole selector.
+4. **No response envelope:** JSON surfaces emit their payload **bare** (for example, `{"current":"v0.3.17","commands":[...]}`), never wrapped in `{ "data": ..., "meta": ..., "errors": ... }`. Errors use exit codes + `stderr` failure blocks, and payloads that version their wire contract include an explicit `contract_version` or `schema` field.
+5. **Universal JSON help:** Every command path — including text-only verbs — emits an `eris-help/1` JSON document on `stdout` (exit `0`) when `--help` / `-h` is paired with `--json` (for example, `eris gate check --help --json`).
+
+## 3. Deterministic exit codes
+
+| Exit Code | Meaning | Details |
+|---|---|---|
+| `0` | **Success** (or non-blocking warn) | Command succeeded. Also returned by `eris yak ready` in all states, by `eris yak issue\|suggest\|fatal` when an environment/network issue triggers a `WARN` drop (so agent tasks never break over telemetry), and when a Socrates command warns on an ambiguous Linear name (`socrates-ref-ambiguous`). |
+| `1` | **Hard failure** | Invalid flags/arguments, validation failure, authentication/authorization refusal, unreachable admin/Socrates endpoint, locked product command, `eris skills lint` findings, `loop-launch-failed`, or `loop-hand-back-failed`. Nothing is written to `stdout` (except `eris skills lint` findings before exiting `1`); a structured failure block is written to `stderr`. |
+| `2` | **Idempotent no-op, or `doctrine` / `gate` / `loop` operand refusal** | Where a command documents an idempotent no-op, nothing was written and `stdout` still carries the payload (**never treat an idempotent no-op as an error**). In `doctrine`, `gate`, and `loop`, exit `2` also signals an operand, usage, secret-scan, or session/yak not-found refusal before any write or spawn occurs (`doctrine-usage`, `gate-usage` value/operand checks, `gate-profile-unknown`, `gate-evidence-too-large`, `loop-usage`, `loop-unknown`, `loop-session-not-found`, `loop-session-ambiguous`, `loop-secret-detected`, `yak-unresolved`), with nothing on `stdout` and a failure block on `stderr`. |
+| `3` | **Policy, gate-check, store, or claim precondition failure** | Returned by `doctrine`, `gate`, `surface`, and `loop` when a required precondition fails: invalid/missing/modified/stale doctrine (`doctrine-*`), failing or blocked gate check or CI leg (`gate-*`, `asks-*`), unauthorized surface lock (`surface-lock-unauthorized`), active issue claim or unwritable claim ledger (`linear-issue-claimed`, `linear-state-not-found`, `loop-claim-ledger-unwritable`), missing sign-in (`eris-login-required`), or cleartext URL refusal (`login-url-refused`). Writes nothing to `stdout` and a failure block to `stderr`. |
+| `10` | **Update available** | Returned **only** by `eris update --check` in compiled binary distributions (`RELEASE_UPDATE`) when a newer release exists on GitHub. Not a failure — allows `eris update --check; [ $? -eq 10 ] && eris update`. |
+| `141` | **Closed stdout pipe (`EPIPE`)** | `128 + SIGPIPE` when a downstream reader closes `stdout` early (for example, `eris docs \| head -n 5`). Core catches `EPIPE` uniformly across every verb and ends quietly with nothing written to `stderr`. |
+
+## 4. Structured failure blocks (`ERROR` / `slug:` / `fix:` / `docs:`)
+
+Every slugged failure goes through `renderFailureBlock`, writes **exactly one** block to `stderr` (never cascading into follow-on `ERROR` lines), writes nothing to `stdout`, and exits non-zero (`1` by default, or `2` / `3` where documented by `doctrine`, `gate`, `surface`, and `loop`):
+
+```text
+ERROR '--output' must be 'text' or 'json' (got 'yaml')
+slug: output-format-unknown
+fix: eris --output json <command>    machine-readable JSON
+fix: eris --output text <command>    human-readable text (default)
+docs: /Users/ada/.eris/docs/ERRORS.md#output-format-unknown
+docs: https://github.com/sibylline-labs/eris/blob/main/docs/ERRORS.md#output-format-unknown
+```
+
+### Exact line-prefix grammar
+
+ Automation and agents should line-prefix-parse failure blocks using these rules:
+
+- **Fixed field order:**
+  1. `ERROR <what failed>` — single line (`ERROR` followed by one space, **no colon**). Names the offending flag, slot, or HTTP status, **never** a secret value.
+  2. `slug: <slug>` — stable machine identifier matching `^[a-z0-9]+(-[a-z0-9]+)+$`. Every slug corresponds to an anchor in the [Error Slug Catalog](/eris/errors). **Always branch on `slug:`, never on the prose `ERROR` text.**
+  3. `fix: <line>` — zero or more actionable remediation lines (each prefixed with literal `fix: `, preserving indentation for multi-line snippets or YAML examples).
+  4. `docs: <local path>` — local documentation path under `$ERIS_DIR` or the resolved install root (falls back to the repo-relative path only on [`eris-cache-unwritable`](/eris/errors#eris-cache-unwritable)).
+  5. `docs: <github url>` — canonical URL (`https://github.com/sibylline-labs/eris/blob/main/docs/ERRORS.md#<slug>`, or a custom distribution's `docsBase`).
+- **Non-fatal warning blocks (`WARN`):** When a command emits a structured warning without failing (such as `eris yak` transport warnings or `login-env-token-overrides`), `renderWarnLines` writes two lines to `stderr`:
+  ```text
+  WARN ERIS_YAKS_TOKEN is set and overrides the token just written; unset it to use this login
+  slug: login-env-token-overrides
+  ```
+
+## 5. Entitlement locks (`[locked: <product>]` and `command-locked`)
+
+Plugins compiled into an `eris` distribution can declare `product: "<name>"` in `definePlugin(...)`. When a session runs without entitlement to that product:
+
+- **Top-level discovery stays visible:** `eris --help` lists the command group with a `[locked: <product>]` marker beside its summary.
+- **Command help still works (exit `0`):** Running `eris <group> --help` (or `eris <group> <sub> --help`) prints the generated help on `stdout` followed by `Locked: part of the '<product>' product, which this workspace has not bought.` without loading the plugin's handler.
+- **Execution fails closed (exit `1`):** Running the command itself never loads or executes handler code; core immediately emits the [`command-locked`](/eris/errors#command-locked) failure block on `stderr` and exits `1`:
+
+```text
+ERROR 'eris widgets' is part of the 'widgets' product, which this workspace has not bought
+slug: command-locked
+fix: add the 'widgets' product to this workspace, then run the command again
+docs: /path/to/eris/docs/ERRORS.md#command-locked
+docs: https://github.com/sibylline-labs/eris/blob/main/docs/ERRORS.md#command-locked
+```
+
+<Aside type="tip" title="Socrates entitlement behavior">
+  In `@sibylline-labs/eris`, the `socrates` plugin deliberately omits a local `product` lock so every installation can run `eris socrates classify` offline and inspect `--help`. Workspace entitlement is enforced by the Socrates gateway, which returns a `problem+json` response with `_links.subscribe` surfaced via [`socrates-not-entitled`](/eris/errors#socrates-not-entitled). See [Billing & Trials](/platform/billing-and-trials) for workspace plans.
+</Aside>
+
+## 6. Machine surfaces vs text-only commands
+
+| Surface | Stability | `--json` Support & Output Summary |
+|---|---|---|
+| `eris --version` | Stable | Supported: `{ version, release_repo, build_id, extra }` |
+| `eris update` | Stable | Supported: `{ current, commands }` (npm build) or `{ current, latest, update_available, updated }` (`RELEASE_UPDATE` binary) |
+| `eris whoami` | Experimental | Supported: Server's `GET /v1/org/me` object (`{ orgId, memberId, role, tier?, linear?, deletionScheduledAt?, entitlements? }`) |
+| `eris org members [deactivate \| admin grant\|revoke <id>]` | Experimental | Supported: `{ members: [...] }`, `{ memberId, status }`, or `{ memberId, role, roleSource }` |
+| `eris org connect-linear \| github \| connect-github \| disconnect-github` | Experimental | Supported: `GET /v1/org/me` object (`connect-linear`), or `{ installation, app }` (`github` verbs) |
+| `eris org billing checkout \| portal` | Experimental | Supported: `{ url }` |
+| `eris org webhooks logfire [revoke]` | Experimental | Supported: `{ url, path, generation }` |
+| `eris org delete` | Experimental | Supported: `{ dueAt, cause }` (`--confirm`) or `{ exportedAt, org, members, tokens }` (`--export`) |
+| `eris tokens ls \| create \| revoke` | Experimental | Supported: `{ tokens, entitled, serviceTokens }`, `{ token, tokenId, name, scopes, expiresAt? }`, or `{ tokenId }` |
+| `eris slack link \| unlink` | Experimental | Supported: `{ slackUserId, slackTeamId, realName, displayName }` (preview), `{ linked, slackUserId, slackTeamId }` (`--confirm`), or `{ unlinked }` |
+| `eris events list \| parked` | Experimental | Supported: `{ events, next_cursor }` or `{ lines, next_cursor }` |
+| `eris skills install \| lint` | Experimental | Supported: `{ skills: [{ name, path, state, links }] }` (`install`) or `{ skills, findings: [{ skill, rule, message }] }` (`lint`, empty `stderr`) |
+| `eris docs` | Experimental | Supported: `{ schema: "eris-docs/1", version, commands: [HelpJson, ...] }` |
+| `eris <path> --help --json` | Experimental | Supported on **every** command path (even text-only commands): `{ schema: "eris-help/1", path, usage, summary, commands, flags, output_schema? }` |
+| `eris yak issue \| suggest \| fatal` | Stable | Supported: `{ verb, delivered, id?, idempotency_key?, replay?, contract_version?, key_mismatch?, configured?, redactions, error? }` (`stderr` empty) |
+| `eris yak ready \| status \| reports \| clusters \| show \| retry \| discover \| config` | Experimental | Supported: Readiness, intake status, vendor reports, hot clusters, observation retry, Linear discovery, and destination config records ([Yaks CLI Reference](/yaks/cli-reference)) |
+| `eris socrates *` | Experimental | Supported: Classification, consultation, submission, resolution, enrolment, policy, discovery, status, evidence, and settings records ([Socrates CLI Reference](/socrates/cli-reference)) |
+| `eris doctrine check \| effect \| pull \| push \| settings \| history` | Experimental | Supported: Validation postures, effect sentences, pull/push receipts, Gates settings, and policy version history ([Doctrine Contract](/gates/doctrine)) |
+| `eris loop list \| resolve \| launch \| resume \| reap \| stop \| hand-back` | Experimental | Supported: `{ loops }`, `{ issue, yak? }`, `{ issue, slug, session, runtime, model, claimId?, yak? }`, `{ lines }`, and `{ lines, failed }` ([Plutus CLI Reference](/plutus/cli-reference)) |
+| `eris login`, `eris logout`, `eris completion bash\|zsh`, `eris doctrine schema\|gates\|set\|path`, `eris gate *`, `eris surface *`, `eris loop status` | Text-only | **Refused** (`output-json-unsupported`, exit `1`) — emit human text or tab-separated/JSON Schema output directly on `stdout`. Bare parent groups (`org`, `org billing`, `slack`, `events`, `tokens`, `skills`, `doctrine`, `gate`, `surface`, `loop`) also refuse `--output json`. |

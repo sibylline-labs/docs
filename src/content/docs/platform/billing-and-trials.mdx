@@ -1,0 +1,128 @@
+---
+title: Plans, Trials & Billing
+description: How the 14-day free trial, 2nd-seat trial rule, $3/seat/month pricing across yak, socrates, and gates, 200k pooled gate calls, Socrates inference credits, and grace windows work.
+sidebar:
+  order: 4
+  label: Plans, Trials & Billing
+---
+
+Sibylline's commercial model is transparent, self-serve, and engineered so billing mechanics never hold your engineering data hostage or break an active coding agent session.
+
+## Commercial Overview
+
+### 14-Day Free Trial & the 2nd-Seat Rule
+
+The moment a workspace admin creates an Olympus organization by signing in with Linear, all generally available products (**Eris Yaks** `yak`, **Socrates** `socrates`, **Formal Gates** `gates`, and the platform `accounts` and `linear-proxy` scopes) start in the **`trialing`** state for **14 days** (`TRIAL_DAYS = 14`). No payment method is requested at sign-up.
+
+- **Single-seat exploration stays card-free:** One active member can install `eris`, connect Linear, and use `yak`, `socrates`, and `gates` for the full 14-day trial with no card on file.
+- **2nd-seat trial rule:** If an organization with **no payment method on file** activates a **2nd active seat** on a priced `trialing` product (`yak`, `socrates`, or `gates`), that product transitions immediately to `payment_required` (`402`). Adding a payment method via Stripe Checkout clears the paywall and **preserves the remaining days of the 14-day trial** before the first seat charge.
+
+### $3 / Seat / Month Per Priced Product
+
+Self-serve pricing is an independent flat **$3 per active seat per month** for each enabled priced product (**`yak`**, **`socrates`**, and **`gates`**):
+
+- **Pay only for active CLI users:** A seat is an active organization member holding at least one live `user` (CLI) token scoped to that product (with a minimum of `1` seat per subscribed product line item). Browser-only Dash viewers and headless Service Tokens (within your tier's allowance) add `$0`.
+- **Managed via Stripe in Dash or CLI:** Organization `admin`s can open **Stripe Checkout** or the **Stripe Billing Portal** either from [dash.sibylline.group/settings/billing](https://dash.sibylline.group/settings/billing) (`POST /v1/portal/billing/checkout` and `/portal`) or directly from the terminal:
+
+  ```bash
+  eris org billing checkout   # prints a verified https://*.stripe.com Checkout URL
+  eris org billing portal     # prints a verified https://*.stripe.com Billing Portal URL
+  ```
+
+  `eris` verifies the URL is an `https://*.stripe.com` page and prints it for you to open in a browser—the CLI never handles card details.
+
+### Formal Gates Usage Plan
+
+Each active **`gates`** seat includes a pooled monthly call allowance across the organization's UTC calendar month (`YYYY-MM`):
+
+- **Included calls:** **200,000 pooled gate calls per active seat per UTC month** (`includedCalls = 200,000 × max(1, seats)`).
+- **Overage billing:** Usage above the pooled monthly allowance is billed at **$1.00 per 100,000 calls** (`overageUnitCalls = 100,000`, partial units rounded up) once the UTC month closes.
+- **Usage tracking:** View month-to-date calls against your seat pool at `GET /v1/gates/usage` or in Dash under Gates billing.
+
+### Deterministic $0 Baselines + Optional Socrates Inference
+
+Every Sibylline product is built around a **deterministic baseline included on the $3/seat/month seat at $0 inference cost**:
+
+- **Socrates** evaluates candidate decisions locally on your machine with the deterministic `rubric@v4` gate, maintains the five living documents in Linear, and opens daily `Harmonize` review Epics.
+- **Eris Yaks** performs local Gitleaks v8.30.1 secret scanning, 13-class deterministic redaction, and fingerprint-based cluster deduplication with zero LLM calls.
+- **Formal Gates** verifies commit-pinned receipts, doctrines, and policy gates deterministically.
+
+For **Socrates**, optional **managed agentic inference** automates review chores on top of the $0 baseline—such as semantic deduplication across differently worded proposals, pre-reading unclear proposals, summarizing evidence, and auto-closing reviews when approved:
+
+- **Cost-plus metering:** Optional Socrates inference chores are metered at **underlying LLM cost + 25% markup** (`pricing_inference` default `0.25`) via Stripe's `socrates_inference_metered` Billing Meter.
+- **Discretionary credits:** Any credit or coupon granted to your organization draws down before metered inference charges are billed.
+- **Inspect spend & credit:** Any member can inspect month-to-date inference spend and remaining credit via `GET /v1/portal/billing/inference` (or `GET /v1/org/billing/inference`) and in Dash at `/settings/billing`.
+- **Graceful fallback:** When inference is disabled or metering is not configured, every Socrates job **drops back cleanly to the $0 deterministic baseline** without failing commands or blocking developer workflows.
+
+## Entitlement Lifecycle & Grace Windows
+
+Each `(organization, product)` pair in `Org` tracks one of six entitlement states:
+
+<pre class="mermaid">{`
+flowchart LR
+  None["none<br/>Not yet enabled"]
+
+  subgraph Admitting["Admits Traffic (Full CLI & Portal Access)"]
+    Trial["trialing<br/>14-day free trial"]
+    Active["active<br/>$3/seat/mo via Stripe"]
+    Grace["grace<br/>7d (yak/socrates) · 30d (gates)"]
+  end
+
+  subgraph Paused["Writes Paused (402 · Portal Reads & Data Preserved)"]
+    PayReq["payment_required<br/>Trial ended or 2nd seat without card"]
+    Lapsed["lapsed<br/>Canceled or grace expired (gates: read-only)"]
+  end
+
+  None -->|"Org created / enrolled"| Trial
+  Trial -->|"Card added & invoice settled"| Active
+  Trial -->|"14d trial ends or 2nd seat without card"| PayReq
+  PayReq -->|"Add card in Dash / CLI Checkout"| Active
+  Active -->|"Renewal fails"| Grace
+  Grace -->|"Payment recovered"| Active
+  Grace -->|"Grace window expires (7d / 30d)"| Lapsed
+  Active -->|"Subscription canceled"| Lapsed
+  Lapsed -->|"Resubscribe in Dash / CLI Checkout"| Active
+`}</pre>
+
+| State | Admits Traffic | Meaning & How It Transitions |
+| --- | --- | --- |
+| `trialing` | **Yes** | Within the initial 14-day free trial (or Stripe Checkout trial window). Transitions to `active` when a subscription invoice settles, or to `payment_required` if the 14-day trial expires without a card or a 2nd seat is activated without a card. |
+| `active` | **Yes** | Backed by a current Stripe subscription (or operator grant). Full read/write CLI and portal access. |
+| `grace` | **Yes** | A Stripe renewal payment failed (`past_due` / `unpaid`). Olympus keeps the product **fully active** during the product's grace window—**`7` days** for **`yak`** and **`socrates`**, and **`30` days** for **`gates`** (`GRACE_DAYS`)—and displays a warning banner in Dash so an admin can update the card without interruption. |
+| `payment_required` | **No** (`402`) | The 14-day trial ended with no payment method on file, or a 2nd active seat was added during a no-card trial. Adding a card via Stripe Checkout restores access immediately. |
+| `lapsed` | **Writes No (`402`)** *(Gates reads Yes)* | A subscription was canceled or the grace window expired without payment recovery. Clicking **Resubscribe** at `/settings/billing` (or running `eris org billing checkout`) restores full access immediately. |
+| `none` | **No** (`402`) | Product is not enabled for this organization (default for flagged/early-access products prior to enrollment). |
+
+## What Happens on a Billing Lapse
+
+<Aside type="tip" title="A billing lapse never deletes customer data">
+  Entering `payment_required` or `lapsed` **never deletes or modifies your data**—neither inside your Linear workspace (where all issues, `Harmonize` Epics, and living documents already live) nor inside your Olympus SQLite Durable Objects. Resubscribing restores full operation right where your team left off.
+</Aside>
+
+Olympus separates **writes** from **reads** when an entitlement pauses:
+
+- **Formal Gates read-only lapse:** When `gates` enters `lapsed`, mutations return `402 entitlement_lapsed`, while **reads of historical receipts, doctrines, reviews, and artifacts remain open** (`GET /v1/gates/records/*`, `/doctrine/*`, `/reviews/*`, `/artifacts/*`, `/receipts/recent`, `/usage`, `/retention`, and `/archive`).
+- **Portal reads stay open:** Every member and admin can still sign in to `https://dash.sibylline.group` to view existing Yaks clusters and observations, read Socrates candidates and settings, inspect Gates history, check members and tokens, and open `/settings/billing` to add a card or resubscribe.
+- **Product mutations pause cleanly (`402 entitlement_lapsed`):** Bearer calls to lapsed products and portal configuration writes (`PUT`/`POST` on product settings) return `402 entitlement_lapsed` with `_links.subscribe` pointing to Dash billing.
+- **Agent harnesses never crash:** If an engineer's coding agent runs `eris yak issue` while `yak` is lapsed, `eris yak` logs a non-fatal warning on `stderr` and exits `0` so your developers' coding sessions are never interrupted by a billing issue.
+- **Control-plane CLI commands keep working:** While platform `accounts` remains active, org management commands (`eris whoami`, `eris tokens ls`, `eris tokens revoke`, `eris org members`, `eris org billing`, `eris org delete`) remain available.
+
+## Seat Reconciliation With Stripe
+
+Olympus keeps your Stripe subscription quantities synchronized with active CLI usage automatically:
+
+1. **Event-driven updates:** Whenever a member mints their first CLI token (`seat.activated@1`) or revokes/deactivates their last CLI token (`seat.deactivated@1`), `Org` schedules a Stripe seat sync (`billing_seats`).
+2. **Fair proration rules:** Seat **increases** use `proration_behavior=create_prorations` so new teammates can start immediately; seat **decreases** use `proration_behavior=none` so lowered seat counts take effect cleanly on the next billing cycle without noisy mid-month credit memos.
+3. **Daily reconciliation backstop:** Every `Org` Durable Object runs an idempotent `billing_reconcile` job daily (`0 4 * * *` UTC) to heal any transient webhook delays between Stripe and Olympus.
+
+## Plan Tiers and Operational Limits
+
+Every self-serve organization runs on the standard **`free`** tier ceiling (`packages/contracts/src/tiers.ts`), which governs operational resource caps identically during `trialing` and `active` subscriptions:
+
+| Limit Key | Standard (`free`) Tier | Description |
+| --- | --- | --- |
+| `serviceTokens` | **`3`** live tokens | Maximum concurrent live Service Tokens (`kind: "service"`). Revoking an old token frees its slot immediately. *(User CLI tokens are unlimited; each active member holding one counts as a seat.)* |
+| `yakComponents` | **`50`** components | Maximum named routing components in an organization's Yaks configuration. |
+| `yakCapMax` | **`10,000`** | Maximum configurable integer ceiling for Yaks rate-control fields (`new_issue_cap`, `new_issue_window_minutes`, and `comments_per_cluster_cap`). |
+
+Need higher Service Token concurrency, custom enterprise procurement, or early-access product entitlements? Contact us at `contact@sibylline.group` or `support@sibylline.group`.

@@ -1,0 +1,267 @@
+---
+title: "Installation & Setup"
+description: "Install @sibylline-labs/eris via Bun or npx, configure shell tab completion, understand ~/.eris local state, and bind repositories to organizations with eris.yaml."
+sidebar:
+  order: 1
+  label: "Installation & Setup"
+---
+
+`@sibylline-labs/eris` is distributed through npm and executes on [Bun](https://bun.sh). This guide covers runtime prerequisites, ephemeral and global installation, shell completions, local state files under `~/.eris/`, and multi-org directory binding via `eris.yaml`.
+
+## Runtime requirements
+
+Every invocation of `@sibylline-labs/eris` — whether installed globally with `bun add -g`, installed via `npm i -g`, or run ephemerally via `npx` or `bunx` — requires **Bun `>= 1.4.4`** on `PATH` (`"engines": { "bun": ">=1.4.4" }`).
+
+Verify your Bun installation before installing `eris`:
+
+```sh
+bun --version
+```
+
+If Bun is not installed, install it from [bun.sh](https://bun.sh). When `bun` is missing from `PATH` in a source checkout, the POSIX shim emits [`eris-bun-missing`](/eris/errors#eris-bun-missing) and exits `1`.
+
+<Aside type="note" title="Isolated shebang execution">
+  The installed package entrypoint (`bin/eris.ts`) launches via `#!/usr/bin/env -S bun --no-env-file --config=/dev/null`. Those two flags guarantee `eris` never auto-loads a `.env` file or executes a `bunfig.toml` preload script from whatever working directory you invoke it in. In addition, if `BUN_CONFIG_VERBOSE_FETCH` is set in your shell environment, `bin/eris.ts` refuses to start with [`eris-verbose-fetch-set`](/eris/errors#eris-verbose-fetch-set) before evaluating the program so Bun never dumps `Authorization` headers or secret payloads to `stderr`.
+</Aside>
+
+## Installation methods
+
+<Tabs syncKey="eris-install">
+  <TabItem label="Global install (recommended)">
+    Install `@sibylline-labs/eris` globally with Bun so `eris` is directly on `PATH` for interactive shells, coding agents, and `SessionStart` hooks:
+
+    ```sh
+    bun add -g @sibylline-labs/eris@latest
+    eris --version
+    ```
+  </TabItem>
+  <TabItem label="Ephemeral (bunx / npx)">
+    Run the latest published release on demand without modifying global packages — ideal for CI runners, ephemeral containers, or quick evaluation (Bun must still be on `PATH`):
+
+    ```sh
+    bunx @sibylline-labs/eris@latest --version
+    npx @sibylline-labs/eris@latest --version
+    ```
+
+    Pre-releases publish under npm's `next` dist-tag (`@sibylline-labs/eris@next`), which `latest` never resolves to.
+  </TabItem>
+  <TabItem label="From source">
+    Clone the public repository to run from source or compile a standalone native binary (`darwin-arm64` / `linux-x64`) that embeds Bun and requires no external runtime:
+
+    ```sh
+    git clone https://github.com/sibylline-labs/eris && cd eris
+    bun install --frozen-lockfile
+    ./eris --help
+
+    # Optional: compile a standalone executable at dist/eris-<os>-<arch>
+    bun scripts/build.ts
+    ```
+  </TabItem>
+</Tabs>
+
+## Checking versions and updating
+
+Inspect the installed build in human-readable text or structured JSON (`--version` reads no local files and makes no network requests):
+
+<CodeGroup titles={["Text", "JSON"]}>
+```sh
+eris --version
+# eris v0.3.17 (sibylline-labs/eris)
+```
+
+```sh
+eris --output json --version
+# {"version":"v0.3.17","release_repo":"sibylline-labs/eris","build_id":null,"extra":null}
+```
+</CodeGroup>
+
+| JSON Field | Meaning |
+|---|---|
+| `version` | Release version stamped into `package.json` (`"v0.3.17"`), baked release tag on a compiled binary, or `"dev"` in an untagged source checkout. |
+| `release_repo` | GitHub `owner/name` repository where releases originate (`"sibylline-labs/eris"`). |
+| `build_id` | Content-addressed build identifier on a compiled standalone binary; `null` when running an npm install or source checkout. |
+| `extra` | Optional lineage line added by a custom [SDK distribution](/eris/packages); `null` on `@sibylline-labs/eris`. |
+
+Because `@sibylline-labs/eris` is managed by your package manager, `eris update` mutates nothing on disk and makes no network requests — it prints the exact commands to run or upgrade to the latest release:
+
+```sh
+eris update
+# eris v0.3.17. Run the latest release with:
+#   npx @sibylline-labs/eris@latest <command>
+#   bunx @sibylline-labs/eris@latest <command>
+# or install it globally (bun runs it, so bun must be on PATH):
+#   bun add -g @sibylline-labs/eris@latest
+```
+
+<Aside type="tip" title="Compiled binary distributions">
+  Custom CLI distributions built with `RELEASE_UPDATE` from `@sibylline-labs/eris/sdk` replace core's `eris update` with an authenticated, SHA-256-verified in-place binary updater (`eris update [--check] [--to <tag>]`). See [Core Command Reference](/eris/commands#eris-update) and [SDK & Subpackages](/eris/packages) for details.
+</Aside>
+
+## First-time authentication
+
+Authenticate your machine against `https://api.sibylline.group` (or a custom endpoint via `--url`) using RFC-8628 device authorization:
+
+<Steps>
+  <Step title="Start device login">
+    ```sh
+    eris login
+    ```
+    `eris` requests a short verification code, prints the verification URL and code on `stderr`, and opens your browser automatically when `stderr` is a TTY (pass `--no-browser` on headless machines).
+  </Step>
+  <Step title="Approve in the browser">
+    Confirm the displayed code matches in your browser while signed in to your target organization. Once approved, `eris` atomically writes the minted `sib_<org>_...` token to `~/.eris/yaks.json` with mode `0600`, then automatically pulls the organization's hosted doctrine and policy tree into `~/.eris/doctrine/<orgId>/` (if that initial pull cannot complete, `eris login` prints a non-fatal `WARN` and still exits `0`).
+  </Step>
+  <Step title="Verify active organization context">
+    ```sh
+    eris whoami
+    ```
+    Confirms which organization the current directory acts as, your role, workspace tier, Linear connection status, and active product entitlements — without ever printing the token.
+  </Step>
+</Steps>
+
+<Aside type="caution" title="HTTPS and loopback URL enforcement">
+  Every command that sends a bearer token (`yak`, `socrates`, `doctrine`, `gate`, `surface`, `loop`, `org`, `slack`, `events`, `whoami`, `tokens`) validates the resolved endpoint URL through a single guard before opening a connection. Only `https://` URLs — or plain `http://` strictly on `localhost`, `127.0.0.1`, or `[::1]` — are accepted. Any other URL or cleartext host is refused before a request leaves the machine with [`login-url-refused`](/eris/errors#login-url-refused) (exit `3` on gates/doctrine/loop/org verbs; non-blocking `WARN` exit `0` on `yak issue|suggest|fatal`).
+</Aside>
+
+For CI environments and headless automation, mint a scoped `sib_` service token with `eris tokens create` and export `ERIS_YAKS_TOKEN` alongside `ERIS_YAKS_URL`. See [Authentication & Tokens](/platform/authentication-and-tokens) for the full credential lifecycle.
+
+## Shell tab completion
+
+`eris completion` generates static, zero-latency completion scripts for **bash** (including macOS `/bin/bash` 3.2) and **zsh** (via `bashcompinit`). Pressing `<TAB>` never spawns `eris` and never touches the network — command groups, subcommands, path-specific flags, positional choices, and `@file` arguments (`--body-file`, `--evidence-file`, `--fragment`) are embedded directly in the emitted script.
+
+<Tabs syncKey="shell-completion">
+  <TabItem label="zsh">
+    ```sh
+    # Enable for every interactive zsh session
+    echo 'source <(eris completion zsh)' >> ~/.zshrc
+    source <(eris completion zsh)
+    ```
+  </TabItem>
+  <TabItem label="bash">
+    ```sh
+    # Enable for every interactive bash session
+    echo 'source <(eris completion bash)' >> ~/.bashrc
+    source <(eris completion bash)
+    ```
+  </TabItem>
+  <TabItem label="Cached static script">
+    Sourcing via process substitution keeps completions automatically in sync whenever you upgrade `eris`. If you prefer marginal shell-startup savings, emit to a static file and re-run after upgrading:
+
+    ```sh
+    eris completion zsh > ~/.eris/completion.zsh
+    echo 'source ~/.eris/completion.zsh' >> ~/.zshrc
+    ```
+  </TabItem>
+</Tabs>
+
+## Local state directory (`~/.eris/`) and environment variables
+
+Every invocation starts in an isolated Bun process that ignores ambient `.env` and `bunfig.toml` files, applies fail-open environment defaults from `~/.eris/settings.json`, walks upward from the working directory to resolve repository-scoped settings in `eris.yaml`, and reads or updates user-scoped state under `$HOME/.eris/`:
+
+<pre class="mermaid">{`flowchart LR
+  Ambient["Ambient cwd Files<br/>.env · bunfig.toml"] -.->|"Blocked by isolation flags"| Entry
+
+  Entry["bin/eris.ts<br/>bun --no-env-file<br/>--config=/dev/null"]
+  Guard["Startup & Env Guard<br/>Refuse BUN_CONFIG_VERBOSE_FETCH<br/>Apply ~/.eris/settings.json<br/>Read ERIS_ORG & ERIS_YAKS_*"]
+  Walk["Upward Repo Walk<br/>cwd to .git or $HOME<br/>eris.yaml: repo.org + socrates.policy"]
+
+  subgraph Home["~/.eris/"]
+    Creds["yaks.json (0600)<br/>Default + orgs[orgId] tokens"]
+    DevId["device-id (0600)<br/>Stable machine UUIDv4"]
+    Settings["settings.json<br/>source · env · unset"]
+    Doctrine["doctrine/<orgId>/ (0700)<br/>manifest · doctrine · profiles · loops"]
+    LoopClaims["loop/claims/<ISSUE>.json (0600)<br/>Advisory loop claim ledger"]
+    Clones["clones.json<br/>Local repo checkout index"]
+    SocState["socrates-policy.json<br/>socrates/cursors.json"]
+  end
+
+  Entry --> Guard
+  Guard -->|"1. Resolve repo context"| Walk
+  Walk -->|"2. Fail-closed org & HTTPS check"| Creds
+  Guard -->|"Read / mint ID"| DevId
+  Guard -->|"Standing env defaults"| Settings
+  Guard -->|"Pull & verify policy bundle"| Doctrine
+  Guard -->|"Track active loop claims & clones"| LoopClaims
+  Guard -->|"Cache policy & SHA cursors"| SocState`}</pre>
+
+<FileTree>
+- ~/.eris/
+  - **yaks.json**
+  - device-id
+  - settings.json
+  - clones.json
+  - doctrine/
+    - `<orgId>`/
+      - manifest.json
+      - doctrine.md
+      - profiles.yaml
+      - loops/
+        - `<slug>.md`
+  - loop/
+    - claims/
+      - `<ISSUE>.json`
+  - socrates-policy.json
+  - socrates/
+    - cursors.json
+- ~/.agents/skills/
+  - eris-yaks/
+  - yak-filing/
+  - eris-socrates/
+  - socrates-consult/
+  - socrates-capture/
+  - socrates-resolve/
+- ~/.claude/skills/
+  - eris-yaks
+  - ...
+</FileTree>
+
+| Path | Mode | Purpose |
+|---|---|---|
+| `~/.eris/yaks.json` | `0600` | Stores the default org's `{ url, token }` and additional org logins under `orgs[<orgId>]`. **Strict permission guard:** if group- or world-readable bits (`0o044`) are set, `eris` refuses the file before reading a single byte ([`yak-config-permissive`](/eris/errors#yak-config-permissive)). |
+| `~/.eris/device-id` | `0600` | Stable random UUIDv4 minted once on first `eris yak` run; combined with `execution_id` for idempotency key derivation. |
+| `~/.eris/settings.json` | user | Operator's standing environment (`{ "source": [...], "env": {...}, "unset": [...] }`). Applied fail-open before routing only for variables the caller left unset (`unset` also drops shell-inherited variables). `BUN_CONFIG_VERBOSE_FETCH` and `_ERIS_*` are denied with a warning. |
+| `~/.eris/doctrine/<orgId>/` | `0700` | Symlink to the organization's verified, content-addressed policy bundle (`manifest.json`, `doctrine.md`, `profiles.yaml`, `loops/<slug>.md`), auto-pulled on `eris login` and updated by `eris doctrine pull` / `push`. Local modifications fail verification with [`doctrine-local-modified`](/eris/errors#doctrine-local-modified). |
+| `~/.eris/loop/claims/<ISSUE>.json` | `0600` | Advisory local claim ledger inside `~/.eris/loop/claims/` (`0700`), tracking the gateway claim ID, loop slug, and bound session for `eris loop stop`, `reap`, and `--force` relaunches. |
+| `~/.eris/clones.json` | user | Local checkout index (`{ "clones": { ... } }`) consulted by `eris loop reap` to discover repository roots and by `eris gate check` to resolve artifact SHAs across repositories. |
+| `~/.eris/socrates-policy.json` | user | Cached organization scoring policy used by `eris socrates classify`, `submit`, and `policy --cached`. |
+| `~/.eris/socrates/cursors.json` | user | Per-repository processed git commit SHA cursors tracked by `eris socrates discover`. |
+| `${ERIS_CACHE_DIR:-${XDG_CACHE_HOME:-~/.cache}/eris}/<build-id>/` | user | Materialized documentation asset home used **only** by compiled standalone binaries (`bun scripts/build.ts`). npm installs and checkouts write no cache. |
+
+### Key environment variables
+
+| Variable | Effect |
+|---|---|
+| `ERIS_ORG` | 26-character uppercase Crockford base32 ULID selecting which organization `eris` acts as, overriding `eris.yaml` `repo.org` and the machine default. |
+| `ERIS_YAKS_URL` | Endpoint URL override. Resolution order: `--url` flag, then `ERIS_YAKS_URL`, then `~/.eris/yaks.json` `url`, then `https://api.sibylline.group`. Must use `https://` or loopback `http://` (`localhost`, `127.0.0.1`, `[::1]`). |
+| `ERIS_YAKS_TOKEN` | Bearer token override (such as a CI `sib_` service token). Never sent to the built-in default URL unless `ERIS_YAKS_URL` or `yaks.json` explicitly names the destination URL ([`yak-url-unresolved`](/eris/errors#yak-url-unresolved)). |
+| `ERIS_GATES_APPROVAL` | Short-lived passkey Mandate approval handle (`mnd_...`, valid 5 minutes for one save) required when `eris doctrine push` or `eris doctrine settings set` loosens a Mandate-protected org's policy or settings ([`doctrine-push-needs-approval`](/eris/errors#doctrine-push-needs-approval)). |
+| `ERIS_DIR` | Overrides the install root (`$ERIS_HOME`) used to resolve the local `docs:` path in structured failure blocks. |
+| `ERIS_CACHE_DIR` | Overrides `${XDG_CACHE_HOME:-~/.cache}/eris` for compiled binary asset materialization. |
+| `NO_COLOR` | Disables ANSI escape sequences on `stdout` when non-empty (per [no-color.org](https://no-color.org)). |
+
+## Multi-organization repositories (`eris.yaml`)
+
+One machine can sign in to multiple Olympus organizations simultaneously. Your first `eris login` populates the top-level `url` and `token` (the machine's **default org**); approving `eris login` while signed into a second organization stores that bearer alongside it under `orgs.<ORG_ID>` in `~/.eris/yaks.json`.
+
+To pin a git repository so every engineer and coding agent working inside it automatically acts as the right organization, commit an `eris.yaml` at the repository root setting `repo.org` to the 26-character uppercase ULID printed by `eris whoami`:
+
+```yaml title="eris.yaml"
+repo:
+  org: 01HZX3K5Q8W2N4R6T8V0Y2B4D6
+```
+
+### Org selection precedence and fail-closed safety
+
+For every org-bound command (`whoami`, `logout`, `org`, `tokens`, `slack`, `events`, `yak`, `socrates`, `doctrine`, `gate`, `surface`, `loop`), `eris` resolves the active organization in strict order:
+
+1. `ERIS_ORG` environment variable (when non-empty).
+2. `repo.org` in the nearest `eris.yaml` walking upward from the current working directory, stopping at the git checkout root (`.git`) or `$HOME` (manifests inside `node_modules` or at/above `$HOME` are never read).
+3. The machine's default organization in `~/.eris/yaks.json`.
+
+Selection **always fails closed**:
+
+- If `eris.yaml` or `ERIS_ORG` selects an organization that `~/.eris/yaks.json` has no token for, `eris` refuses immediately with [`org-not-signed-in`](/eris/errors#org-not-signed-in) rather than leaking requests to your default org.
+- If `ERIS_YAKS_TOKEN` is set while a directory selects an org, the token's embedded `sib_<org>_` claim must match that org or `eris` refuses with [`org-token-mismatch`](/eris/errors#org-token-mismatch).
+- If an `eris.yaml` on the upward walk is unreadable, invalid YAML, or carries a malformed `repo.org`, `eris` refuses with [`org-selector-invalid`](/eris/errors#org-selector-invalid) rather than skipping past it.
+
+See [Organizations & Multi-Org](/platform/organizations-and-multi-org) for full multi-workspace workflows, and [Socrates Settings & Inference](/socrates/settings-and-inference) for optional stricter-only `socrates.policy` rules in `eris.yaml`.

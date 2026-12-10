@@ -1,0 +1,229 @@
+---
+title: "Durable Agents & GenAI Telemetry"
+description: "Host stateful, eviction-resilient AI agents on SQLite TenantDurableObjects with strict Effect Schema tools, AI Gateway egress metering, and pure-Effect OTLP/JSON GenAI spans."
+sidebar:
+  order: 8
+  label: "Durable Agents & GenAI Telemetry"
+---
+
+`@sibylline-labs/hera/agent` and `@sibylline-labs/hera/agent/telemetry` host stateful, durable AI agents directly inside per-tenant (or per-run) SQLite Durable Objects (`TenantDurableObject`), backed by `@earendil-works/pi-durable` and Cloudflare's `agents` `Lifecycle`.
+
+Both subpaths are intentionally isolated from the root `@sibylline-labs/hera` barrel so Workers that do not host AI agents never bundle the agent runtime or download optional agent peer packages.
+
+<Aside type="note" title="Optional peer dependencies">
+  `effect` (`^4.0.0`) is Hera's only hard runtime dependency. Consumers importing `@sibylline-labs/hera/agent`, `@sibylline-labs/hera/agent/telemetry`, or `@sibylline-labs/hera/testing/agent` install the optional agent peers themselves:
+  `agents@0.30.1` and `@earendil-works/chord`, `@earendil-works/pi-ai`, `@earendil-works/pi-durable`, `@earendil-works/pi-telemetry` at `1.4.0`.
+</Aside>
+
+## Architecture of a Durable Agent
+
+<pre class="mermaid">{`flowchart LR
+  Caller["Worker / RPC Caller"] -->|"submit(operationId, prompt)"| Host["Hera.agent<br/>(TenantDurableObject)"]
+  Host -->|"SQLite transcript +<br/>Lifecycle alarm"| Pi["Pi Durable Harness"]
+  Pi -->|"prepareArguments:<br/>strict Effect Schema"| Tool["Hera.agentTool<br/>(callId, session, operationId)"]
+  Pi -->|"HTTPS allowlist +<br/>cf-aig-metadata"| Egress["HeraAgentEgress<br/>(Cloudflare AI Gateway)"]
+  Egress -->|"cf-aig-log-id + operationId"| Meter["_hera_agent_meter<br/>(SQLite usage rows)"]
+  Host -->|"Pure-Effect scrub + filter +<br/>HeraTelemetry OTLP/JSON"| Telemetry["HeraAgentTelemetry"]`}</pre>
+
+Five primitives compose the agent plane:
+
+| Export | Subpath | Purpose |
+| --- | --- | --- |
+| `Hera.agent(def)` | `@sibylline-labs/hera/agent` | Builds an abstract `TenantDurableObject` subclass (per-org or `durableObject: { runKeyed: true }`) with `submit`, `cancel`, `dispose`, and `purgeStorage` doors |
+| `Hera.agentTool(def)` | `@sibylline-labs/hera/agent` | Declares a tool whose `input` is validated strictly with `effect/Schema` before any coercion; receives `{ callId, session, operationId }`, `replay: "safe"` by default |
+| `HeraAgentEgress` | `@sibylline-labs/hera/agent` | Routes model requests exclusively through Cloudflare AI Gateway (`HERA_AGENT_EGRESS_HOSTS`) and records token usage per call in `_hera_agent_meter` |
+| `HeraAgentModels` | `@sibylline-labs/hera/agent` | Closed `HeraAgentModelId` catalog: `HeraAgentModels.default` (`gemma-4-26b-a4b-it`, thinking off), `HeraAgentModels.fallback` (`gemini-4-argon`, thinking `low`), and `"gemini-4-hydrogen"` (selectable by name, thinking `low`–`high`) |
+| `HeraAgentTelemetry` | `@sibylline-labs/hera/agent/telemetry` | Exports Gitleaks-scrubbed GenAI spans (`invoke_agent`, `chat`, `execute_tool`) over OTLP/JSON via `HeraTelemetry`'s pure-Effect exporter (zero OpenTelemetry packages) |
+
+## Hosting a Durable Agent (`Hera.agent` & `Hera.agentTool`)
+
+Define an agent Durable Object by extending `Hera.agent<Env>(def)`. `Lifecycle` is installed lazily on the first `submit` or `alarm` (constructors perform zero storage writes), and Hera's composite outbox/jobs pass runs seamlessly as a `Lifecycle` host job (`HERA_COMPOSITE_JOB`) via `LifecycleAlarmDriver`:
+
+```ts
+import * as Effect from "effect/Effect";
+import * as Redacted from "effect/Redacted";
+import * as Schema from "effect/Schema";
+import { Hera, HeraAgentModels } from "@sibylline-labs/hera/agent";
+
+interface AgentEnv {
+  readonly CF_ACCOUNT_ID: string;
+  readonly AI_GATEWAY_ID: string;
+  readonly GEMINI_API_KEY: string;
+  readonly AI_GATEWAY_TOKEN?: string;
+  readonly LOGFIRE_BASE_URL?: string;
+  readonly LOGFIRE_WRITE_TOKEN?: string;
+}
+
+export class ComplianceAuditAgent extends Hera.agent<AgentEnv>({
+  service: "compliance-agents",
+  agent: "invoice-auditor",
+  instructions:
+    "Inspect submitted invoice line items against tenant tax policy. Record any discrepancy using flag_discrepancy.",
+  durableObject: {
+    // Pass `runKeyed: true` to isolate each run into `org:<OrgId>:run:<runKey>`
+    migrations: [
+      {
+        version: 1,
+        name: "001_audit_findings",
+        sql: `
+          CREATE TABLE audit_findings (
+            call_id TEXT PRIMARY KEY,
+            operation_id TEXT,
+            invoice_id TEXT NOT NULL,
+            rule_code TEXT NOT NULL,
+            summary TEXT NOT NULL
+          );
+        `,
+      },
+    ],
+  },
+  tools: (host) => [
+    Hera.agentTool({
+      name: "flag_discrepancy",
+      description: "Persist a compliance discrepancy found on an invoice.",
+      input: Schema.Struct({
+        invoiceId: Schema.NonEmptyString,
+        ruleCode: Schema.NonEmptyString,
+        summary: Schema.NonEmptyString,
+      }),
+      // Replay-safe by default: key SQLite side effects on `callId` so post-eviction replay is idempotent!
+      execute: ({ invoiceId, ruleCode, summary }, { callId, operationId }) =>
+        Effect.sync(() => {
+          host.ctx.storage.sql.exec(
+            "INSERT OR IGNORE INTO audit_findings (call_id, operation_id, invoice_id, rule_code, summary) VALUES (?, ?, ?, ?, ?)",
+            callId,
+            operationId ?? null,
+            invoiceId,
+            ruleCode,
+            summary,
+          );
+          return "recorded";
+        }),
+    }),
+  ],
+  model: HeraAgentModels.default,
+  fallback: HeraAgentModels.fallback, // Pass `null` to disable fallback
+  egress: (env) => ({
+    accountId: env.CF_ACCOUNT_ID,
+    gateway: env.AI_GATEWAY_ID,
+    apiKey: Redacted.make(env.GEMINI_API_KEY),
+    gatewayToken: env.AI_GATEWAY_TOKEN ? Redacted.make(env.AI_GATEWAY_TOKEN) : undefined,
+  }),
+  telemetry: (env) =>
+    env.LOGFIRE_BASE_URL && env.LOGFIRE_WRITE_TOKEN
+      ? {
+          sink: {
+            baseUrl: env.LOGFIRE_BASE_URL,
+            token: Redacted.make(env.LOGFIRE_WRITE_TOKEN),
+          },
+          contentExport: false, // Default: never export prompts, completions, or tool args
+        }
+      : undefined,
+}) {}
+```
+
+### Submitting, Cancelling, Per-Run Isolation & Evictions
+
+- **Idempotent durable submission**: `await stub.submit({ operationId, prompt, session? })` writes the turn to SQLite before model generation starts and returns `{ operationId, session, accepted }`. Re-submitting the same `operationId` returns `accepted: false` without duplicating work.
+- **Per-run agent objects (`durableObject: { runKeyed: true }`)**: Hosts each run in its own SQLite database named `org:<OrgId>:run:<runKey>` (addressed via `getTenantRunStub`). `this.orgId` still drives egress metadata, telemetry `tenant`, and logs; `purgeStorage()` erases that single run without touching other runs of the org.
+- **Cancellation**: `await stub.cancel({ operationId, session? })` aborts an in-flight generation cleanly.
+- **Eviction recovery, `callId`, and `operationId`**: If `workerd` evicts the Durable Object mid-turn, the platform alarm wakes the `Lifecycle`, reloads the SQLite transcript, and resumes the agent. Tools default to `replay: "safe"` (re-executing with the exact same `callId`), and `Hera.agentTool` passes `{ callId, session, operationId }` to `execute` so multi-conversation hosts can attribute work to the owning run. (Set `replay: "unsafe"` on tools calling non-idempotent external APIs.)
+- **Strict Effect Schema tool validation**: `Hera.agentTool` intercepts raw arguments inside Pi's `prepareArguments` and validates them strictly against your `effect/Schema` before coercion. Invalid tool arguments fail with `400 agent_tool_input_invalid`, returning a structured schema error back to the model for self-correction without invoking `execute` or leaking raw argument values into logs.
+
+## Models, AI Gateway Egress & Token Metering
+
+### Closed Model Catalog (`HeraAgentModels`)
+
+`HeraAgentModelId` is the closed union `"gemma-4-26b-a4b-it" | "gemini-4-argon" | "gemini-4-hydrogen"`:
+- **`HeraAgentModels.default` (`"gemma-4-26b-a4b-it"`)**: Runs with thinking disabled.
+- **`HeraAgentModels.fallback` (`"gemini-4-argon"`)**: Runs at `thinkingLevel: "LOW"` when a primary request fails before emitting any content (each attempt is metered separately; pass `fallback: null` to disable fallback).
+- **`"gemini-4-hydrogen"`**: Selectable by name (`model: "gemini-4-hydrogen"`) at thinking levels `low` to `high` (neither default nor automatic fallback).
+
+### AI Gateway Egress & `_hera_agent_meter`
+
+1. **Fail-closed host allowlist (`HERA_AGENT_EGRESS_HOSTS`)**: Model traffic must use `https:` targeting `gateway.ai.cloudflare.com` (`/v1/<accountId>/<gateway>/google-ai-studio/v1beta`) with no custom port or URL credentials. Any off-allowlist URL is refused with `403 agent_egress_host_denied`. Missing `accountId`, `gateway`, or `apiKey` fails closed with `503 agent_egress_unconfigured`.
+2. **Automatic tenant attribution**: Every gateway request carries `cf-aig-metadata` stamped with `{ tenant: this.orgId, agent, service }` derived from the Durable Object's verified identity. When `gatewayToken` is set, Hera attaches `cf-aig-authorization: Bearer <token>`.
+3. **Per-request SQLite metering (`_hera_agent_meter`)**: Each completed model call writes one usage row (`input`, `candidates`, `thoughts`, `cached`, `total` tokens, and `operation_id` for per-run attribution) to `_hera_agent_meter`, deduplicated on `cf-aig-log-id` (or upstream `responseId`). Inspect rows anytime via `this.agentMeter.rows()`.
+
+<Aside type="caution" title="Bundle Durable Agent Workers with esbuild / Wrangler">
+  Always bundle Workers using `@sibylline-labs/hera/agent` through Wrangler (esbuild with `platform: "neutral"` and `nodejs_compat`), not `bun build`, because Bun's bundler wraps `pi-ai`'s cyclic modules in lazy initializers whose evaluation order breaks `pi-ai` telemetry.
+</Aside>
+
+## Pure-Effect GenAI Telemetry (`./agent/telemetry`)
+
+`@sibylline-labs/hera/agent/telemetry` exports GenAI spans (`invoke_agent`, `chat`, `execute_tool`) as OTLP/JSON (`POST ${baseUrl}/v1/traces`) built directly on `HeraTelemetry`'s pure-Effect exporter—**zero `@opentelemetry/*` packages and zero global tracer state**. It exists because external DO instrumentors cannot wrap subclasses of `cloudflare:workers`' `DurableObject`.
+
+### Pure-Effect Span Pipeline (`HeraAgentTelemetry.make`)
+
+Each Pi span is recorded as a plain `EndedSpan` record (W3C IDs via `crypto.getRandomValues`) and flows sequentially through five stages:
+
+<pre class="mermaid">{`flowchart LR
+  Raw["EndedSpan Record<br/>Prompts, tool args, status,<br/>internal DO spans"] --> End["1. On End: scrubAttributes / redactSpan<br/>Gitleaks shapes + secret keys +<br/>strip content if contentExport: false"]
+  End --> Filter["2. On Flush: GenAI Filter<br/>Keep invoke_agent, chat, execute_tool<br/>Drop pi.durable.* + re-parent via hera.ep"]
+  Filter --> Cap["3. Cap Buffer<br/>Up to maxBufferedSpans (256)"]
+  Cap --> Encode["4. HeraTelemetry OTLP/JSON Encode<br/>deployment.environment.name + service.version"]
+  Encode --> Post["5. Core postOtlp<br/>Bounded HeraHttp POST /v1/traces (waitUntil)"]`}</pre>
+
+- **Scrubbing helpers (`scrubAttributes`, `redactSpan`, `isContentKey`)**: Exported directly from `@sibylline-labs/hera/agent/telemetry`. `scrubAttributes` and `redactSpan` clone spans on completion and apply Hera's credential rules + `GITLEAKS_SHAPES` before buffering.
+- **Events & exception fingerprinting**: `pi.ai.first_chunk` is exported as `first_chunk_latency_ms`; `pi.ai.block` events are dropped and counted in `droppedEventsCount`; failures emit status `ERROR`, an `exception` event, and `logfire.exception.fingerprint` via `describeException`.
+- **Parent preservation (`runTraceCarrier`, `hera.ep`)**: Always-dropped Pi submission/task spans are skipped as parents using `hera.ep` inside carriers so `invoke_agent`, `chat`, and `execute_tool` never leave dangling parents in Logfire.
+
+### Two-Tier Customer Content Controls (`contentExport`)
+
+Content attributes (`gen_ai.input.messages`, `gen_ai.output.messages`, `gen_ai.system_instructions`, `gen_ai.tool.definitions`, `gen_ai.tool.call.arguments`, `gen_ai.tool.call.result`, legacy `gen_ai.prompt*`/`gen_ai.completion*`, and message events; identified by `isContentKey`) are governed by `contentExport`:
+
+- **Tier 1 — Metadata-only (`contentExport: false`, default)**: All content attributes and events are stripped completely before buffering. Only operational telemetry (model IDs, token counts, latencies, tool names, and scrubbed status codes) leaves the Durable Object.
+- **Tier 2 — Opt-in scrubbed content (`contentExport: true`, typically gated per org via `HeraFlags`)**: Conversation payloads are recorded in OTel GenAI message shape (`[{ role, parts }]`, each text part capped at `32_000` chars) and scrubbed via `GITLEAKS_SHAPES` before leaving memory.
+
+```ts
+import * as Redacted from "effect/Redacted";
+import {
+  HeraAgentTelemetry,
+  type HeraExportReport,
+  type InvokeAgentInput,
+} from "@sibylline-labs/hera/agent/telemetry";
+
+export function buildStandaloneTelemetry(opts: {
+  readonly orgId: string;
+  readonly baseUrl: string;
+  readonly writeToken: string;
+  readonly contentExport: boolean;
+  readonly waitUntil: (p: Promise<unknown>) => void;
+}) {
+  const telemetry = HeraAgentTelemetry.make({
+    service: "compliance-agents",
+    environment: "prod", // Required: sets `deployment.environment.name` on the OTLP resource
+    version: "2026-11-12.1",
+    tenant: opts.orgId,
+    sink: {
+      baseUrl: opts.baseUrl,
+      token: Redacted.make(opts.writeToken),
+    },
+    waitUntil: opts.waitUntil,
+    contentExport: opts.contentExport,
+    onExport: (report: HeraExportReport) => {
+      // Closed outcome ("exported" | "empty" | "unconfigured" | "unreachable" | "rejected" | "unserializable" | "overflowed")
+      void { outcome: report.outcome, spans: report.spans, dropped: report.dropped };
+    },
+  });
+
+  const summary: InvokeAgentInput = {
+    agent: "invoice-auditor",
+    conversationId: 1,
+    model: "gemma-4-26b-a4b-it",
+    provider: "google",
+    usage: { inputTokens: 410, outputTokens: 95 },
+    inputMessages: [{ role: "user", content: "Audit invoice inv_01HZX..." }],
+    outputMessages: [{ role: "assistant", content: "No discrepancies found." }],
+    startMs: Date.now() - 1_200,
+    endMs: Date.now(),
+  };
+
+  // Record top-level `invoke_agent` summary span when an agent run settles
+  telemetry.invokeAgent(summary);
+
+  return telemetry;
+}
+```
+
+For deterministic testing of `Hera.agent` tool loops and metering without live LLM calls, see `HeraAgentTest.script` and `HeraTest.telemetry` in [Deterministic Testing](/hera/testing).

@@ -1,0 +1,281 @@
+---
+title: Socrates Quickstart
+description: Go from zero to an enrolled Linear project, live consultation, and your first governed decision in under 3 minutes.
+sidebar:
+  order: 1
+  label: Quickstart
+---
+
+This guide takes you from a fresh terminal to an enrolled Linear project, a live architectural brief, and your first governed Practice and Load-Bearing Decision in under three minutes.
+
+## Prerequisites
+
+- **[Bun](https://bun.sh)** (`>= 1.4.4`) or Node.js (`npx`) on your machine.
+- A **Linear workspace** connected to your Sibylline organization at [`dash.sibylline.group/socrates`](https://dash.sibylline.group/socrates) (a workspace admin connects the Sibylline Linear app once; see [Platform Quickstart](/platform/quickstart)).
+
+## Let your coding agent do it
+
+Paste this into Claude Code, Codex, Cursor or any coding agent. It runs every step below in order and stops only where you have to approve something in a browser or in Linear.
+
+````text
+Set up Socrates for this project, so that the decisions we make are proposed to me for review in Linear and the next session reads them first. Run each step yourself, in order. Stop and ask me only where a step says so.
+
+1. Check bun with `bun --version`; if it is missing, ask me to install it from https://bun.sh. Then install eris globally with `bun add -g @sibylline-labs/eris`; if that fails, run every `eris` command below as `bunx @sibylline-labs/eris@latest`.
+
+2. Install the skills: `eris skills install eris-socrates socrates-capture socrates-consult socrates-resolve`.
+
+3. Run `eris login`. It prints a link and a short code. Give me the link and wait: I will check the code and approve. eris writes the token itself, so never ask me for a token.
+
+4. Run `eris org connect-linear`. If it says Linear is already connected, go on. Otherwise give me the link it prints and wait: a Linear admin approves the install once per workspace.
+
+5. Ask me which Linear project to enrol, then wait. Enrol it with `eris socrates enrol "<Project Name>"` (or apply the project label `Enrolled` under `Socrates` in Linear, or toggle it in Dash at `/socrates/projects`). Then run `eris socrates settings enrolment` and expect that project in the list.
+
+6. Follow the socrates-capture skill to file one real decision this session made. If we have made none yet, check the path with `eris socrates classify --title "Tenant storage is keyed by orgId" --statement "Tenant storage is keyed by orgId, not workspaceId." --source https://github.com/acme/api/pull/212 --answer already_recorded=new --answer end_condition=none --answer owning_layer=no-other-owner --answer practice=what-the-system-is --answer reversibility=more-than-a-setting --answer premise_basis=observed --answer consequence=a-rule-this-codebase-relies-on` and show me the verdict; do not submit the example. Quote the `submitted: <id>` receipt, then run `eris socrates status` and tell me which review Epic it filed under.
+
+7. Tell me to review that Epic in Linear: mark each sub-issue Done to accept or Canceled to reject (with a comment why), then mark the Epic Done. When I say it is closed, read the comment Socrates left on the Epic. If it says it resolved the Epic, report what it did. If it says to run the command, follow the socrates-resolve skill (`eris socrates resolve <EPIC-KEY>`) and quote the receipt.
+````
+
+An agent can also read this page as Markdown at [`/socrates/quickstart/index.md`](/socrates/quickstart/index.md).
+
+## End-to-end quickstart flow
+
+<pre class="mermaid">{`sequenceDiagram
+  actor Dev as Developer / Admin
+  participant Agent as Coding Agent (eris CLI)
+  participant Soc as Olympus Socrates (Tenant DO)
+  participant Lin as Linear Workspace
+
+  Dev->>Lin: 1. Apply 'Socrates › Enrolled' label (or eris socrates enrol)
+  Lin-->>Soc: Project enrolled (source: label | stub)
+
+  Agent->>Soc: 2. eris socrates consult --brief
+  Soc->>Lin: Fetch live Canon + 5 project living docs
+  Soc-->>Agent: Stream ground-truth Markdown in authority order
+
+  Note over Agent: 3. eris socrates classify (local rubric@v4, 0 network calls)
+
+  Agent->>Soc: 4. eris socrates submit (Gitleaks + redaction scan)
+  alt Two-way door (--kind practice)
+    Soc->>Lin: Direct Practice write to [Project] - Practices (AP-P1)
+  else One-way door (--kind decision / prd / conflict)
+    Soc->>Lin: Coalesce sub-issue into Daily Harmonize Epic (PAY-88)
+    Dev->>Lin: Mark sub-issue Done & close PAY-88 Epic
+    Agent->>Soc: eris socrates resolve PAY-88
+    Soc->>Lin: Surgical no-shrink write to [Project] - Load-Bearing Decisions (AP-D1)
+  end`}</pre>
+
+<Steps>
+  <Step title="Install the CLI and agent skills, then sign in">
+    Install `@sibylline-labs/eris` globally and install the four Socrates [agent skills](/eris/agent-skills) (`eris-socrates`, `socrates-consult`, `socrates-capture`, and `socrates-resolve`) so Claude Code, Codex, Cursor, and other agents load them automatically across every repository:
+
+    <CodeGroup titles={["eris skills install", "npx (no global install)", "skills CLI"]}>
+      ```sh
+      bun add -g @sibylline-labs/eris
+      eris skills install eris-socrates socrates-consult socrates-capture socrates-resolve
+      ```
+
+      ```sh
+      npx @sibylline-labs/eris@latest skills install eris-socrates socrates-consult socrates-capture socrates-resolve
+      ```
+
+      ```sh
+      npx skills add sibylline-labs/eris -g --skill eris-socrates
+      npx skills add sibylline-labs/eris -g --skill socrates-consult
+      npx skills add sibylline-labs/eris -g --skill socrates-capture
+      npx skills add sibylline-labs/eris -g --skill socrates-resolve
+      ```
+    </CodeGroup>
+
+    Authenticate your machine via RFC 8628 device login:
+
+    ```sh
+    eris login
+    ```
+
+    Open the verification link printed in your terminal, confirm the short device code matches, and approve. `eris` writes a `0600`-scoped `sib_` token to `~/.eris/yaks.json` (see [Authentication & Tokens](/platform/authentication-and-tokens)).
+  </Step>
+
+  <Step title="Connect Linear (once per workspace)">
+    A Linear workspace admin approves the Sibylline Linear app once. Run:
+
+    ```sh
+    eris org connect-linear
+    ```
+
+    A workspace that is already connected says so and you go on. Otherwise the command prints a link and waits until the organization reports Linear connected; open the link and approve the install. A refusal named `org-admin-required` means you are not a workspace admin: ask an admin to approve, or have them sign in at [`dash.sibylline.group`](https://dash.sibylline.group) and choose **Sign in with Linear**. Socrates then creates its labels in your workspace.
+  </Step>
+
+  <Step title="Enrol a Linear project (and optional Canon & filing team)">
+    Enrol any Linear project you want Socrates to govern in any of three ways:
+
+    - **In Linear:** Apply the **`Socrates › Enrolled`** project label (provisioned automatically under the `Socrates` project label group). Remove it to unenrol (`source: "label"`).
+    - **From the CLI (org admin):** Run `eris socrates enrol "<Project Name>"` or `eris socrates settings enrolment "<Project Name>"` (pass `--remove` to unenrol; `source: "stub"`). Accepts a project name (any case) or UUID.
+    - **In the Dashboard (org admin):** Enrol or unenrol projects directly at [`dash.sibylline.group/socrates/projects`](https://dash.sibylline.group/socrates/projects) (`source: "stub"`).
+
+    The labels Socrates adds to your workspace:
+
+    | Label | Applies to | Meaning |
+    |---|---|---|
+    | `Socrates › Enrolled` | project | Apply it to enrol the project; remove it to stop. |
+    | `Harmonize` | issue | The day's review Epic. Close it to resolve what is in it. |
+    | `Socrates Type › Load-Bearing Decision`, `Key Assumption`, `Practice`, `PRD`, `Conflict`, `Supersession` | issue | What kind of entry a review sub-issue is. |
+    | `needs-input` | issue | Socrates holds a hypothesis, not a decision, and needs a person's answer. |
+
+    Confirm that Socrates sees your enrolled project:
+
+    ```sh
+    eris socrates settings enrolment
+    ```
+
+    ```text
+    Acme Payments (label) https://linear.app/acme/project/acme-payments-9f21a4b2
+    ```
+
+    *(Optional, org admins)* Choose an existing Linear document as your organization-wide **Canon** and pin which Linear team receives review Epics for this project:
+
+    ```sh
+    eris socrates settings canon --doc 6f8d3c12-4b90-4a1e-9d2f-1a2b3c4d5e6f
+    eris socrates settings team PAY --project "Acme Payments"
+    ```
+  </Step>
+
+  <Step title="Consult live ground truth before planning">
+    Pull the organization's `Canon` and the enrolled project's five living documents in one command:
+
+    ```sh
+    eris socrates consult --brief --project "Acme Payments"
+    ```
+
+    On a brand-new project whose living documents have not received their first entry yet, Socrates lazily skips uncreated documents with an informational `WARN` (`socrates-doc-unavailable`) rather than cluttering Linear with empty shells. Once entries land, `--brief` streams the live Markdown of `Canon`, `1-Pager`, `Load-Bearing Decisions`, `Key Assumptions`, `Retro Findings`, and `Practices` in authority order.
+  </Step>
+
+  <Step title="Score and submit your first Practice and Decision">
+    Every `decision` or `practice` candidate is scored locally with `eris socrates classify` before anything leaves your machine.
+
+    First, classify a **two-way team habit** (a Practice):
+
+    ```sh
+    eris socrates classify \
+      --title "Every database migration ships in its own commit" \
+      --statement "Database schema migrations ship in a standalone commit before application code so failed deploys roll back cleanly." \
+      --source "https://github.com/acme/payments/pull/142" \
+      --project "Acme Payments" \
+      --answer already_recorded=new \
+      --answer end_condition=none \
+      --answer owning_layer=no-other-owner \
+      --answer practice=how-people-work \
+      --answer reversibility=more-than-a-setting \
+      --answer premise_basis=observed \
+      --answer consequence=a-rule-this-codebase-relies-on
+    ```
+
+    ```text
+    practice: practice (rubric@v4) -> practices-doc
+      why: the statement fired practice_wording: The statement describes a step people take: a sign-off, something done before code or a merge, its own commit, development work.
+      policy: rubric defaults
+      next: submit it as a practice: eris socrates submit --kind practice with the same flags and answers
+    ```
+
+    Follow the `next:` instruction to submit it with `--kind practice`. Socrates lazily creates `Acme Payments - Practices` in Linear and appends entry `` `AP-P1` `` directly under `## Current` with zero review queue:
+
+    ```sh
+    eris socrates submit --kind practice \
+      --title "Every database migration ships in its own commit" \
+      --statement "Database schema migrations ship in a standalone commit before application code so failed deploys roll back cleanly." \
+      --source "https://github.com/acme/payments/pull/142" \
+      --project "Acme Payments" \
+      --answer already_recorded=new \
+      --answer end_condition=none \
+      --answer owning_layer=no-other-owner \
+      --answer practice=how-people-work \
+      --answer reversibility=more-than-a-setting \
+      --answer premise_basis=observed \
+      --answer consequence=a-rule-this-codebase-relies-on
+    ```
+
+    ```text
+    submitted: cand_01jc8x9m4p2q7r8s9t0v1w2x3y
+      verdict: fail (rubric@v4, policy 8a4f19c03e12)
+    ```
+
+    Now classify and submit a **one-way architectural decision**:
+
+    ```sh
+    eris socrates classify \
+      --title "Key tenant ledgers by orgId instead of workspaceId" \
+      --statement "Every tenant ledger table keys rows by orgId rather than workspaceId because workspaces can transfer across organizations." \
+      --source "https://github.com/acme/payments/pull/142" \
+      --project "Acme Payments" \
+      --answer already_recorded=new \
+      --answer end_condition=none \
+      --answer owning_layer=no-other-owner \
+      --answer practice=what-the-system-is \
+      --answer reversibility=more-than-a-setting \
+      --answer premise_basis=observed \
+      --answer consequence=a-service-contract
+    ```
+
+    ```text
+    load-bearing: score 3 of 3 (rubric@v4)
+      policy: 8a4f19c03e12
+      next: submit it: eris socrates submit with the same flags and answers
+    ```
+
+    Submit it with `eris socrates submit` using the same flags:
+
+    ```sh
+    eris socrates submit \
+      --title "Key tenant ledgers by orgId instead of workspaceId" \
+      --statement "Every tenant ledger table keys rows by orgId rather than workspaceId because workspaces can transfer across organizations." \
+      --source "https://github.com/acme/payments/pull/142" \
+      --project "Acme Payments" \
+      --answer already_recorded=new \
+      --answer end_condition=none \
+      --answer owning_layer=no-other-owner \
+      --answer practice=what-the-system-is \
+      --answer reversibility=more-than-a-setting \
+      --answer premise_basis=observed \
+      --answer consequence=a-service-contract
+    ```
+
+    Check `eris socrates status` to see your coalesced daily `Harmonize` review Epic in Linear:
+
+    ```sh
+    eris socrates status
+    ```
+
+    ```text
+    pending candidates: 0
+    open review Epics: 1
+      PAY-88  Acme Payments  1 open  https://linear.app/acme/issue/PAY-88/socrates-review-nov-11
+    ```
+  </Step>
+
+  <Step title="Review in Linear and resolve into Living Docs">
+    Open `PAY-88` (`Socrates review · Nov-11`) in Linear:
+    - Mark the sub-issue **Done** to accept it (or **Canceled** to reject it).
+    - Mark the parent `PAY-88` Epic **Done** to close the review.
+    - Run `eris socrates resolve PAY-88` (or enable `auto_resolve` in [Policy & Inference](/socrates/settings-and-inference) so closing the Epic resolves it automatically):
+
+    ```sh
+    eris socrates resolve PAY-88
+    ```
+
+    ```text
+    resolved PAY-88: 1 applied, 0 carried over
+      applied: PAY-89
+    ```
+
+    Socrates lazily creates `Acme Payments - Load-Bearing Decisions` (if not already present), allocates `` `AP-D1` ``, splices the entry under `## Current`, verifies the stored Linear document, and serves `` `AP-D1` `` on every future `eris socrates consult --brief` (and `eris socrates status --candidate <id>` returns both `doc_url` and `entry_id`).
+  </Step>
+</Steps>
+
+<Aside type="tip" title="Let your coding agent drive day-to-day">
+  Once the four skills are installed, you rarely need to type `--answer` flags by hand. Your coding agent runs `socrates-consult` automatically before planning, runs `socrates-capture` when you wrap up a session, and runs `socrates-resolve` when a review Epic closes. In Linear, teammates can also mention `@Socrates` in threads (when the Linear Agent is enabled) for live answers grounded in your living docs and Canon.
+</Aside>
+
+## Next steps
+
+- Understand the exact schema of the [five living documents, org Canon, and surgical write safety](/socrates/living-docs-and-canon).
+- Inspect every gate and regex detector in [`rubric@v4` classification](/socrates/rubric-and-classification).
+- Learn how parallel branches coalesce into [Harmonize Epics and resolve Conflicts](/socrates/harmonize-and-conflicts).

@@ -1,0 +1,119 @@
+---
+title: Starter Harness Kit
+description: Explore sibylline-labs/harness — 23 skills across 4 kinds, 5 dual-runtime agents, 18 resident rules, SessionStart hooks, and eris skills lint.
+sidebar:
+  order: 5
+  label: Starter Harness Kit
+---
+
+[`sibylline-labs/harness`](https://github.com/sibylline-labs/harness) (Apache-2.0) is the public starter kit of coding-agent skills, subagent definitions, resident rules, and opt-in hooks built to pair with Formal Gates (`eris doctrine`, `eris gate`, `eris surface`).
+
+Teams can use `sibylline-labs/harness` directly or fork it as their organization's own skills repository.
+
+## Installing the Starter Kit
+
+Install your organization's configured skills repository directly with `eris org-skills install` (defaults to `sibylline-labs/harness` when no custom `skills_repo` is configured; distinct from `eris skills install`, which installs the bundled Yaks and Socrates CLI skills), install skills globally via the open-source `skills` CLI, or clone the full kit directly:
+
+<Tabs syncKey="starter-harness">
+  <TabItem label="eris org-skills (recommended)">
+    ```sh
+    # Install the org's configured harness globally (~/.eris/harness)
+    eris org-skills install
+
+    # Or install into the current project, or switch a project install back to global
+    eris org-skills install --project
+    eris org-skills install --switch-global
+    ```
+  </TabItem>
+  <TabItem label="skills CLI (skills only)">
+    ```sh
+    npx skills add sibylline-labs/harness -g
+    ```
+  </TabItem>
+  <TabItem label="git clone (full kit)">
+    ```sh
+    git clone https://github.com/sibylline-labs/harness.git ~/.eris/harness
+    ```
+  </TabItem>
+</Tabs>
+
+## Inventory: 23 Skills, 5 Agents, 18 Rules
+
+### 23 Skills Across 4 Kinds
+
+Every skill in `skills/*/SKILL.md` declares a `kind:` in frontmatter so `eris skills lint` can enforce its structural contract:
+
+| Kind | Count | Skills |
+|---|---|---|
+| `workflow` | 9 | `tpm`, `work`, `close`, `linear-workflow`, `retro`, `self-retro`, `systematic-debugging`, `test-driven-development`, `customize-harness` |
+| `gate` | 6 | `premise-gate`, `plan-review`, `prd-review`, `posture-check`, `thermo-nuclear-code-quality-review`, `verification-before-completion` |
+| `rubric` | 5 | `plan-shape`, `user-impact`, `unit-test-admission`, `improvement`, `emerging-tech-research` |
+| `mode` | 3 | `bro`, `pls`, `lock-in` |
+
+### 5 Dual-Runtime Agents
+
+Each subagent ships in both Claude Code (`agents/<name>.md`) and OpenCode (`opencode/agents/<name>.md`) formats:
+
+| Agent | Role |
+|---|---|
+| `explore` | Read-only codebase traversal returning compact `file:line` context |
+| `impl-generic` | Isolated implementation worker executing scoped plan phases |
+| `research-agent` | Focused web, documentation, and dependency investigation |
+| `tpm-auditor` | Portfolio, Linear dependency, and hygiene auditor |
+| `verify-adversarial` | Fresh-context black-box reviewer uncontaminated by builder priors |
+
+### 18 Resident Rules & 14 Playbooks
+
+`rules/` contains **18 resident rule files** paired with **14 deep playbooks** in `rules/playbooks/`. Resident rules stay concise (trigger, core statement, and red flags) while linking to their playbook on demand so context windows are never bloated upfront:
+
+- **Reasoning & premise discipline:** `premise-observed-not-inferred`, `diagnose-from-observation-not-prior`, `ask-what-the-check-could-not-see`, `break-the-false-binary`, `dont-read-churn-as-rot`
+- **Blast radius & ownership:** `close-the-blast-radius`, `work-at-the-owning-layer`, `codebase-is-the-pattern-authority`, `plan-before-code-not-after`, `six-month-maintenance-test`
+- **Execution & hygiene:** `agent-orchestration`, `search-tools`, `no-exec-from-tmp`, `dont-poll-a-harness-that-notifies`, `route-the-finding-dont-record-it`, `tasking-mode-discipline`, `skill-development`, `tests-should-not-lock-in-bugs`
+
+## Opt-In `SessionStart` Hook (`doctrine-posture.sh`)
+
+`hooks/doctrine-posture.sh` injects your organization's active posture prose and effective gate map (`eris doctrine gates`) at the top of every new Claude Code session context. It reads `~/.eris/doctrine/<orgId>/doctrine.md` (set `ERIS_ORG` if you belong to multiple organizations) and always exits `0` so a session never fails to start.
+
+Opt in by adding the hook to `~/.claude/settings.json` (or your project's `.claude/settings.json`), pointing to your checkout of `sibylline-labs/harness`:
+
+```json
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash ~/.eris/harness/hooks/doctrine-posture.sh"
+          }
+        ]
+      }
+    ]
+  }
+}
+```
+
+## Customizing & Linting Your Org's Harness
+
+1. **Fork or template:** Create your organization's copy from `sibylline-labs/harness` on GitHub (public or private).
+2. **Register in Gates Settings:** Point Formal Gates at your repository via CLI or Dash ([dash.sibylline.group/gates/settings](https://dash.sibylline.group/gates/settings)):
+
+   ```sh
+   eris doctrine settings set skills_repo your-org/harness
+   ```
+
+3. **Lint every change with `eris skills lint`:** Before pushing skill edits, validate all skills under `skills/` and `.claude/skills/` against the six `kind:` contracts:
+
+   ```sh
+   eris skills lint .
+   ```
+
+| `kind:` | Contract Checked by `eris skills lint` |
+|---|---|
+| `tool` | Must ship a non-empty `scripts/` directory (`tool-without-scripts`) |
+| `rubric` | At most `60` lines (`rubric-too-long`), preloaded in an agent or skill's `skills:` frontmatter (`rubric-no-producer`), and named in some `gate` skill's directory (`rubric-no-judge`) |
+| `reference` | Knowledge only — no numbered procedures of 2+ items or `Step N`/`Phase N` headings outside fenced code (`reference-has-procedure`) |
+| `workflow` | If over `200` lines, must place stages in `references/*.md` (`workflow-stages-inline`) |
+| `gate` / `mode` | Must declare valid `kind:` (`kind-missing`, `kind-duplicate`, `kind-unknown`) |
+
+`eris skills lint .` exits `0` when clean and `1` when any finding is reported (supports `--json` for CI).

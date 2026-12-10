@@ -1,0 +1,169 @@
+---
+title: Pragma Quickstart
+description: Set up @sibylline-labs/pragma in five minutes with zero accounts—declare a service manifest, annotate seams and secrets, export a Mermaid/HTML graph, and enforce boundaries in CI.
+sidebar:
+  order: 1
+  label: Quickstart
+---
+
+Go from an unannotated TypeScript or Python repository to a linted, code-derived architecture graph and automated PR boundary checks in under five minutes—**with zero SaaS accounts or network calls**.
+
+## Prerequisites
+
+- **[Bun](https://bun.sh)** (`>= 1.2`) on `PATH`.
+- **[ast-grep](https://ast-grep.github.io/guide/quick-start.html#installation)** on `PATH` (for example `brew install ast-grep` on macOS, or `cargo install ast-grep`). Pragma fails closed (`scanner-missing`) if `ast-grep` is unavailable so facts are never silently dropped.
+
+<Aside type="note" title="Zero-install CI">
+  In GitHub Actions, [`sibylline-labs/pragma@v1`](/pragma/boundaries#github-action-sibylline-labspragmav1) automatically downloads and installs `ast-grep` if the runner does not already have it on `PATH`.
+</Aside>
+
+## Steps
+
+<Steps>
+  <Step title="Install @sibylline-labs/pragma">
+    Add `@sibylline-labs/pragma` as a dev dependency (or run commands directly via `bunx @sibylline-labs/pragma` / `npx @sibylline-labs/pragma`):
+
+    ```bash
+    bun add -d @sibylline-labs/pragma
+    bunx pragma --version
+    ```
+  </Step>
+
+  <Step title="Add a service manifest (pragma.yaml)">
+    Create `pragma.yaml` at your repository root (or inside each service directory in a monorepo) so Pragma knows which directories each service owns:
+
+    ```yaml title="pragma.yaml"
+    kind: root
+    service: billing-platform
+    description: Checkout and payments monorepo
+    repo:
+      github: acme/billing-platform
+
+    discover:
+      paths:
+        - src/
+    ```
+
+    In a monorepo, keep a root `pragma.yaml` alongside leaf manifests (for example `apps/gateway/pragma.yaml` and `apps/billing/pragma.yaml`). The most specific `discover.paths` match owns each file.
+  </Step>
+
+  <Step title="Annotate seams and config keys in code">
+    Add structured `@pragma:*` declarations directly above the functions, methods, and environment bindings they describe:
+
+    <Tabs syncKey="pragma-lang">
+      <TabItem label="TypeScript">
+        ```ts title="src/checkout.ts"
+        export interface BillingEnv {
+          /**
+           * @pragma:key
+           *   type: secret
+           *   owner: finance
+           *   srn: srn:resource:stripe/service/stripe
+           */
+          STRIPE_SECRET_KEY: string;
+        }
+
+        /**
+         * @pragma:calls
+         *   calls: srn:service:billing
+         *   via: https
+         *   contract: srn:contract:billing/charge
+         */
+        export async function routeCheckout(env: BillingEnv) {
+          // ...
+        }
+        ```
+      </TabItem>
+      <TabItem label="Python">
+        ```python title="src/settings.py"
+        from pydantic import Field
+        from pydantic_settings import BaseSettings
+
+        class BillingSettings(BaseSettings):
+            # @pragma:key
+            #   type: secret
+            #   owner: finance
+            #   srn: srn:resource:stripe/service/stripe
+            stripe_secret: str = Field(alias="STRIPE_SECRET_KEY")
+
+        def route_checkout() -> None:
+            """
+            @pragma:calls
+              calls: srn:service:billing
+              via: https
+              contract: srn:contract:billing/charge
+            """
+        ```
+      </TabItem>
+    </Tabs>
+  </Step>
+
+  <Step title="Lint pragmas and export your architecture graph">
+    Run `pragma lint` to verify every inline annotation, manifest, and env binding, then assemble the graph locally:
+
+    ```bash
+    # Lint inline pragmas, undeclared env keys, and wrangler queue bindings
+    bunx pragma lint
+
+    # Export deterministic GraphIngest 0.7.0 JSON, Mermaid, or interactive HTML
+    bunx pragma graph --format json
+    bunx pragma graph --format mermaid --direction LR
+    bunx pragma graph --format html --out architecture.html
+    ```
+  </Step>
+
+  <Step title="Add declarative boundary rules and CI">
+    Create `pragma.boundaries.yaml` at your repository root to lock down allowed external vendors, edge keys, isolated planes, and relative imports:
+
+    ```yaml title="pragma.boundaries.yaml"
+    rootService: billing-platform
+    ignoreResourcePrefixes:
+      - cloudflare/
+    services:
+      gateway:
+        context: "public edge router"
+        vendors: []
+      billing:
+        context: "payment worker"
+        vendors: [stripe/service/stripe]
+    edgeKeys:
+      gateway:
+        PUBLIC_ORIGIN: "CORS origin"
+    ```
+
+    Verify boundaries locally against `origin/main`:
+
+    ```bash
+    bunx pragma check --base origin/main
+    ```
+
+    Then add `.github/workflows/pragma.yml` so every pull request runs `pragma lint`, `pragma check`, and receives a sticky Mermaid architecture diff comment:
+
+    ```yaml title=".github/workflows/pragma.yml"
+    name: architecture
+    on: [pull_request]
+
+    permissions:
+      contents: read
+      pull-requests: write
+
+    jobs:
+      pragma:
+        runs-on: ubuntu-latest
+        steps:
+          - uses: actions/checkout@v4
+            with:
+              fetch-depth: 0
+          - uses: oven-sh/setup-bun@v2
+          - uses: sibylline-labs/pragma@v1
+            with:
+              base-ref: ${{ github.event.pull_request.base.sha }}
+    ```
+  </Step>
+</Steps>
+
+## Next Steps
+
+- Learn every pragma family (`@pragma:calls`, `@pragma:key`, `@pragma:uses`, `@pragma:emits`, `@pragma:queue`, `@pragma:acts`) in the **[Pragma Syntax Reference](/pragma/pragmas)**.
+- Explore `isolatedFrom`, `forbiddenImports`, static `pragma.boundaries.ts`, and pre-code `target.delta.json` gates in **[Boundaries & CI](/pragma/boundaries)**.
+- Teach your coding agents to maintain pragmas automatically with the **[Standalone Agent Skill](/pragma/agent-skill)**.

@@ -1,0 +1,182 @@
+---
+title: Harmonize Epics & Conflicts
+description: How parallel agent proposals coalesce into one daily review Epic per project, how reviewers accept or amend entries, and how Conflicts propagate across Linear.
+sidebar:
+  order: 4
+  label: Harmonize Epics & Conflicts
+---
+
+If twenty teammates and parallel coding agents make technical calls across a project in a single day, filing twenty standalone notifications or pull-request threads guarantees review fatigue. Socrates keeps human review focused — **without losing a word of deliberation or audit history** — through **lead-assigned daily `Harmonize` Epics**, **pre-approval discussion on every sub-issue**, **single-item PRD batching**, and **cross-site Conflict surgery**.
+
+Proposals enter a `Harmonize` Epic at **any stage of the lifecycle** — not just after a pull request merges:
+- **Pre-code / design time:** Locked `--kind prd` decision registers (with explicit `Confirmed by: @lead`) or `--kind decision` proposals sourced from a Linear spec, RFC, or architecture discussion before implementation begins.
+- **During planning:** `--kind conflict` escalations raised when `socrates-consult` detects that a proposed plan departs from a settled living-doc entry or Org Canon rule.
+- **Post-session / post-merge:** Decisions surfaced at the end of a coding session via `socrates-capture` and `eris socrates discover` so nothing settled during implementation slips past human review.
+
+## Daily coalescing (`Socrates review · <Mon>-<DD>`)
+
+Every reviewable submission (`decision`, `prd`, or `conflict`) for an enrolled Linear project coalesces into **at most one open review Epic per UTC day**:
+
+<pre class="mermaid">{`flowchart LR
+  subgraph Agents["Parallel Agent Worktrees (1..N)"]
+    W1["Worktree 1<br/>--kind decision<br/>(Tenant orgId key)"]
+    W2["Worktree 2<br/>--kind prd<br/>(PRD-AUTH-D1..D25)"]
+    W3["Worktree 3<br/>Duplicate decision<br/>(Same SHA-256)"]
+    W4["Worktree N<br/>--kind conflict<br/>(TTL vs Canon)"]
+  end
+
+  subgraph Tenant["SocratesTenant DO"]
+    Coalesce["SHA-256 Dedupe &<br/>Similarity Coalescer<br/>(Max 20 sub-issues / day)"]
+    CanonFloor["Canon Contradiction<br/>Check"]
+  end
+
+  subgraph Linear["Linear Filing Team (Never Triage)"]
+    Epic["1 Daily Epic: PAY-88<br/>'Socrates review · Nov-11'<br/>Label: Harmonize"]
+    Sub1["PAY-89 · Load-Bearing Decision"]
+    Sub2["PAY-90 · 1 Batched PRD Item"]
+    Sub3["PAY-91 · Conflict"]
+  end
+
+  W1 --> Coalesce
+  W2 --> Coalesce
+  W3 --> Coalesce
+  W4 --> Coalesce
+  Coalesce -.->|"deduped: true"| W3
+  Coalesce --> CanonFloor
+  CanonFloor --> Epic
+  Epic --> Sub1
+  Epic --> Sub2
+  Epic --> Sub3`}</pre>
+
+- **Title & label** — Titled `Socrates review · <Mon>-<DD>` (for example, `Socrates review · Nov-11`) and tagged exclusively with the blue **`Harmonize`** issue label (`#4EA7FC`).
+- **Team & non-triage state** — Filed on the project's configured filing team (`override ?? leadTeam ?? firstTeam`; configurable via `eris socrates settings team`) in its lowest-position `backlog` or `unstarted` state — **never Linear Triage** — and assigned to the Linear project lead.
+- **Same-day rotation on early close** — If your project lead reviews and closes `Socrates review · Nov-11` at noon and another agent submits a new decision at 15:00, Socrates detaches the closed Epic in its ledger and opens a fresh `Socrates review · Nov-11` Epic rather than reopening or mutating a closed review.
+- **SHA-256 deduplication & matching** — Identical `(kind, title, statement)` submissions return `deduped: true` (`already submitted: <id>`) without creating duplicate sub-issues, and candidates that strongly match an already-recorded living-doc entry (`keyword >= 0.60` or `Levenshtein >= 0.85`) report `coalesced` on the receipt.
+- **Single-unit PRD reviews** — Authoring or extending a PRD that locks decisions `PRD-AUTH-D1` through `PRD-AUTH-D25` files **one** sub-issue (`PRD authored: <Title>`) carrying the `PRD` label and cross-project links, never 25 separate tickets.
+
+### Provisioned Linear labels
+
+Socrates automatically provisions team-scoped labels (and adopts matching workspace labels if an admin already created them). On Linear Free plans where label groups are restricted, Socrates degrades gracefully and files clean unlabelled issues while retrying label provisioning daily:
+
+| Scope | Group / Label | Color | Applied To |
+|---|---|---|---|
+| Project (`every-team`) | `Socrates › Enrolled` | `#eb5757` | Linear projects enrolled in Socrates |
+| Issue (`enrolled-team`) | `Harmonize` | `#4EA7FC` | Parent daily review Epics **only** (enforced at compile time) |
+| Issue (`enrolled-team`) | `Socrates Type › Load-Bearing Decision` | `#eb5757` | Sub-issues for `--kind decision` (default target `lbd`) |
+| Issue (`enrolled-team`) | `Socrates Type › Key Assumption` | `#eb5757` | Sub-issues for `--kind decision --target ka` |
+| Issue (`enrolled-team`) | `Socrates Type › PRD` | `#eb5757` | Sub-issues for `--kind prd` |
+| Issue (`enrolled-team`) | `Socrates Type › Conflict` | `#eb5757` | Sub-issues for Canon or cross-doc `--kind conflict` |
+| Issue (`enrolled-team`) | `Socrates Type › Supersession` | `#eb5757` | Provisioned `Socrates Type` slot for authority supersessions |
+| Issue (`enrolled-team`) | `Socrates Type › Practice` | `#eb5757` | Provisioned `Socrates Type` slot for practices |
+| Issue (`enrolled-team`) | `needs-input` | `#F2994A` | Added alongside `Socrates Type` on `--unfit` sub-issues |
+
+## Discussing & reviewing sub-issues in Linear
+
+The review sub-issue is not a rubber-stamp checkbox — it is the **permanent Linear record of how the decision was weighed and approved**. Each sub-issue under a `Harmonize` Epic displays the proposed statement, `--evidence` rationale and provenance links (with bare issue keys like `PAY-42` automatically resolved to Linear mention links), the linked target living document, and a one-line legend:
+
+```markdown
+Every tenant ledger table keys rows by orgId rather than workspaceId because workspaces can transfer across organizations.
+
+- Kind: decision
+- Scope: Acme Payments
+- Section: ## Current
+- Source: [linear.app/acme/issue/PAY-42](https://linear.app/acme/issue/PAY-42) · Evidence: Rejected workspaceId keying due to upcoming enterprise org-merge migration; workspaceId retained as non-unique display FK.
+- Target: Acme Payments - Load-Bearing Decisions
+- Proposed action: append
+
+Done = accept · Canceled = reject · comment = edit instruction.
+```
+
+Before marking a sub-issue `Done` or `Canceled`, the project lead and teammates discuss findings, rejected alternatives, residual risk, or wording refinements directly in the sub-issue's Linear comment thread. That entire thread — together with Linear's immutable **Issue History** recording which authenticated human workspace member transitioned the issue and when — stays permanently in Linear even after the Epic resolves and the compact rule lands in the living doc.
+
+A human reviewer adjudicates each sub-issue using native Linear issue states:
+
+| Sub-Issue State in Linear | Reviewer Comment | What `resolve` Does |
+|---|---|---|
+| **Done** (`completed`) | *(none)* | **Accepts as filed** — allocates the next `<KEY>-D<N>` / `<KEY>-A<N>` ID and splices the entry into the target living doc (for `prd`, marks `applied` while keeping the PRD doc itself authoritative). |
+| **Done** (`completed`) | Edit or reroute comment | **Amends before writing** — applied via `eris socrates resolve <epic> --amend <child>=<json-path>` (or automatically by `socrates.resolve@1` when `auto_resolve: on`) to update `title`, `statement`, or `target` (`lbd`, `ka`, `practices`). |
+| **Done** (`completed`) on a `Conflict` | Settled resolution text *(or none to accept `Proposed resolution:`)* | **Propagates verbatim across every linked site** — updates register rows, patches prose bullets, and posts cross-issue resolution comments. |
+| **Canceled** / **Duplicate** | Optional rejection reason | **Rejects** — records `resolution = "rejected"` (if no comment was left, posts a brief prompt with standard rejection categories for future tuning) and never writes to living docs. |
+| **Todo / In Progress / Backlog** *(still open)* | Any | **Carries over** — moves the sub-issue into a new Epic titled `Socrates review · <Mon>-<DD> · carried over from <EPIC>` linked via a `related` issue relation. |
+
+<Aside type="tip" title="Human-transition guard against bots">
+  Socrates inspects Linear's issue state history (`stateChangeOf`) on every sub-issue before applying or rejecting it. If an automation rule, GitHub auto-close trigger, or Linear Triage Intelligence bot transitioned a sub-issue to `Done` or `Canceled` (`actor.app === true`, `botActor !== null`, or `autoClosed === true`), Socrates **refuses to treat it as human consent**, carries the sub-issue over to the next review Epic, and posts an explanatory **Socrates** comment.
+</Aside>
+
+## First-class `Conflict` and `Supersession` resolution
+
+Contradictions happen naturally when requirements evolve: a new PRD narrows a rule in `Canon`, or an implementation spike disproves an earlier `Load-Bearing Decision`. Socrates treats contradictions as first-class `Conflict` sub-issues rather than silent drift.
+
+A `Conflict` sub-issue enters a `Harmonize` Epic in three ways:
+1. **Explicit agent capture** — During [`socrates-consult`](/socrates/consulting) or `socrates-capture`, an agent detects that a user-approved change departs from a recorded entry and submits `--kind conflict` listing every site under `Authoritative sites:`.
+2. **Deterministic Canon & House NFR floor** — On `submit`, Socrates parses any Canon or House NFR register IDs (`NFR-*`) or 8-hex hashes cited in a candidate's statement and files a `Conflict` sub-issue automatically if the normalized text contradicts the in-force rule.
+3. **Semantic Canon agent** — When optional metered inference is enabled, `socrates.canon-contradiction@1` checks candidates against active Canon and House NFR sections even when no ID was cited.
+
+When enabled in your workspace, the **Linear Agent (`@Socrates`)** also participates directly inside Linear issue and project threads—answering questions against your living docs, Canon, and House NFR Defaults without leaving Linear.
+
+### Cross-site propagation when a `Conflict` closes
+
+Every `Conflict` sub-issue ends with:
+
+> *Answer on this issue. A comment here is authoritative, and Socrates carries it to every linked site.*
+
+When a reviewer marks the `Conflict` sub-issue **Done** and closes the parent Epic:
+
+1. **Authoritative text selection** — Socrates reads the sub-issue's comment thread (ignoring its own `**Socrates**` comments) and takes the **latest human reviewer comment** word-for-word, falling back to the sub-issue's `Proposed resolution:` block if no human commented. If neither exists, Socrates **refuses to guess**, carries the `Conflict` over to a carry-over Epic, and asks for a one-line resolution.
+2. **Surgical fan-out across every linked site (`applyConflict`)**:
+   - **Linked Linear documents** (`Load-Bearing Decisions`, PRDs, `Canon`): Under `writeLocked(docId)`, Socrates runs `patch_prose` beneath any bullet citing that ID — **appending** `  - Resolved on PAY-90: <settled text>` below the original wording rather than erasing it — and runs `replace_register_row` on any cited Markdown register row (`` | `PRD-AUTH-D4` | <settled text> (resolved on PAY-90) | ``, including brownfield single-prefix and zero-padded register IDs such as `M-036` and `D-008`). Every prior document revision remains preserved in Linear's **Document Version History**, every write is verified by the [no-shrink write guard](/socrates/living-docs-and-canon#surgical-no-shrink-write-safety), and the Conflict sub-issue thread preserves the full deliberation permanently.
+   - **Linked Linear issues**: Posts an idempotent cross-reference comment (`**Socrates** · resolved on PAY-90, which links this issue: ...`) on each linked issue.
+   - **External URLs** (such as GitHub pull requests): Recorded in `conflict_sites` as `not-linear` and listed on the Conflict's final resolution receipt comment so nothing is lost.
+
+## Closing the Epic: three resolution paths
+
+Closing the parent `Harmonize` Epic in Linear signals that your review pass is complete. Socrates verifies human state transitions, splices accepted entries into living documents with a clickable `reviewed: [<KEY>](<url>) · approved by <Name>` back-link, posts an idempotent `applied as` receipt on every `Done` sub-issue (with both entry ID and sub-issue cited on the Epic report and pulse), and fans Conflict resolutions out across every linked site:
+
+<pre class="mermaid">{`flowchart LR
+  Lead["Tech Lead in Linear<br/>Reviews sub-issues (Done / Canceled / Comment)<br/>& closes PAY-88 Epic"]
+  Trigger["Resolver Entrypoint<br/>socrates-resolve CLI or<br/>socrates.resolve@1 Webhook"]
+  Guard["Human-Transition Guard<br/>(Verifies human actor;<br/>rejects bot auto-close)"]
+  Lock["Locked writeDoc<br/>(withDocLock + writeLocked<br/>No-shrink + CAS verify)"]
+
+  subgraph FanOut["Verified Linear Fan-Out"]
+    Docs["Living Docs (LBD · KA · Practices)<br/>Allocates AP-D14 & splices<br/>under ## Current"]
+    Registers["PRD & Canon Registers<br/>replace_register_row +<br/>patch_prose resolution bullet"]
+    Comments["Linked Issues & Closed Epic<br/>Posts propagation comments<br/>& resolution receipt"]
+    Carry["Carry-Over Epic<br/>Unfinished or bot-closed<br/>sub-issues moved cleanly"]
+  end
+
+  Lead --> Trigger
+  Trigger --> Guard
+  Guard -->|"Open or bot-closed"| Carry
+  Guard -->|"Human Done"| Lock
+  Lock --> Docs
+  Lock --> Registers
+  Lock --> Comments`}</pre>
+
+Depending on your org's [policy settings](/socrates/settings-and-inference), resolution runs in one of three ways:
+
+<Tabs syncKey="resolve-mode">
+  <TabItem label="1. Agentic CLI (socrates-resolve skill)">
+    When `auto_resolve` is `off` (the default), Linear's webhook posts a path comment on the closed Epic naming `eris socrates resolve <EPIC>`. Your local coding agent (`socrates-resolve` skill) reads each sub-issue's comment thread, prepares `--amend <child>=<json-path>` files for any reviewer wording edits or doc reroutes (`lbd`, `ka`, `practices`), and executes:
+
+    ```sh
+    eris socrates resolve PAY-88 --amend PAY-89=amend-pay-89.json
+    ```
+
+    ```json title="amend-pay-89.json"
+    {
+      "statement": "Every tenant ledger table keys rows by orgId; workspaceId is retained only as a non-unique display foreign key.",
+      "target": "lbd",
+      "source_comment": "8d2a9f10-3e11-4c00-9a12-7b6e5d4c3b2a"
+    }
+    ```
+  </TabItem>
+  <TabItem label="2. Bare Deterministic CLI ($0 baseline)">
+    Running `eris socrates resolve <EPIC>` directly from your terminal (with zero LLM involvement) applies `Done` entries as filed, propagates `Done` Conflicts verbatim from the latest reviewer comment or `Proposed resolution:`, marks `Canceled` entries rejected, and moves open items to a carry-over Epic. Re-running `eris socrates resolve PAY-88` is completely idempotent and prints the stored receipt.
+  </TabItem>
+  <TabItem label="3. Hosted Auto-Resolve (auto_resolve: on)">
+    When an org admin enables `auto_resolve: on` (`eris socrates settings policy --auto-resolve on`) and metered agentic inference is active, closing the Epic as `Done` dispatches `socrates.resolve@1` automatically in the background (for Epics up to 40 decided children).
+
+    **Strict grounding guarantee**: The hosted agent never writes to Linear directly and **never invents Conflict resolution prose**. Every `amend` or `settle` directive must cite a real human `sourceCommentId` (or the filed proposal) verified against live Linear state (`admitDirective`); Linear issue state (`Done` vs. `Canceled`) always has the final word. If inference is unavailable or exceeds 40 decided children, Socrates posts the manual `eris socrates resolve <EPIC>` comment so nothing ever stalls.
+  </TabItem>
+</Tabs>

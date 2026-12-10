@@ -1,0 +1,142 @@
+---
+title: Security, Privacy & Deletion
+description: Local Gitleaks v8.30.1 scanning, 13-class redaction, US-jurisdiction Durable Object isolation, AES-256-GCM Linear token sealing, HTTPS enforcement, and immediate self-serve deletion.
+sidebar:
+  order: 5
+  label: Security, Privacy & Deletion
+---
+
+Sibylline is designed for security-conscious engineering organizations: **your source code stays on your machines**, outbound agent telemetry is scrubbed locally before transmission, tenant stores are physically isolated per organization in the United States, and full organization deletion is immediate and self-serve.
+
+## Source Code Stays on Your Machine
+
+`@sibylline-labs/eris` never uploads repository source trees or git history to Olympus. Before any outbound text (such as an `eris yak` report or an `eris socrates` candidate fragment) leaves a developer machine, it passes through `@sibylline-labs/outbound-scan` (`packages/outbound-scan`):
+
+1. **Hard secret scan (vendored Gitleaks `v8.30.1` rules):** `scanStrings` / `scanSecrets` evaluates every string leaf against 220 vendored Gitleaks `v8.30.1` detection rules with Shannon entropy checks (excluding `generic-api-key`, which the overridable `assignment` class handles). A match **cannot be overridden** (`--no-redact` never bypasses Gitleaks): `eris` aborts locally before opening a socket and reports only `{ field, rule }`—never echoing the matched secret into terminal logs.
+2. **Deterministic 13-class redaction pipeline:** Clean payloads then pass through 13 ordered redaction classes (`gcp-private-key`, `pem`, `jwt`, `sib-token`, `sibdc-code`, `aws-key`, `github-token`, `slack-token`, `google-api-key`, `sk-key`, `auth-header`, `conn-string`, and `assignment` for `SECRET` / `TOKEN` / `PASSWORD` / `PASSWD` / `PRIVATE_KEY` / `API_KEY` / `CREDENTIAL` / `ACCESS_KEY` / `CLIENT_SECRET` / `MNEMONIC` / `SEED` / `SESSION` / `COOKIE` / `AUTH` key-value pairs), replacing sensitive values with `«redacted:<class>»` before computing deduplication keys.
+3. **Server-side log redaction backstop:** Inside Olympus Cloud, `@olympus/core/log` enforces typed per-Worker log vocabularies (`OLYMPUS_REDACTION`) that recursively scrub credential-named object keys (`token`, `secret`, `key`, `authorization`, `hash`, `kek`, `dek`, `wrapped`, `sealed`, `password`, `credential`, `cookie`, `bearer`) and secret-shaped strings (`sib_...`, `sibdc_...`, `obl_...`, `Bearer ...`, etc.) before telemetry exports.
+
+<pre class="mermaid">{`
+flowchart LR
+  subgraph Machine["Developer Machine (@sibylline-labs/eris)"]
+    Raw["Outbound CLI Payload<br/>(yak report or socrates fragment)"]
+    Scan{"1. Gitleaks v8.30.1 Scanner<br/>(220 Rules + Entropy)"}
+    Refuse["Hard Local Refuse<br/>Socket never opened"]
+    Redact["2. 13-Class Redactor<br/>Scrub to redacted:class"]
+    Raw --> Scan
+    Scan -->|"Secret detected"| Refuse
+    Scan -->|"Clean"| Redact
+  end
+
+  subgraph Cloud["Olympus US Edge & SQLite DO"]
+    GW["Edge Gateway<br/>HTTPS + SHA-256 Token Hash<br/>Server Log Redactor"]
+    DO["Isolated US Org & Product DOs<br/>AES-256-GCM Keyring<br/>Sealed Linear OAuth"]
+    GW --> DO
+  end
+
+  Redact -->|"HTTPS (login-url-refused on cleartext)"| GW
+`}</pre>
+
+## Tenant Isolation and US Data Residency
+
+Olympus avoids shared multi-tenant relational tables where a missing `WHERE org_id = ?` clause could leak cross-customer data:
+
+- **Per-org SQLite Durable Objects pinned to `US`:** Every organization's control plane (`Org` DO named `org:<orgId>`) and every product store (`YakTenant`, `SocratesTenant`, `GatesTenant`, `AsksTenant`, `BusTenant`, `MandateTenant`, `LinearAgentTenant`, `GraphControlPlane`, `NodeActor`) is an independent SQLite Durable Object instantiated via `usNamespace` (`jurisdiction: "us"`). Archival R2 buckets (`events-archive-prod`, `control-export-prod`, `graph-ledger-export-prod`) are likewise pinned to the `US` jurisdiction.
+- **Cryptographic credential hashing & org-prefix verification:** `sib_<orgId>_<secret>` tokens, `obl_<orgId>_<secret>` bus leases, and `olympus_session` cookies are hashed with SHA-256 at `apps/gateway` before verification—plaintext credentials never cross into `Org` SQLite or logs. Cross-org prefix tampering is caught via `TokenPointer` and rejected with `401 org_mismatch`. Browser portal mutations additionally enforce `HttpOnly; Secure; SameSite=Lax` cookies and strict `Origin === https://dash.sibylline.group` CSRF checks (`403 origin_denied`).
+- **HTTPS / loopback transport enforcement:** `eris` validates the resolved gateway URL on every org-bound invocation and refuses with `login-url-refused` before opening a socket if the URL is not `https:` (allowing `http:` strictly on `localhost`, `127.0.0.1`, or `[::1]` for local development).
+- **AES-256-GCM envelope encryption for Linear OAuth:** Your workspace's `actor=app` Linear access and refresh tokens are never stored in plaintext. On first connection, `Org` generates a random, non-extractable 256-bit per-organization Data-Encryption Key (DEK), wraps it under `LINEAR_TOKEN_KEYRING` (`LINEAR_TOKEN_KEK`) with AAD `org:<orgId>`, and seals the access and refresh tokens with AES-256-GCM (`12`-byte random IV) bound to per-slot AAD (`<orgId>:eris-yaks` and `<orgId>:eris-yaks:refresh`).
+- **Scoped internal leasing (`leaseLinearToken`):** The public gateway never holds a Linear token. Only entitled internal product Workers (`yak`, `socrates`, `gates`, `asks`, `linear-proxy`) can lease a short-lived unsealed token over private Cloudflare RPC, budgeted by per-product L3 hourly quotas so automated workloads never exhaust your workspace's `5,000 req/hr` Linear API limit.
+
+## Minimal Data Mirroring
+
+Your **Linear workspace** remains the system of record for issues, `[Yak]` triage items, `Harmonize` review Epics, sub-issue discussions, approval history (`IssueHistory`), and versioned living documents. Olympus stores only the minimal operational state required to route and deduplicate work:
+
+- Workspace and member identity mappings (`linear_user_id`, display name, email, derived role) and SHA-256 credential digests.
+- Envelope-encrypted Linear OAuth tokens and Stripe customer/subscription IDs.
+- Deduplication cluster state, scrubbed observation payloads, candidate metadata, and commit-pinned gate/evidence digests.
+
+## Linear Workspace Write Boundaries & Audit Preservation
+
+For compliance-sensitive workspaces (such as organizations maintaining SOC 2 or regulated change logs in Linear), Socrates enforces strict write boundaries inside your Linear workspace:
+
+- **Enrolled projects only:** Socrates files review Epics and writes living documents **only** inside Linear projects that an admin explicitly enrolled (`Socrates › Enrolled`, `eris socrates enrol`, or Dash). Unenrolled projects — including dedicated compliance or legal projects — are never written to.
+- **Zero destructive operations:** Socrates never deletes or archives any Linear issue, document, project, or comment.
+- **Mechanical no-shrink & document freeze locks:** Every living-doc update runs under `socrates-core`'s `writeDoc` no-shrink guard (refusing any write that would drop an existing entry ID or register row), and any Linear document containing `<!-- socrates-freeze: ... -->` or `> **Frozen: ...**` is hard-locked against all Socrates writes.
+- **Zero-LLM default:** When optional metered agentic inference is disabled (the `$0` deterministic baseline), **zero bytes** of your decision text, Canon rules, or Linear comments ever leave Olympus to any LLM provider.
+- **Full native Linear auditability:** Every decision discussion, human approval transition (verified against bots/apps via `stateChangeOf`), and living-document revision lives natively inside Linear's Issue History and Document Version History — under your own Linear access controls, retention policies, and audit exports.
+
+## Self-Serve Organization Deletion
+
+An organization `admin` can trigger **immediate, permanent deletion** of the organization at any time—either from Dash or the CLI. Deletion executes immediately upon confirmation and **cannot be cancelled**.
+
+<pre class="mermaid">{`
+flowchart LR
+  Export["1. Pre-Deletion Export (Optional)<br/>Dash Settings JSON + Gates Archive<br/>or eris events list"]
+  Confirm["2. Admin Confirms Deletion<br/>eris org delete --confirm Workspace<br/>or Dash Settings"]
+  Seal["Immediate Seal<br/>Revoke all sib_ tokens & sessions<br/>Stop all product writes (402/404)"]
+  Purge["3. 20-Step DELETION_STEPS Purge<br/>Cancel Stripe · Release Pointers · Revoke Linear<br/>Wipe Tenant DOs, R2 & Org DO"]
+
+  Export --> Confirm --> Seal --> Purge
+`}</pre>
+
+### Exporting Data & Confirming Deletion
+
+<Tabs syncKey="org-deletion">
+  <TabItem label="Web Portal (Dash)">
+    1. Sign in as an `admin` at [dash.sibylline.group/settings](https://dash.sibylline.group/settings).
+    2. Scroll to **Delete organisation** to open the two-step deletion dialog.
+    3. **Step 1 — Export your data first:** Download a portable JSON snapshot of organization settings, members, and token metadata, download the Gates receipt archive (when enabled), and optionally run `eris events list` for archived event slices.
+    4. **Step 2 — Confirm:** Type your exact Linear workspace display name (`confirm`) and submit (`POST /v1/portal/deletion`).
+  </TabItem>
+  <TabItem label="Eris CLI">
+    Pass `--confirm` with your Linear workspace's exact display name (case-sensitive, trimmed) to `POST /v1/org/deletion`:
+
+    ```bash
+    eris org delete --confirm "Acme"
+    ```
+
+    ```text
+    deletion scheduled for 2026-11-18T15:00:00.000Z
+    ```
+  </TabItem>
+</Tabs>
+
+**Immediate effects upon confirmation:**
+- Every live `sib_` user and service token in the organization is **revoked immediately** (`401 revoked`, cause `org_disabled`).
+- Every active browser session is deleted (`401 invalid_session`).
+- All product admissions and writes seal immediately (`402 entitlement_lapsed` / `404 org_not_found`), Linear refresh jobs cancel, and nightly control-plane snapshots stop.
+- There is **no cancel route** (`DELETE /v1/portal/deletion` and `DELETE /v1/org/deletion` return `405 method_not_allowed`).
+
+### What Gets Purged (`DELETION_STEPS`)
+
+Upon confirmation, `Org.deletionJob` begins running an idempotent, crash-resumable **20-step purge sequence** across dedicated internal purge entrypoints (`*PurgeEntrypoint` bindings accessible only to `apps/accounts`):
+
+1. **`stripe_cancel`:** Cancels every open Stripe subscription for the organization's customer so it is never billed again.
+2. **`pointers`:** Releases `LinearWorkspacePointer` (`linear-ws:<workspaceId>`), Stripe customer pointer (`stripe-cus:<customerId>`), and every `TokenPointer` (`tokhash:<sha256>`).
+3. **`linear_revoke`:** Unseals and revokes both the OAuth refresh token and access token at Linear's OAuth API, then deletes `linear_connections` and `linear_refresh_claims`.
+4. **`yak`:** Purges the organization's `YakTenant` SQLite Durable Object.
+5. **`yak_vendor`:** Removes vendor observations submitted by the organization.
+6. **`agents`:** Purges `AgentsTenant`, `ResolveAgentsTenant`, `SessionAgentsTenant`, `ResolveAgentRun`, and `AgentsLedger`.
+7. **`socrates`:** Purges `SocratesTenant` (candidates, evidence fragments, submission receipts, policy, enrolment records, and review-Epic pointers) after waiting for any in-flight run.
+8. **`linear_agent`:** Purges `LinearAgentTenant` (agent session and turn state).
+9. **`ingest_github`:** Releases `GithubInstallation` pointers (`gh-inst:<id>`) and purges `GithubOrgBinding`.
+10. **`ingest_logfire`:** Purges `LogfireUrl` (invalidating the org's Logfire alert webhook capability URL).
+11. **`graph`:** Purges `GraphControlPlane`, all `NodeActor` Durable Objects, and R2 objects under `ledger/org=<orgId>/`.
+12. **`announce`:** Emits `org.deleted@1` into the outbox.
+13. **`drain`:** Drains all pending outbox records.
+14. **`archive`:** Waits `60 minutes` past outbox drain so any in-flight queue retries settle, then purges every R2 object under `events/org=<orgId>/` and removes the org's rows from the events `Registry`.
+15. **`bus`:** Closes any live Bus WebSocket connections (`1001`) and purges `BusTenant` (event log, cursors, and channels).
+16. **`gates`:** Purges `GatesTenant` (gate receipts, artifact copies, doctrine comments, and Plutus claims).
+17. **`mandate`:** Purges `MandateTenant` (passkeys, mandate nodes, use counts, and ceremonies).
+18. **`graph_ledger`:** Re-sweeps R2 `ledger/org=<orgId>/` to catch any late ledger exports.
+19. **`control_export`:** Deletes all daily control-plane R2 snapshots under `orgs/<orgId>/`.
+20. **`storage`:** Cancels all Durable Object alarms and executes `storage.deleteAll()` on the `Org` Durable Object itself.
+
+**What stays outside Olympus:**
+- **Linear workspace data:** Issues, `[Yak]` clusters, `Harmonize` Epics, and living documents already written to your Linear workspace are never deleted by Olympus.
+- **Stripe billing records:** While `stripe_cancel` terminates all active subscriptions, the Stripe customer and historical invoices/payment records remain in Stripe for financial audit compliance. *(Note: `AsksTenant` records do not currently have a dedicated purge entrypoint.)*
+
+## Vulnerability Reporting and Support
+
+- **Security vulnerabilities:** Report suspected security issues privately to **`security@sibylline.group`**. Do not open public GitHub issues for vulnerabilities. Include affected versions/SHAs, reproduction steps, and redacted logs; we acknowledge every report within **3 business days**.
+- **Support & privacy inquiries:** Reach our engineering team at **`support@sibylline.group`** or **`contact@sibylline.group`** (or track CLI vendor reports under `https://dash.sibylline.group/yak/support`).

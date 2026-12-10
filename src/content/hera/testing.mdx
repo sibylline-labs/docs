@@ -1,0 +1,413 @@
+---
+title: "Deterministic Testing"
+description: "Write fast, deterministic tests with HeraTest controllable clocks, RPC fault-injection doubles, telemetry and authority fakes, in-memory node:sqlite TenantDurableObject harnesses, and scripted AI agent models."
+sidebar:
+  order: 10
+  label: "Deterministic Testing"
+---
+
+Flaky `setTimeout` sleeps, hand-rolled `Context` mocks, and live network dependencies slow down CI and hide race conditions. Hera ships a dedicated testing plane split into focused subpaths so every layer—pure domain logic, Worker routes, RPC boundaries, telemetry exports, authority gates, SQLite Durable Objects, and Durable AI Agents—runs deterministically in memory in milliseconds.
+
+## Testing Subpaths Overview
+
+<pre class="mermaid">{`flowchart TD
+  TestCase["Vitest / bun test Case<br/>HeraTest.runTest + cloudflare:workers stub"]
+
+  TestCase --> Clock["TestClock (Zero Real Sleeps)<br/>advanceClock / setClock<br/>Cache TTLs, SSE keepalives, RPC backoff"]
+  TestCase --> Rpc["HeraTest.rpcDouble<br/>Typed RPC client + fault injection<br/>(transport outage, 429, defect)"]
+  TestCase --> ObsAuth["HeraTest.telemetry &amp; authority<br/>In-memory OTLP capture +<br/>fail-closed verifier fake"]
+  TestCase --> DoHarness["makeTestTenantDoHarness<br/>In-memory node:sqlite + SyncTx<br/>inspectOutbox() + triggerAlarm()"]
+  TestCase --> AgentHarness["HeraAgentTest.script<br/>Deterministic streaming model turns<br/>Strict tool schemas + _hera_agent_meter"]
+
+  Clock --> Target["Domain Effects, Routes, Durable Objects + Agents"]
+  Rpc --> Target
+  ObsAuth --> Target
+  DoHarness --> Target
+  AgentHarness --> Target`}</pre>
+
+| Subpath | Ambient Types | What It Provides |
+| --- | --- | --- |
+| `@sibylline-labs/hera/testing` | None | `HeraTest` (`runTest`, `runTestExit`, `layer`, `advanceClock`, `setClock`, `makeTestRouteRequest`, `parseProblemDetailsResponse`, `rpcDouble`, `objectStore`, `flags`, `authority` / `makeTestAuthority`, `telemetry` / `makeTestTelemetry`, `SAMPLE_IDS` where `linearIdentifier` is `"ABC-123"`, `makeTestHexKey`, `makeTestKeyring`) |
+| `@sibylline-labs/hera/testing/durable-object` | `@cloudflare/workers-types` + `@types/node` | Superset `HeraTest` backed by in-memory `node:sqlite`: `makeTestTenantDoHarness`, `makeTestDurableObjectState`, `inspectOutbox`, `triggerAlarm`, and SQLite-backed `HeraTest.layer` |
+| `@sibylline-labs/hera/testing/agent` | None | `HeraAgentTest` (`script`, `toolCall`, `toolCalls`, `text`, `fail`, `meterRows`) for deterministic LLM turn scripting at the AI Gateway egress seam (requires optional agent peers) |
+| `@sibylline-labs/hera/testing/cloudflare-workers` | None | Drop-in `cloudflare:workers` module stub (`DurableObject`, `WorkerEntrypoint`, `RpcTarget`, `env`) for Vitest `resolve.alias` |
+| `@sibylline-labs/hera/testing/bun-preload` | None | Preload script registering the `cloudflare:workers` stub for `bun test` (`bunfig.toml`) |
+
+## Configuring Vitest or `bun test`
+
+Classes extending `TenantDurableObject`, `KeyedDurableObject`, or `WorkerEntrypoint` import `cloudflare:workers` at module load. Alias that specifier to Hera's stub so your Worker and Durable Object classes run directly inside Node/Bun test processes without launching a full Miniflare/workerd cluster for unit tests:
+
+<Tabs syncKey="test-runner">
+  <TabItem label="Vitest (vitest.config.ts)">
+    ```ts title="vitest.config.ts"
+    import { defineConfig } from "vitest/config";
+
+    export default defineConfig({
+      resolve: {
+        alias: {
+          "cloudflare:workers": "@sibylline-labs/hera/testing/cloudflare-workers",
+        },
+      },
+    });
+    ```
+  </TabItem>
+  <TabItem label="Bun Test (bunfig.toml)">
+    ```toml title="bunfig.toml"
+    [test]
+    preload = ["@sibylline-labs/hera/testing/bun-preload"]
+    ```
+  </TabItem>
+</Tabs>
+
+## Deterministic Runner & Controllable `Clock` (`./testing`)
+
+`HeraTest.runTest(effect, layer?)` executes an Effect under `HeraTest.layer(options?)`, which wires `HeraPublicCtx`, `HeraAuthedCtx`, `HeraTenantCtx`, `HeraCtx`, `HeraEnv`, `HeraLoggerService`, and Effect's controllable `TestClock` seeded at `HeraTest.DEFAULT_TEST_TIME_MS`.
+
+Advancing time with `HeraTest.advanceClock` or `HeraTest.setClock` triggers token-bucket refills (`HeraRateLimit.memory`), cache TTL expirations (`HeraCache`), SSE keepalive ticks (`HeraHttp.sse`), and jittered RPC retry backoffs (`Hera.rpcClient`) instantaneously with **zero wall-clock `sleep`s**:
+
+```ts
+import { describe, expect, it } from "vitest";
+import * as Effect from "effect/Effect";
+import { HeraCache, HeraRateLimit } from "@sibylline-labs/hera";
+import { HeraTest } from "@sibylline-labs/hera/testing";
+
+describe("Controllable Clock testing", () => {
+  it("expires cache entries and refills rate-limit buckets without sleeping", async () => {
+    let upstreamCalls = 0;
+    const cache = HeraCache.make({
+      ttlMs: 60_000,
+      lookup: (key: string) => Effect.sync(() => `${key}:${++upstreamCalls}`),
+    });
+    const limiter = HeraRateLimit.memory({ capacity: 1, refillPerSecond: 1 });
+
+    await HeraTest.runTest(
+      Effect.gen(function* () {
+        // Spend the single token; immediate second call fails with 429 rate_limited
+        yield* limiter.take();
+        const refused = yield* Effect.flip(limiter.take());
+        expect(refused.code).toBe("rate_limited");
+        expect(refused.retryAfter).toBe(1);
+
+        // Advance virtual clock by 1 second -> bucket refills!
+        yield* HeraTest.advanceClock("1 second");
+        yield* limiter.take();
+
+        // Populate cache and verify hit before TTL, miss after 60s
+        expect(yield* cache.get("org_1")).toBe("org_1:1");
+        yield* HeraTest.advanceClock("59 seconds");
+        expect(yield* cache.get("org_1")).toBe("org_1:1");
+        yield* HeraTest.advanceClock("1 second");
+        expect(yield* cache.get("org_1")).toBe("org_1:2");
+      }),
+      HeraTest.layer({
+        env: {
+          TOKEN_SIGNING_KEY: HeraTest.makeTestHexKey(32),
+          TENANT_DEK_KEYRING: HeraTest.makeTestKeyring(["v1", "v2"]),
+        },
+      }),
+    );
+  });
+});
+```
+
+### In-Memory Feature Flags & Object Store Fakes
+
+`@sibylline-labs/hera/testing` also ships contract-verified in-memory doubles for `HeraFlags` and `HeraObjectStore`:
+
+- **`HeraTest.flags(spec)`**: Evaluates per-org rules in memory, supports live mutation (`flags.set(name, rule)`), and simulates OFREP outages via `flags.setUnreachable(true)` while exercising the real schema decoder and `hera.flags.fallback` warning path.
+- **`HeraTest.objectStore()`**: Implements `get`, `put`, `head`, and `list` with atomic `ifMatch` / `ifNoneMatch: "*"` preconditions (`412 precondition_failed`), metadata validation, and `store.snapshot()` inspection.
+
+## HTTP Route Helpers & RPC Fault-Injection Doubles
+
+`HeraTest.makeTestRpcDouble(serviceName, impl)` wraps a typed map of Effectful methods in a live `Hera.rpcClient` (`double.client`) paired with call recording and one-line fault injection:
+
+- `setUnreachable(true, { mode: "envelope" | "transport" })`: Injects either a wire `{ ok: false }` `503 <service>_unavailable` or a rejected Promise that exercises `rpcClient`'s transport classification and retry loop.
+- `rateLimited(retryAfterSeconds)`: Injects `429 rate_limited` with `retryAfter`.
+- `defectOnNextCall(error?)`: Injects a one-shot defect sanitized into `503 <service>_unavailable`.
+- `calls` / `resetFaults()`: Inspects recorded arguments and clears injected faults.
+
+```ts
+import { describe, expect, it } from "vitest";
+import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
+import { Hera } from "@sibylline-labs/hera";
+import { HeraTest } from "@sibylline-labs/hera/testing";
+
+const CreateProjectRoute = Hera.publicRoute({
+  method: "POST",
+  path: "/projects",
+  body: Schema.Struct({ slug: Schema.NonEmptyString }),
+  handler: ({ body }) => Effect.succeed({ slug: body.slug }),
+});
+
+describe("Route & RPC boundary testing", () => {
+  it("parses value-stripped RFC 7807 problem+json responses", async () => {
+    const res = await CreateProjectRoute.handle(
+      HeraTest.makeTestRouteRequest({
+        method: "POST",
+        path: "/projects",
+        body: { slug: "" },
+      }),
+    );
+
+    expect(res.status).toBe(400);
+    const problem = await HeraTest.parseProblemDetailsResponse(res);
+    expect(problem.code).toBe("invalid_request_body");
+  });
+
+  it("injects transport outages and rate limits into Worker RPC clients", async () => {
+    const billingRpc = HeraTest.rpcDouble("billing", {
+      getBalance: (_req: { readonly orgId: string }) =>
+        Effect.succeed({ balanceCents: 12_500 }),
+    });
+
+    const ok = await HeraTest.runTest(
+      billingRpc.client.getBalance({ orgId: HeraTest.SAMPLE_IDS.orgId }),
+    );
+    expect(ok.balanceCents).toBe(12_500);
+    expect(billingRpc.calls).toHaveLength(1);
+
+    billingRpc.setUnreachable(true, { mode: "transport" });
+    const outage = await HeraTest.runTest(
+      Effect.flip(billingRpc.client.getBalance({ orgId: HeraTest.SAMPLE_IDS.orgId })),
+    );
+    expect(outage.code).toBe("billing_unavailable");
+    expect(outage.fields?.retryable).toBe(true);
+
+    billingRpc.resetFaults();
+    billingRpc.rateLimited(45);
+    const limited = await HeraTest.runTest(
+      Effect.flip(billingRpc.client.getBalance({ orgId: HeraTest.SAMPLE_IDS.orgId })),
+    );
+    expect(limited.code).toBe("rate_limited");
+    expect(limited.retryAfter).toBe(45);
+  });
+});
+```
+
+## Authority Fakes & Telemetry Capture (`HeraTest.authority`, `HeraTest.telemetry`)
+
+### Faking Authority Verification (`HeraTest.authority` / `makeTestAuthority`)
+
+`HeraTest.authority(spec?)` returns `{ layer, requests, grant, refuse }`. Pass `layer` as `authority.verifier` on either `HeraCli.verb` or `Hera.authedRoute`:
+
+- `spec.verbs` maps each verb to `{ grant: { id } }` or `{ refuse: { slug, what? } }`; undeclared verbs fail closed with `authority-not-granted`.
+- When `spec.credential` is set, any other credential is refused `authority-credential-rejected`.
+- `requests` records `{ verb, params, command }` (never the credential), and `grant(verb, grant?)` / `refuse(verb, slug, what?)` mutate responses mid-test.
+
+```ts
+import * as Effect from "effect/Effect";
+import { describe, expect, it } from "vitest";
+import { Hera } from "@sibylline-labs/hera";
+import { HeraCli } from "@sibylline-labs/hera/cli";
+import { HeraTest, makeTestTenantCtx } from "@sibylline-labs/hera/testing";
+
+describe("HeraTest.authority", () => {
+  it("guards CLI verbs and routes with fail-closed defaults", async () => {
+    const fake = HeraTest.authority({
+      verbs: { "gate:skip": { grant: { id: "use-1" } } },
+    });
+
+    const skipVerb = HeraCli.verb({
+      name: "tool gate skip",
+      authority: {
+        verb: "gate:skip",
+        credential: () => "a-grant",
+        verifier: fake.layer,
+      },
+      handler: (_args, ctx, authority) =>
+        Effect.sync(() => ctx.stdout(`${authority.grant.id}\n`)),
+    });
+
+    expect(await skipVerb.run(undefined, { stdout: () => {} })).toBe(0);
+
+    fake.refuse("gate:skip", "grant-revoked");
+    expect(await skipVerb.run(undefined, { stderr: () => {} })).toBe(3);
+
+    const skipRoute = Hera.authedRoute({
+      name: "Gates.skip",
+      method: "POST",
+      authority: {
+        verb: "gate:skip",
+        credential: ({ request }) => request.headers.get("x-grant") ?? undefined,
+        verifier: fake.layer,
+      },
+      handler: (_ctx, authority) => Effect.succeed(authority.grant.id),
+    });
+
+    const res = await skipRoute(
+      new Request("http://t/", { method: "POST", headers: { "x-grant": "g" } }),
+      { tenant: makeTestTenantCtx() },
+    );
+    expect(res.status).toBe(403);
+    expect(await res.json()).toMatchObject({ code: "forbidden", slug: "grant-revoked" });
+    expect(fake.requests[1]?.command).toBe("Gates.skip");
+  });
+});
+```
+
+### Capturing In-Memory OTLP Telemetry (`HeraTest.telemetry` / `makeTestTelemetry`)
+
+`HeraTest.telemetry(options?)` wires a real `HeraTelemetry` instance to an in-memory OTLP host—exercising production scrubbing, tail-promotion, OTLP encoding, and `HeraHttp` posting without mocking `fetch`. It returns `{ telemetry, sink, fetch, waitUntil, hook, reports, posts, spans(), logs(), settle() }`:
+
+- Defaults to `environment: "test"` and `sampling.headRate: 1`; pass `sampling: { headRate: 0 }` to assert specifically on tail-promoted error/slow traces.
+- Call `await t.settle()` after the invocation ends, then read decoded `t.spans()` and `t.logs()`.
+- Pass `t.hook` to `Hera.publicRoute` / `authedRoute` / `rpcMethod`, or pass `sink`, `fetch`, and `waitUntil` into `HeraAgentTelemetry.make` to inspect agent spans through the same in-memory host.
+
+```ts
+import * as Effect from "effect/Effect";
+import { expect, it } from "vitest";
+import { HeraTelemetry } from "@sibylline-labs/hera/telemetry";
+import { HeraTest } from "@sibylline-labs/hera/testing";
+
+it("exports tail-promoted failing invocations with scrubbed exceptions", async () => {
+  const t = HeraTest.telemetry({ sampling: { headRate: 0 } });
+  const program = Effect.die(new Error("boom")).pipe(Effect.withSpan("charge"));
+
+  await Effect.runPromiseExit(
+    HeraTelemetry.run(
+      t.telemetry,
+      { name: "charge", source: "external", waitUntil: t.waitUntil },
+      program,
+    ),
+  );
+  await t.settle();
+
+  const [span] = t.spans();
+  expect(span?.name).toBe("charge");
+  expect(span?.resource["deployment.environment.name"]).toBe("test");
+  expect(span?.attributes["logfire.exception.fingerprint"]).toMatch(/^[0-9a-f]{16}$/);
+});
+```
+
+## In-Memory SQLite Durable Object Harness (`./testing/durable-object`)
+
+Import `HeraTest` from `@sibylline-labs/hera/testing/durable-object` to instantiate any `TenantDurableObject` or `KeyedDurableObject` subclass over Node/Bun's built-in in-memory `node:sqlite` engine—testing real SQL queries, `SyncTx` rollbacks, `HeraStateMachine`, lazy migrations, `_hera_outbox` staging, `this.jobs` cron schedules, and `purgeStorage()` teardown:
+
+```ts
+import { describe, expect, it } from "vitest";
+import {
+  Hera,
+  HeraTenantCtx,
+  TenantDurableObject,
+  type HeraOutboxRecord,
+} from "@sibylline-labs/hera";
+import { HeraTest } from "@sibylline-labs/hera/testing/durable-object";
+
+class SubscriptionDO extends TenantDurableObject.configure({
+  service: "subscriptions-do",
+  migrations: [
+    {
+      version: 1,
+      name: "001_init",
+      sql: "CREATE TABLE seats (id TEXT PRIMARY KEY, count INTEGER NOT NULL);",
+    },
+  ],
+}) {
+  allocateSeats(seatGroupId: string, count: number) {
+    const db = this.db;
+    return this.runWithTenantCtx(
+      Hera.fn("SubscriptionDO.allocateSeats")(function* () {
+        const ctx = yield* HeraTenantCtx.current;
+        return yield* db.transactWithOutbox(function* (tx) {
+          yield* tx.exec("INSERT INTO seats (id, count) VALUES (?, ?)", [
+            seatGroupId,
+            count,
+          ]);
+          const event = yield* tx.enqueueOutbox({
+            type: "seats.allocated",
+            payload: { seatGroupId, orgId: ctx.orgId, count },
+          });
+          return { outboxId: event.id };
+        });
+      })(),
+    );
+  }
+}
+
+describe("makeTestTenantDoHarness", () => {
+  it("verifies lazy init, atomic outbox staging, alarm draining, and purgeStorage", async () => {
+    const deliveredBatches: Array<ReadonlyArray<HeraOutboxRecord>> = [];
+    const harness = HeraTest.makeTestTenantDoHarness(SubscriptionDO, {
+      orgId: HeraTest.SAMPLE_IDS.orgId,
+      deliverOutboxBatch: (records) => {
+        deliveredBatches.push(records);
+      },
+    });
+
+    // Lazy initialization: zero tables written before first write
+    expect(harness.instance.isInitialized()).toBe(false);
+
+    await harness.instance.allocateSeats("grp_eng", 25);
+    expect(harness.instance.isInitialized()).toBe(true);
+    expect(harness.inspectOutbox()).toHaveLength(1);
+
+    // Fire composite alarm pass manually -> drains outbox into sink
+    const pass = await harness.triggerAlarm();
+    expect(deliveredBatches).toHaveLength(1);
+    expect(pass.outbox).toHaveLength(0);
+
+    // Test complete tenant erasure
+    await harness.instance.purgeStorage();
+    expect(harness.instance.isInitialized()).toBe(false);
+  });
+});
+```
+
+<Aside type="tip" title="Simulating Durable Object isolate eviction">
+  To verify that `HeraRateLimit.sqlStore`, migrations, or leased `this.jobs` survive isolate eviction, create one `sqliteDb` and pass it into two successive `makeTestDurableObjectState` / `makeTestTenantDoHarness` instances—modeling a fresh V8 object waking over existing durable SQLite state.
+</Aside>
+
+## Scripting Durable AI Agents (`./testing/agent`)
+
+`@sibylline-labs/hera/testing/agent` provides `HeraAgentTest`, which injects scripted assistant tool calls, text turns, and upstream failures directly at `Hera.agent`'s `createEgressUpstream()` seam.
+
+Because `HeraAgentTest.script` emits authentic Gemini-shaped streaming chunks complete with `usageMetadata` and `cf-aig-log-id` headers, your tests exercise Hera's real `HERA_AGENT_EGRESS_HOSTS` allowlist, strict Effect Schema `prepareArguments` decoder, `callId` replay safety, and `_hera_agent_meter` SQLite accounting—without making live LLM calls or importing internal agent-harness packages:
+
+```ts
+import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
+import { Hera, type HeraAgentUpstream } from "@sibylline-labs/hera/agent";
+import { HeraAgentTest } from "@sibylline-labs/hera/testing/agent";
+
+class InvoiceReviewAgent extends Hera.agent({
+  service: "billing-agents",
+  agent: "invoice-reviewer",
+  instructions: "Approve or flag invoices.",
+  tools: () => [
+    Hera.agentTool({
+      name: "record_flag",
+      description: "Flag an invoice for manual review.",
+      input: Schema.Struct({
+        invoiceId: Schema.NonEmptyString,
+        reason: Schema.NonEmptyString,
+      }),
+      execute: () => Effect.succeed("flagged"),
+    }),
+  ],
+  egress: () => ({
+    accountId: "test-account",
+    gateway: "test-gateway",
+    apiKey: "test-gemini-key",
+  }),
+}) {}
+
+export class ScriptedInvoiceReviewAgent extends InvoiceReviewAgent {
+  protected override createEgressUpstream(): HeraAgentUpstream {
+    // Stateless transcript-indexed steps: deterministic even across simulated evictions!
+    return HeraAgentTest.script([
+      HeraAgentTest.toolCall(
+        "record_flag",
+        { invoiceId: "inv_01HZX8VQXZ9K0M1N2P3Q4R5S6T", reason: "Duplicate PO" },
+        { usage: { inputTokens: 150, outputTokens: 25 } },
+      ),
+      HeraAgentTest.text("Invoice flagged for duplicate purchase order.", {
+        usage: { inputTokens: 190, outputTokens: 12 },
+      }),
+    ]);
+  }
+}
+
+// Inspect metered SQLite usage rows after the agent run settles:
+// const rows = HeraAgentTest.meterRows(harness.instance.ctx.storage.sql);
+```

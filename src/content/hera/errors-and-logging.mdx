@@ -1,0 +1,211 @@
+---
+title: "Errors (RFC 7807) & Logging"
+description: "Closed-catalog HeraError definitions, per-service domain error registries, RFC 7807 application/problem+json serialization, and credential-scrubbing structured JSON logs."
+sidebar:
+  order: 4
+  label: "Errors (RFC 7807) & Logging"
+---
+
+`@sibylline-labs/hera/errors` and `@sibylline-labs/hera/logger` pair a closed, machine-actionable error taxonomy with a structured JSON logger that scrubs credentials in place and never throws inside error-recovery paths.
+
+<Aside type="note" title="Server vs. CLI error planes">
+  HTTP routes, Worker RPC, and Durable Objects fail with `HeraError` (serializing to RFC 7807 `application/problem+json`). Standalone CLI verbs use `ErisError` from `@sibylline-labs/hera/cli`, which maps failures to deterministic POSIX exit codes (`1`, `2`, `3`, `124`) and terminal diagnostic blocks. See [CLI & TUI Plane](/hera/cli-and-tui) for `ErisError`.
+</Aside>
+
+## Wire & Redacted Log Pipeline
+
+<pre class="mermaid">{`flowchart LR
+  Err["HeraError.define / HeraError.codes<br/>Typed Domain Refusal"] --> Boundary["HTTP Route Boundary<br/>sanitizeErrorFields + closed 503 defect guard"]
+  Boundary --> Wire["RFC 7807 Wire Response<br/>application/problem+json<br/>urn:hera:error:code + Retry-After + X-Request-Id"]
+
+  Err --> LogEntry["createHeraLogger<br/>Typed Event Registry (as const)"]
+  LogEntry --> Scrub["Credential + Gitleaks Scrub<br/>Redacted, secretKeys, Bearer + token shapes"]
+  Scrub --> JsonOut["Structured JSON Log<br/>request_id, org_id, span + scrubbed fields"]`}</pre>
+
+## Closed-Catalog `HeraError` (`./errors`)
+
+`HeraError` is an Effect `Data.TaggedError` whose HTTP status is restricted to the closed `HeraErrorStatus` union (`400 | 401 | 402 | 403 | 404 | 405 | 409 | 412 | 413 | 422 | 429 | 500 | 502 | 503`). Every refusal code in `HERA_ERROR_CATALOG`—plus template codes `${string}_unconfigured`, `${string}_invalid_config`, and `${string}_unavailable`—maps to a deterministic status and public-safe title.
+
+### Status Factories & Catalog Bands
+
+| Factory Method | HTTP Status | Default Code | Representative Catalog Codes |
+| --- | --- | --- | --- |
+| `HeraError.badRequest(msg?, opts?)` | `400` | `bad_request` | `bad_request`, `invalid_request`, `invalid_request_body`, `invalid_query`, `invalid_headers`, `invalid_path_params`, `invalid_json`, `invalid_cursor`, `agent_tool_input_invalid` |
+| `HeraError.unauthorized(msg?, opts?)` | `401` | `unauthorized` | `unauthorized`, `invalid_token`, `token_expired`, `revoked`, `org_mismatch`, `invalid_session`, `invalid_signature` |
+| `HeraError.paymentRequired(msg?, opts?)` | `402` | `entitlement_lapsed` | `entitlement_lapsed`, `no_seat` |
+| `HeraError.forbidden(msg?, opts?)` | `403` | `forbidden` | `forbidden`, `scope_denied`, `insufficient_scope`, `origin_denied`, `admin_required`, `actor_kind_denied`, `agent_egress_host_denied` |
+| `HeraError.notFound(msg?, opts?)` | `404` | `not_found` | `not_found`, `route_not_found`, `org_not_found`, `resource_not_found` |
+| `HeraError.methodNotAllowed(msg?, opts?)` | `405` | `method_not_allowed` | `method_not_allowed` |
+| `HeraError.conflict(msg?, opts?)` | `409` | `conflict` | `conflict`, `already_bound`, `workspace_taken`, `idempotency_conflict` |
+| `HeraError.preconditionFailed(msg?, opts?)` | `412` | `precondition_failed` | `precondition_failed` (conditional `If-Match` / `If-None-Match` refusal) |
+| `HeraError.payloadTooLarge(msg?, opts?)` | `413` | `payload_too_large` | `payload_too_large` |
+| `HeraError.unprocessable(msg?, opts?)` | `422` | `unprocessable_entity` | `unprocessable_entity`, `invalid_spec`, `unsupported_contract_version` |
+| `HeraError.rateLimited(msg?, opts?)` | `429` | `rate_limited` | `rate_limited`, `quota_exceeded` |
+| `HeraError.internal(msg?, opts?)` | `500` | `internal_error` | `internal_error` |
+| `HeraError.badGateway(msg?, opts?)` | `502` | `bad_gateway` | `bad_gateway`, `upstream_error` |
+| `HeraError.serviceUnavailable(msg?, opts?)` | `503` | `service_unavailable` | `service_unavailable`, `internal_unavailable`, `secret_unconfigured`, `secret_invalid`, `agent_egress_unconfigured`, `${service}_unavailable` |
+
+### Defining Typed Catalog Errors (`HeraError.define`)
+
+When a failure belongs to a shared catalog code and carries structured extension fields, declare a yieldable class with `HeraError.define`:
+
+```ts
+import * as Schema from "effect/Schema";
+import { Hera, HeraError, OrgId } from "@sibylline-labs/hera";
+
+export class IdempotencyConflictError extends HeraError.define(
+  "IdempotencyConflictError",
+  {
+    code: "idempotency_conflict",
+    status: 409,
+    publicMessage: "Idempotency key was already used with different parameters",
+    fields: {
+      orgId: OrgId,
+      idempotencyKey: Schema.String,
+    },
+  },
+) {}
+
+export const ensureFreshKey = Hera.fn("Payments.ensureFreshKey")(function* (
+  orgId: OrgId,
+  idempotencyKey: string,
+  alreadyUsed: boolean,
+) {
+  if (alreadyUsed) {
+    return yield* new IdempotencyConflictError({ orgId, idempotencyKey });
+  }
+  return { accepted: true };
+});
+```
+
+### Per-Service Domain Registries (`HeraError.codes`)
+
+Services frequently need domain-specific error codes (such as `invoice_locked` or OAuth RFC 8628 `slow_down`) without polluting the global `HERA_ERROR_CATALOG`. `HeraError.codes(service, spec)` builds a validated domain code registry:
+
+- Enforces `lower_snake_case` keys and forbids collisions with `HERA_ERROR_CATALOG` or template suffixes (`_unconfigured`, `_invalid_config`, `_unavailable`) at both compile time and module init.
+- Preserves the custom `code`, `status`, and `fields` across `Hera.rpcMethod` → `Hera.rpcClient` hops when the caller passes `codes: [BillingCodes]` to `rpcClient` (unknown codes fail safely to `503 <service>_unavailable`).
+
+```ts
+import * as Schema from "effect/Schema";
+import { Hera, HeraError } from "@sibylline-labs/hera";
+
+export const BillingCodes = HeraError.codes("billing", {
+  invoice_locked: { status: 409, publicMessage: "Invoice is finalized and locked" },
+  slow_down: { status: 400, publicMessage: "Polling too fast" },
+});
+
+export class InvoiceLockedError extends BillingCodes.define("InvoiceLockedError", {
+  code: "invoice_locked",
+  fields: { invoiceId: Schema.String },
+}) {}
+
+export class PollSlowDownError extends BillingCodes.define("PollSlowDownError", {
+  code: "slow_down",
+  fields: { interval: Schema.Number },
+}) {}
+
+export const finalizeInvoice = Hera.fn("Billing.finalize")(function* (
+  invoiceId: string,
+  locked: boolean,
+) {
+  if (locked) {
+    return yield* new InvoiceLockedError({ invoiceId });
+  }
+  return { finalized: true };
+});
+```
+
+## RFC 7807 `application/problem+json` Wire Format
+
+Every route boundary (`publicRoute`, `authedRoute`, `tenantRoute`, `router`, `prefixRouter`) serializes `HeraError`s, schema decode failures, and uncaught fiber defects via `HeraError.toResponse(error, { requestId })` (also exposed at `HeraHttp.toProblemResponse`).
+
+Responses carry:
+- `Content-Type: application/problem+json; charset=utf-8`
+- `Cache-Control: no-store`
+- `X-Request-Id: <requestId>`
+- `WWW-Authenticate: Bearer` on HTTP `401`
+- `Retry-After: <seconds>` whenever `retryAfter` is set (such as `429 rate_limited` or retryable `503`s)
+
+```json
+{
+  "type": "urn:hera:error:invalid_request_body",
+  "title": "Invalid request body",
+  "status": 400,
+  "detail": "Invalid request body",
+  "code": "invalid_request_body",
+  "issues": [
+    {
+      "path": ["orgId"],
+      "code": "Filter",
+      "expected": "OrgId matching /^(?:org_)?[0-9A-HJKMNP-TV-Z]{26}$/",
+      "message": "Expected OrgId matching /^(?:org_)?[0-9A-HJKMNP-TV-Z]{26}$/"
+    }
+  ],
+  "request_id": "req_01HZX8VQXZ9K0M1N2P3Q4R5S6T"
+}
+```
+
+### Wire Sanitization Guarantees
+
+1. **`type` and `code` parity**: `type` is always `urn:hera:error:<code>`, and `code` is included as a top-level extension member so clients can branch cleanly on `problem.code`.
+2. **Sanitized extension `fields`**: Custom `fields` from `HeraError.define` or `HeraError.codes` are scrubbed by `sanitizeErrorFields`—stripping reserved RFC 7807 keys and any secret-like property names (`secret`, `token`, `password`, `authorization`, `cookie`, `api_key`, `private_key`)—before appearing under `fields` and at the top level.
+3. **Retryable `503` semantics**: Setting `retryAfter` or `fields: { retryable: true }` on `HeraError.serviceUnavailable` signals downstream callers (`Hera.rpcClient`, `Hera.queueConsumer`, and HTTP clients) when backoff-and-retry is safe.
+4. **Closed `503` defect boundary**: Any unhandled defect (`Effect.die` or thrown exception) is logged internally with only its safe class name and answered on the wire as a generic `503 internal_unavailable` problem document—never leaking stack traces or SQL text.
+
+## Structured Redacted Logging (`./logger`)
+
+`@sibylline-labs/hera/logger` emits one JSON line per call containing canonical correlation fields (`timestamp`, `level`, `service`, `msg`, `request_id`, `org_id`, `actor_id`, `span`) alongside caller metadata that has passed multi-layer credential scrubbing.
+
+### Typed Event Registries (`createHeraLogger`)
+
+Pass an `as const` tuple of event names to `createHeraLogger({ service, events })` to obtain a `HeraEventLogger`. Any misspelled or undeclared event name fails to compile, and `log.sync` provides a `void`-returning synchronous twin for `catch` blocks or non-Effect callbacks without reaching for `Effect.runSync`:
+
+```ts
+import { Hera } from "@sibylline-labs/hera";
+import { createHeraLogger } from "@sibylline-labs/hera/logger";
+
+export const BILLING_EVENTS = [
+  "billing.invoice.created",
+  "billing.webhook.failed",
+] as const;
+
+export const billingLog = createHeraLogger({
+  service: "billing-api",
+  events: BILLING_EVENTS,
+  fields: { component: "invoicing" }, // Pinned; call-site metadata cannot overwrite it
+  secretKeys: /iban|routing_number|dek/i,
+  secretShapes: [/invsec_[A-Za-z0-9_-]{24,}/],
+  errorMessages: "scrubbed", // Scrubs credential patterns from Error.message, then truncates to 300 chars
+});
+
+export const logInvoiceCreated = Hera.fn("Billing.logCreated")(function* (
+  orgId: string,
+  invoiceId: string,
+) {
+  // Effect surface: reads fiber Clock, active Span, and annotations
+  yield* billingLog.info("billing.invoice.created", { orgId, invoiceId });
+});
+
+export function onRawSocketError(error: unknown): void {
+  // Synchronous void twin for plain callbacks—never throws
+  billingLog.sync.error("billing.webhook.failed", { error });
+}
+```
+
+### Automatic Redaction Rules & Never-Throw Contract
+
+Every field key and value passes through Hera's scrubber before serialization:
+
+| Input Shape | Scrubbed Output |
+| --- | --- |
+| `Redacted<T>` | `"[REDACTED]"` |
+| Credential-named keys (`authorization`, `api_key`, `client_secret`, `password`, `cookie`, `private_key`, `key_hash`, plus custom `secretKeys`) | Value replaced with `"[REDACTED]"` |
+| Inline credential tokens (`Bearer <token>`, `sib_<ULID>_<secret>`, `lin_<kind>_<secret>`, 64+ hex strings, plus `GITLEAKS_SHAPES` when enabled) | Matched token replaced in place with `"[REDACTED]"` while surrounding prose stays intact |
+| `Error` / `HeraError` instances | `{ name, code, message: "[REDACTED]" }` by default; under `errorMessages: "scrubbed"`, `message` is scrubbed whole *before* truncating to `ERROR_MESSAGE_LIMIT` (`300` chars) so a split token prefix can never leak |
+| Circular references or depth `> 8` | `"[CIRCULAR]"` / `"[TRUNCATED]"` |
+
+`GITLEAKS_SHAPES` and `GITLEAKS_RULES` are exported directly from `@sibylline-labs/hera/logger`—covering GitHub, AWS, GCP, Anthropic, OpenAI, Slack, Stripe, GitLab, npm, SendGrid, Hugging Face, JWTs, and PEM private keys while leaving 40-char Git SHAs untouched.
+
+Finally, **no logger call ever throws**: if a metadata getter or `toJSON` throws, the line degrades gracefully to `log_error: "unserializable_metadata"` while preserving `event`, pinned fields, and `org_id`. If the underlying sink throws, Hera falls back to `console` with `log_error: "log_write_failed"` and resolves cleanly.
+
+For exporting these logs alongside per-invocation OTLP/JSON traces and guarding Worker entrypoints with `Hera.worker`, see [Telemetry & Authority](/hera/telemetry-and-authority).

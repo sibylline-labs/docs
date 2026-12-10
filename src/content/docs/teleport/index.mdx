@@ -1,0 +1,82 @@
+---
+title: "OpenCode Teleport (@sibylline-labs/opencode-teleport)"
+description: "Lossless bidirectional local <-> remote teleportation for live OpenCode V2 sessions, unpushed commits, dirty edits, and untracked files across BYO servers or Sibylline Cloud."
+sidebar:
+  order: 0
+  label: Overview
+  group:
+    label: OpenCode Teleport
+---
+
+<Badge text="Interim · v0.1.0 (MIT)" variant="info" />
+
+**Move a live OpenCode V2 session—including unpushed commits, staged/unstaged edits, untracked files, and full conversation history—off your laptop and back again without losing a single turn.**
+
+`@sibylline-labs/opencode-teleport` packages your active git workspace and drained OpenCode V2 session transcript (`ses_...`) into a strict-versioned `teleport-bundle@1` envelope, hands ownership across a single-writer lease so your laptop and remote host never drift into split-brain edits, and scans every byte for secrets before anything leaves your machine.
+
+<CopyPrompt text="Install @sibylline-labs/opencode-teleport globally (`bun add -g @sibylline-labs/opencode-teleport`), verify `teleport --version`, read https://docs.sibylline.group/teleport/quickstart/index.md, and check my workspace lease status with `teleport status`." />
+
+## How Teleport Works (`teleport-bundle@1`)
+
+Whether you target your own remote `opencode serve` (**zero SaaS required**) or **Sibylline Cloud**, every handoff runs the same transactional pipeline:
+
+<pre class="mermaid">{`flowchart LR
+  subgraph Local["Local Laptop / Worktree"]
+    Git["Git Workspace<br/>Unpushed Commits + Staged/Unstaged Diffs + Untracked"]
+    OC["Local opencode serve<br/>Quiesce + Export ses_..."]
+    Scan["Fail-Closed Guardrails<br/>Secret Scanner + Binary & Size Caps"]
+    Lease["Single-Writer Lease (.git/teleport-leases.json)<br/>local_active -> handing_off -> handed_off"]
+  end
+
+  subgraph Target["Remote Destination"]
+    BYO["BYO Remote opencode serve<br/>rpc (HTTPS/Tailscale) · ssh · local"]
+    Cloud["Sibylline Cloud Sandbox<br/>Ephemeral MicroVM + Branch Push Grant"]
+  end
+
+  Git --> Scan
+  OC --> Scan
+  Scan -->|"teleport-bundle@1"| Lease
+  Lease -->|"teleport push"| BYO
+  Lease -->|"teleport cloud"| Cloud
+  BYO -->|"teleport pull / local"| Lease
+  Cloud -->|"teleport pull <run_id>"| Lease`}</pre>
+
+1. **Quiesce & drain:** Before exporting, Teleport interrupts and waits for the local OpenCode V2 session (`interrupt?resume=false` + `wait`) so no in-flight message is dropped.
+2. **Capture workspace atomically:** Captures unpushed commits (`git bundle` of `base_sha..HEAD`), exact staged and unstaged diffs (`git diff --binary`), and non-ignored untracked files (deterministic gzipped POSIX ustar tar).
+3. **Fail-closed secret & safety scan:** Refuses `.env`, `.secret.env`, `.dev-credentials`, private keys, cloud/provider tokens, high-entropy assignments, binary untracked files, symlinks, and path-traversal entries before any network call.
+4. **Single-writer lease handoff:** Atomically transitions `.git/teleport-leases.json` (`local_active -> handing_off -> handed_off`) under an `O_EXCL` lockfile. While handed off, the OpenCode plugin blocks local prompt submissions so you cannot fork the session accidentally.
+5. **Lossless pull back home:** `teleport pull` (or `teleport local` / `/teleport pull`) verifies the local workspace has not diverged since handoff, applies remote commits, diffs, and untracked files, re-imports the updated transcript under the exact `ses_...` ID, and reclaims `local_active`.
+
+## Choose Your Backend
+
+| Mode | Command / Flag | Account Needed? | Best For |
+|---|---|---|---|
+| **[BYO RPC](/teleport/byo-server)** | `--transport rpc` | **No** | Remote `opencode serve` with `@sibylline-labs/opencode-teleport` loaded over HTTPS or Tailscale. |
+| **[BYO SSH](/teleport/byo-server#ssh-transport-stock-opencode-serve)** | `--ssh user@host` | **No** | Stock remote `opencode serve` without installing the Teleport plugin remotely. |
+| **[BYO Local](/teleport/byo-server#local-transport)** | `--transport local` | **No** | Moving a session to a second `opencode serve` or worktree on the same host. |
+| **[Sibylline Cloud](/teleport/sibylline-cloud)** | `teleport cloud` / `--transport cloud` | `teleport login` | Ephemeral managed microVMs with branch-scoped GitHub push grants and Dash handoff. |
+
+## Explore OpenCode Teleport
+
+<CardGrid>
+  <LinkCard
+    title="60-Second Quickstart"
+    description="Install the CLI and OpenCode V2 plugin, run teleport status, push a session remotely, attach, and pull it back locally."
+    href="/teleport/quickstart"
+  />
+  <LinkCard
+    title="BYO Remote Server"
+    description="Run zero-SaaS teleportation across machines you own over Tailscale, HTTPS RPC, SSH, or local servers."
+    href="/teleport/byo-server"
+  />
+  <LinkCard
+    title="Sibylline Cloud"
+    description="Sign in with teleport login, launch ephemeral cloud sandboxes with teleport cloud, and pull results back by run ID from Dash."
+    href="/teleport/sibylline-cloud"
+  />
+  <LinkCard
+    title="CLI, Security & Limits"
+    description="Full CLI flag reference, single-writer lease state machine, secret scanning rules, error codes, and interim v0.1.0 limits."
+    href="/teleport/cli-and-security"
+  />
+</CardGrid>

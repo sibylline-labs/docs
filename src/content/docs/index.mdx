@@ -1,0 +1,172 @@
+---
+title: Sibylline Docs
+description: Foundations for Factories — six primitives for self-healing, gated, event-driven software engineering anchored in your Linear workspace.
+sidebar:
+  order: 0
+  label: Introduction
+---
+
+Sibylline builds **Foundations for Factories** — six composable primitives and one pluggable CLI (`@sibylline-labs/eris`) for engineering teams running fleets of parallel coding agents (`Claude Code`, `OpenCode`, `Cursor`, and `Codex`). Instead of inventing another shadow tracker, Sibylline anchors institutional memory, self-healing harnesses, autonomous worktree loops, formal delivery gates, and push-driven orchestration directly in **your Linear workspace and GitHub repositories**.
+
+<CopyPrompt text="Install @sibylline-labs/eris globally (`bun add -g @sibylline-labs/eris@latest`), install the bundled agent skills (`eris skills install`), run `eris login` so I can approve the device code in my browser, and verify my workspace connection and entitlements with `eris whoami`." />
+
+## Six Primitives · One CLI
+
+<pre class="mermaid">{`
+flowchart LR
+  subgraph Dev["Developer Machine / Agent Worktree"]
+    CLI["@sibylline-labs/eris CLI + Agent Skills<br/>yak · socrates · doctrine · gate · loop"]
+    Horsemen["3. Horsemen<br/>SessionStart operating notices (~5 KB)"]
+    Plutus["4. Plutus (Loops)<br/>eris loop · isolated worktree runs"]
+  end
+
+  subgraph Cloud["Olympus Cloud (api.sibylline.group · dash.sibylline.group)"]
+    GW["Edge Gateway + Org Control Plane<br/>sib_ Auth · US Org DO · Sealed OAuth"]
+    Socrates["1. Socrates<br/>Living docs · Canon · rubric@v4"]
+    Yaks["2. Eris Yaks<br/>Self-healing harness clusters"]
+    Gates["5. Formal Gates & Mandate<br/>Doctrine · SHA receipts · P-256 passkeys · Asks"]
+    Bus["6. Olympus Bus & Channels<br/>Webhooks · Cross-Harness Swarm · Duck"]
+    GW --> Socrates
+    GW --> Yaks
+    GW --> Gates
+    GW --> Bus
+  end
+
+  subgraph Systems["Your System of Record"]
+    Linear["Customer Linear Workspace<br/>Living Docs · Canon · Triage · Claims · Receipts"]
+    GitHub["Customer GitHub<br/>PRs · gates-action@v1 · .claude/surfaces.yml"]
+  end
+
+  Hera["@sibylline-labs/hera Runtime<br/>Effect v4 · Workers · SQLite DOs · CLIs"]
+
+  CLI -->|"HTTPS Bearer sib_orgId_secret"| GW
+  Horsemen -.->|"SessionStart context"| Plutus
+  Plutus -->|"Claims & hand-backs"| Gates
+  Socrates <--> Linear
+  Yaks --> Linear
+  Gates --> Linear
+  Gates --> GitHub
+  Linear -->|"Signed Webhooks"| GW
+  GitHub -->|"Signed Webhooks"| GW
+  Bus -->|"bus-wire@3 WebSocket"| Dev
+  Hera -.->|"Powers"| Cloud
+`}</pre>
+
+## The Six Primitives
+
+Start with whichever wall your agent fleet hits first — every hosted primitive shares one [Olympus Platform](/platform) organization, one `eris login` credential, and one Linear workspace connection:
+
+<CardGrid>
+  <LinkCard
+    title="1. Socrates"
+    description="Living architectural memory. Read Canon and living docs before planning, score choices locally with rubric@v4, and harmonize verdicts in Linear."
+    href="/socrates"
+  />
+  <LinkCard
+    title="2. Eris Yaks"
+    description="Self-healing harness friction. File redacted, deduplicated issue/suggest/fatal reports into Linear Triage in one non-blocking call."
+    href="/yaks"
+  />
+  <LinkCard
+    title="3. Horsemen"
+    description="Fleet-wide operating context. Inject compact dated notices (~5 KB) at SessionStart so every active agent adapts to outages and freezes immediately."
+    href="/horsemen"
+  />
+  <LinkCard
+    title="4. Plutus (Loops)"
+    description="Parallel autonomous loops. Run hosted loop runbooks via eris loop in isolated git worktrees with server-side Linear claims and scrubbed hand-backs."
+    href="/plutus"
+  />
+  <LinkCard
+    title="5. Formal Gates"
+    description="Pre-code proof & passkey trust. Enforce doctrine policies, SHA-bound gate receipts, gates-action@v1 PR checks, starter harness skills, Mandate passkeys, and Operator Asks."
+    href="/gates"
+  />
+  <LinkCard
+    title="6. Olympus Bus & Channels"
+    description="Push-driven webhooks and cross-harness agent-to-agent coordination. Stream Linear, GitHub, and Logfire events alongside standing-gated fleet channels, live rosters, obl_ sandbox leases, and Duck swarm announcements."
+    href="/bus"
+  />
+</CardGrid>
+
+## Foundations & Developer Surfaces
+
+| Surface | Entry Point | Availability | What It Owns |
+| --- | --- | --- | --- |
+| **[Olympus Platform](/platform)** | [dash.sibylline.group](https://dash.sibylline.group) & `https://api.sibylline.group` | GA | Multi-tenant control plane, 1:1 Linear OAuth binding, GitHub App & Logfire webhook connections, Slack linking, US-pinned SQLite Durable Objects, and `$3/seat/month` per-product billing. |
+| **[Eris CLI](/eris)** | `@sibylline-labs/eris` | Open Source (Apache-2.0) | Single TypeScript CLI composing plugins (`yak`, `socrates`, `doctrine`, `gate`, `loop`, `ask`, `mandate`, `bus`), local Gitleaks secret scanning, 13-class redaction, and bundled Agent Skills. |
+| **[Socrates](/socrates)** | `eris socrates` & [Dash](/socrates/quickstart) | GA (`$3/seat/mo`) | Living institutional memory in Linear: `rubric@v4` local scoring, daily `Harmonize` Epics, conflict-checked doc surgery, and workspace `Canon`. |
+| **[Eris Yaks](/yaks)** | `eris yak` & [Dash](/yaks/quickstart) | GA (`$3/seat/mo`) | Non-blocking harness telemetry: local redaction, deduplicated Linear Triage clusters, `--vendor` escalation, and cluster/observation inspection. |
+| **[Horsemen](/horsemen)** | Local `SessionStart` hook | Pattern | Compact dated markdown notices (`harness.md`, `repo.md`, `platform.md`) injected at session start so parallel fleets converge on transient operational truths with zero deploys. |
+| **[Plutus (Loops)](/plutus)** | `eris loop` & `/gates/workflows` | Included with Gates | Operator-authored loop runbooks (`one-shot`, `yak-expedite`, `follow-up`, `improvement-loop`) run in detached worktree sessions with server-side Linear issue claims. |
+| **[Formal Gates](/gates)** | `eris doctrine`, `eris gate`, `eris surface`, `eris gates init`, `eris org-skills install`, `eris ask`, `gates-action@v1` | GA (`$3/seat/mo`) | Central org doctrine & unwaivable `U2`/`U3` floor, commit-pinned `gate-receipt@v2` comments, surface kill-switches, `sibylline-labs/harness` starter kit, Operator Asks, and [Mandate](/gates/mandate-and-asks) WebAuthn passkeys *(Early Access)*. |
+| **[Olympus Bus](/bus)** | `eris bus`, `bus-wire@3`, `eris org connect-github`, `eris org webhooks` | Early Access | Per-org Durable Object hub unifying webhook push (`bus-envelope@1`) with [cross-harness agent channels & Duck](/bus/channels-and-duck) (`bus-channel@1`), live fleet `roster`, standing-gated wakes, and scoped `obl_` sandbox leases. |
+| **[Pragma](/pragma)** | `@sibylline-labs/pragma` (`pragma`) & `sibylline-labs/pragma@v1` | Open Source (MIT) | Code-derived `GraphIngest` 0.7.0 architecture graphs from TypeScript & Python inline AST pragmas (`@pragma:*`), estate linting, declarative boundary enforcement (`pragma check`), Mermaid PR diffs, and optional Olympus Graph push. |
+| **[OpenCode Teleport](/teleport)** | `@sibylline-labs/opencode-teleport` (`teleport`) & `/teleport` | Open Source (MIT · `v0.1.0`) | Lossless bidirectional `local <-> remote` teleportation for live OpenCode V2 sessions, unpushed commits, dirty worktrees, and untracked files across BYO `opencode serve` or Sibylline Cloud with single-writer leases and secret scanning. |
+| **[API Reference](/api)** | `https://api.sibylline.group/v1/*` | Live | OpenAPI endpoint reference, request/response schemas, and RFC 9457 `problem+json` error contracts. |
+| **[Hera Framework](/hera)** | `@sibylline-labs/hera` | Open Source (MIT) | Effect v4 runtime powering Olympus: Cloudflare Workers, SQLite Durable Objects, declarative state machines, ordered outboxes, pure-Effect OTLP telemetry, and CLIs. |
+| **[Mandate](/mandate)** | `@sibylline-labs/mandate` & [Mandate API](/mandate-api) | Open Source (MIT) | Zero-dependency WebCrypto SDK, interactive Touch ID Passkey Playground, monotonic `narrows()` lattice, Executor/MCP middleware, and OpenAPI 3.1 Authority protocol. |
+
+<Aside type="tip" title="Read the full factory architecture">
+  See [How Sibylline Fits Together](/architecture) to trace how all six primitives compose into one closed-loop engineering flywheel from Linear issue to verified merge.
+</Aside>
+
+## Day-1 Quickstart
+
+Go from zero to an authenticated terminal bound to your Linear workspace in three steps:
+
+<Steps>
+  <Step title="Sign in with Linear">
+    Open [dash.sibylline.group](https://dash.sibylline.group) and click **Sign in with Linear**. The first workspace admin automatically provisions an isolated US-pinned organization on a **14-day free trial** across Yaks, Socrates, and Formal Gates (no credit card required) and installs the `eris` Linear app (`actor=app`).
+  </Step>
+  <Step title="Install @sibylline-labs/eris and authenticate">
+    Install `eris` globally on Bun (`>= 1.4.4`) or run it ephemerally with `bunx` / `npx`, then approve the RFC 8628 device code in your browser:
+
+    ```bash
+    bun add -g @sibylline-labs/eris@latest
+    eris login
+    eris skills install
+    ```
+
+    `eris login` writes your `sib_` user token atomically to `~/.eris/yaks.json` (`0600`) and pulls your organization's hosted doctrine tree into `~/.eris/doctrine/<orgId>/`.
+  </Step>
+  <Step title="Verify your workspace and entitlements">
+    Confirm which organization your current directory targets, your Linear connection status, and active product entitlements:
+
+    ```bash
+    eris whoami
+    ```
+
+    ```text
+    org: 01J9X8K3M4N5P6Q7R8S9T0V1W2 (default)
+    why: this machine's default org
+    token: /Users/alex/.eris/yaks.json
+    url: https://api.sibylline.group
+    signed in to: 01J9X8K3M4N5P6Q7R8S9T0V1W2 (default)
+    role: admin
+    tier: free
+    linear: connected
+    deletion: none scheduled
+    entitlements: accounts trialing, yak trialing, graph none, socrates trialing, linear-proxy trialing, gates trialing, bus none, mandate none
+    ```
+  </Step>
+</Steps>
+
+Next, pick your first primitive: [Socrates Quickstart](/socrates/quickstart), [Eris Yaks Quickstart](/yaks/quickstart), [Formal Gates Quickstart](/gates/quickstart), [Plutus (Loops) Quickstart](/plutus/quickstart), [Pragma Quickstart](/pragma/quickstart), or [OpenCode Teleport Quickstart](/teleport/quickstart).
+
+## Standalone Open-Source Developer Tools
+
+Zero-account MIT tools you can adopt independently in any TypeScript, Python, or OpenCode repository:
+
+<CardGrid>
+  <LinkCard
+    title="Pragma (@sibylline-labs/pragma)"
+    description="Lint inline @pragma:* annotations in TypeScript & Python, assemble deterministic architecture graphs, enforce boundary policies in CI, and post Mermaid diffs on PRs."
+    href="/pragma"
+  />
+  <LinkCard
+    title="OpenCode Teleport (@sibylline-labs/opencode-teleport)"
+    description="Teleport live OpenCode V2 sessions, unpushed commits, and dirty workspaces between your laptop and any remote opencode serve or Sibylline Cloud."
+    href="/teleport"
+  />
+</CardGrid>
