@@ -382,6 +382,43 @@ export const consumeInvoiceEvents = Hera.queueConsumer({
 });
 ```
 
+## Event-Flow Descriptors & Typed Producers
+
+State a queue flow once, in code, and [Pragma](/pragma/pragmas#declarative-descriptors-no-pragma) derives its `emits` and `consumes` edges with no pragma comment. Requires `@sibylline-labs/hera` 0.2.4 or later.
+
+```ts
+import * as Effect from "effect/Effect";
+import { Hera } from "@sibylline-labs/hera";
+
+const invoiceFlow = Hera.defineEventProducer({ queue: "invoice-events", emits: ["invoice.paid@1"] });
+const invoices = Hera.queueProducer(invoiceFlow);
+
+export const publishPaid = (env: { readonly INVOICE_EVENTS: Queue }, invoiceId: string) =>
+  invoices.send(env.INVOICE_EVENTS, "invoice.paid@1", { invoiceId });
+
+const archiveFlow = Hera.defineEventConsumer({
+  queue: "invoice-events",
+  consumes: ["invoice.paid@1"],
+  role: "archive",
+  dead_letter_queue: "invoice-events-dlq",
+});
+
+export const archiveInvoices = Hera.queueConsumer({
+  name: "InvoiceEvents.archive",
+  flow: archiveFlow,
+  handler: () => Effect.void,
+});
+```
+
+- **`Hera.defineEventProducer(flow)`**: `{ queue, emits }` or `{ to, emits }` (a service such as a bus). Kinds keep their literal types.
+- **`Hera.defineEventConsumer(flow)`**: `{ queue, dead_letter_queue? }` or `{ from }`, plus `consumes`, `subjects?` and `role?` (`handle`, `archive`, `relay`).
+- **`Hera.queueProducer(flow).send(queue, kind, body, options?)`**: a kind outside `flow.emits` does not type-check; one that arrives at run time anyway fails with `bad_request` before anything is sent. A failed send fails with `internal_error`.
+- **`Hera.queueConsumer({ flow })`**: the flow is carried on the returned handler as `.flow`. It does not filter messages.
+
+Write each descriptor as one object literal of string literals: Pragma reads it without executing your code.
+
+---
+
 ## Token-Bucket Rate Limiting (`HeraRateLimit`)
 
 `HeraRateLimit` provides a single continuous token-bucket algorithm (`{ capacity, refillPerSecond }`) across five storage tiers. Every refusal raises `429 rate_limited` with `retryAfter >= 1` whole seconds so HTTP boundaries emit `Retry-After` automatically:

@@ -30,7 +30,7 @@ Install the standalone **`pragma`** [Agent Skill](https://agentskills.io/specifi
 
 ## What the `pragma` Skill Teaches Your Agents
 
-1. **Governance at the site of change:** Whenever an agent adds or modifies an external call, `*Env` / `BaseSettings` config key, feature-flag read, CDC event, Cloudflare Queue producer/consumer, or governed object `fail: open` fallback, it writes the matching `@pragma:*` annotation in the **same commit** using `/** ... */` JSDoc (TypeScript) or docstring / `#` comment runs (Python).
+1. **Governance at the site of change:** Whenever an agent adds or modifies an external call, `*Env` / `BaseSettings` config key, feature-flag read, CDC event, Cloudflare Queue producer/consumer, typed event consumer, or governed object `fail: open` fallback, it writes the matching `@pragma:*` annotation in the **same commit** using `/** ... */` JSDoc (TypeScript) or docstring / `#` comment runs (Python).
 2. **Never invent workarounds or restate derived rules:** Agents are instructed never to silence `key-undeclared` with `ungoverned:` without explicit permission, never to restate `fail: closed` in `@pragma:acts` (`acts-restates-derived`), and never to duplicate inline `@pragma:calls` / `@pragma:uses` inside `pragma.yaml`.
 3. **Pre-PR verification loop:** Before reporting a task complete, the agent runs:
 
@@ -52,7 +52,7 @@ This repository uses `@sibylline-labs/pragma`. When adding or changing service
 calls, environment/config keys, queue bindings, CDC events, or governed object
 exceptions:
 
-1. Author the matching `@pragma:calls|key|uses|emits|queue|acts` block at the
+1. Author the matching `@pragma:calls|key|uses|emits|consumes|queue|acts` block at the
    declaration site (`/** */` JSDoc in TS, docstring or `#` run in Python).
 2. Run `bunx pragma lint` and `bunx pragma check --base origin/main` before
    pushing or opening a pull request.
