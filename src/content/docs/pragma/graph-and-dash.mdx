@@ -1,19 +1,19 @@
 ---
 title: Architecture Graph & Dash
-description: Export GraphIngest 0.7.0 snapshots locally as JSON, Mermaid, or interactive HTML, use open EnvSlug mappings, and push explicitly to Olympus Graph and Dash.
+description: Export GraphIngest 0.8.0 snapshots locally as JSON, Mermaid, or interactive HTML, use open EnvSlug mappings, and push explicitly to Olympus Graph and Dash.
 sidebar:
   order: 4
   label: Graph & Dash
 ---
 
-`pragma graph` assembles a deterministic **`GraphIngest` (`schema_version: "0.7.0"`)** snapshot from your manifests, inline AST pragmas, and Wrangler bindings—with local export formats and optional, explicit push to **Olympus Graph** (`/v1/graph` and `dash.sibylline.group`).
+`pragma graph` assembles a deterministic **`GraphIngest` (`schema_version: "0.8.0"`)** snapshot from your manifests, inline AST pragmas, and Wrangler bindings—with local export formats and optional, explicit push to **Olympus Graph** (`/v1/graph` and `dash.sibylline.group`).
 
 ## Local Export Formats
 
 Every local export runs offline with zero network calls:
 
 ```bash
-# Deterministic GraphIngest 0.7.0 JSON (to stdout or --out file)
+# Deterministic GraphIngest 0.8.0 JSON (to stdout or --out file)
 pragma graph --format json --out architecture.graph.json
 
 # Mermaid flowchart (LR or TB; add --include-keys to render config_key nodes)
@@ -25,21 +25,23 @@ pragma graph --format html --out architecture.html
 
 | Format | Flag | Best For |
 |---|---|---|
-| JSON (`GraphIngest` 0.7.0) | `--format json` | Baseline snapshots for `target.delta.json`, `pragma diff`, `pragma check --graph`, and `pragma push --graph`. |
+| JSON (`GraphIngest` 0.8.0) | `--format json` | Baseline snapshots for `target.delta.json`, `pragma diff`, `pragma check --graph`, and `pragma push --graph`. |
 | Mermaid | `--format mermaid` | Docs, ADRs, and PR reviews (`--direction LR \| TB`, `--include-keys`). |
 | Interactive HTML | `--format html` | Single-file offline graph browser (`--out architecture.html`) for architecture reviews and onboarding. |
 
 ---
 
-## `GraphIngest` 0.7.0 Schema
+## `GraphIngest` 0.8.0 Schema
 
 `pragma graph --format json` emits deterministic, UTF-16 codepoint-sorted arrays:
 
 - **Nodes (`nodes[]`):**
-  `service`, `config_key`, `resource`, `contract`, `flag`, `dynamic_config`, `chain_address`, `pint_scope`, `sri_resource`.
+  `service`, `config_key`, `resource`, `contract`, `flag`, `dynamic_config`, `chain_address`, `pint_scope`, `sri_resource`, `event`, `entrypoint`.
   Every node carries `{ id, kind, name, status, authority, provenance, declarations[] }` plus optional `description`, `owner`, `tier`, `security_relevant`, `key_type`, and bounded `metadata`.
 - **Edges (`edges[]`):**
-  `calls`, `consumes`, `provides`, `inherits`, `shares_resource`, `maps_to`—uniquely keyed as `<type>:<from>-><to>` with `via`, `gated_by`, `contract`, `carries`, `acts`, `provenance`, `derived_from`, and `declarations[]`.
+  `calls`, `consumes`, `provides`, `inherits`, `shares_resource`, `maps_to`, `emits`—uniquely keyed as `<type>:<from>-><to>` with `via`, `gated_by`, `contract`, `carries`, `acts`, `events`, `provenance`, `derived_from`, and `declarations[]`.
+- **Compatibility window:**
+  Readers accept `schema_version` `"0.7.0"` and `"0.8.0"`. Every 0.8.0 addition is optional, so a 0.7.0 document still parses.
 - **Open `EnvSlug` & `env_mappings[]`:**
   Any environment slug matching `/^[a-z0-9][a-z0-9._-]{0,63}$/` (for example `staging`, `production`, `eu-west-1`, `preview.us`) is accepted under `envs:` in `pragma.yaml` and projected into `env_mappings[]`:
 
@@ -54,6 +56,19 @@ envs:
     target: prod-eu
     wrangler_env: production_eu
 ```
+
+### Event Flows
+
+Queue sends, typed consumers, [event catalogues](/pragma/pragmas#event-catalogues-discoverkinds) and [descriptors](/pragma/pragmas#declarative-descriptors-no-pragma) draw:
+
+| Edge | Meaning |
+|---|---|
+| `service -calls-> queue \| bus` | A producer sends; the edge carries its `events`. |
+| `service -consumes-> queue \| bus` | A consumer reads from the transport. |
+| `service -emits-> event` | One edge per message kind sent (`srn:event:<owner>/<kind>`). |
+| `service -consumes-> event` | One edge per message kind consumed. |
+
+`pragma graph --format mermaid` and `--format html` render `event` and `entrypoint` nodes with their own shapes and colours, and label a hop with its event count. To render a graph that was assembled elsewhere, pass it with `pragma graph --graph <file>`.
 
 ### Bounded Redacted Metadata
 
@@ -98,5 +113,5 @@ GRAPH_TOKEN="$GRAPH_WRITE_TOKEN" pragma push \
 Once pushed to **Olympus Graph** (`POST /v1/graph/ingest`), your multi-repo estate graph is queryable across API and web portal surfaces:
 
 - **Multi-repo composition:** Leaf and root snapshots across multiple repositories merge into one organization-isolated graph (`GET /v1/graph`), projecting cross-repo `calls`, `consumes`, and `provides` edges.
-- **Open environment views & drift:** Inspect environment bindings (`env_mappings[]`), blast radius (`GET /v1/graph/blast-radius`), and environment-vs-graph drift (`GET /v1/graph/drift`) inside **Dash** (`https://dash.sibylline.group`).
+- **Open environment views & drift:** Inspect environment bindings (`env_mappings[]`), blast radius (`GET /v1/graph/blast-radius`, which does not traverse `emits` edges: an event's emitter is its producer), and environment-vs-graph drift (`GET /v1/graph/drift`) inside **Dash** (`https://dash.sibylline.group`), where the `/graph` page draws `event` and `entrypoint` nodes and `emits` edges.
 - **Pre-code target vs live drift:** Combine `pragma push` on `main` with `target.delta.json` checks on feature branches so reviewers see both the multi-repo blast radius and the local Mermaid diff before merge.

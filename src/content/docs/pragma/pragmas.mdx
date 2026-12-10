@@ -77,6 +77,7 @@ Declares a runtime call from the enclosing function or method to another service
 | Field | Required | Type | Notes |
 |---|---|---|---|
 | `calls` | **Yes** | SRN | Target service or resource SRN (for example `srn:service:billing`). |
+| `events` | No | message kind list | Kinds this hop relays. The `calls` edge carries them as event SRNs. |
 | `via` | No | non-empty string | Transport mechanism (`https`, `rpc`, `binding`, `queue`, etc.). |
 | `gated_by` | No | SRN or `SRN[]` | Feature flag or config SRN gating the call. **Absent `!= []`**: omitting `gated_by` leaves the edge unannotated; setting `[]` explicitly states there are no gates. |
 | `contract` | No | SRN | Contract SRN governing the call interface. |
@@ -270,13 +271,95 @@ Declares a queue consumer or producer handler—and any `dead_letter_queue`—fo
 | `queue` | **Yes** | — | Bare queue name or `srn:resource:cloudflare/queue/<name>`. |
 | `role` | No | `consumer` | `consumer` or `producer`. |
 | `dead_letter_queue` | No | `null` | Bare queue name or `srn:resource:cloudflare/queue/<name>`. |
-| `messages` | No | — | Optional non-empty list of `{a}.{b}[.{c}][@<major>]` message kinds. |
+| `messages` | No | — | Kinds the handler moves. A consumer with `messages:` draws the same event edges as `@pragma:consumes`; a producer draws the `emits` edges of a queue `@pragma:emits`. Required on a queue an event catalogue governs (`queue-messages-missing`). |
 
 Pragma parses `wrangler.json`, `wrangler.jsonc`, and `wrangler.toml` alongside each service manifest and enforces bidirectional symmetry:
 - Every Wrangler `queues.producers` binding must have a matching `@pragma:emits` (with `queue:`) or `@pragma:queue` (`role: producer`)—otherwise `queue-producer-undeclared`.
 - Every `@pragma:emits` (with `queue:`) must have a matching Wrangler producer binding (`emits-queue-unbound`).
 - Every Wrangler `queues.consumers` binding must have a matching `@pragma:queue` consumer (`queue-consumer-undeclared`), and vice versa (`queue-consumer-unbound`).
 - Every Wrangler consumer `dead_letter_queue` must appear in an `@pragma:queue` `dead_letter_queue:` (`queue-dlq-undeclared`).
+
+---
+
+## `@pragma:consumes` (alias: `eris:consumes`)
+
+Declares a handler that consumes typed events, from a queue (`queue:`) or from a service such as an event bus (`from:`).
+
+<Tabs syncKey="pragma-lang">
+  <TabItem label="TypeScript">
+    ```ts
+    /**
+     * @pragma:consumes
+     *   from: srn:service:bus
+     *   consumes: [order.placed, order.paid]
+     *   role: handle
+     */
+    export function onOrderEvent() {}
+    ```
+  </TabItem>
+  <TabItem label="Python">
+    ```python
+    def on_order_event() -> None:
+        """
+        @pragma:consumes
+          queue: billing-jobs
+          consumes: [billing.charge_requested@1]
+          dead_letter_queue: billing-dlq
+        """
+    ```
+  </TabItem>
+</Tabs>
+
+| Field | Required | Notes |
+|---|---|---|
+| `queue` / `from` | **Exactly one** | Queue name or SRN, or service name or SRN. |
+| `consumes` | **Yes** | Message kinds. |
+| `subjects` | No | Subjects the subscription is narrowed to. |
+| `dead_letter_queue` | No | Queue name or SRN. |
+| `role` | No | `handle`, `archive` or `relay`. |
+
+It draws `service -consumes-> queue|bus` carrying the events, and `service -consumes-> event` per kind.
+
+---
+
+## Event catalogues (`discover.kinds`)
+
+A catalogue states which message kinds a transport carries. The kinds stay in code; the manifest names where, per transport:
+
+```yaml title="pragma.yaml"
+discover:
+  paths: [apps, packages]
+  kinds:
+    - queue: billing-jobs
+      catalogue: packages/contracts/src/events.ts#BILLING_EVENTS
+    - bus: bus
+      catalogue: packages/contracts/src/bus.ts#BUS_TYPES
+      subjects: packages/contracts/src/bus.ts#BUS_SUBJECTS
+```
+
+A scalar `kinds: path.ts#Symbol` governs every queue. The symbol is a module-level `const` array (string literals, or calls whose first argument is one), a `const` object (quoted or bare keys; a string-array value becomes the kind's `actions`), or a string-literal union `type`. A kind is one to three lowercase segments with an optional `@<major>`. Each entry mints an `srn:event:<service>/<kind>` node owned by the declaring manifest's service. The file is never executed; a shape Pragma cannot read is `kind-catalogue-unreadable`.
+
+With a catalogue in place, `pragma lint` rejects uncatalogued kinds (`event-uncatalogued`), requires typed handlers on catalogued queues, and warns on events nothing emits (`event-unemitted`) or that are only archived (`event-archive-only`).
+
+---
+
+## Declarative descriptors (no pragma)
+
+A codebase can state flows in code that `pragma` reads statically:
+
+```ts
+import { defineEventConsumer, defineEventProducer } from "@sibylline-labs/pragma";
+
+export const jobs = defineEventProducer({ queue: "jobs", emits: ["job.queued@1"] });
+export const worker = defineEventConsumer({
+  queue: "jobs",
+  consumes: ["job.queued@1"],
+  role: "handle",
+  dead_letter_queue: "jobs-dlq",
+});
+```
+
+Any function with these names is read the same way, so a framework can export its own (see [Hera queue flows](/hera/workers-routes-and-rpc#event-flow-descriptors--typed-producers)). The single argument must be an object literal of string literals and string arrays; anything computed is `descriptor-unreadable`. A descriptor draws the same edges as the pragma it replaces with `provenance: derived`, and a pragma restating it is `emits-derived-redundant` or `consumes-derived-redundant`.
 
 ---
 

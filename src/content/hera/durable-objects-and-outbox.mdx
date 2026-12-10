@@ -214,6 +214,8 @@ export class StreamTenantDO extends Hera.TenantDurableObject.configure({ service
 - **Oversize record protection**: A single event exceeding the 128 KB single-message ceiling cannot ever be accepted by Cloudflare Queues. Rather than wedging the tenant's FIFO outbox forever, `queueSink` logs `hera.outbox.event_rejected` (metadata only, zero payload leaks), invokes optional `onOversize`, acknowledges the oversize row, and delivers the rest of the batch.
 - **W3C `traceparent` propagation (`trace: true`)**: Every outbox row records the enqueuing span's W3C `traceparent` (`record.traceparent`) and `requestId`. With `trace: true` (when using default encoding), `queueSink` wraps each message as `{ __heraTrace: { v: 1, traceparent?, requestId? }, payload }` so `Hera.queueConsumer` unwraps it and creates `SpanLink`s back to the producer traces. Leave `trace` off if any consumer on the queue is not `Hera.queueConsumer`.
 
+To put the outbox's queue on the architecture graph, declare it beside the sink with [`Hera.defineEventProducer`](/hera/workers-routes-and-rpc#event-flow-descriptors--typed-producers), for example `Hera.defineEventProducer({ queue: "events", emits: ["ticket.answered@1"] })`. Consumers declare `Hera.defineEventConsumer` and pass it as `Hera.queueConsumer({ flow })`.
+
 ## Keyed Non-Tenant Durable Objects (`KeyedDurableObject`)
 
 When a Durable Object is keyed by an OAuth device code, a hashed token pointer, or a singleton name rather than an `OrgId`, subclass `KeyedDurableObject.configure`:

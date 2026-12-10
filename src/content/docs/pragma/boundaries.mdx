@@ -28,6 +28,9 @@ services:
   billing:
     context: "payment worker"
     vendors: [stripe/service/stripe]
+    events:
+      emits: [invoice.paid@1]
+      consumes: [order.placed]
   data-plane:
     context: "sandbox execution plane"
     vendors: [github/service/github]
@@ -56,7 +59,7 @@ forbiddenImports:
 |---|---|---|---|
 | `rootService` | `string` | Inferred from root `pragma.yaml` | Root estate service excluded from `unknown-service` checks. |
 | `ignoreResourcePrefixes` | `string[]` | `["cloudflare/"]` | Segment-boundary resource prefixes excluded from external `vendor-edge` checks (for example `cloudflare/r2/...`). |
-| `services` (or `workers`) | `Record<string, ServicePolicy>` | Required (one of the two) | Map of every service in the estate to its bounded-context rule (`context`, `vendors`, `isolatedFrom`, `planned`). |
+| `services` (or `workers`) | `Record<string, ServicePolicy>` | Required (one of the two) | Map of every service in the estate to its bounded-context rule (`context`, `vendors`, `isolatedFrom`, `events`, `planned`). |
 | `edgeKeys` | `Record<string, Record<string, string>>` | `{}` | Allowlist of config keys permitted on edge/shared services (`service -> { KEY: reason }`). Any unlisted key held or consumed by that service fails with `edge-key`. |
 | `forbiddenImports` | `ForbiddenImportRule[]` | `[]` | Token-aware relative JS/TS import guard (`name`, `sourceDir`, `forbiddenTargets` regexes, optional `extensions`, custom `message`). |
 
@@ -64,6 +67,7 @@ Inside each `services.<name>` entry:
 - `context` *(required)*: Human description of the bounded context (printed in diagnostic messages).
 - `vendors` *(default `[]`)*: Allowed external vendor resource locators (the part after `srn:resource:`, such as `stripe/service/stripe`).
 - `isolatedFrom` *(optional)*: List of services that `<name>` must never reach via `calls` or `consumes` (including consuming a config key owned by that service).
+- `events` *(optional)*: `{ emits: [...], consumes: [...] }` allowlist of message kinds. A bare name allows every version. A row without `events` is not checked.
 - `planned` *(optional)*: Roadmap marker for a service not yet in code. Suppresses `stale-allow` until code lands, then triggers `planned-present` so you remove `planned`.
 
 ### Static TypeScript Policies (`pragma.boundaries.ts`)
@@ -96,8 +100,9 @@ Function calls, unresolved imports, or mutable `let`/`var` bindings fail closed 
 | `edge-key` | code & target | Service in `edgeKeys` holds or consumes a config key not in its allowlist, or consumes another service's config key. |
 | `vendor-edge` | code & target | Service reaches an external `srn:resource:` (directly via `calls`/`consumes` or indirectly via a config key's `srn:`) not listed in `vendors`. |
 | `isolated-call` | code & target | Service reaches a service in its `isolatedFrom` array (or a config key owned by that service) via `calls` or `consumes`. |
+| `event-edge` | code & target | Service emits or consumes an event that its row's `events.emits` / `events.consumes` does not list. |
 | `unknown-service` | code | Service in the live code graph has no row in `services` (excluding `rootService`). |
-| `stale-allow` | code | Policy service, `vendors` entry, or `edgeKeys` entry no longer exists in code (and is not `planned`). |
+| `stale-allow` | code | Policy service, `vendors`, `edgeKeys` or `events` entry no longer exists in code (and is not `planned`). |
 | `planned-present` | code | Service marked `planned` now exists in the code graph; remove `planned`. |
 | `forbidden-import` | code | Relative import (`import` / `export` / `require`) inside `sourceDir` resolves into a `forbiddenTargets` regex (comment-stripped so comments/strings never false-positive). |
 | `delta-unapplied` | target | Changed `target.delta.json` file failed schema validation, `baseline.sha256` check, or application. |

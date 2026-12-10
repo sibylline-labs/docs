@@ -12,7 +12,7 @@ sidebar:
 
 **Architecture diagrams rot the week after they are drawn, and service boundaries erode one convenience import or stray API key at a time.**
 
-**Pragma** (`@sibylline-labs/pragma`) keeps architecture truth inside the codebase itself. It lifts structured inline AST pragmas (`@pragma:calls`, `@pragma:key`, `@pragma:uses`, `@pragma:emits`, `@pragma:queue`, `@pragma:acts`) alongside `pragma.yaml` service manifests and Wrangler bindings, assembles a deterministic `GraphIngest` 0.7.0 architecture graph, enforces declarative bounded-context policies in CI, and posts sticky Mermaid architecture diffs on every pull request—with **zero accounts and zero network calls** for local analysis.
+**Pragma** (`@sibylline-labs/pragma`) keeps architecture truth inside the codebase itself. It lifts structured inline AST pragmas (`@pragma:calls`, `@pragma:key`, `@pragma:uses`, `@pragma:emits`, `@pragma:consumes`, `@pragma:queue`, `@pragma:acts`) alongside `pragma.yaml` service manifests and Wrangler bindings, assembles a deterministic `GraphIngest` 0.8.0 architecture graph (including event flows: `event` nodes and `emits` edges), enforces declarative bounded-context policies in CI, and posts sticky Mermaid architecture diffs on every pull request—with **zero accounts and zero network calls** for local analysis.
 
 <CopyPrompt text="Install @sibylline-labs/pragma as a dev dependency (`bun add -d @sibylline-labs/pragma`), check that `ast-grep` is on PATH, read https://docs.sibylline.group/pragma/quickstart/index.md, and set up `pragma.yaml`, inline `@pragma:*` annotations, `pragma.boundaries.yaml`, and `.github/workflows/pragma.yml` in this repository." />
 
@@ -31,7 +31,7 @@ Every local command reads committed and working-tree source files in place using
   subgraph Engine["@sibylline-labs/pragma (Offline · Zero SaaS)"]
     Scan["Pooled ast-grep Scan<br/>Non-Crossing Marker Reconciliation"]
     Lint["pragma lint<br/>100% Closed Slug Diagnostics"]
-    Assemble["Deterministic Graph Assembler<br/>GraphIngest schema_version 0.7.0"]
+    Assemble["Deterministic Graph Assembler<br/>GraphIngest schema_version 0.8.0"]
     Check["pragma check & pragma diff<br/>Code + target.delta.json + Imports"]
   end
 
@@ -56,7 +56,7 @@ Every local command reads committed and working-tree source files in place using
 2. **Enforced config-key governance (`@pragma:key`):** Every TypeScript `*Env` property and Python `BaseSettings` `Field(alias=...)` binding is tracked automatically—catching undeclared keys (`key-undeclared`), leaf-owned secrets leaking onto root manifests, and ungranted cross-service secret reads (`key-grant-unread`).
 3. **Declarative bounded-context guardrails (`pragma check`):** Enforce which services may talk to which external vendors (`vendors`), forbid direct calls between isolated planes (`isolatedFrom`), restrict keys held by public edge gateways (`edgeKeys`), and block relative imports across directories (`forbiddenImports`).
 4. **Pre-code target deltas (`target.delta.json`):** Design architectural changes as signed, SHA-pinned `pragma.graph-target` diffs *before* writing implementation code, preview Mermaid architecture diffs on PRs, and verify that rendered code matches the approved delta (`pragma diff <delta.json> --rendered <graph.json>`).
-5. **Opt-in live Olympus Graph sync (`pragma push`):** Local commands (`lint`, `graph`, `check`, `diff`) never read tokens or open sockets. When you maintain an Olympus Graph registry, `pragma push` publishes `GraphIngest` 0.7.0 snapshots explicitly to `https://api.sibylline.group/v1/graph/ingest`.
+5. **Opt-in live Olympus Graph sync (`pragma push`):** Local commands (`lint`, `graph`, `check`, `diff`) never read tokens or open sockets. When you maintain an Olympus Graph registry, `pragma push` publishes `GraphIngest` 0.8.0 snapshots explicitly to `https://api.sibylline.group/v1/graph/ingest`.
 
 ## Explore Pragma
 
@@ -68,7 +68,7 @@ Every local command reads committed and working-tree source files in place using
   />
   <LinkCard
     title="Full Pragma Syntax Reference"
-    description="Complete grammar, SRNs, TypeScript & Python examples, manifest fields, object lifecycle derivation, and pitfalls across all six pragma families."
+    description="Complete grammar, SRNs, TypeScript & Python examples, manifest fields, object lifecycle derivation, and pitfalls across all seven pragma families."
     href="/pragma/pragmas"
   />
   <LinkCard
@@ -78,7 +78,7 @@ Every local command reads committed and working-tree source files in place using
   />
   <LinkCard
     title="Graph & Dash"
-    description="Understand GraphIngest 0.7.0, open environment slugs, local JSON/Mermaid/HTML exports, and pushing snapshots to Olympus Graph."
+    description="Understand GraphIngest 0.8.0, open environment slugs, local JSON/Mermaid/HTML exports, and pushing snapshots to Olympus Graph."
     href="/pragma/graph-and-dash"
   />
   <LinkCard

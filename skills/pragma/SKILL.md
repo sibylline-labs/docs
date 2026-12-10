@@ -1,6 +1,6 @@
 ---
 name: pragma
-description: Maintain inline AST pragmas (@pragma:calls, @pragma:key, @pragma:uses, @pragma:emits, @pragma:queue, @pragma:acts), pragma.yaml manifests, and declarative boundary policies (pragma.boundaries.yaml) in TypeScript and Python repositories using @sibylline-labs/pragma. Use whenever adding or modifying service calls, environment/config keys, feature-flag reads, CDC events, Cloudflare queues, or governed object exceptions, or when running pragma lint/check/graph/diff.
+description: Maintain inline AST pragmas (@pragma:calls, @pragma:key, @pragma:uses, @pragma:emits, @pragma:consumes, @pragma:queue, @pragma:acts), event-flow descriptors, pragma.yaml manifests, and declarative boundary policies (pragma.boundaries.yaml) in TypeScript and Python repositories using @sibylline-labs/pragma. Use whenever adding or modifying service calls, environment/config keys, feature-flag reads, CDC events, Cloudflare queues, typed event consumers, or governed object exceptions, or when running pragma lint/check/graph/diff.
 metadata:
   kind: guide
 ---
@@ -32,7 +32,7 @@ Place pragmas in TypeScript `/** ... */` JSDoc blocks directly above the declara
 export function routeCheckout() {}
 ```
 
-Fields: `calls` (required SRN), `via`, `gated_by` (SRN or list; absent `!= []`), `contract` (SRN), `carries` (`<object>@<form>`).
+Fields: `calls` (required SRN), `via`, `gated_by` (SRN or list; absent `!= []`), `contract` (SRN), `carries` (`<object>@<form>`), `events` (message kinds this hop relays).
 
 ### Config key or secret (`@pragma:key`)
 
@@ -79,7 +79,29 @@ export function evaluateCheckout() {}
 export async function handleBillingQueue(batch: MessageBatch) {}
 ```
 
+`messages:` names the kinds the handler moves; it is required on a queue an event catalogue governs (`queue-messages-missing`).
+
 Keep `@pragma:emits` / `@pragma:queue` symmetric with `wrangler.{json,jsonc,toml}` producer, consumer, and `dead_letter_queue` bindings.
+
+### Typed event consumers (`@pragma:consumes`)
+
+```ts
+/**
+ * @pragma:consumes
+ *   from: srn:service:bus
+ *   consumes: [order.placed]
+ *   role: handle
+ */
+export function onOrderEvent() {}
+```
+
+Fields: exactly one of `queue` or `from`; `consumes` (required); `subjects`, `dead_letter_queue`, `role` (`handle`, `archive`, `relay`). Alias: `eris:consumes`.
+
+### Event catalogues and descriptors
+
+- `discover.kinds` names each transport's catalogue (`queue:` or `bus:` plus `catalogue: path.ts#Symbol`; a scalar `kinds:` governs every queue). Every sent or consumed kind must be listed (`event-uncatalogued`).
+- `defineEventProducer({ queue | to, emits })` and `defineEventConsumer({ queue | from, consumes, ... })` with string literals only derive the same edges. Do not also write the pragma (`emits-derived-redundant`, `consumes-derived-redundant`).
+- Boundary rows may allowlist `events: { emits, consumes }`; an unlisted flow fails with `event-edge`.
 
 ### Governed-object exceptions (`@pragma:acts`)
 
@@ -108,6 +130,7 @@ Optional local graph and pre-code target delta commands:
 
 ```sh
 bunx pragma graph --format mermaid --direction LR
+bunx pragma graph --graph .pragma-head.json --format html --out architecture.html
 bunx pragma check --delta design/target.delta.json
 bunx pragma diff design/target.delta.json --rendered .pragma-head.json
 ```

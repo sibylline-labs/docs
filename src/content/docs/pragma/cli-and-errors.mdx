@@ -41,15 +41,16 @@ pragma lint [--cwd <dir>] [--format text|json] [--github-annotations]
 
 ### `pragma graph`
 
-Assembles the deterministic `GraphIngest` 0.7.0 architecture graph locally.
+Assembles the deterministic `GraphIngest` 0.8.0 architecture graph locally, or renders one read from `--graph`.
 
 ```bash
-pragma graph [--cwd <dir>] [--format json|mermaid|html] [--include-keys] [--direction LR|TB] [--out <file>]
+pragma graph [--cwd <dir>] [--graph <file>] [--format json|mermaid|html] [--include-keys] [--direction LR|TB] [--out <file>]
 ```
 
 | Flag | Default | Description |
 |---|---|---|
 | `--cwd <dir>` | `.` | Repository directory to scan. |
+| `--graph <file>` | — | Render a pre-assembled `GraphIngest` JSON file instead of scanning code. |
 | `--format json\|mermaid\|html` | `json` | Output renderer. |
 | `--include-keys` | `false` | Include `config_key` nodes in Mermaid output. |
 | `--direction LR\|TB` | `LR` | Mermaid flowchart direction. |
@@ -285,6 +286,59 @@ A `@pragma:queue` consumer declaration names a queue that the service's Wrangler
 
 ---
 
+### Event Consumer Pragmas (`@pragma:consumes`, `eris:consumes`)
+
+#### `consumes-marker-unlifted`
+A `@pragma:consumes` marker sits somewhere it cannot be lifted. Move it into a `/** */` JSDoc block (or a Python docstring) directly above the handler's declaration.
+
+#### `consumes-line-comment`
+`@pragma:consumes` is authored in a `//` line comment. Use a `/** */` JSDoc block.
+
+#### `consumes-duplicate-marker`
+One comment block carries two `@pragma:consumes` markers. Split them into one block per handler.
+
+#### `consumes-duplicate-key`
+A key appears twice in one consumes block. Keep one.
+
+#### `consumes-block-malformed`
+The block is not a YAML mapping of the allowed keys (`queue` or `from`, `consumes`, `subjects`, `dead_letter_queue`, `role`), names both or neither of `queue:` and `from:`, or has an invalid `role`. Name exactly one source and at least one kind.
+
+#### `consumes-transport-invalid`
+`queue:`, `from:` or `dead_letter_queue:` is not a valid queue name, queue SRN, service name or service SRN. Correct the name.
+
+#### `consumes-kind-invalid`
+A `consumes:` entry is not a message kind (`{a}[.{b}[.{c}]][@<major>]`). Use lowercase snake_case segments and an optional `@<major>`.
+
+---
+
+### Event Flow Gates (`discover.kinds`, descriptors)
+
+#### `kind-catalogue-unreadable`
+A `discover.kinds` catalogue or `subjects:` map cannot be read (bad `path.ts#Symbol`, missing file or symbol, unsupported shape, invalid kind, or empty catalogue). The catalogue gate for that transport is suppressed until it reads. Point the anchor at a module-level `const` array or object, or a string-literal union `type`.
+
+#### `descriptor-unreadable`
+A `defineEventProducer` or `defineEventConsumer` call cannot be read statically. Pass one object literal of string literals and string arrays, with exactly one of `queue` or `to` (producer) or `queue` or `from` (consumer).
+
+#### `event-uncatalogued`
+A producer or consumer moves a kind its transport's catalogue does not list. Correct the kind (the message names the nearest), or add it to the catalogue.
+
+#### `emits-derived-redundant`
+A `@pragma:emits` or `@pragma:queue` producer restates a kind a producer descriptor already derives for the same service and transport. Delete the pragma.
+
+#### `consumes-derived-redundant`
+A `@pragma:consumes` or `@pragma:queue` consumer restates a kind a consumer descriptor already derives for the same service and transport. Delete the pragma.
+
+#### `queue-messages-missing`
+A `@pragma:queue` handler on a catalogued queue does not say which kinds it moves. Add `messages:`, or replace the pragma with a descriptor.
+
+#### `event-unemitted`
+Warning: a catalogued event has no producer, descriptor or relay anywhere in the estate. Emit it, or remove it from the catalogue.
+
+#### `event-archive-only`
+Warning: every consumer of a catalogued event only archives it (`role: archive`). Add the handler, or drop the event.
+
+---
+
 ### Object-Act Pragmas (`@pragma:acts`, `eris:acts`)
 
 #### `acts-marker-unlifted`
@@ -360,6 +414,9 @@ A boundary policy row, vendor entry, or `edgeKeys` entry no longer exists in the
 
 #### `planned-present`
 A service row marked `planned` now exists in the live code graph. Remove the `planned` field from its policy row.
+
+#### `event-edge`
+A service emits or consumes an event its policy row's `events.emits` / `events.consumes` allowlist does not name. Rows without `events` are not checked. Add the kind (or its bare name, for any version) to the row, or remove the flow.
 
 #### `isolated-call`
 A service reaches a service listed in its `isolatedFrom` array (or a config key owned by that service) via a `calls` or `consumes` edge.
