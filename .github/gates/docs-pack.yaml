@@ -6,4 +6,4 @@ checks:
     command: ["bun", "scripts/scrub-check.ts"]
   - id: docs/public-cli-parity
     kind: shell
-    command: ["bun", "scripts/check-public-cli-commands.ts"]
+    command: ["bun", "scripts/check-public-cli-commands.ts", "--eris-dir", ".eris-public"]
