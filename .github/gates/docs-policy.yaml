@@ -1,0 +1,9 @@
+schema: gates-policy@2
+packs:
+  - .github/gates/docs-pack.yaml
+rules:
+  - id: public-docs-integrity
+    when:
+      paths: ["**"]
+    require:
+      - docs-pack@1

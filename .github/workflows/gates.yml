@@ -1,0 +1,41 @@
+name: gates
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: gates-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  docs-gates:
+    name: docs-policy@2 (Composable Gates v2)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          repository: sibylline-labs/eris
+          ref: f466c32a9d19c05703d87ac1f6bf174622a45aaa # v0.4.1
+          path: .eris-public
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: "1.4.4"
+      - uses: sibylline-labs/gates-action@0c2e34ecf4900f0005bcc3454a0a553a6aee8689 # v2.1.1
+        id: gates
+        with:
+          policy: .github/gates/docs-policy.yaml
+      - name: Verify attestation bundle
+        run: |
+          test "${{ steps.gates.outputs.verdict }}" = "pass"
+          test -n "${{ steps.gates.outputs.attestations-sha }}"
