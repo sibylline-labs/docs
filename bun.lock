@@ -30,6 +30,7 @@
         "tailwindcss": "^4.1.4",
         "typescript": "^5.8.3",
         "wrangler": "^4.95.0",
+        "yaml": "2.9.1",
       },
     },
   },

@@ -11,6 +11,7 @@
     "test": "bun test",
     "scrub": "bun scripts/scrub-check.ts",
     "check:cli": "bun scripts/check-public-cli-commands.ts",
+    "publish:skills": "bun scripts/publish-skills.ts",
     "check:nimbus": "astro sync && nimbus-docs check",
     "lint": "bun scripts/scrub-check.ts && bun scripts/check-public-cli-commands.ts && astro sync && nimbus-docs check && astro check",
     "lint:docs": "nimbus-docs lint",
@@ -45,6 +46,7 @@
     "pagefind": "^1.5.2",
     "tailwindcss": "^4.1.4",
     "typescript": "^5.8.3",
-    "wrangler": "^4.95.0"
+    "wrangler": "^4.95.0",
+    "yaml": "2.9.1"
   }
 }

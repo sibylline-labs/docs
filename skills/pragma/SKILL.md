@@ -1,6 +1,8 @@
 ---
 name: pragma
 description: Maintain inline AST pragmas (@pragma:calls, @pragma:key, @pragma:uses, @pragma:emits, @pragma:queue, @pragma:acts), pragma.yaml manifests, and declarative boundary policies (pragma.boundaries.yaml) in TypeScript and Python repositories using @sibylline-labs/pragma. Use whenever adding or modifying service calls, environment/config keys, feature-flag reads, CDC events, Cloudflare queues, or governed object exceptions, or when running pragma lint/check/graph/diff.
+metadata:
+  kind: guide
 ---
 
 # Govern Code Architecture with Pragma (`@sibylline-labs/pragma`)
