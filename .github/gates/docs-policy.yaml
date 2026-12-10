@@ -1,0 +1,9 @@
+schema: gates-policy@2
+packs:
+  - docs-pack@1
+rules:
+  - id: public-docs-integrity
+    when:
+      paths: ["**"]
+    require:
+      - docs-pack@1

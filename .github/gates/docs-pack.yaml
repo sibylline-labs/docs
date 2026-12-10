@@ -1,0 +1,9 @@
+schema: check-pack@1
+pack: docs-pack@1
+checks:
+  - id: docs/scrub-check
+    kind: shell
+    command: ["bun", "scripts/scrub-check.ts"]
+  - id: docs/public-cli-parity
+    kind: shell
+    command: ["bun", "scripts/check-public-cli-commands.ts"]

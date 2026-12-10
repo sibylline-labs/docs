@@ -105,12 +105,18 @@ Pass the `url` and `secret` from Step 1 into Executor's `2026-07-28` `events/sub
     ```
   </TabItem>
   <TabItem label="Executor App (@sibylline-labs/agent-bus-executor-app)">
-    Install or deploy `@sibylline-labs/agent-bus-executor-app` into your Executor workspace (`defineApp` with SQLite route persistence and a live React 19 delivery monitor), then call its MCP tools:
+    Install or deploy `@sibylline-labs/agent-bus-executor-app` into your Executor workspace (`defineApp` with SQLite route persistence and a live React 19 delivery monitor), mint a least-privilege `bus:write` service token for outbound wakes, and link it via the app account:
 
-    1. `config.configure` with `olympusUrl`, `webhookUrl`, `webhookSecret`, and `olympusToken` (secrets stay in memory / Executor secrets and are never written to SQLite).
-    2. `routes.subscribe` with `{ eventName: "tracker.issue.opened" }` to bridge the event and schedule its 7-day renewal.
-    3. `routes.renewDue` on a daily schedule to renew expiring subscriptions make-before-break.
-    4. `channel.sendWake` (`agent.steer` / `agent.nudge`) or `channel.postContext` (`duck.context`) to coordinate directly with live sessions on your Bus.
+    ```bash
+    # Mint a least-privilege org-scoped service token for Executor outbound publishes (shown once)
+    eris tokens create --name agent-bus-bridge --scope bus:write
+    ```
+
+    1. Save your `olympusToken` (`sib_` `bus:write` service token) and `webhookSecret` (`whsec_` from Step 1) in the **Agent Bus** Executor app account (secrets stay in Executor's encrypted secret store and are never written to SQLite).
+    2. Call `config.configure` with non-secret endpoints (`olympusUrl`, `executorMcpUrl`, `webhookUrl`).
+    3. Call `routes.subscribe` with `{ eventName: "tracker.issue.opened" }` to bridge the event and schedule its 7-day renewal.
+    4. Run `routes.renewDue` on a daily schedule to renew expiring subscriptions make-before-break.
+    5. Call `channel.sendWake` (`agent.steer` / `agent.nudge`) or `channel.postContext` (`duck.context`) to publish directly to live sessions on your Bus (admitted on `POST /v1/bus/publish` with your `bus:write` service token; member-only lease/connect routes remain user-scoped).
   </TabItem>
   <TabItem label="Direct JSON-RPC (2026-07-28)">
     Send `events/subscribe` to `https://mcp.executor.sh/mcp` (`executor >= 2.0.0-beta.83`) with the `MCP-Method: events/subscribe` header and `delivery.mode = "webhook"`:
@@ -206,7 +212,8 @@ Choose either the `eris bus` daemon (built into `@sibylline-labs/eris` for OpenC
   </TabItem>
   <TabItem label="agent-bus CLI">
     ```bash
-    export AGENT_BUS_TOKEN="<your-sib-token-or-obl-lease>"
+    # Durable event-log listening uses a sib_ token (bus:read); obl_ leases are channel-only
+    export AGENT_BUS_TOKEN="<your-sib-token>"
 
     # Stream wakes and maintain a durable local cursor across restarts/sleep
     npx @sibylline-labs/agent-bus listen \
