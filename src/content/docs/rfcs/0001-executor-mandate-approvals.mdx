@@ -1,0 +1,92 @@
+---
+title: "RFC 0001: Native Passkey-Backed Mandate Approval Mode for Executor"
+description: Proposal for an opt-in, zero-breaking-change `mandate` approval mode (`?elicitation_mode=mandate`) combining cryptographic WebAuthn verification with bounded multi-call approval memory.
+sidebar:
+  order: 1
+---
+
+- **Status:** Draft (open for comment on [`sibylline-labs/docs` PR #1](https://github.com/sibylline-labs/docs/pulls))
+- **Ecosystem target:** [Executor](https://executor.sh) (`v2` approval architecture: `withApprovals`, `Approval<Input>`, `model | native | browser | automatic`)
+- **License:** MIT
+- **Working companion packages (available today, zero server required in Tier 1):**
+  - [`@sibylline-labs/mandate`](https://github.com/sibylline-labs/mandate) — pure WebCrypto verifier (`"dependencies": {}`, Node 20+, Bun, Cloudflare `workerd`)
+  - `@sibylline-labs/mandate-executor` — drop-in `withApprovals` middleware + Executor catalog app
+  - `@sibylline-labs/mandate-mcp` — generic MCP gateway middleware
+  - Live passkey playground: [`docs.sibylline.group/mandate/playground/`](https://docs.sibylline.group/mandate/playground/)
+
+## 1. Summary
+
+This RFC proposes an optional fifth MCP approval mode for Executor — **`mandate`** (`?elicitation_mode=mandate`) — alongside Executor's existing `model`, `native`, `browser`, and `automatic` modes.
+
+In `mandate` mode, a human signs a bounded, expiring capability **once** with a hardware WebAuthn passkey (ES256, `UP=1`, `UV=1`, canonical WYSIWYS request digest). Agents present that Mandate proof (or a strictly narrower attenuated child JWS bound to their key via `cnf.jwk`) on subsequent tool calls. Executor verifies the signature chain and scope bounds in under 1 ms using pure WebCrypto:
+
+- **In-scope calls** execute autonomously via Executor's existing `approveNow(...)` path with **zero per-call browser prompts** and the cryptographic proof reference logged on the tool-call span.
+- **Missing or out-of-scope calls** pause with `approval-required` and return a `signUrl` / `approvalUrl` naming the exact missing scope so the user can approve once in the browser.
+- **Tampered, forged, widened, or revoked credentials** fail closed (`decline` — never falling back to `automatic` or `model`, and never emitting a `signUrl`).
+
+## 2. Motivation
+
+Executor's documented approval modes expose a fundamental tension between **verifiability** and **multi-call ergonomics**:
+
+| Existing Mode | Trade-Off in Executor `v2` |
+|---|---|
+| `automatic` | Auto-accepts without verifying human confirmation. |
+| `model` | Accepts the approval decision from the MCP client via `resume`; a buggy or prompt-injected client can self-approve. |
+| `native` | Relies on MCP form elicitation; Executor cannot cryptographically verify that a human confirmed. |
+| `browser` | Real human verification, but no approval memory across calls — causing click fatigue in multi-step loops and forcing unattended schedules to default to **Skip approvals**. |
+
+Adding an opt-in `mandate` mode closes both halves simultaneously:
+
+1. **Cryptographic proof of human intent** (`UP=1`, `UV=1` WebAuthn root + monotonic `narrows()` parameter lattice + optional HTTP Request Proof-of-Possession `X-Mandate-Pop`).
+2. **Bounded, reusable approval memory** across both interactive sessions and unattended schedules/workflows — with strictly narrower sub-agent attenuation and instant subtree revocation when paired with a stateful online Authority.
+
+## 3. Two-Tier Architecture
+
+```mermaid
+flowchart LR
+    U[Human Passkey<br/>WebAuthn ES256] -->|signs root cap| M[Mandate Chain<br/>Root -> Narrower Child JWS]
+    M -->|X-Mandate-Proof / _meta.mandate| E[Executor Broker<br/>elicitation_mode=mandate]
+    E -->|Tier 1: Offline < 1ms| W[Pure WebCrypto Verifier<br/>@sibylline-labs/mandate]
+    E -.->|Tier 2: Optional Online| A[Mandate Authority API<br/>max_uses, locks, cascade revoke]
+    W -->|in scope| OK[approveNow -> run tool]
+    W -->|out of scope| ASK[offer -> approval-required + signUrl]
+    W -->|tampered / widened| DENY[decline -> fail closed]
+```
+
+- **Tier 1 — Stateless Offline (`mandate-proof@1`, zero SaaS):** WebAuthn root assertion + attenuated ES256 JWS chain verified locally in pure WebCrypto (`@sibylline-labs/mandate`, zero runtime dependencies). Ideal for scoped read/write bounds, expiry windows, and parameter ceilings.
+- **Tier 2 — Stateful Online (`mandate-authority@1`, open HTTP + JWKS protocol):** Optional Authority server for cumulative multi-step spend caps, ancestor-charged `max_uses`, single-session holder locks, instant subtree revocation, and async `request -> sign -> claim` URLs.
+
+### Credential transport & hygiene
+
+- Accepts credentials via `X-Mandate-Proof`, `X-Mandate`, and `X-Mandate-Session` headers (or `params._meta.mandate` for MCP tool calls).
+- Strips credential headers before dispatching downstream app code and redacts raw tokens from logs and telemetry spans (recording only the verified Mandate ID and covered scope).
+
+## 4. Proposed Executor `v2` Integration Seams
+
+Because Executor `v2` centralizes approval routing in `broker.callTool` and derives RFC 8707 OAuth audiences from `ApprovalMode.literals`, the integration is opt-in and non-breaking:
+
+1. **`packages/mcp-auth/src/contracts/grant.ts`** — Add `"mandate"` to `GrantPolicy.approval` and `ApprovalMode` (automatically generating RFC 8707 audiences `/mcp?elicitation_mode=mandate`).
+2. **`packages/mcp-auth/src/contracts/grant-enforcement.ts`** — Enforce `policy.approval === "mandate"` and add `permitsMandateApproval`.
+3. **`packages/mcp/src/contracts/elicitation.ts` & `backend.ts`** — Add `"mandate"` to `ElicitationMode` and `McpApprovalMode`.
+4. **`packages/mcp/src/contracts/mandate.ts` & `implementation/mandate.ts`** — Define a pluggable `MandateDelivery` seam plus a default `makeMandateDelivery` adapter backed by `verifyOfflineProof` / `createAuthorityClient`.
+5. **`packages/mcp/src/contracts/tools.ts`, `implementation/server.ts`, `implementation/executions.ts`** — Wire `McpOptions.mandate` and branch inside `broker.callTool` alongside `run.approval === "client"`:
+   - `granted` → annotate span + `approveNow(...)`
+   - `tampered` / `widened` / `revoked` → `resumeInvocation(decline)` + `ApprovalDenied` (fail closed)
+   - `missing` / `out-of-scope` → `offer(...)` with `signUrl` naming the required scope
+6. **Optional browser UX upgrade** — Add an *"Approve & Mint Passkey Mandate"* option on `/mcp/approve/:requestId` so a user can promote a single approval prompt into a bounded session Mandate in one click.
+
+## 5. Try It Today (Zero Upstream Changes Needed)
+
+Before any core Executor changes, developers can already run passkey-backed approvals inside Executor apps today via `@sibylline-labs/mandate-executor`:
+
+```bash
+npm install @sibylline-labs/mandate @sibylline-labs/mandate-executor
+```
+
+See the [Executor & MCP integration guide](/mandate/executor-and-mcp/) and the interactive [Passkey Playground](/mandate/playground/) to mint, attenuate, and verify a real WebAuthn Mandate in your browser.
+
+## 6. Open Questions for Discussion
+
+1. Should `mandate` mode live strictly as a fifth `elicitation_mode` literal, or compose as a pre-check layer ahead of `browser` mode when a Mandate header is present?
+2. For scheduled workflows, what default fallback is preferred when a Mandate expires mid-schedule — pause for async `signUrl` re-authorization, or fail closed immediately?
+3. What span attribute convention does Executor prefer for recording verified Mandate provenance (`mandate.id`, `mandate.scope`, `mandate.tier`)?
