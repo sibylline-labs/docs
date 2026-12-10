@@ -39,6 +39,39 @@ sequenceDiagram
 `}</pre>
 
 <Steps>
+  <Step title="Connect your agent over MCP">
+    Point your agent at `https://mcp.sibylline.group/mcp`. The public skills need no sign-in, and there is nothing to install.
+
+    <Tabs syncKey="mcp-client">
+      <TabItem label="Claude Code">
+        ```bash
+        claude mcp add --transport http sibylline https://mcp.sibylline.group/mcp
+        ```
+      </TabItem>
+      <TabItem label="OpenCode">
+        ```bash
+        opencode mcp add sibylline --url https://mcp.sibylline.group/mcp --global
+        OPENCODE_FLAGS=mcp_skills opencode
+        ```
+      </TabItem>
+      <TabItem label="VS Code">
+        Add to `~/.copilot/mcp-config.json`:
+
+        ```json
+        { "mcpServers": { "sibylline": { "type": "http", "url": "https://mcp.sibylline.group/mcp" } } }
+        ```
+      </TabItem>
+      <TabItem label="Cursor">
+        Add to `~/.cursor/mcp.json`:
+
+        ```json
+        { "mcpServers": { "sibylline": { "url": "https://mcp.sibylline.group/mcp" } } }
+        ```
+      </TabItem>
+    </Tabs>
+
+    Then ask your agent to list Sibylline's public skills and follow the `install` skill.
+  </Step>
   <Step title="Sign in with Linear and connect your workspace">
     Open [dash.sibylline.group](https://dash.sibylline.group) and click **Sign in with Linear**.
 

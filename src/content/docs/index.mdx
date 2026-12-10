@@ -113,9 +113,42 @@ Start with whichever wall your agent fleet hits first — every hosted primitive
 
 ## Day-1 Quickstart
 
-Go from zero to an authenticated terminal bound to your Linear workspace in three steps:
+Connect your agent, then sign in to bind your terminal to your Linear workspace:
 
 <Steps>
+  <Step title="Connect your agent over MCP">
+    Point your agent at `https://mcp.sibylline.group/mcp`. The public skills need no sign-in, and there is nothing to install.
+
+    <Tabs syncKey="mcp-client">
+      <TabItem label="Claude Code">
+        ```bash
+        claude mcp add --transport http sibylline https://mcp.sibylline.group/mcp
+        ```
+      </TabItem>
+      <TabItem label="OpenCode">
+        ```bash
+        opencode mcp add sibylline --url https://mcp.sibylline.group/mcp --global
+        OPENCODE_FLAGS=mcp_skills opencode
+        ```
+      </TabItem>
+      <TabItem label="VS Code">
+        Add to `~/.copilot/mcp-config.json`:
+
+        ```json
+        { "mcpServers": { "sibylline": { "type": "http", "url": "https://mcp.sibylline.group/mcp" } } }
+        ```
+      </TabItem>
+      <TabItem label="Cursor">
+        Add to `~/.cursor/mcp.json`:
+
+        ```json
+        { "mcpServers": { "sibylline": { "url": "https://mcp.sibylline.group/mcp" } } }
+        ```
+      </TabItem>
+    </Tabs>
+
+    Then ask your agent to list Sibylline's public skills and follow the `install` skill.
+  </Step>
   <Step title="Sign in with Linear">
     Open [dash.sibylline.group](https://dash.sibylline.group) and click **Sign in with Linear**. The first workspace admin automatically provisions an isolated US-pinned organization on a **14-day free trial** across Yaks, Socrates, and Formal Gates (no credit card required) and installs the `eris` Linear app (`actor=app`).
   </Step>
