@@ -28,7 +28,6 @@ jobs:
       - uses: sibylline-labs/gates-action@0c2e34ecf4900f0005bcc3454a0a553a6aee8689 # v2.1.1
         id: gates
         with:
-          pack: .github/gates/docs-pack.yaml
           policy: .github/gates/docs-policy.yaml
       - name: Verify attestation bundle
         run: |

@@ -1,6 +1,6 @@
 schema: gates-policy@2
 packs:
-  - docs-pack@1
+  - .github/gates/docs-pack.yaml
 rules:
   - id: public-docs-integrity
     when:
