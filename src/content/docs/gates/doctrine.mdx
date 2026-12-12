@@ -110,6 +110,28 @@ Run `eris doctrine schema` to emit the full runtime JSON Schema (draft 2020-12),
 | `ask` | Operator Ask volume and timeout controls | `two_way_timeout` (`4h`–`720h` or `none`), `digest` (`off \| hourly \| daily`), `session_budget` (`1`–`20`, default `5`) |
 | `user_impact` | Required evidence per tier (`U0`–`U3`) on top of floor | Map of `U0`–`U3` to arrays of `revert-path`, `zero-downtime`, `e2e`, `rollback-rehearsal` |
 
+## Routing and Review Keys
+
+Two policy keys steer the [Eris ACP agents](/eris/acp) that run in Linear Workbench and the terminal:
+
+- `routing` picks what a session runs on: `runtime` (`claude` or `opencode`), `model` (as the runtime's catalogue names it) and `effort` (`low`, `medium`, `high`, `xhigh`, `max`). Per-role entries under `roles` (`tpm`, `loop`, `review`) override the posture-wide values.
+- `review` picks how pull requests are reviewed: `mechanism` (`adversarial-review` by default, `linear-review`, `both`, `none`) and `one-way`, the review for one-way doors, which is never `none`.
+
+```yaml
+policy:
+  routing:
+    runtime: claude
+    effort: medium
+    roles:
+      loop: { model: <model-id>, effort: high }
+      review: { runtime: opencode }
+  review:
+    mechanism: adversarial-review
+    one-way: both
+```
+
+An operator's spoken override ("run this deep on opus") can raise the profile or the review and pick a model, but never lowers a floor or drops a review a one-way door, a `U2` or `U3` change, or a `signoff.raise` gate needs. `eris doctrine schema` prints every key with its plain-English meaning.
+
 ## The Unwaivable `U2`/`U3` Floor (`x-eris-floor`)
 
 No posture may weaken the safety floor. `eris doctrine check`, `eris doctrine push`, and the Dash editor reject any policy that violates these invariants (`x-eris-floor` in `eris doctrine schema`):
