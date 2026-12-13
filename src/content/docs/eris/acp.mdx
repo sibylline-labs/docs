@@ -1,0 +1,59 @@
+---
+title: "Eris ACP agents (eris acp)"
+description: "What eris acp loop, tpm and review do between Linear Workbench and your coding agent: doctrine-routed models, live plans, child loops, pull request reviews and one-way door sign-off."
+sidebar:
+  order: 8
+  label: "ACP agents"
+---
+
+`eris acp <loop|tpm|review>` speaks the Agent Client Protocol on stdin and stdout. The Linear coding worker starts it (after [`eris workbench setup`](/eris/workbench)) and it starts your coding agent behind it, passing every frame through with the changes below. You do not run it by hand. stdout carries protocol frames only.
+
+## Runtimes
+
+The runtime is chosen once, when the worker starts the agent, in this order: `--runtime claude|opencode` on the target's command; the doctrine's `routing.roles.<role>.runtime`, then `routing.runtime`; else the first installed of OpenCode and Claude Code. A runtime that is named and not installed fails with `acp-runtime-missing`; `eris` never switches to the other one quietly.
+
+- **OpenCode:** `opencode`, installed and signed in.
+- **Claude Code:** `claude-agent-acp` from `@agentclientprotocol/claude-agent-acp`, which you install yourself, with Claude Code installed and signed in.
+
+## `eris-loop`: one issue to a pull request
+
+- **`Auto (Doctrine)`** is the first entry in the model list and the default. It picks the model and effort from the active posture's [`routing:`](/gates/doctrine#routing-and-review-keys) policy, else the runtime's own default. Picking a model in Workbench overrides it until you pick Auto again.
+- **The work profile** is the posture's `profile_default`. It rises to `deep` when the posture escalates on `one-way-door` and the change crosses a surface registered in `.claude/surfaces.yml`, and it never falls back within a session.
+- **Spoken overrides.** "Run this deep on opus" or "with high effort" in your own words can raise the profile or pick a model. They cannot lower the profile, waive evidence a class owes, or remove a human sign-off.
+- **A live plan.** The stages of the work stream to Workbench as its plan. Once the pull request is open, the agent is asked to submit the evidence to Linear and to monitor the pull request.
+
+The doctrine is the first of `--doctrine <file>`, the org's pulled doctrine (`eris doctrine pull`), `doctrine.md` at the repository root, then the built-in `spine` and `deep`. It is read again for every prompt; one that does not read fails that prompt with `acp-doctrine-invalid` and leaves the session open.
+
+## `eris-tpm`: coordinate from a folder
+
+`eris acp tpm` coordinates work from a folder you own, which may hold one repository or several. It never commits, discards or stashes what is in that folder.
+
+- Name an initiative (`I-44`, or its Linear URL) and the agent reads it and its projects.
+- Each issue that will open its own pull request goes to a **child loop**: an `eris-loop` session in a new worktree.
+- A clause that names an issue ("run ABC-2 deep on opus") applies to that child only.
+- A child's routine report is answered quietly; a child that stopped with an error, or waits on you, always notifies you.
+
+## `eris-review`: review a pull request
+
+`eris acp review` reviews one pull request and changes nothing. It reviews the one you name (its GitHub URL, or `#12` in this repository), else the current branch's. `gh` must be signed in.
+
+Which review runs comes from the posture's [`review:`](/gates/doctrine#routing-and-review-keys) policy and the files the pull request changes:
+
+| Review | What happens |
+|---|---|
+| `adversarial-review` (default) | The agent looks for defects and `eris` posts them |
+| `linear-review` | The agent asks for one Linear Review |
+| `both` | Both of the above |
+| `none` | `eris` says why there is no review and runs no agent; ask for one by name to get it anyway |
+
+A pull request that crosses a surface registered in `.claude/surfaces.yml`, or that `eris` cannot place, counts as a one-way door. Your words ("with linear-review too", "adversarial only") can choose the review for the session, but never drop one a one-way door needs.
+
+`eris` posts the findings as one GitHub review under the account `gh` is signed in to: a comment, never an approval, bound to the reviewed commit, with each finding on its line. It carries a Linear risk score, so Linear shows the risk by area. Everything posted is scanned for credentials first; one hit posts nothing and names the finding.
+
+## One-way doors
+
+Before a step that cannot be undone, the agent stops and `eris` asks Workbench with an Approve or Deny form. Only an exact **Approve** records a sign-off on the issue; Deny, no answer, or a chat reply records nothing. The agent is told never to record a sign-off itself.
+
+## Failures
+
+`eris acp` exits `3` with `acp-runtime-missing`, `acp-doctrine-invalid`, `acp-trace-unwritable` or `acp-runtime-exited`. `--trace <file>` appends every frame, with credentials removed, to a file only you can read. See the [error catalog](/eris/errors).

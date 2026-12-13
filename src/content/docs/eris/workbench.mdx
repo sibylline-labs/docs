@@ -1,0 +1,52 @@
+---
+title: "Linear Workbench (eris workbench)"
+description: "Register the Eris agents with Linear's local coding worker so Linear Workbench can run governed loops, TPM sessions and pull request reviews on your machine."
+sidebar:
+  order: 7
+  label: "Linear Workbench"
+---
+
+Linear Workbench runs coding agents on your machine through the Linear coding worker. `eris workbench setup` registers three Eris agents with that worker, so Workbench offers them in its agent picker:
+
+| Agent | Runs | What it is for |
+|---|---|---|
+| `eris-loop` | `eris acp loop` | Work one issue to a pull request, with the doctrine choosing the model and the work profile |
+| `eris-tpm` | `eris acp tpm` | Coordinate a project's work from a folder |
+| `eris-review` | `eris acp review` | Review a pull request without changing it |
+
+See [Eris ACP agents](/eris/acp) for what each session does, and [Two cockpits](/eris/dual-cockpit) for using Workbench and the terminal on the same work.
+
+## Prerequisites
+
+- The Linear coding worker, installed from Linear Desktop (**Settings > Workbench > This device**).
+- A coding agent for the sessions to run on: [OpenCode](https://opencode.ai) signed in (`opencode auth login`), or Claude Code with its ACP adapter (`npm install -g @agentclientprotocol/claude-agent-acp`).
+
+No `eris login` is needed to start: signed out, the agents read the repository's own `doctrine.md` (or the built-in defaults) and record no gate receipts.
+
+## Set up
+
+```sh
+eris workbench setup [--targets tpm,loop,review] [--workspace-root <dir>] [--yes]
+```
+
+Setup registers each agent as a custom ACP target (`/targets/eris-<role>` in the worker's settings) whose command is the absolute path of the `eris` you ran, followed by `acp <role>`. It writes through the worker's own CLI and changes no other agent. It asks once before it writes; anywhere without a terminal, pass `--yes`.
+
+Run it again after moving `eris`: an agent whose command changed reads `updated`, one that already matches reads `unchanged`, and a run with nothing to change writes nothing.
+
+`--workspace-root <dir>` also lets sessions open in a folder that holds several repositories, which is where `eris-tpm` usually works. Uninstall leaves the folder.
+
+stdout is one line per agent, `<added|updated|unchanged>\t<name>`. With `--output json`: `{ targets: [{ name, state, command }], folder?: { path, state } }`.
+
+### Offered by `eris gates init`
+
+When the worker is installed, [`eris gates init`](/gates/cli-reference) asks once whether to run `eris workbench setup` for you, after it scaffolds the repository. With no worker installed, or with every agent already registered, it does nothing. A no, or no terminal, prints a one-line hint on stderr and changes nothing. Pass `--no-workbench` to skip the offer.
+
+## Check and remove
+
+| Command | What it does |
+|---|---|
+| `eris workbench status` | The worker (path, build, running or stopped), the runtime, and each agent as `registered`, `stale` (registered with another `eris` command) or `absent`. Starts nothing |
+| `eris workbench doctor` | The same facts, each registered agent's handshake with the worker, and whether the doctrine for this directory reads. Prints `ok` or `FAIL` per check with a `fix:` line under each failure; exits `1` when any check fails |
+| `eris workbench uninstall [--targets ...]` | Removes the named Eris agents; prints `<removed\|absent>\t<name>`. No other agent is touched |
+
+All three take `--output json`.

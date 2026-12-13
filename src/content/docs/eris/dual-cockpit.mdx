@@ -1,0 +1,33 @@
+---
+title: "Two cockpits: Workbench and the terminal"
+description: "Run the same governed work from Linear Workbench or from a terminal, and see both as one set of sessions."
+sidebar:
+  order: 9
+  label: "Two cockpits"
+---
+
+Governed work can be driven from two places, and they share one set of rules.
+
+| | Linear Workbench | Terminal |
+|---|---|---|
+| Start work | Pick `eris-loop` in the agent picker and name the issue | [`eris loop launch`](/plutus) |
+| Coordinate a project | `eris-tpm` | A TPM session in your terminal multiplexer |
+| Review a pull request | `eris-review` | The same review through your doctrine |
+| Rules | The active [doctrine](/gates/doctrine) | The same doctrine |
+| Evidence | Gate receipts on the issue | The same receipts |
+
+## Getting started in Workbench
+
+1. Install the Linear coding worker, then `eris`.
+2. Run `eris workbench setup` (or answer yes when [`eris gates init`](/eris/workbench#offered-by-eris-gates-init) offers it).
+3. In Linear Workbench, choose an Eris agent and name an issue.
+
+You do not need a terminal session open, and you do not need to read anything else first: the agent carries the doctrine and the stages with it.
+
+## One set of sessions
+
+Each Workbench session is recorded on your machine, so `eris loop status`, `eris loop open` and `eris loop reap` list Workbench and terminal loops together. A Workbench prompt that names an issue a loop on this machine already holds is refused with `loop-claim-active`, so two cockpits never work the same issue at once.
+
+## Same rules in both
+
+Both cockpits read the same doctrine, resolve the same [routing and review policy](/gates/doctrine#routing-and-review-keys), and stop at the same one-way doors. A spoken override can raise a profile or review in either place, and can lower neither.
