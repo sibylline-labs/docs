@@ -1,0 +1,94 @@
+---
+title: "TPM hygiene audit (eris tpm audit)"
+description: "A read-only audit of Linear projects, their Socrates loop, repository review setup and stale work, with findings sorted by who acts."
+sidebar:
+  order: 10
+  label: "TPM audit"
+---
+
+`eris tpm audit` reads the state of TPM work and prints findings. It writes nothing: no Linear comment, no gate receipt, no git or GitHub change. The checks cover Linear initiatives and projects (lifecycle, priority, pulses), their [Socrates](/socrates) loop (enrolment, candidate capture, review Epics), the review setup of the repositories that serve them, and the execution signals in their issues (starved preventive controls, stale work, stranded pull requests, idle Workbench sessions).
+
+```sh
+eris tpm audit [--initiative <ref> | --project <ref> | --repo <path> | --snapshot <file>]
+               [--review-criteria <file>] [--closing-project <ref>]... [--strict] [--output json]
+```
+
+| Scope | What is read |
+|---|---|
+| `--initiative <ref>` | The initiative (UUID, slug or a short key such as `I-28`), its sub-initiatives, their projects and the open issues of each project; Socrates enrolment and review Epics; the local repositories |
+| `--project <ref>` | One project (UUID or exact name) and its issues; Socrates; the local repositories |
+| `--repo <path>` | One local checkout. With no scope flag, the enclosing checkout, or the repositories directly under the current folder |
+| `--snapshot <file>` | A saved `tpm-audit/v1` snapshot, audited offline at its own `taken_at` |
+
+## Standalone and signed in
+
+The command works in both modes of Eris.
+
+- **Standalone (open source).** Signed out, a repository audit still runs every local check: review setup, stale pull requests. The legs it could not read (`linear`, `socrates`) are listed under `skipped_legs`, with one `WARN` line on stderr.
+- **Signed in.** `--initiative` and `--project` read Linear and Socrates through the gateway on your `eris login`, so the lifecycle, pulse, Socrates and execution checks run too.
+
+`--strict` turns any skipped leg into exit `2`, for a run that must not pass on a partial audit.
+
+## Findings
+
+Each finding carries an `id`, a `family`, a `bucket`, the `ref` it is about, its evidence and the fix. The `bucket` says who acts:
+
+| Bucket | Who acts |
+|---|---|
+| `tpm-apply` | The TPM repairs it |
+| `operator-harmonize` | A harmonize nudge for the operator |
+| `operator-decision` | The operator decides |
+
+| Family | Checks |
+|---|---|
+| `container` | `container-complete-unclosed`, `container-status-work-mismatch`, `container-no-priority`, `container-missing-metadata` |
+| `pulse` | `pulse-missing`, `pulse-stale`, `pulse-missing-after-transition` |
+| `socrates` | `socrates-not-enrolled`, `socrates-capture-missing`, `socrates-capture-silent`, `socrates-capture-suspect`, `socrates-harmonize-owed`, `socrates-epic-ready-to-resolve`, `socrates-candidates-stuck`, `socrates-graduation-pending` |
+| `review` | `review-gitattributes-missing`, `review-md-missing`, `review-md-drifted`, `review-criteria-gap`, `review-policy-visibility-mismatch` |
+| `execution` | `parent-has-estimate`, `epic-straggler-held`, `stale-wip`, `stale-pr`, `stale-session`, `starvation-blocker-cleared`, `starvation-tail-idle`, `starvation-deferral-untriggered`, `starvation-deferral-expired`, `starvation-close-guard`, `starvation-triage-unabsorbed`, `starvation-priority-floor` |
+
+A reference a check could not follow, such as a blocker key outside the scope, is listed under `unresolved` and never counted as a finding. `--closing-project` names a project about to be marked Completed, so Triage and deferred controls inside it are flagged before they are stranded.
+
+## Thresholds: `policy.tpm`
+
+The active [doctrine](/gates/doctrine) posture's `policy.tpm` block sets the thresholds. Every key is optional, and none of them reaches a gate, a sign-off or a floor.
+
+| Key | Default | Meaning |
+|---|---|---|
+| `pulse_days` | 7 | Days a project may go without a pulse |
+| `harmonize_days` | 3 | Days a review Epic may wait before a harmonize is owed |
+| `harmonize_min_children` | 5 | Open children a review Epic needs before a harmonize is owed |
+| `stale_wip_days` | 5 | Days an in-progress issue or open pull request may sit idle |
+| `capture_days` | 7 | Days a completed issue may wait for its Socrates capture |
+| `exempt_labels` | none | Labels whose issues the audit skips |
+
+```yaml
+policy:
+  tpm:
+    pulse_days: 10
+    stale_wip_days: 7
+    exempt_labels: [parked]
+```
+
+Signed in, the thresholds come from your organization's pulled doctrine. Signed out, they come from `./doctrine.md`, else the defaults above.
+
+## Review Criteria
+
+Workspace Review Criteria are not in Linear's GraphQL API, so they come in as a file. Save what the Linear MCP server's `list_review_criteria` returns and pass `--review-criteria <file>`: a JSON array, or an object with a `criteria` list, each item with a `name`, an `enabled` (or `isEnabled` / `disabled`) flag and the `repos` it covers. Without the file, a private repository under `linear-review` or `both` lists `review-criteria` under `skipped_legs`.
+
+## Exit codes
+
+| Exit | Meaning |
+|---|---|
+| `0` | No findings |
+| `1` | Findings |
+| `2` | Unreadable input (`tpm-audit-bad-input`), a page ceiling reached (`tpm-audit-truncated`), or a skipped leg under `--strict` |
+| `3` | The scope's own read failed (`tpm-audit-leg-failed`, `eris-login-required`) |
+
+A scope is never partly audited: past a page ceiling the audit stops with `tpm-audit-truncated`.
+
+`--output json` prints `{ version, taken_at, scope, findings, unresolved?, skipped_legs, strict, exit }`, with `version` set to `tpm-audit/v1`.
+
+## In Linear Workbench
+
+The `eris-tpm` agent in [Linear Workbench](/eris/workbench#hygiene-reflexes) runs this audit before it plans or dispatches, and again on a child's project when a child loop finishes.
