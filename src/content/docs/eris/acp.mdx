@@ -32,6 +32,7 @@ The doctrine is the first of `--doctrine <file>`, the org's pulled doctrine (`er
 - Each issue that will open its own pull request goes to a **child loop**: an `eris-loop` session in a new worktree.
 - A clause that names an issue ("run ABC-2 deep on opus") applies to that child only.
 - A child's routine report is answered quietly; a child that stopped with an error, or waits on you, always notifies you.
+- Before it plans or dispatches, and after each child finishes, the agent runs the read-only [`eris tpm audit`](/eris/tpm-audit) and repairs what is its own. See [hygiene reflexes](/eris/workbench#hygiene-reflexes).
 
 ## `eris-review`: review a pull request
 

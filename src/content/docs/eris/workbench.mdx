@@ -50,3 +50,13 @@ When the worker is installed, [`eris gates init`](/gates/cli-reference) asks onc
 | `eris workbench uninstall [--targets ...]` | Removes the named Eris agents; prints `<removed\|absent>\t<name>`. No other agent is touched |
 
 All three take `--output json`.
+
+## Hygiene reflexes
+
+`eris-tpm` keeps a project's records honest as it coordinates, with the read-only [`eris tpm audit`](/eris/tpm-audit):
+
+- **Audit first.** Before it plans or dispatches, the agent runs `eris tpm audit --output json`, with `--initiative` or `--project` for a scope you named and `--review-criteria` from the session's `linear` server when there is one.
+- **Repair what is its own.** It fixes the `tpm-apply` findings itself, and gives you the `operator-harmonize` and `operator-decision` findings as one short list. It posts no comment on a Linear project, initiative or issue about any of them.
+- **Audit after a child.** When a child `eris-loop` finishes, the agent audits that child's project the same way.
+- **Debt breaks quiet.** A turn whose text names `container-complete-unclosed`, `socrates-harmonize-owed` or `stale-session` notifies you even when the agent asked for a quiet report, so open debt is never filed away silently.
+- **Routine choices.** For a yes/no, such as applying a repair or running a harmonize, the agent asks with an Approve or Skip form. An answer covers that step only: Eris records no gate receipt and no door sign-off for it.

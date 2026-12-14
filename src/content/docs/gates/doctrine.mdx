@@ -108,6 +108,7 @@ Run `eris doctrine schema` to emit the full runtime JSON Schema (draft 2020-12),
 | `lifts` | Autonomy rung granted to bleed-reducing fixes | Map of `U0` or `U1` (or `U<0\|1>:<crossing>`) to `R1 \| R2` |
 | `remediate` | Bounded agent remediation loop on gate failures | `on` (`[final-gates-fail, unlock-gate-fail]`), `loop` (default `follow-up`), `runtime` (`default`, `escalate` matching `claude` or `opencode[/follow\|vertex\|anthropic\|go\|hybrid]`), `max_rounds` (`1`–`5`, default `2`), `scope` (`findings-only`) |
 | `ask` | Operator Ask volume and timeout controls | `two_way_timeout` (`4h`–`720h` or `none`), `digest` (`off \| hourly \| daily`), `session_budget` (`1`–`20`, default `5`) |
+| `tpm` | Thresholds for the [TPM hygiene audit](/eris/tpm-audit); none reaches a gate, a sign-off or a floor | `pulse_days` (7), `harmonize_days` (3), `harmonize_min_children` (5), `stale_wip_days` (5), `capture_days` (7), `exempt_labels` (none) |
 | `user_impact` | Required evidence per tier (`U0`–`U3`) on top of floor | Map of `U0`–`U3` to arrays of `revert-path`, `zero-downtime`, `e2e`, `rollback-rehearsal` |
 
 ## Routing and Review Keys
