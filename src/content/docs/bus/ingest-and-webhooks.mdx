@@ -141,8 +141,11 @@ Linear event streaming requires **zero additional webhook setup**. As soon as yo
 | Linear Payload | Bus `type` & `action` | Emitted Subjects |
 | --- | --- | --- |
 | `Issue` | `linear.issue` (`create`, `update`, `remove`) | `linear:issue:<KEY>`, `linear:team:<TEAM>`, plus `linear:project:<slug>` when attached to a project |
-| `Comment` | `linear.comment` (`create`, `update`, `remove`) | `linear:issue:<KEY>`, plus `linear:project:<slug>` stamped on append from the issue's latest project |
+| `Comment` | `linear.comment` (`create`, `update`, `remove`) | `linear:issue:<KEY>`, `linear:team:<TEAM>`, plus `linear:project:<slug>` stamped on append from the issue's latest project |
 | `Document` | `linear.document` (`create`, `update`, `remove`) | `linear:document:<slug>` |
+| `AgentSessionEvent` | `linear.agent_session` (`created`, `prompted`, `stopped`) | `linear:issue:<KEY>`, `linear:team:<TEAM>`, plus `linear:project:<slug>` stamped on append |
+
+For the full list of supported external and platform events—including `demeter.run`, `demeter.template`, `gates.policy`, `ask`, `yak.checkpoint`, and every enumerated `facts` key—see the **[Events Reference](/bus/events-reference)**.
 
 ---
 

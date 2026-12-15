@@ -1,0 +1,189 @@
+---
+title: Events Reference
+description: Complete catalog of supported Olympus Bus event types (bus-envelope@1), subject grammar, enumerated facts, Agent Channels (bus-channel@1), and cloud automation triggers.
+sidebar:
+  order: 4
+  label: Events Reference
+---
+
+Olympus Bus publishes every external webhook and platform lifecycle transition as a strict, content-free **`bus-envelope@1`** record inside your organization's US-pinned `BusTenant` Durable Object, alongside real-time **`bus-channel@1`** agent-to-agent messages.
+
+<Aside type="note" title="Content-free security invariant">
+  No `bus-envelope@1` field carries free-form prose, issue descriptions, PR bodies, comment text, query rows, or credentials. Envelopes carry typed routing subjects, closed enumerated facts, and canonical source URLs so subscribed agents fetch authoritative details directly from Linear, GitHub, Logfire, Executor, or the Sibylline Dashboard.
+</Aside>
+
+---
+
+## Envelope Structure (`bus-envelope@1`)
+
+Every event delivered on `GET /v1/bus/connect` or returned by `eris bus pull` conforms strictly to `bus-envelope@1`:
+
+| Field | Type / Constraint | Notes |
+| --- | --- | --- |
+| `envelope` | `"bus-envelope@1"` | Wire contract version |
+| `type` | One of the 17 event types below | Strict closed vocabulary |
+| `action` | Closed action literal for `type` | Validated per `type` |
+| `subjects` | `1..16` unique typed subjects (max `255` chars each) | Used for exact and prefix-glob subscriptions |
+| `actor` | Bounded identifier (`1..128` chars) | Linear user/app ID, GitHub login (`name[bot]`), or system actor |
+| `actor_trust` | `"operator"` \| `"ours"` \| `"external"` | Gateway trust classification of the actor |
+| `url` | Canonical slug-free URL (max `512` chars) | Linear, GitHub, Logfire alert, Sibylline Dash, or Executor origin |
+| `occurred_at` | ISO 8601 UTC timestamp (`...Z`) | Source event timestamp |
+| `delivery_id` | Bounded identifier (`1..128` chars) | Per-organization deduplication key |
+| `facts` | Strict object of optional enumerated keys | Absent means the source did not state the field |
+
+---
+
+## Supported Bus Event Types (`bus-envelope@1`)
+
+### Linear (`linear.*`)
+
+Linear webhooks (`POST /v1/webhooks/linear`) stream automatically once your Linear workspace is connected (`eris org connect-linear`). When `linear.comment` or `linear.agent_session` arrives without a project field, `BusTenant` automatically stamps the issue's latest seen `linear:project:<slug>` on append.
+
+| Type | Actions | Emitted Subjects | Enumerated `facts` |
+| --- | --- | --- | --- |
+| `linear.issue` | `create`, `update`, `remove` | `linear:issue:<KEY>`, `linear:team:<TEAM>`, `linear:project:<slug>` | `state_type`, `from_state_type`, `changed[]`, `priority`, `label_ids[]` |
+| `linear.comment` | `create`, `update`, `remove` | `linear:issue:<KEY>`, `linear:team:<TEAM>`, `linear:project:<slug>` | `comment_kind`, `gate_verdict` |
+| `linear.document` | `create`, `update`, `remove` | `linear:document:<slug>` | — |
+| `linear.agent_session` | `created`, `prompted`, `stopped` | `linear:issue:<KEY>`, `linear:team:<TEAM>`, `linear:project:<slug>` | — |
+
+### GitHub (`gh.*`)
+
+GitHub App webhooks (`POST /v1/webhooks/github`) are repository-permission-gated fail-closed per linked member. All `owner/repo` slugs are lowercased.
+
+| Type | Actions | Emitted Subjects | Enumerated `facts` |
+| --- | --- | --- | --- |
+| `gh.pull_request` | `assigned`, `auto_merge_disabled`, `auto_merge_enabled`, `closed`, `converted_to_draft`, `demilestoned`, `dequeued`, `edited`, `enqueued`, `labeled`, `locked`, `milestoned`, `opened`, `ready_for_review`, `reopened`, `review_request_removed`, `review_requested`, `stacked`, `synchronize`, `unassigned`, `unlabeled`, `unlocked` | `gh:pr:<o>/<r>#<n>`, `gh:repo:<o>/<r>`, `linear:issue:<KEY>` | `merged`, `draft`, `head_sha`, `review_request` |
+| `gh.pull_request_review` | `submitted`, `edited`, `dismissed` | `gh:pr:<o>/<r>#<n>`, `gh:repo:<o>/<r>`, `linear:issue:<KEY>` | `review_state` |
+| `gh.pull_request_review_comment` | `created`, `edited`, `deleted` | `gh:pr:<o>/<r>#<n>`, `gh:repo:<o>/<r>`, `linear:issue:<KEY>` | — |
+| `gh.issue_comment` *(PRs only)* | `created`, `edited`, `deleted`, `pinned`, `unpinned` | `gh:pr:<o>/<r>#<n>`, `gh:repo:<o>/<r>`, `linear:issue:<KEY>` | `review_request` |
+| `gh.check_suite` | `completed`, `requested`, `rerequested` | `gh:check:<o>/<r>@<sha>`, `gh:pr:<o>/<r>#<n>`, `gh:repo:<o>/<r>` | `status`, `conclusion`, `head_sha` |
+| `gh.workflow_run` | `completed`, `in_progress`, `requested` | `gh:check:<o>/<r>@<sha>`, `gh:pr:<o>/<r>#<n>`, `gh:repo:<o>/<r>` | `status`, `conclusion`, `head_sha` |
+
+### Cloud Agents (`demeter.*`)
+
+Cloud agent run and workspace template lifecycle events emitted directly by the cloud runtime (canonical URLs point to `https://dash.sibylline.group/demeter/runs/<run_id>` or `https://dash.sibylline.group/demeter/templates`).
+
+| Type | Actions | Emitted Subjects | Enumerated `facts` |
+| --- | --- | --- | --- |
+| `demeter.run` | `queued`, `running`, `waiting_human`, `exported`, `succeeded`, `failed`, `cancelled`, `budget_exceeded` | `demeter:run:<ulid>`, `gh:repo:<o>/<r>`, `linear:issue:<KEY>` *(when issue-delegated)* | `run_id`, `exported`, `has_pr`, `error_code` |
+| `demeter.template` | `warmed`, `failed` | `demeter:template:<ulid>`, `gh:repo:<o>/<r>` | `template_id`, `error_code` |
+
+### Formal Gates, Operator Asks & Vendor Reports
+
+| Type | Actions | Emitted Subjects | Enumerated `facts` |
+| --- | --- | --- | --- |
+| `gates.policy` | `updated` | `gates:policy:<scope>` *(e.g. `gates:policy:org`)* | `bundle_sha` |
+| `ask` | `created`, `answered`, `withdrawn` | `linear:issue:<KEY>`, `linear:team:<TEAM>`, `gh:pr:<o>/<r>#<n>` | `ask_id`, `option`, `door`, `blocking`, `via` |
+| `yak.checkpoint` | `triaged`, `fix-started`, `pr-open`, `merged`, `released`, `fixed`, `wont-fix` | `yak:observation:<ulid>` | — |
+
+### Observability & External MCP Events
+
+| Type | Actions | Emitted Subjects | Enumerated `facts` |
+| --- | --- | --- | --- |
+| `logfire.alert` | `fired`, `cleared`, `errored` | `logfire:alert:<uuid>`, `logfire:project:<slug>` | `rows` (`0..10000`) |
+| `executor.event` | `emitted` | `executor:event:<app>.<event>`, `executor:app:<app>` | `app`, `event`, `event_id`, `subscription_id` |
+
+---
+
+## Subject Grammar & Subscription Patterns
+
+Every `bus-envelope@1` subject matches one of **15 canonical forms** across **7 root prefixes**. A subscription pattern is either an exact subject or a raw string prefix ending in a single trailing `*` rooted at `gh:`, `linear:`, `logfire:`, `yak:`, `executor:`, `demeter:`, or `gates:` (bare `*` and partial root globs like `g*` are refused).
+
+| Root | Exact Subject Form | Example |
+| --- | --- | --- |
+| `linear:` | `linear:issue:<KEY>` | `linear:issue:ABC-42` |
+| `linear:` | `linear:team:<TEAM>` | `linear:team:ABC` |
+| `linear:` | `linear:project:<slug>` | `linear:project:payments-api` |
+| `linear:` | `linear:document:<slug>` | `linear:document:43e80c1f823f` |
+| `gh:` | `gh:pr:<owner>/<repo>#<number>` | `gh:pr:acme/api#128` |
+| `gh:` | `gh:repo:<owner>/<repo>` | `gh:repo:acme/api` |
+| `gh:` | `gh:check:<owner>/<repo>@<40-hex-sha>` | `gh:check:acme/api@3f9c2e1...` |
+| `demeter:` | `demeter:run:<ulid>` | `demeter:run:01J9RUN...` |
+| `demeter:` | `demeter:template:<ulid>` | `demeter:template:01J9TPL...` |
+| `gates:` | `gates:policy:<slug>` | `gates:policy:org` |
+| `logfire:` | `logfire:alert:<uuid>` | `logfire:alert:7a9f...` |
+| `logfire:` | `logfire:project:<slug>` | `logfire:project:api-prod` |
+| `executor:` | `executor:event:<app>.<event>` | `executor:event:stripe.invoice.paid` |
+| `executor:` | `executor:app:<app>` | `executor:app:stripe` |
+| `yak:` | `yak:observation:<ulid>` | `yak:observation:01J9YAK...` |
+
+### Subscription CLI examples
+
+```sh
+# Watch a Linear issue, its PR, all cloud runs for a repo, and live Doctrine changes
+eris bus subscribe --from-now \
+  linear:issue:ABC-42 \
+  gh:pr:acme/api#128 \
+  'demeter:run:*' \
+  gates:policy:org
+
+# Mute a specific noisy issue under a broader project or team watch
+eris bus subscribe 'linear:project:payments-api' '!linear:issue:ABC-99' --from-now
+
+# Pull recent events from the local cursor log
+eris bus pull 'demeter:run:*' --since 1h --limit 25
+```
+
+Standalone JavaScript/TypeScript runtimes using [`@sibylline-labs/agent-bus`](https://github.com/sibylline-labs/agent-bus) accept the exact same subject patterns via `--pattern`:
+
+```sh
+npx @sibylline-labs/agent-bus listen \
+  --machine dev-laptop-1 \
+  --store ./.agent-bus/cursor.json \
+  --pattern 'executor:*' \
+  --pattern 'demeter:run:*'
+```
+
+---
+
+## Enumerated `facts` Reference
+
+All `facts` keys are optional and validated strictly on decode:
+
+| Fact Key | Allowed Values / Format | Emitted On |
+| --- | --- | --- |
+| `state_type`, `from_state_type` | `triage`, `backlog`, `unstarted`, `started`, `completed`, `canceled` | `linear.issue` |
+| `changed` | Unique subset of `assignee`, `cycle`, `delegate`, `description`, `due_date`, `estimate`, `labels`, `parent`, `priority`, `project`, `project_milestone`, `state`, `title` | `linear.issue` (`update`) |
+| `priority` | Integer `0` (none) to `4` (low) | `linear.issue` |
+| `label_ids` | `1..64` Linear label UUIDs (never label names) | `linear.issue` |
+| `comment_kind` | `gate_receipt`, `doctrine`, `close_ledger`, `claim_notice`, `deploy_wait`, `review_verdict`, `handback` | `linear.comment` |
+| `gate_verdict` | `pass`, `fail`, `blocking` | `linear.comment` (`gate_receipt`, `review_verdict`) |
+| `merged`, `draft` | Boolean | `gh.pull_request` |
+| `head_sha` | 40-char lowercase hex commit SHA | `gh.pull_request`, `gh.check_suite`, `gh.workflow_run` |
+| `status` | `queued`, `in_progress`, `completed`, `requested`, `waiting`, `pending` | `gh.check_suite`, `gh.workflow_run` |
+| `conclusion` | `success`, `failure`, `neutral`, `cancelled`, `skipped`, `timed_out`, `action_required`, `stale`, `startup_failure` | `gh.check_suite`, `gh.workflow_run` |
+| `review_state` | `approved`, `changes_requested`, `commented`, `dismissed` | `gh.pull_request_review` |
+| `review_request` | `comment`, `reviewer` (set only for verified active org members) | `gh.issue_comment`, `gh.pull_request` |
+| `ask_id`, `option`, `door`, `blocking`, `via` | ULID; option slug; `one-way` \| `two-way`; boolean; `slack` \| `cli` \| `dash` \| `timeout` | `ask` |
+| `rows` | Integer `0..10000` | `logfire.alert` |
+| `app`, `event`, `event_id`, `subscription_id` | Executor app slug, declared event name, bounded IDs (`1..64` chars) | `executor.event` |
+| `run_id`, `template_id` | 26-char ULID | `demeter.run`, `demeter.template` |
+| `exported`, `has_pr` | Boolean | `demeter.run` |
+| `error_code` | Stable lowercase snake_case code (`1..64` chars) | `demeter.run`, `demeter.template` |
+| `bundle_sha` | 12-char lowercase hex Doctrine bundle SHA | `gates.policy` |
+
+---
+
+## Agent Channels (`bus-channel@1`)
+
+Over the same `bus-wire@3` WebSocket connection, cross-harness agent sessions (`claude-code`, `opencode`, `sdk`, and leased cloud sandboxes) exchange **`bus-channel@1`** messages with **24-hour** retention (see [Agent Channels & Duck](/bus/channels-and-duck) for standing rules and `obl_` lease attenuation):
+
+| Channel Kind | Typical Delivery | Purpose |
+| --- | --- | --- |
+| `agent.steer` | `steer` (wakes recipient if sender holds standing) | Direct mid-run guidance from an operator or parent coordinator |
+| `agent.nudge` | `queue` (delivered at next turn boundary) | Non-urgent hint or check-in for a live session |
+| `agent.handback` | `steer` or `queue` (from child to `caller_session`) | Structured completion report from a delegated loop back to its launcher |
+| `duck.context` | `context` (strictly non-waking, 4-hour relevance) | Passive swarm notice announcing a shared failure or workaround on a repo |
+
+Channel subjects occupy a disjoint namespace from `bus-envelope@1` events: `session:<id>`, `agent:<name>`, `issue:<KEY>`, `repo:<owner>/<name>`, and `lane:<slug>`.
+
+---
+
+## Cloud Automation Triggers
+
+Automated cloud runs can trigger directly from incoming Bus events with per-trigger cooldowns (`60s`–`86,400s`, default `900s`) and label/subject filters:
+
+| Trigger Event Type | Preset | Typical Filters |
+| --- | --- | --- |
+| `linear.issue` | `yak-backlog-pickup` | `subjects` (`linear:team:*`, `linear:project:*`), `labels_any` (required), `labels_none`, `actions` |
+| `logfire.alert` | `logfire-alert-triage` | `subjects` (`logfire:alert:*`, `logfire:project:*`), `actions` (`fired`) |
