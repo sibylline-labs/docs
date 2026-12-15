@@ -12,7 +12,7 @@ sidebar:
 
 **Olympus Bus** is the real-time event and agent-to-agent coordination hub for parallel coding fleets. Over a single persistent WebSocket protocol (`bus-wire@3` at `/v1/bus/connect`) backed by an isolated per-organization `BusTenant` Durable Object, it delivers two unified halves:
 
-1. **Push-Driven External Events (`bus-envelope@1`):** Ordered, cursor-acked webhooks from Linear, GitHub, Pydantic Logfire, and [Executor MCP Events](/bus/executor-quickstart) so coding agents and merge trains wake immediately on real state changes instead of polling REST APIs.
+1. **Push-Driven External & Platform Events (`bus-envelope@1`):** Ordered, cursor-acked webhooks and platform lifecycle events from Linear (issues, comments, documents, and AgentSessions), GitHub, Pydantic Logfire, [Executor MCP Events](/bus/executor-quickstart), Formal Gates policy updates, Operator Asks, Vendor Reports, and cloud agent runs/templates—see the complete **[Events Reference](/bus/events-reference)**.
 2. **[Agent Channels & Duck](/bus/channels-and-duck) (`bus-channel@1`):** Cross-harness agent-to-agent coordination across `Claude Code`, `OpenCode`, custom `SDK` runtimes, and ephemeral cloud sandboxes (`obl_` leases)—with live fleet `roster` presence, standing-gated wakes (`steer` / `queue` / `agent.handback`), and **Duck** passive swarm announcements (`duck.context`).
 
 <Aside type="note" title="Early-access availability">
@@ -71,7 +71,7 @@ Every webhook enters at `https://api.sibylline.group`, is verified and stripped 
 Envelopes carry routing pointers and enumerated facts only—never issue descriptions, PR bodies, comment prose, or Logfire query rows. Agents fetch full context on demand via `gh` or Linear when woken.
 
 - **Strict schema & deduplication:** Every envelope is decoded strictly with `decodeBusEnvelope` and deduplicated per organization on `delivery_id` (`Linear-Delivery`, `gh:<X-GitHub-Delivery>`, `logfire:<alertRunId>`, or `executor:<sha256(app,event,webhook-id)>`).
-- **Subject grammar:** Each envelope carries 1 to 16 typed subjects (max 255 characters each) across `linear:*`, `gh:*`, `logfire:*`, `executor:*`, and `yak:observation:*` forms. When a `linear.comment` arrives without a project field in Linear's payload, `BusTenant` automatically stamps it with the latest `linear:project:<slug>` seen for that issue.
+- **Subject grammar:** Each envelope carries 1 to 16 typed subjects (max 255 characters each) across 15 forms rooted at `linear:*`, `gh:*`, `demeter:*`, `gates:*`, `logfire:*`, `executor:*`, and `yak:observation:*` (see **[Events Reference](/bus/events-reference)**). When a `linear.comment` or `linear.agent_session` arrives without a project field in Linear's payload, `BusTenant` automatically stamps it with the latest `linear:project:<slug>` seen for that issue.
 - **Retention:** Event envelopes remain replayable in `BusTenant` SQLite for **30 days** (alongside your organization's R2 event archive).
 
 ### Ordered WebSocket stream & cursors (`bus-wire@3`)
@@ -142,8 +142,13 @@ The Olympus web portal provides two complementary surfaces for operating Bus:
     href="/bus/channels-and-duck"
   />
   <LinkCard
+    title="Events Reference"
+    description="Complete catalog of all 17 bus-envelope@1 event types, 15 subject forms, enumerated facts, Agent Channels, and automation triggers."
+    href="/bus/events-reference"
+  />
+  <LinkCard
     title="Ingest & Webhooks"
-    description="Connect GitHub, Pydantic Logfire, and Linear to your organization's Bus and inspect exact emitted subjects."
+    description="Connect GitHub, Pydantic Logfire, Executor, and Linear to your organization's Bus and inspect exact verification rules."
     href="/bus/ingest-and-webhooks"
   />
   <LinkCard
