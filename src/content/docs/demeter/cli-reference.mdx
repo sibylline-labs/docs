@@ -1,0 +1,292 @@
+---
+title: CLI Reference (eris demeter)
+description: Complete verified reference for all eris demeter commands, flags, output formats, exit codes, and error slugs.
+sidebar:
+  order: 5
+  label: CLI Reference
+---
+
+`eris demeter` calls `https://api.sibylline.group/v1/demeter` (and `/v1/yaks/discovery` when resolving Linear label names with `--team`) using your stored `eris login` bearer token. Run `eris demeter --help` for built-in usage from your installed [`@sibylline-labs/eris`](/eris/installation) version, which is the authoritative contract for your local binary.
+
+All calls make **one attempt**, never retry automatically, and never follow HTTP redirects. Every verb except `attach` supports `--output json`, printing the server's decoded contract JSON to `stdout`.
+
+---
+
+## Command Summary
+
+| Command | Route (under `/v1/demeter`) | Principal Required |
+|---|---|---|
+| `eris demeter connect-github status` | `GET /github` | Human admin |
+| `eris demeter connect-github start` | `POST /github/install/start` | Human admin |
+| `eris demeter connect-github exchange` | `POST /github/install/exchange` | Human admin |
+| `eris demeter connect-github repos` | `POST /github/repos` | Human admin |
+| `eris demeter connect-github unbind` | `POST /github/installation/unbind` | Human admin |
+| `eris demeter templates list` | `GET /templates` | Human admin |
+| `eris demeter templates warm` | `POST /templates/warm` | Human admin |
+| `eris demeter templates refresh` | `POST /templates/refresh` | Human admin |
+| `eris demeter triggers list` | `GET /triggers` | Human admin |
+| `eris demeter triggers create` | `POST /triggers` | Human admin |
+| `eris demeter triggers enable` | `GET /triggers` + `PUT /triggers/:id` | Human admin |
+| `eris demeter triggers disable` | `GET /triggers` + `PUT /triggers/:id` | Human admin |
+| `eris demeter triggers delete` | `DELETE /triggers/:id` | Human admin |
+| `eris demeter run` | `POST /runs` | Any signed-in principal |
+| `eris demeter runs` | `GET /runs` | Any signed-in principal |
+| `eris demeter cancel` | `POST /runs/:id/cancel` | Run owner or human admin |
+| `eris demeter attach` | `POST /runs/:id/attach` | Human member |
+
+---
+
+## `connect-github`
+
+Bind the `sibylline-demeter` GitHub App installation and manage your organization's allowed repository list.
+
+### `eris demeter connect-github status`
+
+Show the bound GitHub installation, suspension status, installed repositories, and allowlisted repositories (prints `not connected` when unbound).
+
+```sh
+eris demeter connect-github status [--output json]
+```
+
+### `eris demeter connect-github start`
+
+Print GitHub's `authorize_url` and the signed `state` value to pass later as `--cookie-state`.
+
+```sh
+eris demeter connect-github start [--mode install|authorize] [--output json]
+```
+
+| Flag | Values | Description |
+|---|---|---|
+| `--mode` | `install` (default) \| `authorize` | Install the app on an account, or re-authorize an existing installation. |
+
+### `eris demeter connect-github exchange`
+
+Complete the GitHub App bind using the callback parameters and the `state` printed by `start`.
+
+```sh
+eris demeter connect-github exchange \
+  --code <code> \
+  --state <state> \
+  --cookie-state <state-from-start> \
+  [--installation-id <n>] \
+  [--output json]
+```
+
+| Flag | Required | Bounds / Notes |
+|---|---|---|
+| `--code <code>` | Yes | 1–2,048 chars. Callback `code` parameter from GitHub. |
+| `--state <state>` | Yes | 1–256 chars. Callback `state` parameter from GitHub. |
+| `--cookie-state <state>` | Yes | 1–256 chars. The `state` printed by `connect-github start` (not the callback's). |
+| `--installation-id <n>` | No | Positive integer GitHub App installation ID. |
+
+### `eris demeter connect-github repos`
+
+Replace the organization's allowlisted repositories (`1`–`100` lowercase `owner/repo` arguments), or pass `--yes` with no repositories to clear the allowlist.
+
+```sh
+eris demeter connect-github repos <owner/repo>... [--output json]
+eris demeter connect-github repos --yes [--output json]
+```
+
+| Flag / Arg | Required | Description |
+|---|---|---|
+| `<owner/repo>...` | 1–100 repos (or none with `--yes`) | Repositories allowed to receive write tokens (must also be installed on `sibylline-demeter`). |
+| `--yes`, `-y` | When clearing list | Required confirmation when passing zero repositories. |
+
+### `eris demeter connect-github unbind`
+
+Unbind the `sibylline-demeter` installation and revoke its minted tokens. Remains open when the org's entitlement is `lapsed`.
+
+```sh
+eris demeter connect-github unbind --yes [--output json]
+```
+
+| Flag | Required | Description |
+|---|---|---|
+| `--yes`, `-y` | Yes | Explicit confirmation required (`demeter-usage` exit `2` without it). |
+
+---
+
+## `templates`
+
+Manage paused per-repository Firecracker checkpoints.
+
+### `eris demeter templates list`
+
+List all template generations for the organization (TSV columns: `repo`, `status`, `step`, `error_code`, `template_id`).
+
+```sh
+eris demeter templates list [--output json]
+```
+
+### `eris demeter templates warm`
+
+Start building a template for `<owner/repo>`, or return the existing `building` or `warm` generation.
+
+```sh
+eris demeter templates warm <owner/repo> [--output json]
+```
+
+### `eris demeter templates refresh`
+
+Build a new template generation alongside the current `warm` generation (fails with `409 template_building` if a generation is already building).
+
+```sh
+eris demeter templates refresh <owner/repo> [--output json]
+```
+
+---
+
+## `triggers`
+
+Manage declarative Olympus Bus triggers that start unattended org-policy runs.
+
+### `eris demeter triggers list`
+
+List the organization's triggers (TSV columns: `trigger_id`, `enabled|disabled`, `preset`, `repo`, `name`).
+
+```sh
+eris demeter triggers list [--output json]
+```
+
+### `eris demeter triggers create`
+
+Create a trigger from the `yak-backlog-pickup` or `logfire-alert-triage` preset.
+
+```sh
+eris demeter triggers create \
+  --repo <owner/repo> \
+  --preset yak-backlog-pickup|logfire-alert-triage \
+  [--name <name>] \
+  [--team <KEY>] \
+  [--label <name|id>]... \
+  [--labels-none <name|id>]... \
+  [--project-slug <slug>] \
+  [--event-type linear.issue|logfire.alert]... \
+  [--subject <glob>]... \
+  [--action <name>]... \
+  [--cooldown-seconds <60-86400>] \
+  [--disabled] \
+  [--output json]
+```
+
+| Flag | Repeatable | Bounds / Notes |
+|---|---|---|
+| `--repo <owner/repo>` | No | **Required.** Target repository for trigger runs. |
+| `--preset <preset>` | No | **Required.** `yak-backlog-pickup` or `logfire-alert-triage`. |
+| `--name <name>` | No | 1–80 chars. Defaults to the preset's name. |
+| `--team <KEY>` | No | 1–80 chars. Linear team key, name, or ID used to resolve label names to UUIDs via `GET /v1/yaks/discovery`. Required for `yak-backlog-pickup` unless both label lists are already UUIDs. |
+| `--label <name\|id>` | Yes (max 16) | Fire when the issue carries any of these labels (replaces preset default). |
+| `--labels-none <name\|id>` | Yes (max 16) | Skip when the issue carries any of these labels (replaces preset default). |
+| `--project-slug <slug>` | No | `logfire-alert-triage` only. Appends `logfire:project:<slug>` to subjects. |
+| `--event-type <type>` | Yes (max 2) | `linear.issue` or `logfire.alert`; replaces preset default. |
+| `--subject <glob>` | Yes (max 16) | Bus subject glob (max 255 chars). Required on `logfire-alert-triage` if `--project-slug` is omitted. |
+| `--action <name>` | Yes (max 8) | Event action name (max 32 chars); replaces preset default. |
+| `--cooldown-seconds <n>` | No | Integer `60`–`86400` (default `900`). |
+| `--disabled` | No | Create the trigger in disabled state. |
+
+### `eris demeter triggers enable` & `disable`
+
+Toggle a trigger on or off by its 26-character ULID `<triggerId>`. Reads the trigger list and replaces the stored spec with only `enabled` changed (no-op if already in that state).
+
+```sh
+eris demeter triggers enable <triggerId> [--output json]
+eris demeter triggers disable <triggerId> [--output json]
+```
+
+### `eris demeter triggers delete`
+
+Delete a trigger by its ULID `<triggerId>`. Requires `--yes`; remains open while the org's entitlement is `lapsed`.
+
+```sh
+eris demeter triggers delete <triggerId> --yes [--output json]
+```
+
+---
+
+## `run`, `runs`, `cancel`, `attach`
+
+### `eris demeter run`
+
+Dispatch a cloud agent run immediately. At least one of `--prompt` or `--issue` is required.
+
+```sh
+eris demeter run \
+  --repo <owner/repo> \
+  (--prompt <text> | --issue <KEY>) \
+  [--profile <name>] \
+  [--budget-usd <n>] \
+  [--idempotency-key <key>] \
+  [--output json]
+```
+
+| Flag | Required | Bounds / Notes |
+|---|---|---|
+| `--repo <owner/repo>` | Yes | Target allowlisted repository. |
+| `--prompt <text>` | Either `--prompt` or `--issue` | Up to 32,768 chars (entire JSON body max 64 KiB). |
+| `--issue <KEY>` | Either `--prompt` or `--issue` | Linear issue key (`ABC-123`). Prepended as `Linear issue: <KEY>`; alone expands to `Work Linear issue <KEY>.`. |
+| `--profile <name>` | No | 1–64 chars (`[A-Za-z0-9._-]`). Prepended as `Profile: <name>`. |
+| `--budget-usd <n>` | No | Dollars `> 0` and `<= 100` (up to 6 decimal places). Defaults to `$5.00` server-side. |
+| `--idempotency-key <key>` | No | 1–128 chars. Replaying with the same key returns the existing run instead of starting another. |
+
+### `eris demeter runs`
+
+List organization runs newest first. Prints tab-separated rows to `stdout` (`run_id`, `status`, `repo`, `$spent/$budget`, `error_code`) and any next cursor to `stderr` (`more runs: --cursor <cursor>`).
+
+```sh
+eris demeter runs [--status <status>] [--limit <1-50>] [--cursor <cursor>] [--output json]
+```
+
+| Flag | Bounds / Values | Description |
+|---|---|---|
+| `--status <status>` | `queued`, `forking`, `granting`, `running`, `waiting_human`, `paused`, `budget_exceeded`, `cancelled`, `settling`, `succeeded`, `failed` | Filter runs by status. |
+| `--limit <1-50>` | Integer `1`–`50` | Maximum rows per page (server default `20`). |
+| `--cursor <cursor>` | ULID cursor (1–1,024 chars) | Continue from a previous page's `next_cursor`. |
+
+### `eris demeter cancel`
+
+Cancel a live run by its 26-character ULID `<runId>`. Requires run owner or org admin; remains open while entitlement is `lapsed`.
+
+```sh
+eris demeter cancel <runId> [--output json]
+```
+
+### `eris demeter attach`
+
+Check that `opencode` is on `PATH`, mint a 15-minute attach password, and launch `opencode --server <login-origin>/v1/demeter/runs/<runId>/opencode` with `OPENCODE_PASSWORD` passed strictly in the child environment.
+
+```sh
+eris demeter attach <runId>
+```
+
+`attach` does **not** accept `--output` and exits with OpenCode's own exit status once launched.
+
+---
+
+## Exit Codes & Error Slugs
+
+| Exit Code | Meaning |
+|---|---|
+| **`0`** | Server returned a `2xx` response matching the contract (or OpenCode exited `0` on `attach`). |
+| **`1`** | Shared CLI parser rejected the invocation before any call (unknown flag, extra positional argument, missing flag value, or `--output` passed to `attach`). |
+| **`2`** | Local validation failed (`demeter-usage`) or unknown subcommand; nothing sent to the server. |
+| **`3`** | Server refused the call, network/5xx/redirect failure, contract mismatch, label resolution error, or missing `opencode` binary. `stdout` stays empty. |
+
+### Error Slugs
+
+| Slug | Exit | Cause & Remediation |
+|---|---|---|
+| `eris-login-required` | `3` | HTTP `401` — stored login token missing, expired, or rejected. Run `eris login`. |
+| `demeter-usage` | `2` | Invalid argument locally (bad `owner/repo`, non-ULID ID, out-of-range budget/limit/cooldown, missing `--yes` on destructive verbs, or prompt/body past cap). Nothing sent. |
+| `demeter-entitlement-lapsed` | `3` | HTTP `402` — org's `demeter` entitlement does not admit the operation (`none` gates all calls; `lapsed` leaves reads, `cancel`, `triggers delete`, and `connect-github unbind` open). |
+| `demeter-forbidden` | `3` | HTTP `403` — insufficient principal or feature flag (`feature_disabled`, `admin_required`, `human_required`, or `not_run_owner`). |
+| `demeter-refused` | `3` | Other `4xx` refusal (`repo_not_authorized`, `run_not_found`, `run_not_active`, `template_building`, `trigger_not_found`, `triggers_exhausted`, `attach_tokens_exhausted`, etc.) or `404` when a route is not deployed. |
+| `demeter-rate-limited` | `3` | HTTP `429` — rate-limited by the API. `eris` does not retry; wait for `retry-after` and re-run. |
+| `demeter-unreachable` | `3` | Network error, timeout (`30s`), HTTP `5xx`, or unexpected redirect. Check `eris demeter runs` (or reuse `--idempotency-key`) before re-sending writes. |
+| `demeter-contract-mismatch` | `3` | `2xx` response body did not match the expected schema. Upgrade `@sibylline-labs/eris`. |
+| `demeter-label-lookup` | `3` | `triggers create --team` failed to read `GET /v1/yaks/discovery`. Verify `eris yak discover labels --team <KEY>` or pass label UUIDs without `--team`. |
+| `demeter-label-unresolved` | `3` | Unknown team, ambiguous/missing label name, or same label passed in both `--label` and `--labels-none`. No trigger was created. |
+| `demeter-opencode-missing` | `3` | `opencode` was not found on `PATH` or failed to spawn. No attach password is minted when `opencode` is absent. |
+
+See [Eris Errors](/eris/errors) and [Output & Exit Codes](/eris/output-and-exit-codes) for general CLI conventions.
