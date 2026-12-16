@@ -108,7 +108,7 @@ printf '%s' "$payload"
 ```
 
 <Aside type="tip" title="Zero noise when everything is green">
-  Notice the `grep -E '^[[:space:]]*[-*0-9]'` check: if `harness.md`, `repo.md`, and `platform.md` contain only headers or whitespace, `inject.sh` exits `0` with empty stdout — adding **0 tokens** to healthy sessions.
+  Notice the `grep -E '^[[:space:]]*[-*0-9]'` check: if `harness.md`, `repo.md`, and `platform.md` contain only headers or whitespace, `inject.sh` exits `0` with empty stdout—adding **0 tokens** to healthy sessions.
 </Aside>
 
 ### Register in `~/.claude/settings.json`
