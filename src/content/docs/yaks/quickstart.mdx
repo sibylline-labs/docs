@@ -145,7 +145,7 @@ Whether your coding agent drives the setup or you run the commands yourself, onb
       </Step>
 
       <Step title="Configure your Linear destination">
-        Set the target team (plus optional `--state`, `--project`, or `--labels`, resolved case-insensitively by name, key, or UUID):
+        Set the target team (plus optional `--state`, `--project`, `--labels`, `--auto-route-projects`, or `--component-label-group`, resolved case-insensitively by name, key, or UUID):
 
         ```sh
         eris yak config set --team PLAT --state Triage
@@ -153,14 +153,16 @@ Whether your coding agent drives the setup or you run the commands yourself, onb
 
         ```text
         configured: yes
-        team:     a6765249-e33c-4432-8941-10178d62479b
-        project:  none (team default)
-        state:    498dab64-c3f4-4a0f-a9f2-90ab1fe64dff
-        labels:   none
-        updated:  2026-11-11T10:15:00.000Z by Alex Rivera
+        team:                 a6765249-e33c-4432-8941-10178d62479b
+        project:              none (team default)
+        state:                498dab64-c3f4-4a0f-a9f2-90ab1fe64dff
+        labels:               none
+        auto-route projects:  on
+        component group:      none
+        updated:              2026-11-11T10:15:00.000Z by Alex Rivera
         ```
 
-        When a team is first configured (or changed), Olympus automatically ensures the `Yak`, `Bug`, and `Improvement` labels exist on that Linear team and wires them into any unmapped label slots. You can also configure component routing and per-verb labels in the web portal at [dash.sibylline.group/yak/settings](https://dash.sibylline.group/yak/settings).
+        When a team is first configured (or changed), Olympus automatically ensures the `Yak`, `Bug`, and `Improvement` labels exist on that Linear team and wires them into any unmapped label slots. Automatic open-project routing (`auto_route_projects`) starts enabled by default, and you can pair it with a Linear label group (`--component-label-group <group>`) or configure per-verb labels and caps in the web portal at [dash.sibylline.group/yak/settings](https://dash.sibylline.group/yak/settings).
       </Step>
 
       <Step title="Verify status and session readiness">
@@ -216,8 +218,8 @@ Whether your coding agent drives the setup or you run the commands yourself, onb
   <Card title="Understand verbs & clustering" icon="ph:git-merge" href="/yaks/concepts">
     See how `issue`, `suggest`, and `fatal` partition clusters, how idempotency and similarity scoring work, and how local redaction protects credentials.
   </Card>
-  <Card title="Configure components & caps" icon="ph:sliders" href="/yaks/configuration-and-dash">
-    Map repositories and keywords to Linear component labels, tune rolling issue caps, and inspect reports in the dashboard.
+  <Card title="Configure intelligent routing & caps" icon="ph:sliders" href="/yaks/configuration-and-dash">
+    Enable open-project auto-routing and label-group selection with `gemini-decision-1`, tune rolling issue caps, and inspect reports in the dashboard.
   </Card>
   <Card title="Set up headless CI tokens" icon="ph:terminal-window" href="/platform/authentication-and-tokens">
     Mint scoped `yak:write` service tokens (`eris tokens create`) for cloud agent sandboxes and unattended CI runners.

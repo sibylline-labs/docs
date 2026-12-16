@@ -1,26 +1,69 @@
 ---
 title: Routing, Caps & Dashboard
-description: Configure Linear teams, states, labels, component routing, and rolling volume caps via CLI or dash.sibylline.group/yak, and track vendor reports.
+description: Configure Linear teams, states, labels, gemini-decision-1 intelligent routing, and rolling volume caps via CLI or dash.sibylline.group/yak, and track vendor reports.
 sidebar:
   order: 4
   label: Routing, Caps & Dashboard
 ---
 
-Every organization in Olympus owns an isolated `YakTenant` Durable Object whose configuration governs where incoming observations land in Linear, how labels and priorities are applied, and how many issues or comments can be minted per rolling window. You can manage core routing from the terminal (`eris yak discover`, `eris yak config`) and configure advanced component maps, caps, and retries in the web portal at [dash.sibylline.group/yak](https://dash.sibylline.group/yak).
+Every organization in Olympus owns an isolated `YakTenant` Durable Object whose configuration governs where incoming observations land in Linear, how `gemini-decision-1` routes founding issues across open projects and label groups, how labels and priorities are applied, and how many issues or comments can be minted per rolling window. You can manage destinations and intelligent routing from the terminal (`eris yak discover`, `eris yak config`) and configure per-verb labels, volume caps, and retries in the web portal at [dash.sibylline.group/yak](https://dash.sibylline.group/yak).
 
 ## Routing precedence & flood-cap funnel
 
-Every accepted `POST /v1/yaks` submission resolves its tenant route, matches at most one component label down a five-step precedence ladder, and passes through rolling flood caps before touching Linear:
+Every accepted `POST /v1/yaks` submission resolves its tenant route, clusters via `gemini-decision-1` semantic deduplication (with deterministic fallback), routes founding issues across open Linear projects and an optional label group (failing open to your configured defaults whenever uncertain), and passes through rolling flood caps before touching Linear:
 
 <pre class="mermaid">{`flowchart TD
   In["POST /v1/yaks<br/>202 YakReceipt"] --> VendorCheck{"--vendor passed?<br/>(route: vendor)"}
   VendorCheck -->|"Yes"| Vendor["Sibylline Vendor Intake<br/>Mirrored in Dash /yak/support"]
   VendorCheck -->|"No (default)"| Tenant["Org YakTenant<br/>Configured Team, State & Verb Labels"]
-  Tenant --> Comp["selectComponent (5-Step Match)<br/>1. summary word · 2. --repo hint<br/>3. harness terms · 4. git origin · 5. default"]
-  Comp --> Cap{"Rolling Cap Check<br/>20 new/60m · 50 comments/cluster"}
-  Cap -->|"Within cap"| Write["Immediate Linear Write<br/>[Yak] Issue or Cluster Comment"]
+  Tenant --> Dedup["Semantic Dedup (gemini-decision-1)<br/>Fail-open fallback: keyword + Levenshtein"]
+  Dedup -->|"Existing open cluster"| Cap{"Rolling Cap Check<br/>20 new/60m · 50 comments/cluster"}
+  Dedup -->|"Founding cluster"| Route["Intelligent Routing (gemini-decision-1)<br/>Open projects (auto_route_projects, >= 0.65)<br/>Active group child (component_label_group_id, >= 0.70)<br/>Fail-open floor: default project + no group label"]
+  Route --> Cap
+  Cap -->|"Within cap"| Write["Immediate Linear Write<br/>[Yak] Issue (+ Routing row if AI-routed) or Comment"]
   Cap -->|"Cap tripped or unconfigured"| Defer["Deferred Pending Queue<br/>Scheduled for next window (never dropped)"]
   Defer -.->|"Window opens"| Cap`}</pre>
+
+## Intelligent Yak Routing (`gemini-decision-1`)
+
+Instead of hand-maintained repository maps or keyword alias tables, Olympus routes yaks using **`gemini-decision-1`** over the tenant's stateless decision RPC—covering both **semantic deduplication** during drain and **project and component-label selection** when a new cluster founds a Linear issue.
+
+### 1. Semantic paraphrase deduplication (`yak.dedup`)
+
+During the background `pass` drain, `YakTenant` compares each unclustered observation's post-redaction `summary` and `body` against the kind's (`report` or `fatal`) most recently seen clusters (up to `100` candidates by default, capped at `254`, plus an `"unmatched"` catch-all):
+
+- **Strong match (`confidence >= 0.75`)**: Joins the cluster and posts a standard observation comment on the open issue.
+- **Possible match (`0.55 <= confidence < 0.75`)**: Joins the cluster and posts a low-confidence comment quoting `match_why`.
+- **Unmatched (`confidence >= 0.55`)**: Founds a new cluster and proceeds to founding-issue routing.
+- **Fail-open fallback**: On any timeout, refusal, disabled switch, oversize input, invalid option key, or confidence `< 0.55`, `YakTenant` immediately falls back to deterministic keyword overlap and Levenshtein matching across all clusters of that kind (see [Verbs, Clustering & Safety](/yaks/concepts#stage-2-semantic-deduplication-with-deterministic-fallback-yaktenant-background-pass)).
+
+### 2. Automatic open-project routing (`auto_route_projects`)
+
+When `auto_route_projects` is enabled (**`true` by default** on every new or migrated workspace config), `YakTenant` routes each main-destination founding yak that has no explicit open project across the team's open Linear projects:
+
+- **Open projects only**: Eligible choices are strictly Linear projects whose `status.type` is `started`, `planned`, or `backlog`. Completed, canceled, and paused projects are never offered.
+- **Vendor inbox excluded**: Neither your configured default `project_id` nor a vendor tenant's `vendor_destination.project_id` is ever offered as a routing candidate—cross-org `--vendor` founders always take `vendor_destination` whole without AI routing.
+- **Default project floor**: Your configured `project_id` acts as the `"default_project"` catch-all. If `auto_route_projects` is `false`, no other open project exists, the model picks `"default_project"`, confidence is below the `0.65` floor, or the decision call fails open, the issue files cleanly into your configured `project_id` (or the team default when `project_id` is `null`).
+
+### 3. Label-group child selection (`component_label_group_id`)
+
+When an admin selects a Linear **label group** (`isGroup: true`) via `--component-label-group` or Dash, `gemini-decision-1` picks at most one **active child label** belonging to that group for each founding yak (in the same single `yak.route` decision call as project selection):
+
+- **Active children only**: Only non-group active child labels under `component_label_group_id` are offered (plus the `"unmatched"` catch-all); retired labels are automatically excluded.
+- **Confidence floor & `null` default**: `component_label_group_id` defaults to `null` (applies no component label). When configured, a child label is applied only when selected with confidence `>= 0.70`; `"unmatched"`, low confidence, or fallback applies no component label while keeping your base (`label_ids`) and per-verb (`verb_label_ids`) labels intact.
+
+The same `yak.route` call also scores a boolean `is_security_or_blocking` signal for provenance visibility only—it never mutates Linear priority or drops a report. Per-team project and label lists are cached in Durable Object memory for `10` minutes (`RoutingCache`) and bounded to at most `3` pages per list so cold passes stay strictly inside your workspace's Linear quota lease.
+
+### 4. Strict fail-open invariant & zero yak text in telemetry
+
+Intelligent Yak Routing is designed so an AI model outage or uncertainty can never degrade yak intake or leak report content:
+
+| Guarantee | Behavior |
+|---|---|
+| **Strict fail-open** | Every failure mode—routing disabled, missing binding, input over `128 KiB`, Linear discovery failure, `9`-second timeout, upstream refusal (`decision_unavailable`, `decision_blocked`, `decision_invalid`, `decision_disabled`, `rate_limited`), invalid option key, or confidence below floor—never drops, rejects, or delays a yak. Dedup falls back to deterministic matching; founding issues fall back to configured `project_id` and no component label. |
+| **Post-redaction input only** | Only the stored, already-redacted `summary` and `body` (capped at `16,384` chars, total decision payload `<= 128 KiB`) ever reach `gemini-decision-1`. Raw credentials scrubbed at ingress never enter the decision call. |
+| **Zero yak text in logs & spans** | Fallback telemetry (`yak.decision_fallback`) emits **fixed enum fields only**: `purpose` (`yak.dedup` or `yak.route`), `reason` (e.g. `timeout`, `low_confidence`, `disabled`, `discovery_failed`), and optional `question` (`cluster`, `project`, or `component`). No summary, body, evidence, or free-form text ever enters logs or tracing spans. |
+| **Method & confidence provenance only** | When `gemini-decision-1` selects a project or label-group child, the created Linear issue's metadata table adds one `Routing` row containing method and calibrated scores only—for example `` `gemini-decision-1 · project 0.88 · label 0.91 · security/blocking 0.12` ``—never quoting yak prose. When the deterministic floor applies (no AI project or label chosen), no `Routing` row is emitted. |
 
 ## Configuring Linear routing via CLI
 
@@ -44,7 +87,7 @@ eris yak discover labels --team PLAT
 ```
 
 - **Default Triage state**: `eris yak discover states` marks the team's `triage`-type workflow state named `"Triage"` with `(default)` (`default_state_id` in `--json` mode).
-- **Group labels excluded**: Linear label groups (`isGroup: true`) cannot be applied directly to issues, so `eris yak discover` filters them out automatically.
+- **Labels vs. label groups**: Plain labels (`isGroup: false`) are listed under `labels` for use with `--labels`. Linear label groups (`isGroup: true`) cannot be applied directly to issues, so `eris yak discover labels` prints them in a separate `label groups` section specifically for selecting `--component-label-group`.
 
 ### Setting and updating the destination (`eris yak config`)
 
@@ -56,16 +99,21 @@ eris yak config set \
   --team PLAT \
   --project "Developer Experience" \
   --state Triage \
-  --labels "Yak,Platform"
+  --labels "Yak,Platform" \
+  --auto-route-projects true \
+  --component-label-group Component
 
-# Clear optional fields back to team defaults using "none":
-eris yak config set --project none --state none --labels none
+# Turn off automatic project routing (always file into your configured --project):
+eris yak config set --auto-route-projects false
+
+# Clear optional fields back to defaults using "none":
+eris yak config set --project none --state none --labels none --component-label-group none
 
 # Inspect the active configuration (available to any member or service token):
 eris yak config get
 ```
 
-- **Name resolution & validation**: Every value passed to `eris yak config set`—UUIDs included—is verified against live `discover` output, case-insensitively, before writing. If a name matches zero or multiple entities, the CLI exits `1` (`yak-config-no-match`) and prints the candidate list.
+- **Name resolution & validation**: Every value passed to `eris yak config set`—UUIDs included—is verified against live `discover` output, case-insensitively, before writing. `--labels` accepts plain labels only; `--component-label-group` accepts Linear label groups (`isGroup: true`) only and refuses plain labels. If a name matches zero or multiple entities, the CLI exits `1` (`yak-config-no-match`) and prints the candidate list; passing a value other than `true` or `false` to `--auto-route-projects` exits `1` (`yak-config-bad-value`).
 - **Automatic team labels**: Whenever `team_id` is set for the first time or changed to a new team, `YakTenant` automatically ensures the **`Yak`**, **`Bug`**, and **`Improvement`** labels exist on that Linear team and populates empty base and per-verb label slots (`issue` → `Bug`, `suggest` → `Improvement`, base → `Yak`) without overwriting any custom labels you already mapped.
 
 ## Managing Yaks in the dashboard (`dash.sibylline.group/yak`)
@@ -106,23 +154,13 @@ Clicking an individual observation opens `/yak/reports/<id>`:
 
 ### Settings (`/yak/settings`)
 
-Workspace admins edit the full `YakConfig` document at `/yak/settings` (visiting the legacy `/yak/config` URL redirects automatically to `/yak/settings`; non-admin members see a read-only view):
+Workspace admins edit the full `YakConfig` document at `/yak/settings` (visiting the legacy `/yak/config` URL redirects automatically to `/yak/settings`; non-admin members see a read-only view with Linear names resolved automatically):
 
-- **Destination & Linear connection**: Choose the Linear team, optional project, and initial workflow state. If your workspace's Linear OAuth token was revoked or expired, a recovery banner provides a one-click **Reconnect Linear** flow.
-- **Base & per-verb labels**: Configure `On every yak` (`label_ids`) alongside per-verb labels (`verb_label_ids`) applied selectively for `issue`, `suggest`, and `fatal`.
-- **Priority (`fatal_urgent`)**: Toggle whether `[Yak][Fatal]` clusters automatically set Linear issue priority to **Urgent** (`true` by default).
-- **Components**: Map up to your plan's component limit (`component_label_ids`) from lowercase component slugs (for example `web-app`, `cli`, `docs`) to Linear labels, attach up to `20` repo or keyword aliases per component (`component_aliases`), and optionally designate a **Fallback component** (`default_component`) and **Harness reports** component (`harness_component`).
+- **Destination & Linear connection**: Choose the Linear team, **Default project** (`project_id`, used when automatic project routing is off or uncertain), and **Starting state** (`state_id`). If your workspace's Linear OAuth token was revoked or expired, a recovery banner provides a one-click **Reconnect Linear** flow.
+- **Intelligent routing**: Toggle **Auto-route to open projects** (`auto_route_projects`, default on) and choose an optional **Label group** (`component_label_group_id`) whose active child labels `gemini-decision-1` may apply to founding issues (`None` applies no group label).
+- **Labels**: Configure per-verb labels (`verb_label_ids` for `eris yak issue`, `eris yak suggest`, and `eris yak fatal`) alongside `On every yak` base labels (`label_ids`).
+- **Priority (`fatal_urgent`)**: Toggle **File fatal reports as Urgent** (`true` by default) so `[Yak][Fatal]` clusters set Linear issue priority to **Urgent**.
 - **Limits**: Configure `New issues` per rolling window (`new_issue_cap` / `new_issue_window_minutes`) and `Comments per issue` (`comments_per_cluster_cap`).
-
-#### Component selection precedence
-
-When `YakTenant` creates a new Linear issue, it selects at most one component label in strict priority order:
-
-1. **Single whole-word match in `summary`** against configured component names and `component_aliases`.
-2. **First explicit `--repo` hint** (`provenance.repo.target_repos`) matching a component name or alias.
-3. **`harness_component`** when `summary` or `body` contains agent-harness keywords (hooks, skills, `CLAUDE.md`, `AGENTS.md`, MCP, subagents).
-4. **Auto-derived git checkout remote** (`provenance.git.origin_url`) matching a component name or alias.
-5. **`default_component`** fallback (if configured; otherwise no component label is added).
 
 ## Volume caps, rate limits & plan entitlements
 
@@ -138,14 +176,13 @@ To guarantee a runaway agent loop can never spam your Linear workspace, `YakTena
 
 **Deferred, never dropped**: When either `new_issue_cap` or `comments_per_cluster_cap` trips (`yak.cap_tripped`), `YakTenant` **never drops the observation and never increments its failure `attempts` counter**. Instead, the observation stays `pending` with `next_attempt_at` scheduled for the next window opening (recording `"deferred, not dropped"` on the row) and drains automatically once capacity frees up.
 
-### Tier entitlements (`yakCapMax` & `yakComponents`)
+### Tier entitlements (`yakCapMax` & `serviceTokens`)
 
 Plan limits are governed by your organization's tier in Olympus (see [Billing & Trials](/platform/billing-and-trials)):
 
-| Entitlement key | Default (`free` / standard tier) | Description |
+| Entitlement key | Default (`free` / `paid` tier) | Description |
 |---|---|---|
 | `yakCapMax` | `10,000` | Maximum integer value an admin may set on `new_issue_cap`, `new_issue_window_minutes`, or `comments_per_cluster_cap`. |
-| `yakComponents` | `50` | Maximum number of named components in `component_label_ids`. (Each component can carry up to `20` aliases.) |
 | `serviceTokens` | `3` | Maximum concurrent live `sib_` service tokens (`eris tokens create`). |
 
 In addition to configurable filing caps, Olympus protects platform and Linear GraphQL stability with multi-layer token buckets: edge per-PoP shedding (`600` req/60s), per-org and per-token account buckets, per-tenant ingest/read buckets (`10` writes/s burst `600`; `50` reads/s burst `3,000`), and a dedicated workspace Linear GraphQL write budget (`2,160` calls/hr, burst `300`).
@@ -160,7 +197,7 @@ eris yak issue --vendor \
   --body "Passing --team 'Core Platform' returned yak-config-no-match despite exact match in discover teams."
 ```
 
-- **Isolated vendor routing**: `--vendor` sets `route: "vendor"` on the wire. Olympus authenticates your bearer token normally, tags `submitted_by_org` with your organization ID, and stores and clusters the observation inside Sibylline's own `YakTenant` rather than your Linear workspace.
-- **Tracking your vendor reports (`/yak/support` and `eris yak reports`)**: Open [dash.sibylline.group/yak/support](https://dash.sibylline.group/yak/support) (`GET /v1/portal/yak/vendor-reports`) or run `eris yak reports` (`GET /v1/yaks/vendor-reports`) to see your organization's `--vendor` submissions (up to `100` newest in the mirror), including your original `summary`, the Sibylline Linear issue identifier and link, and its live Linear workflow state (`Unknown` until the first state webhook arrives, then `Triage`, `In Progress`, `Done`, etc.).
-- **Fix-loop checkpoints (`/yak/support/<id>`)**: Clicking any vendor report in `/yak/support` opens `/yak/support/<id>`, showing the Linear issue link, workflow state, sent timestamp, and **From Sibylline** fix-loop checkpoints as Sibylline works the report (`Triaged`, `Fix started`, `Fix in review`, `Fix merged`, `Released`, `Fixed` with the release version and update command, or `Won't fix` with the reason).
+- **Isolated vendor routing**: `--vendor` sets `route: "vendor"` on the wire. Olympus authenticates your bearer token normally, tags `submitted_by_org` with your organization ID, and stores and clusters the observation inside Sibylline's own `YakTenant` rather than your Linear workspace. Cross-org vendor reports route straight to Sibylline's vendor destination and are never offered as open-project targets for workspace routing.
+- **Tracking your vendor reports (`/yak/support`, `eris yak reports`, and `eris yak status <vendor-report-id>`)**: Open [dash.sibylline.group/yak/support](https://dash.sibylline.group/yak/support) (`GET /v1/portal/yak/vendor-reports`) or run `eris yak reports` (`GET /v1/yaks/vendor-reports`) to see your organization's `--vendor` submissions (up to `100` newest in the mirror), including your original `summary`, the Sibylline Linear issue identifier and link, and its live Linear workflow state (`Unknown` until the first state webhook arrives, then `Triage`, `In Progress`, `Done`, etc.). Run `eris yak status <vendor-report-id>` to read a single report's full checkpoint timeline directly from the terminal.
+- **Fix-loop checkpoints (`/yak/support/<id>` and `eris yak checkpoint`)**: Clicking any vendor report in `/yak/support` opens `/yak/support/<id>`, showing the Linear issue link, workflow state, sent timestamp, and **From Sibylline** fix-loop checkpoints as Sibylline works the report (`triaged`, `fix-started`, `pr-open`, `merged`, `released`, `fixed` with the release version and update command, or `wont-fix` with the reason; posted by the vendor org via `eris yak checkpoint`). Each checkpoint also emits an IDs-only `yak.checkpoint` event on your organization's Agent Bus (`yak:observation:<id>`) so subscribed agents wake automatically when a fix lands.
 - **Zero cross-tenant body exposure**: The vendor-report mirror returns only `id`, `summary`, `issue_identifier`, `issue_url`, `state`, `submitted_at`, and reporter-facing checkpoints—never raw `body`, `evidence`, or other tenants' reports. If your organization is ever deleted (`eris org delete`), Olympus purges both your `YakTenant` storage and any `submitted_by_org` rows in the vendor tenant.

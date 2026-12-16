@@ -41,9 +41,9 @@ Because `eris yak issue|suggest|fatal` is designed never to break a coding agent
 
 ---
 
-## `not signed in` (`yak-token-unresolved`) or `401` (`yak-unauthorized`)
+## `not signed in` (`eris-login-required`) or `401` (`yak-unauthorized`)
 
-**What happened**: Either no credential was found in `~/.eris/yaks.json` / `ERIS_YAKS_TOKEN`, or the endpoint rejected the stored `sib_` token because it was revoked, expired, or belonged to a deactivated member or deleted organization.
+**What happened**: Either no credential was found in `~/.eris/yaks.json` / `ERIS_YAKS_TOKEN` (`eris-login-required`, which exits **`3`** on every verb including `eris yak issue|suggest|fatal` so an unauthenticated filing is never mistaken for delivered), or the endpoint rejected the stored `sib_` token (`401 yak-unauthorized`) because it was revoked, expired, or belonged to a deactivated member or deleted organization.
 
 **How to fix it**:
 - On a developer machine, run `eris login` and approve the short code in your browser:
@@ -154,9 +154,13 @@ EOF
 **What happened**: `POST /v1/yaks` returns `202` as soon as `YakTenant` stores the observation in SQLite. If `eris yak status` shows `pending` greater than `0` after a minute, check four possibilities:
 
 1. **Rolling volume cap tripped (`new_issue_cap` or `comments_per_cluster_cap`)**: By default, `YakTenant` files at most `20` new issues per `60`-minute rolling window and `50` comments per cluster. Excess observations are **deferred** (`next_attempt_at` set to the next window opening, `attempts` unchanged)—never dropped. Admins can inspect or raise caps at [dash.sibylline.group/yak/settings](https://dash.sibylline.group/yak/settings).
-2. **Cluster matched an existing open `[Yak]` issue**: Check [dash.sibylline.group/yak/activity](https://dash.sibylline.group/yak/activity)! If your observation scored a `strong` or `possible` similarity match against an open cluster, it was delivered as a **comment** on that existing Linear issue rather than minting a new issue ID.
+2. **Cluster matched an existing open `[Yak]` issue**: Check [dash.sibylline.group/yak/activity](https://dash.sibylline.group/yak/activity)! If your observation matched an open cluster—via `gemini-decision-1` semantic deduplication or the deterministic keyword/Levenshtein fallback—it was delivered as a **comment** on that existing Linear issue rather than minting a new issue ID.
 3. **Destination unconfigured or Linear disconnected**: Check `eris yak status` and [dash.sibylline.group/yak](https://dash.sibylline.group/yak) for a parked or disconnected banner.
 4. **Workspace Linear GraphQL quota backoff**: Under heavy burst traffic (`L4` quota), the `pass` job automatically reschedules after Linear's retry window.
+
+<Aside type="note" title="Intelligent routing never delays or drops a yak">
+  If a newly filed `[Yak]` issue landed in your default project or without a label from your configured `--component-label-group` (and carries no `Routing` metadata row), `gemini-decision-1` intentionally **failed open** to your configured defaults—either because `auto_route_projects` is off, no open project or active group child cleared its confidence floor (`0.65` for projects, `0.70` for label groups), or the decision call timed out or refused. Verify your active settings with `eris yak config get` and confirm your target Linear projects are in an open status (`started`, `planned`, or `backlog`).
+</Aside>
 
 ---
 
@@ -190,7 +194,7 @@ EOF
 | Slug | Exit code | Meaning |
 |---|---|---|
 | `yak-parked-unconfigured` | `0` (`WARN`) | Observation stored, waiting for an admin to set a Linear team (`eris yak config set --team <KEY>`). |
-| `yak-token-unresolved` | `0` (`WARN`) | No token in `~/.eris/yaks.json` or `ERIS_YAKS_TOKEN`; run `eris login`. |
+| `eris-login-required` | `3` | No token in `~/.eris/yaks.json` or `ERIS_YAKS_TOKEN`; run `eris login`. |
 | `yak-unauthorized` | `0` (filing) / `1` (admin) | Bearer token rejected (`401`); re-authenticate with `eris login`. |
 | `yak-not-entitled` | `0` (`WARN`) | Workspace trial ended or caller lacks an active Yaks seat (`402`). |
 | `yak-url-unresolved` | `0` (`WARN`) | `ERIS_YAKS_TOKEN` is set without `ERIS_YAKS_URL`. |
@@ -204,8 +208,11 @@ EOF
 | `yak-stdin-is-a-tty` / `yak-stdin-conflict` | `1` | `-` passed with no piped `stdin`, or `-` passed to both body and evidence. |
 | `yak-admin-required` | `1` | `discover` or `config set` called by a non-admin or service token (`403`). |
 | `yak-linear-disconnected` | `1` | Workspace Linear OAuth missing or revoked (`409`); run `eris org connect-linear`. |
-| `yak-config-no-match` / `yak-team-not-found` | `1` | Name or ID did not uniquely match `eris yak discover` output. |
+| `yak-config-no-match` / `yak-team-not-found` | `1` | Name or ID did not uniquely match `eris yak discover` output (or plain label passed to `--component-label-group`). |
+| `yak-config-bad-value` | `1` | Invalid boolean passed to `--auto-route-projects` (must be `true` or `false`). |
 | `yak-reports-forbidden` / `yak-reports-unconfigured` / `yak-reports-unavailable` | `1` | `eris yak reports` refused (`403`), vendor mirror unconfigured (`503`), or endpoint failed (`404`/`5xx`). |
+| `vendor-report-not-found` / `vendor-operator-required` | `1` | `eris yak status <id>` or `checkpoint <id>` matched no report (`404`), or non-vendor org attempted to post a checkpoint (`403`). |
+| `yak-checkpoint-invalid` / `yak-checkpoint-unavailable` | `1` | `eris yak checkpoint` passed invalid stage/bounds/required flags (`--release`+`--command` on `fixed`, `--reason` on `wont-fix`), or endpoint failed. |
 | `yak-clusters-invalid` / `yak-clusters-unavailable` | `1` | `eris yak clusters` given out-of-range `--days`/`--limit`/`--min-sightings` locally, or endpoint failed. |
 | `yak-show-missing-id` / `yak-show-not-found` / `yak-show-unavailable` | `1` | `eris yak show` omitted `<id>`, matched neither cluster nor observation (`404`), or endpoint failed. |
 | `yak-retry-missing-id` / `yak-retry-not-found` / `yak-retry-admin-required` / `yak-retry-unavailable` | `1` | `eris yak retry` omitted `<observation-id>`, matched no observation (`404`), required an org admin (`403`), or endpoint failed. |

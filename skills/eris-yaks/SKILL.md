@@ -1,11 +1,13 @@
 ---
 name: eris-yaks
-description: Set up Eris Yaks and file, triage, or retry redacted, deduplicated tooling friction observations in Linear using eris yak ready, discover, config set, issue|suggest|fatal (including --vendor), reports, clusters, show, and retry. Use when configuring Yaks, triaging yak clusters, or when your tooling fights back mid-task.
+description: Set up Eris Yaks and file, route, triage, or retry redacted, deduplicated tooling friction observations in Linear using eris yak ready, discover, config get|set (including --auto-route-projects and --component-label-group), issue|suggest|fatal (--vendor), status, reports, checkpoint, clusters, show, and retry. Use when configuring Yaks, tuning intelligent routing, triaging yak clusters, or when your tooling fights back mid-task.
 ---
 
 # Set up and file Eris Yaks (`eris yak`)
 
-Eris Yaks gives coding agents and engineers a non-blocking side channel to report tooling friction — broken commands, false-positive hooks, stale documentation flags, or missing capabilities — as deduplicated issues in Linear. Every report is scrubbed locally across 13 credential classes before leaving the machine, and environment/network hiccups warn and exit `0` so filing never breaks your active task.
+Eris Yaks gives coding agents and engineers a non-blocking side channel to report tooling friction — broken commands, false-positive hooks, stale documentation flags, or missing capabilities — as deduplicated issues in Linear. Every report is scrubbed locally across 13 credential classes before leaving the machine, and environment/network hiccups warn and exit `0` so filing never breaks your active task (a completely signed-out machine exits `3` with `eris-login-required`).
+
+Olympus uses **`gemini-decision-1` Intelligent Yak Routing** during background drain and filing: semantic paraphrase deduplication into existing clusters (falling back fail-open to deterministic keyword/Levenshtein matching), automatic routing of founding yaks across open Linear projects (`auto_route_projects`, enabled by default, never targeting a vendor inbox, falling back to the configured default project), and optional label-group child selection (`component_label_group_id`, active children only, `null` applies none). Routing strictly fails open on any error, timeout, refusal, or low confidence, logs enum-only fallback telemetry with zero yak text in logs or spans, and records only method and confidence in issue provenance.
 
 Full documentation: `https://docs.sibylline.group/yaks/index.md` and `https://docs.sibylline.group/yaks/cli-reference/index.md`.
 
@@ -28,26 +30,30 @@ Install the local bundled skills so future sessions load them automatically:
 eris skills install eris-yaks yak-filing
 ```
 
-## 2. Discover Linear teams and configure the destination
+## 2. Discover Linear targets and configure intelligent routing
 
-Until an org admin sets a destination, accepted yaks are stored and **parked** (`yak-parked-unconfigured`). Discover the workspace's Linear teams, projects, workflow states, and labels:
+Until an org admin sets a destination, accepted yaks are stored and **parked** (`yak-parked-unconfigured`). Discover the workspace's Linear teams, projects, workflow states, plain labels, and label groups:
 
 ```sh
 eris yak discover teams
 eris yak discover states --team <KEY>
+eris yak discover labels --team <KEY>
 ```
 
 Show the teams to your user and ask which team should receive `[Yak]` issues, then save the destination (or configure it at `https://dash.sibylline.group/yak/settings`; `/yak/config` redirects there) and verify:
 
 ```sh
 eris yak config set --team <KEY>
+eris yak config get
 eris yak status
 ```
 
-Optional flags on `eris yak config set`:
-- `--state <id|name|none>` (omit to use the team's default Triage state)
-- `--project <id|name|none>`
-- `--labels <id|name,...>` (repeatable or comma-separated; `none` clears labels)
+Optional flags on `eris yak config set` (any omitted flag preserves its stored value):
+- `--state <id|name|none>` — Starting workflow state (omit to use the team's default Triage state; `none` clears).
+- `--project <id|name|none>` — Fallback default Linear project used when auto-routing is off or uncertain (`none` clears).
+- `--labels <id|name,...>` — Plain base labels (`isGroup: false`, repeatable or comma-separated; `none` clears).
+- `--auto-route-projects <true|false>` — Enable (`true`, default) or disable (`false`) `gemini-decision-1` routing of founding yaks across the team's open Linear projects.
+- `--component-label-group <id|name|none>` — Linear label group (`isGroup: true`, shown under `label groups` in `eris yak discover labels`) whose single active child label `gemini-decision-1` may apply to a founding yak (`none` clears to `null`; plain labels are refused).
 
 Configure a `SessionStart` hook in `~/.claude/settings.json` (merging into any existing hooks) so every session gets readiness context automatically:
 
@@ -82,13 +88,13 @@ eris yak issue \
 - `--evidence <text>` / `--evidence-file <path|->` — Attach stack traces or log excerpts (`<= 20000` chars).
 - `--repro <command>` — Reproduction command (`<= 2000` chars; never executed locally; excluded from `idempotency_key`).
 - `--repo <owner/name>` — Target repository hint (repeatable up to 20, `<= 200` chars each; auto-derived from `git remote` `origin` when omitted).
-- `--vendor` — Route the report (`route: "vendor"`) to Sibylline's tracker instead of your workspace when reporting defects or suggestions in `eris` itself. Track progress via `eris yak reports` or `https://dash.sibylline.group/yak/support`.
+- `--vendor` — Route the report (`route: "vendor"`) to Sibylline's tracker instead of your workspace when reporting defects or suggestions in `eris` itself. Track progress via `eris yak reports`, `eris yak status <vendor-report-id>`, or `https://dash.sibylline.group/yak/support`.
 - `--no-redact` — Skip the client-side 13-class redaction pass (loudly warned; server still redacts before storage).
 - `--json` (`--output json`) — Emit one JSON record on `stdout` (`{ verb, delivered, id?, idempotency_key?, replay?, contract_version?, key_mismatch?, configured?, redactions, error? }`) with `stderr` completely empty; always branch on `delivered`, never on `id == null`.
 
-## 4. Triage, inspect, and retry observations
+## 4. Triage, inspect, retry, and track checkpoints
 
-Use the query and admin subcommands (each exits `1` on failure with a 15-second timeout) to inspect clusters, track `--vendor` fixes, and requeue failed deliveries:
+Use the query and admin subcommands (each exits `1` on failure and `3` when signed out, with a 15-second timeout) to inspect clusters, track `--vendor` fixes, and requeue failed deliveries:
 
 ```sh
 # Rank hot clusters in your workspace by recent sightings
@@ -97,8 +103,12 @@ eris yak clusters [--days 7|30] [--limit <1..50>] [--min-sightings <n>]
 # Inspect a cluster (issue history + observations) or one observation in full
 eris yak show <cluster-or-observation-id>
 
-# List your org's --vendor reports and their live Linear state
+# List your org's --vendor reports and inspect one report's fix-loop checkpoints
 eris yak reports
+eris yak status <vendor-report-id>
+
+# Record a fix-loop checkpoint on a vendor report (vendor's own org only)
+eris yak checkpoint <vendor-report-id> --stage fixed --note "Shipped fix" --release 0.6.0 --command "eris update"
 
 # Requeue a failed observation (org admin only; non-failed answers requeued: false with exit 0)
 eris yak retry <observation-id>
