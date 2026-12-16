@@ -83,6 +83,7 @@ const nimbusConfig = defineNimbusConfig({
       "index",
       "architecture",
       { label: "Olympus Platform", autogenerate: { directory: "platform" } },
+      { label: "Olympus MCP", autogenerate: { directory: "mcp" } },
       { label: "Eris CLI", autogenerate: { directory: "eris" } },
       { label: "Socrates", autogenerate: { directory: "socrates" } },
       { label: "Eris Yaks", autogenerate: { directory: "yaks" } },
