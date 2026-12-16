@@ -1,15 +1,15 @@
 ---
 title: Gates CLI Reference
-description: Every eris gate, surface, doctrine, loop and gates init command, with flags, exit codes and what each one reads or writes.
+description: Every eris gate (including linear-review), surface, doctrine, loop, gates init, and standalone Composable Gates v2 CLI command with flags and exit codes.
 sidebar:
   order: 7
   label: CLI Reference
 ---
 
-Gates commands live in `@sibylline-labs/eris`: `eris gate`, `eris surface`, `eris doctrine`, `eris loop`, `eris ask`, `eris org-skills install`, and `eris gates init`. They sign in with `eris login` (`ERIS_YAKS_TOKEN`, a `sib_` service token, wins when set; in CI also set `ERIS_YAKS_URL`). For global flags and output conventions see [Commands](/eris/commands) and [Output & Exit Codes](/eris/output-and-exit-codes).
+Hosted Gates commands live in `@sibylline-labs/eris`: `eris gate`, `eris surface`, `eris doctrine`, `eris loop`, `eris ask`, `eris org-skills install`, and `eris gates init`. They sign in with `eris login` (`ERIS_YAKS_TOKEN`, a `sib_` service token, wins when set; in CI also set `ERIS_YAKS_URL`). Zero-SaaS Composable Gates v2 also ships a standalone `gates` CLI bundled in [`sibylline-labs/gates-action`](https://github.com/sibylline-labs/gates-action) (`dist/gates.mjs`, Node `>= 20`). For global flags and output conventions see [Commands](/eris/commands) and [Output & Exit Codes](/eris/output-and-exit-codes).
 
 <Aside type="note" title="Run --help on your build">
-  Every command below is bundled in `@sibylline-labs/eris`. Run `eris <command> --help` (or add `--json` for `eris-help/1`) to inspect your installed build's exact flags.
+  Every `eris` command below is bundled in `@sibylline-labs/eris`. Run `eris <command> --help` (or add `--json` for `eris-help/1`) to inspect your installed build's exact flags.
 </Aside>
 
 - **Exit `0`**: success.
@@ -24,43 +24,47 @@ Gates commands live in `@sibylline-labs/eris`: `eris gate`, `eris surface`, `eri
 | [`eris gate record`](#eris-gate-record) | Store one verified receipt and append it to a Linear issue | receipt |
 | [`eris gate skip`](#eris-gate-skip) | Record that a gate was skipped, and who authorized it | receipt |
 | [`eris gate check`](#eris-gate-check) | Read an issue's receipts; exit 3 unless they pass | nothing |
-| [`eris gate ci`](#eris-gate-ci) | The required pull request check | nothing (GET only) |
+| [`eris gate linear-review`](#eris-gate-linear-review) | Request Linear Review at most once per head, wait, and record receipt | PR comment / receipt |
+| [`eris gate ci`](#eris-gate-ci) | The hosted v1 pull request check | nothing (GET only) |
 | [`eris gate monotone`](#eris-gate-monotone) | Compare the surface registry with its base; wider exits 3 | nothing |
 | [`eris gate schema`](#eris-gate-schema) | Print JSON Schema for `profiles`, `ladder`, `review-report`, or `surfaces` | nothing |
 | [`eris gate remediate`](#eris-gate-remediate) | Apply the active posture's remediation policy after a gate failure | issue comment / signal |
 | [`eris surface lock / unlock / digest`](#eris-surface) | Stop or restore a surface's unlocks; summarize | surface lock receipt |
 | [`eris doctrine pull / push / set`](#eris-doctrine) | Sync, save or switch the org's policy | local tree, org policy |
-| [`eris loop list / launch / status / resume / stop / reap / hand-back`](#eris-loop) | Run and tend background loops on Linear issues | claim, sessions |
+| [`eris loop`](#eris-loop) | Launch, open, inspect, resume, stop, reap, and hand back loops | claim, sessions |
 | [`eris ask`](#eris-ask) | Open, list, wait on, withdraw, or summarize Operator Asks | ask record |
-| [`eris org-skills install`](#eris-org-skills-install) | Install the org's configured skills repo (`skills_repo`, default starter harness) | local harness checkout |
-| [`eris gates init`](#eris-gates-init) | Scaffold a repository's Gates check | three files |
+| [`eris org-skills install`](#eris-org-skills-install) | Install the org's configured skills repo (`skills_repo`) | local harness checkout |
+| [`eris gates init`](#eris-gates-init) | Scaffold a repository's Gates check and optional Workbench targets | three files |
+| [`gates eval / packs / verify-attestation`](#standalone-gates-v2-cli) | Run zero-SaaS Composable Gates v2 packs and policies locally | optional attestation JSON |
 
 ---
 
 ## `eris gate record`
 
-Hash an artifact and append one `gate-receipt@v2` comment to a Linear issue.
+Hash an artifact and append one `gate-receipt@v2` (or Mandate-stamped `gate-receipt@v3`) comment to a Linear issue.
 
 ```sh
-eris gate record <gate> --issue <KEY> --verdict PASS|AMENDED|BLOCKING --artifact <path> \
+eris gate record <gate> --issue <KEY> [--verdict PASS|AMENDED|BLOCKING] [--artifact <path>] \
   [--rubric <name@version>]... [--doctrine <path>] [--impact U0|U1|U2|U3] \
-  [--evidence <text>]... [--authorized <grant>] [--actor <who>]
+  [--authorized <grant>] [--mandate <handle>] [--evidence <text>]... \
+  [--log|--test-run|--e2e|--review-report|--screenshot|--video <file>]... [--actor <who>]
 ```
 
 | Flag | Description |
 |---|---|
-| `<gate>` | The gate's kebab-case name (`plan-review`, `final-gates`, ...). |
+| `<gate>` | The gate's kebab-case name (`plan-review`, `final-gates`, `docs-and-skills`, ...). |
 | `--issue <KEY>` | The Linear issue key. |
-| `--verdict` | `PASS`, `AMENDED` or `BLOCKING`. A skip is [`eris gate skip`](#eris-gate-skip). |
+| `--verdict` | `PASS`, `AMENDED` or `BLOCKING` (derived from `--review-report` when omitted). A skip is [`eris gate skip`](#eris-gate-skip). |
 | `--artifact <path>` | The file the gate judged. Its SHA-256 is recorded. In a git checkout the path is recorded with repo, branch, commit and a permalink, and an artifact not committed and pushed is refused (`commit and push first`, exit 3). |
 | `--rubric <name@version>` | A rubric the gate applied. Repeatable. |
 | `--doctrine <path>` | A doctrine file; its path and SHA-256 are recorded. |
 | `--impact` | The user-impact class, `U0` to `U3`. |
+| `--authorized <grant>` | The human grant behind the receipt; the only way a later receipt may lower a `U2` or `U3` class. |
+| `--mandate <handle>` | A signed Mandate handle (reads `ERIS_MANDATE` when `--authorized` is absent) to stamp `gate-receipt@v3`. |
 | `--evidence <text>` | One line of evidence. Repeatable. |
 | `--log`, `--test-run`, `--e2e <file>` | A text file (at most 16 KiB) carried inline with its SHA-256. |
 | `--review-report <file>` | A `review-report@1` file; validated, with its findings summary rendered to Linear. |
 | `--screenshot`, `--video <file>` | An image or video (at most 25 MiB) uploaded to Linear's private asset store. |
-| `--authorized <grant>` | The human grant behind the receipt; the only way a later receipt may lower a `U2` or `U3` class. |
 | `--actor <who>` | Who ran the gate. Defaults to the agent session, else your git identity. |
 
 Prints the new comment's id. Secrets in the artifact are scanned; on a match the receipt carries no copy of the file and a warning names the rule.
@@ -68,15 +72,20 @@ Prints the new comment's id. Secrets in the artifact are scanned; on a match the
 ## `eris gate skip`
 
 ```sh
-eris gate skip <gate> --issue <KEY> --reason <why> --authorized <grant> --artifact <path> [--doctrine <path>] [--impact <U0-U3>]
+eris gate skip <gate> --issue <KEY> --reason <why> (--authorized <grant> | --mandate <handle>) \
+  --artifact <path> [--doctrine <path>] [--impact U0|U1|U2|U3] [--actor <who>]
 ```
 
-Appends a `SKIPPED` receipt naming the grant behind it. `--reason` needs 12 characters or more. Without `--authorized` (or a `--mandate` handle) nothing is sent and the command exits `2`. A skip passes `eris gate check`, except toward the user-impact floor: a skipped floor requirement never meets it.
+Appends a `SKIPPED` receipt naming the grant behind it. `--reason` needs 12 characters or more. Without `--authorized` or `--mandate` (or `ERIS_MANDATE`) nothing is sent and the command exits `2`. A skip passes `eris gate check`, except toward the user-impact floor: a skipped floor requirement never meets it.
 
 ## `eris gate check`
 
 ```sh
-eris gate check --issue <KEY> (--gates <a,b,...> | --profile <name> | --unlock merge|deploy|effect) [--expect <comment-id,...>]
+eris gate check --issue <KEY> \
+  (--gates <a,b,...> | --profile <name> [--profiles <file>] | --unlock merge|deploy|effect [--base <ref>] [--head-sha <sha>] [--registry <file>] [--target <owner/repo>] [--effect-kind <kind>] [--announce]) \
+  [--doctrine <file>] [--ladder <file>] [--expect <comment-id,...>] \
+  [--burden <rubric.yaml> --base <ref>] [--pr <N>] [--asks] [--dry-run] \
+  [--effort low|medium|high|max] [--head-sha <sha>] [--diff-sha256 <sha256>]
 ```
 
 Prints one tab-separated line per gate, `<gate>  <status>  <verdict>`. The latest receipt per gate decides.
@@ -94,12 +103,28 @@ Prints one tab-separated line per gate, `<gate>  <status>  <verdict>`. The lates
 | Flag | Description |
 |---|---|
 | `--gates <a,b,...>` | Check these gates. |
-| `--profile <name>` | Check the gates a workflow profile requires (`spine`, `deep`, or one your org defined). Exactly one of `--gates` and `--profile`. |
-| `--unlock merge\|deploy\|effect` | Exit `3` unless the one-way action is unlocked or human-signed. |
-| `--expect <id,...>` | Also exit `3` until each listed receipt comment is readable. |
+| `--profile <name>` | Check the gates a workflow profile requires (`spine`, `deep`, or one your org defined). |
+| `--unlock merge\|deploy\|effect` | Exit `3` unless the one-way action is unlocked or human-signed. Emits `@dispatch` rows (including `linear-review`) when a one-way door lacks a head-bound review. |
+| `--expect <id,...>` | Poll (~30s) until each listed receipt comment is readable (`gate-receipt-unseen` otherwise). |
+| `--pr <N>` | Scope `--asks` to pull request `<N>`, and populate `<N>` in `@dispatch linear-review` rows. |
 | `--doctrine <file>` | The doctrine to read gate modes from. Defaults to the org's pulled `doctrine.md`. |
 
 Naming `final-gates` or `user-impact` also checks the user-impact floor and prints `@floor  <pass|unmet|unclassified>  <class>`: a `U1` change needs a `revert-path` receipt; `U2` adds `zero-downtime` and `e2e`; `U3` adds `rollback-rehearsal`.
+
+## `eris gate linear-review`
+
+```sh
+eris gate linear-review --issue <KEY> --pr <N> [--repo <owner/repo>] \
+  [--wait|--no-wait] [--timeout <sec>] [--poll <sec>] \
+  [--no-request] [--dry-run] [--actor <who>] [--output json]
+```
+
+Requests a Linear Review (Manual mode) on pull request `<N>` at most once per head SHA, polls until complete (`--poll` 15s, `--timeout` 600s by default), parses `<!-- linear:sourceMetadata:<base64> -->` fail-closed, writes `<git-dir>/eris/linear-review-<sha12>.md`, and records a head-bound `linear-review` receipt (`PASS` on 0 open findings, `BLOCKING` otherwise).
+
+- `--no-request`: wait for a review requested via another path (e.g. Linear's `request_linear_review` tool) without posting `@linear review`.
+- `--no-wait`: inspect once and exit `3` (`gate-linear-review-pending`) unless a completed review already exists for the head.
+- `--dry-run`: report state and whether it would post without commenting or recording.
+- Fails closed (exit `3`) on `gate-linear-review-gh`, `gate-linear-review-stopped`, `gate-linear-review-credits`, `gate-linear-review-unknown`, `gate-linear-review-pending`, `gate-linear-review-timeout`, and `gate-linear-review-head-moved`.
 
 ## `eris gate ci`
 
@@ -107,15 +132,9 @@ Naming `final-gates` or `user-impact` also checks the user-impact floor and prin
 eris gate ci [--event <pull_request.json>] [--registry <file>]
 ```
 
-The required pull request check. It reads the pull request event (`$GITHUB_EVENT_PATH` by default), fetches your org's policy and settings with GET requests, and runs the legs your settings route the pull request to. It records nothing. Output starts with `@policy  <bundle_sha>  <active posture>` and `@issue  <KEY|->  ...`, then each leg's rows and `@ci  <leg>  <pass|fail|skipped>`. Exit `0` only when every leg passes.
+The hosted v1 pull request check. Reads the pull request event (`$GITHUB_EVENT_PATH` by default), fetches your org's policy and settings with strictly `GET` requests, and runs the legs your settings route the pull request to (`profile`, `monotone`, `unlock`, or `surfaces` for untracked/bot PRs). It records nothing. Output starts with `@policy  <bundle_sha>  <active posture>` and `@issue  <KEY|->  ...`, then each leg's rows and `@ci  <leg>  <pass|fail|skipped>`. Exit `0` only when every leg passes.
 
-| Pull request | Legs run |
-|---|---|
-| Carries an issue key (branch `you/<key>-...`, else the title) | `profile` (when *Check the profile* is on), `monotone`, `unlock` |
-| No key, author on the bot allowlist, or *Pull requests with no Linear issue* is `warn` or `allow` | the surfaces leg: fails (`gate-ci-bot-surface`) when the diff touches a registered surface or the registry |
-| No key, setting is `block` | fails (`gate-issue-missing`) |
-
-In GitHub Actions use [`sibylline-labs/gates-action@v1`](/gates/quickstart#steps), which installs a checksum-verified eris and runs this command.
+In GitHub Actions use [`sibylline-labs/gates-action@v2`](/gates/github-action) — run zero-SaaS Composable Gates v2 (`pack:` / `policy:`), hybrid hosted receipts (`policy:` + `token:`), or v1 `eris gate ci` (`token:` alone).
 
 ## `eris gate monotone`
 
@@ -123,7 +142,7 @@ In GitHub Actions use [`sibylline-labs/gates-action@v1`](/gates/quickstart#steps
 eris gate monotone --base <ref> [--registry <file>] [--issue <KEY>]
 ```
 
-Compares `.claude/surfaces.yml` (and each surface's vocabulary and registered review skills) at the merge-base of `<ref>` and `HEAD` with the working tree. One row per changed dimension: `<surface|vocabulary|review-skill>  <subject>  <field>  <tighter|wider>  <detail>`. Tighter passes. Wider exits `3` (`gate-monotone-wider`): a human approves it. With `--issue`, a `surface-widen` receipt carrying a human `--authorized` grant and every wider row verbatim in its artifact approves the widening.
+Compares `.claude/surfaces.yml` (and each surface's vocabulary and registered review skills) at the merge-base of `<ref>` and `HEAD` with the working tree. One row per changed dimension: `<surface|vocabulary|review-skill>  <subject>  <field>  <tighter|wider>  <detail>`. Tighter passes. Wider exits `3` (`gate-monotone-wider`): a human approves it via a `surface-widen` receipt carrying a human `--authorized` grant and every wider row verbatim in its artifact.
 
 ## `eris gate schema`
 
@@ -146,67 +165,54 @@ Evaluates the active posture's remediation policy after a `final-gates` or `--un
 The per-surface kill switch and unlock roll-up.
 
 ```sh
-eris surface lock   <name> --reason <why> --authorized <grant> [--registry <file>]
-eris surface unlock <name> --authorized <grant> [--reason <why>] [--registry <file>]
+eris surface lock   <name> --reason <why> --authorized <grant> [--registry <file>] [--actor <who>]
+eris surface unlock <name> --authorized <grant> [--reason <why>] [--registry <file>] [--actor <who>]
 eris surface digest [--since <n>h|<n>d] [--registry <file>]
 ```
 
-- `lock` stops the surface from unlocking any one-way action. The next `eris gate check --unlock` reads `human`; a human door sign-off still passes. It takes effect immediately, with no pull request.
+- `lock` stops the surface from unlocking any one-way action immediately, with no pull request.
 - `unlock` lifts the lock; the surface's normal bar applies again.
 - `digest` prints one row per registry surface (`<surface>  <ledger>  <merge>  <deploy>  <effect>  <locked|open>`) then one `@digest` line. `--since` defaults to `24h`.
 
-A lock and its lift are human writes: `--authorized` takes a grant that quotes the human's request (for example `--authorized 'Asked by <name>: <request>'`), and a `doctrine:` grant is refused (`surface-lock-unauthorized`). The surface needs a `ledger:` issue in the registry.
+A lock and its lift require a human `--authorized` grant (`doctrine:` grants are refused with `surface-lock-unauthorized`) and a `ledger:` issue in `.claude/surfaces.yml`.
 
 ## `eris doctrine`
 
-The org's policy: postures (each a `## <slug>` section of `doctrine.md` with a `policy:` block), workflow profiles and loops.
+The org's policy: postures (each a `## <slug>` section of `doctrine.md` with a `policy:` block), workflow profiles, close stages (`docs-and-skills`, `lift-to-sdk`, `improvement-loop`), and loops.
 
 ```sh
-eris doctrine pull
+eris doctrine pull [--output json]
 eris doctrine push [--output json]
-eris doctrine set <posture> --reason <why> --file <path>
-eris doctrine gates [--file <path>] [--explain]
-eris doctrine check [--file <path>]
+eris doctrine settings [show | set <key> <value>] [--output json]
+eris doctrine history [--output json]
+eris doctrine set <posture> --reason <why> --file <path> [--profiles <file>] [--actor <who>] [--issues <KEY,KEY>]
+eris doctrine gates [--file <path>] [--profiles <file>] [--explain]
+eris doctrine check [--file <path>] [--cite] [--output json]
+eris doctrine effect [--profiles <file>] [--output json]
+eris doctrine schema
 eris doctrine path
 ```
 
-| Command | Description |
-|---|---|
-| `pull` | Fetch the org's policy and settings and write `~/.eris/doctrine/<orgId>/{manifest.json,doctrine.md,profiles.yaml,loops/*.md}`. The tree is verified before it replaces the old one. Prints `<orgId>  <bundle_sha>`. |
-| `push` | Save your edits under `~/.eris/doctrine/<orgId>/` as the org's policy. Needs an org admin's login. Refused with the tree left as it is when the live policy moved since your pull (`doctrine-push-stale`), a file does not decode (`doctrine-push-invalid`), the login is not an admin's (`doctrine-push-refused`), or the save loosens the policy of an org with Mandate and carries no passkey approval (`doctrine-push-needs-approval`; set `ERIS_GATES_APPROVAL` to the one-use handle from [`/gates/approve`](/gates/dash#approvals)). |
-| `set <posture>` | Validate the file, switch `active:` to the posture, and comment on every impacted open issue (flips within about ten minutes coalesce). |
-| `gates` | Print the active posture's effective gate map; `--explain` says why. |
-| `check` | Validate every posture's policy. |
-| `path` | Print the pulled `doctrine.md`. |
-
-Local edits to the pulled tree are caught before any `eris gate` or `eris loop` command runs (`doctrine-local-modified`). Edit the policy in Dash or with `push`, never by changing the pulled files and expecting them to count.
+Local edits to `~/.eris/doctrine/<orgId>/` are caught before any `eris gate` or `eris loop` command runs (`doctrine-local-modified`). Edit the policy in Dash or save with `eris doctrine push`, never by changing pulled files silently on disk.
 
 ## `eris loop`
 
-A loop is a background Claude Code session on one Linear issue. It holds the issue's claim until its hand-back. Loop bodies come only from your org's policy, pulled to `~/.eris/doctrine/<orgId>/loops/`; author them in the Gates workflows page in [Dash](/gates/dash#workflows).
+Runs org-authored loops from `~/.eris/doctrine/<orgId>/loops/` in a **Rex 1.0** window (default when Rex `>= 1.0.0` is running) or as a legacy detached background session, holding the issue's claim until hand-back. See the full [Plutus CLI Reference & SDK](/plutus/cli-reference).
 
 ```sh
-eris loop list
-eris loop launch <loop> <ISSUE> --cwd <abs> --model <m> [--runtime <name>] [--report-to <KEY>] \
-                 [--caller <name>] [--context <text>] [--force] [--unclaimed] [--output json]
-eris loop status <session id|name|ISSUE>
-eris loop resume <ref> | --all [--prompt <text>] [--unclaimed]
-eris loop stop <ref>
-eris loop reap [--dry-run] [--repo <abs>]...
-eris loop hand-back <ISSUE> [--claim <id>] [--report-to <KEY>] [--outcome <o>] < body
+eris loop list [--output json]
+eris loop resolve <ISSUE|YAK-ID> [--output json]
+eris loop launch <loop> <ISSUE|YAK-ID> --cwd <abs> --model <m> [--runtime <name>] \
+  [--multiplexer <auto|rex|legacy>] [--rex-session <label>] [--report-to <KEY>] \
+  [--caller <name>] [--context <text>] [--stack-on <PR>] [--force] [--unclaimed] [--output json]
+eris loop open <ref> [--output json]
+eris loop attach <ref> [--output json]
+eris loop status [ref]
+eris loop resume <ref> | --all [--prompt <text>] [--unclaimed] [--output json]
+eris loop stop <ref> [--output json]
+eris loop reap [--dry-run] [--repo <abs>]... [--output json]
+eris loop hand-back <ISSUE> [--claim <id>] [--report-to <KEY>] [--outcome handed_back|aborted] [--output json] < body
 ```
-
-| Command | Description |
-|---|---|
-| `list` | The loops your org's policy carries. |
-| `launch` | Claim the issue, pull a newer policy if the claim names one, read the loop body and start the session. A failure after the claim releases it. Refused while a local session is still working on the issue, unless `--force`. `--model` is required; `--cwd` is the target repository (absolute, not `$HOME`). |
-| `status` | State, detail, claim and the session's newest message. |
-| `resume` | Continue a finished session, holding its claim again. |
-| `stop` | Stop a session, release its claim and move an *In Progress* issue to *Todo*. |
-| `reap` | Stop finished sessions, release their claims and remove clean finished worktrees. |
-| `hand-back` | Post a loop's hand-back (body on stdin) and release the claim. |
-
-`launch` exits `0` done, `1` the runtime failed to start (`loop-launch-failed`), `2` an operand was refused before anything was claimed (`loop-usage`, `loop-unknown`, `loop-session-not-found`, `loop-session-ambiguous`), `3` a precondition failed (not signed in, the issue is claimed by another loop, the policy tree was edited).
 
 ## `eris ask`
 
@@ -228,12 +234,35 @@ Creates and manages [Operator Asks](/gates/mandate-and-asks) bound to a Linear i
 eris org-skills install [--project | --switch-global]
 ```
 
-Clones or updates your organization's configured `skills_repo` (defaulting to [`sibylline-labs/harness`](/gates/harness)) using your local git credentials and installs its skills, agents, and rules. Distinct from `eris skills install`, which installs the bundled Yaks and Socrates CLI skills shipped inside `@sibylline-labs/eris`.
+Clones or updates your organization's configured `skills_repo` using your local git credentials and installs its skills, agents, and rules. Most teams no longer need a forked skills repo — connect directly to `https://mcp.sibylline.group/mcp` instead (see [Skills & Harness](/gates/harness)). Distinct from `eris skills install`, which installs the bundled CLI skills shipped inside `@sibylline-labs/eris`.
 
 ## `eris gates init`
 
 ```sh
-eris gates init [--org <ulid>] [--apply-ruleset] [--dry-run]
+eris gates init [--org <ulid>] [--apply-ruleset] [--dry-run] [--no-workbench]
 ```
 
-Scaffolds a repository's Gates check from the repository root. It writes `eris.yaml` (`repo.org`), `.claude/surfaces.yml` and `.github/workflows/gates.yml`, each only where the file is absent, and prints `wrote`, `unchanged`, `kept` or (with `--dry-run`) `would-write` for each. A second run writes nothing. `--org` defaults to the org `eris login` resolves for the directory; a different org than an existing `eris.yaml` names is refused. `--apply-ruleset` also creates a repository ruleset named `gates` requiring the check on the default branch, through `gh api`; it needs repository admin rights, and an existing ruleset of that name is left as is.
+Scaffolds a repository's Gates check from the repository root: `eris.yaml` (`repo.org`), `.claude/surfaces.yml`, and `.github/workflows/gates.yml`, each only where absent (`wrote`, `unchanged`, `kept`, or `would-write` under `--dry-run`). `--apply-ruleset` creates a repository ruleset named `gates` requiring the check on `~DEFAULT_BRANCH` via `gh api`. When the Linear local coding worker is installed and Eris ACP targets are not yet registered, `init` offers once to run `eris workbench setup` (skip with `--no-workbench`).
+
+## Standalone `gates` v2 CLI
+
+Bundled in [`sibylline-labs/gates-action`](https://github.com/sibylline-labs/gates-action) (`dist/gates.mjs`, Node `>= 20` or Bun) for running Composable Gates v2 locally with zero account or token:
+
+```sh
+# Evaluate the built-in launch-readiness@1 pack
+gates eval --pack launch-readiness@1
+
+# Evaluate a gates.yaml policy and emit deterministic gate-attestation@2 JSON
+gates eval --policy gates.yaml --format json --out .gates/attestations.json
+
+# Evaluate stored receipts offline (or against a read-only hosted receipt store via --receipt-store)
+gates eval --policy gates.yaml --issue ABC-123 --receipts .gates/receipts.json
+
+# Verify content-addressed digests on a recorded attestation bundle
+gates verify-attestation .gates/attestations.json
+
+# List built-in check packs and their check definitions
+gates packs [--json]
+```
+
+Key `gates eval` options: `--pack <ref>`, `--policy <file>`, `--cwd <dir>`, `--check <id>`, `--base <ref>`, `--head <ref>`, `--file <path>`, `--label <name>`, `--surface <name>`, `--actor <name>`, `--onboarding-url <url>`, `--mandate-proof <file>`, `--waiver-proof <file>`, `--issue <key>`, `--receipts <path>`, `--receipt-store <url>`, `--out <file>`, `--format text|json|github|pr-comment`, `--json`, plus `--pr-comment <file>`, `--linear-extension`, `--agent <name>`, `--model <name>` (on `gates-action` `main`).

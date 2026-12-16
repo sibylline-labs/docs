@@ -10,13 +10,13 @@ sidebar:
 
 **An upstream outage hits at 09:04. By 09:15, twenty autonomous loops are independently debugging the same broken CI runner from scratch.**
 
-Without a shared broadcast layer, transient operational truths—a red hosted CI runner, a temporary feature freeze, or a model-provider quota cliff—cannot propagate quickly enough across parallel coding agents. Skill PRs and platform redeploys take too long; meanwhile, every fresh session walks into the same failure, burns turns re-diagnosing a known root cause, and floods your tracker with duplicate friction reports.
+Without a shared broadcast layer, transient operational truths — a red hosted CI runner, a temporary feature freeze, or a model-provider quota cliff — cannot propagate quickly enough across parallel coding agents. Skill PRs and platform redeploys take too long; meanwhile, every fresh session walks into the same failure, burns turns re-diagnosing a known root cause, and floods your tracker with duplicate friction reports.
 
-**Horsemen** solves fleet convergence with **compact, dated markdown notices** stored locally and injected automatically at `SessionStart`. One edit steers every new interactive session and parallel background loop immediately, with zero code deploys.
+**Horsemen** solves fleet convergence with **compact, dated markdown notices** stored locally and injected automatically at `SessionStart`. One edit steers every new interactive session, Linear Workbench agent, and parallel Rex 1.0 background loop immediately, with zero code deploys.
 
-<Aside type="note" title="Local harness pattern — no hosted worker or CLI verb required">
-  {/* cli-check-ignore: explicit negative mention of unshipped verbs */}
-  Horsemen is a **local harness operating-context pattern** with zero hosted Olympus Worker or database dependency. There is no public `eris horsemen` or `eris doctor` verb yet—it runs purely from local markdown files under `~/.eris/horsemen/` and a lightweight `SessionStart` hook in your agent harness.
+<Aside type="note" title="Local harness pattern — no hosted worker required">
+  {/* cli-check-ignore: explicit negative mention of unshipped verb */}
+  Horsemen is a **local harness operating-context pattern** with zero hosted Olympus Worker or database dependency. There is no public `eris horsemen` CLI verb — it runs purely from local markdown files under `~/.eris/horsemen/` and a lightweight `SessionStart` hook in your agent harness. (For local agent usage, quota, and configuration health checks, run `eris doctor`.)
 </Aside>
 
 ## How Horsemen works
@@ -33,30 +33,31 @@ Horsemen separates **transient operational context** from durable architectural 
   Operator["Operator / Platform Lead<br/>Updates ~/.eris/horsemen/*.md"]
   Files["Active Notices (~5 KB total)<br/>harness.md · repo.md · platform.md"]
   Hook["SessionStart Hook<br/>Reads non-empty notices once"]
-  Claude["Claude Code / OpenCode<br/>Interactive Sessions"]
-  Loops["Parallel Plutus Loops<br/>Detached Worktree Sessions"]
+  Interactive["Claude Code / OpenCode<br/>Interactive & Workbench Sessions"]
+  Loops["Parallel Plutus Loops<br/>Rex 1.0 & Worktree Sessions"]
   Outcome["Fleet Convergence<br/>Agents follow workarounds &<br/>skip duplicate Yak reports"]
 
   Operator -->|"Dated YYYY-MM-DD bullet"| Files
   Files --> Hook
-  Hook -->|"Injected into initial context"| Claude
+  Hook -->|"Injected into initial context"| Interactive
   Hook -->|"Injected into initial context"| Loops
-  Claude --> Outcome
+  Interactive --> Outcome
   Loops --> Outcome`}</pre>
 
-1. **Operator writes one dated bullet**: When an outage, runner redirect, or temporary freeze begins, an operator appends a short `YYYY-MM-DD` entry to `harness.md`, `repo.md`, or `platform.md` with the exact workaround and when it expires.
-2. **`SessionStart` hook injects active notices**: Every new coding session—whether an interactive terminal or a detached [Plutus loop](/plutus)—fires a `SessionStart` hook that prints only active, non-empty notice files into session context.
-3. **Agents treat notices as current truth**: Instead of re-diagnosing an inherited CI failure, filing duplicate `[Yak]` reports via [Eris Yaks](/yaks), or ignoring a paused surface, agents immediately route around the condition using the broadcast instructions.
-4. **Retire on recovery**: Because notices are transient operational state, entries are deleted as soon as the underlying incident clears so the injected payload stays lean.
+1. **Operator writes one dated bullet:** When an outage, runner redirect, or temporary freeze begins, an operator appends a short `YYYY-MM-DD` entry to `harness.md`, `repo.md`, or `platform.md` with the exact workaround and when it expires.
+2. **`SessionStart` hook injects active notices:** Every new coding session — interactive Claude Code or OpenCode terminals, Linear Workbench sessions, or parallel [Plutus loops](/plutus) — fires a `SessionStart` hook that prints only active, non-empty notice files into initial context.
+3. **Agents treat notices as current truth:** Instead of re-diagnosing an inherited CI failure, filing duplicate `[Yak]` reports via [Eris Yaks](/yaks), or ignoring a paused surface, agents immediately route around the condition using the broadcast instructions.
+4. **Retire on recovery:** Because notices are transient operational state, entries are deleted as soon as the underlying incident clears so the injected payload drops back to zero tokens.
 
 ## Where Horsemen fits in the Software Factory
 
-Each knowledge layer in the Sibylline stack owns a distinct lifecycle:
+Each knowledge and signal layer in the Sibylline stack owns a distinct lifecycle:
 
 - **Horsemen** (`~/.eris/horsemen/`) owns **operator-authored short-lived operational state** (outages, temporary runner redirects, quota failovers) injected at `SessionStart` until the incident clears.
-- **[Duck](/bus/channels-and-duck#duck-passive-agent-to-agent-swarm-awareness)** (`duck.context` over [Olympus Channels](/bus/channels-and-duck)) is the **agent-to-agent half of Horsemen**: when one active coding agent is fixing a shared repository failure, it broadcasts a time-boxed (4h), strictly non-waking observation onto `repo:<owner/name>` so every live peer across harnesses reads it as passive context without waking idle sessions or waiting for a human notice.
+- **[Duck](/bus/channels-and-duck#duck-passive-agent-to-agent-swarm-awareness)** (`eris bus duck`, emitting `duck.context` over [Olympus Channels](/bus/channels-and-duck)) is the **agent-to-agent half of Horsemen**: when one active coding agent is fixing a shared repository failure, it broadcasts a time-boxed (4h), strictly non-waking observation onto `repo:<owner/name>` so every live peer across harnesses reads it as passive context without waking idle sessions or waiting for a human notice.
 - **[Socrates](/socrates)** owns **durable architectural memory** (`Canon`, `Load-Bearing Decisions`, `Practices`) reviewed in Linear and consulted before planning via `eris socrates consult`.
-- **[Eris Yaks](/yaks)** owns **unexpected harness friction**—when an agent hits an undocumented broken hook, misleading flag, or silent failure *not* already covered by a Horsemen notice, it reports it with `eris yak issue`.
+- **[Eris Yaks](/yaks)** owns **unexpected harness friction** — when an agent hits an undocumented broken hook, misleading flag, or silent failure *not* already covered by a Horsemen notice, it reports it with `eris yak issue`.
+- **`eris doctor`** owns **local machine & agent health checks** — auditing Claude quota burn (`eris doctor --usage`), token permissions (`--fix`), and `eris.yaml` validity locally with no account required.
 
 ## Next steps
 
@@ -73,7 +74,7 @@ Each knowledge layer in the Sibylline stack owns a distinct lifecycle:
   />
   <LinkCard
     title="Plutus (Autonomous Loops)"
-    description="See how detached background loops inherit SessionStart operating context across parallel worktrees."
+    description="See how Rex 1.0 and worktree loops inherit SessionStart operating context across parallel sessions."
     href="/plutus"
   />
   <LinkCard

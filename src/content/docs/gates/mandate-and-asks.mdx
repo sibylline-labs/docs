@@ -1,16 +1,16 @@
 ---
 title: Mandate & Operator Asks
-description: Hardware-backed WebAuthn P-256 passkey mandates with narrowing mnd_ handles, plus structured ask@1 human decisions in Dash and Slack.
+description: Hardware-backed WebAuthn P-256 passkey mandates with offline mandate-proof@1 waivers and narrowing mnd_ handles, plus structured ask@1 human decisions in Dash and Slack.
 sidebar:
   order: 6
   label: Mandate & Operator Asks
 ---
 
-Formal Gates separates **policy and verification** from **human authority**. **Mandate** governs cryptographic passkey delegation for high-consequence actions (`gate:skip`, widening `doctrine push`), while **Operator Asks** (`ask@1`) turns blocking human decisions into auditable records in Dash and Slack.
+Formal Gates separates **policy and verification** from **human authority**. **Mandate** governs cryptographic passkey delegation for high-consequence actions — working both **offline** in Composable Gates v2 (`mandate-proof@1` checks and `--waiver-proof` waivers) and **online** in hosted Formal Gates (`gate:skip`, `gate-receipt@v3` stamping, widening `doctrine push`) — while **Operator Asks** (`ask@1`) turns blocking human decisions into auditable records in Dash and Slack.
 
 ## Mandate <Badge text="Early Access" variant="info" />
 
-Mandate is gated behind the `mandate` organization feature flag. Instead of granting coding agents blanket permission overrides, workspace owners enroll hardware-backed **WebAuthn P-256 (`ES256`) passkeys** and delegate strictly narrowing capability handles down the agent hierarchy.
+Mandate is gated behind the `mandate` organization feature flag in Olympus Cloud, while the core open-source SDK (`@sibylline-labs/mandate`) and offline WebCrypto verifier inside `sibylline-labs/gates-action@v2` run with zero account. Instead of granting coding agents blanket permission overrides, owners enroll hardware-backed **WebAuthn P-256 (`ES256`) passkeys** and delegate strictly narrowing capability handles down the agent hierarchy.
 
 <Aside type="tip" title="Open-source SDK, Passkey Playground & OpenAPI 3.1 Reference">
   Building with `@sibylline-labs/mandate`, Executor/MCP middleware, or offline `mandate-proof@1` verification? Read the dedicated **[Mandate Documentation](/mandate)** or explore every `/v1/mandates/*` endpoint in the **[Mandate API Reference](/mandate-api)**.
@@ -24,6 +24,7 @@ Mandate is gated behind the `mandate` organization feature flag. Instead of gran
   ChildA["Child Handle (narrows() only)<br/>Single repo / target issue"]
   ChildB["Child Handle (narrows() only)<br/>Bounded uses & TTL"]
   Verify["Online DO + Public JWKS<br/>/.well-known/jwks.json (ES256)"]
+  GatesV2["Composable Gates v2<br/>Offline mandate-verify & --waiver-proof"]
   Revoke["Instant Subtree Revocation<br/>No passkey needed"]
 
   Owner -->|"Hardware WebAuthn assertion"| Root
@@ -32,24 +33,31 @@ Mandate is gated behind the `mandate` organization feature flag. Instead of gran
   Parent -->|"POST /v1/mandates/children"| ChildA
   Parent -->|"POST /v1/mandates/children"| ChildB
   ChildA -->|"POST /v1/mandates/use or stamp"| Verify
-  ChildB -->|"POST /v1/mandates/use or stamp"| Verify
+  ChildB -->|"mandate-proof@1 or MandateStamp"| GatesV2
   Revoke -.->|"POST /v1/mandates/:id/revoke"| Parent`}</pre>
 
-### Passkey Enrollment & Root Ceremonies
+### Offline Verification & Waivers in Composable Gates v2
+
+`sibylline-labs/gates-action@v2` ships a pure WebCrypto verifier supporting both **Tier 1 offline proofs** (`mandate-proof@1` WebAuthn ES256 + monotonic delegation chains) and **Tier 2 `MandateStamp`** ES256 JWKS attestations:
+
+- **Require a Mandate scope in `gates.yaml`:** add `mandate:<scope>` (or a `mandate-verify` check in `check-pack@1`) and supply `--mandate-proof <file>` / `mandate-proof:`.
+- **Cryptographic waivers (`--waiver-proof` / `waiver-proof:`):** a failed v2 check can transition to `waived` **only** with a verified Mandate proof covering `mandate:gate:skip?gate=<check_id>` or `mandate:gate:waive_evidence?requirement=<check_id>`.
+
+### Passkey Enrollment & Root Ceremonies (Hosted)
 
 - **Enroll passkeys at [`dash.sibylline.group/mandate`](https://dash.sibylline.group/mandate):** Workspace admins bootstrap Owner #1 via WebAuthn (`POST /v1/mandates/passkeys/options` and `POST /v1/mandates/passkeys`, `ES256` with user verification required).
 - **Direct root mints (`POST /v1/mandates/roots`):** Only a verified human member with a registered passkey assertion over the canonical request digest can mint a root mandate; service tokens and agents are refused (`agent_root`).
-- **Agent-requested mandates (`/mandate/requests`):** An agent can call `POST /v1/mandates/requests` to receive a Dash `sign_url` (`/mandate/requests/<id>`) and a one-time `mct_` claim token. Owners review and sign pending requests in the [Requests inbox](https://dash.sibylline.group/mandate/requests), and the agent claims the minted handle once via `GET /v1/mandates/requests/<id>/claim` (presenting the claim token in the claim header).
+- **Agent-requested mandates (`/mandate/requests`):** An agent can call `POST /v1/mandates/requests` (or `eris mandate request`) to receive a Dash `sign_url` (`/mandate/requests/<id>`) and a one-time `mct_` claim token. Owners review and sign pending requests in the [Requests inbox](https://dash.sibylline.group/mandate/requests), and the agent claims the minted handle once via `GET /v1/mandates/requests/<id>/claim`.
 
 ### Attenuating Child Handles (`narrows()`) & Revocation
 
 - **Handle format:** Capability handles take the shape `mnd_<orgId>_<secret>`. The gateway and `MandateEntrypoint` hash the handle (`SHA-256`) at the door — plaintext `mnd_` handles and `mct_` claim tokens are never written to SQLite tables or log lines.
-- **Strict attenuation (`POST /v1/mandates/children`):** A parent holder (member or service agent) can mint child handles inside its own parent. Every child is checked against `narrows()`: scope, work references, and single-session use counts can only become **narrower**, never wider (`widened` refusal otherwise).
-- **Instant subtree revocation (`POST /v1/mandates/:id/revoke`):** Any holder or member can revoke a mandate node immediately **without a passkey ceremony**, invalidating that node and its entire descendant subtree at once. Departing members (`member.left@1`) are revoked automatically.
+- **Strict attenuation (`POST /v1/mandates/children` / `eris mandate mint`):** A parent holder (member or service agent) can mint child handles inside its own parent. Every child is checked against `narrows()`: scope, work references, and single-session use counts can only become **narrower**, never wider (`widened` refusal otherwise).
+- **Instant subtree revocation (`POST /v1/mandates/:id/revoke` / `eris mandate revoke`):** Any holder or member can revoke a mandate node immediately **without a passkey ceremony**, invalidating that node and its entire descendant subtree at once. Departing members (`member.left@1`) are revoked automatically.
 
 ### Verification, Stamping & Doctrine Integration
 
-- **Online DO & public JWKS verification:** `POST /v1/mandates/use` validates the handle under a single-session lock and returns an `ES256`-signed use attestation verifiable against the public JWK Set at [`https://api.sibylline.group/.well-known/jwks.json`](https://api.sibylline.group/.well-known/jwks.json). When a gate receipt write includes `mandate_handle`, `GatesTenant` spends one RPC use over the `MANDATE` binding and stamps the stored record as `gate-receipt@v3`.
+- **Online DO & public JWKS verification:** `POST /v1/mandates/use` validates the handle under a single-session lock and returns an `ES256`-signed use attestation verifiable against [`https://api.sibylline.group/.well-known/jwks.json`](https://api.sibylline.group/.well-known/jwks.json). Passing `--mandate <handle>` (or `ERIS_MANDATE`) to `eris gate record` or `eris gate skip` spends one RPC use over the `MANDATE` binding and stamps the stored record as `gate-receipt@v3`.
 - **Widening doctrine pushes:** On Mandate-enabled orgs, loosening a posture or setting via `eris doctrine push` or `eris doctrine settings set` requires a 5-minute, single-save handle obtained by signing with your passkey at [`dash.sibylline.group/gates/approve`](https://dash.sibylline.group/gates/approve) and passing `ERIS_GATES_APPROVAL=<handle>`.
 
 ## Operator Asks (`ask@1`)
@@ -58,7 +66,7 @@ Included under the `gates` entitlement, **Operator Asks** replace ad-hoc chat pi
 
 ### Ask Lifecycle & Rules
 
-- **Structured creation (`POST /v1/asks`):** Each ask specifies `question`, `door` (`one-way | two-way`), `binds` (the Linear issue key and optional PR number), `blocking` (`true | false`), and either `2`–`10` discrete `options` (with optional `recommend`) or `free_text: true`.
+- **Structured creation (`POST /v1/asks` / `eris ask`):** Each ask specifies `question`, `door` (`one-way | two-way`), `binds` (the Linear issue key and optional PR number), `blocking` (`true | false`), and either `2`–`10` discrete `options` (with optional `recommend`) or `free_text: true`.
 - **Deduplication & session budgets:** Repeated asks on the same issue with the same normalized question join the existing cluster (`200`, incrementing `duplicates`). Sessions hold at most `session_budget` open asks (`1`–`20`, default `5`; `409 ask_budget_exceeded` beyond the cap).
 - **Two-way timeouts vs. human-only one-way doors:** Two-way asks with a `recommend` option may set `timeout_hours` (`4`–`720` hours), auto-answering `via: "timeout"` when the deadline passes. **One-way asks** never accept a timeout and can only be answered (`POST /v1/asks/:id/answer`) or withdrawn (`POST /v1/asks/:id/withdraw`) by a verified human `user` principal — never a service token (`human_required`).
 - **Durable Linear notices:** Creating an ask posts the question to the bound Linear issue; answering or withdrawing commits the store state first and posts `Answered: <option> · by @<name> · via <via>` back to Linear.

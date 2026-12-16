@@ -1,18 +1,19 @@
 ---
 title: Plutus Quickstart
-description: Author or pull loop runbooks from Dash Workflows, resolve a Linear issue or Yak ID, launch a detached loop in a git worktree, monitor status, hand back, and reap.
+description: Pull org loop runbooks, launch loops in Rex 1.0 windows or stacked on open PRs (--stack-on), focus with eris loop open, inspect OpenCode/Workbench cockpits, run diagnostics, hand back, and reap.
 sidebar:
   order: 1
   label: Quickstart
 ---
 
-This walkthrough takes you from your organization's loop runbooks in Dash to launching, monitoring, handing back, and reaping a detached background loop on a Linear issue.
+This walkthrough takes you from your organization's loop runbooks in Dash to launching a Rex 1.0 (or legacy headless) loop in an isolated git worktree, stacking on an open PR, focusing the window with `eris loop open`, checking machine health with `eris doctor`, handing back to Linear, and reaping finished worktrees.
 
 ## Prerequisites
 
 - `@sibylline-labs/eris` installed and authenticated (`eris login`) with a connected Linear workspace (`eris org connect-linear`). See [Platform Quickstart](/platform/quickstart).
-- `claude` CLI on `PATH` (for the built-in `claude` background-job runtime).
-- A local clone (and optionally a dedicated git worktree) for the target repository.
+- **Coding agent runtime:** `claude` CLI on `PATH` for the built-in `claude` loop runtime, and/or **[OpenCode](https://opencode.ai)** (`opencode auth login`) for [Linear Workbench ACP sessions](/eris/workbench) (`eris acp`) or custom `eris/sdk` distributions.
+- **Rex `>= 1.0.0`** *(recommended)* running locally for interactive kept-open loop windows (`--multiplexer auto` uses Rex automatically when healthy and falls back cleanly to headless `claude --bg` when absent).
+- **`gh` CLI** signed in (`gh auth status`) when using `--stack-on <PR>` or worktree PR checks in `eris loop reap`.
 
 <Steps>
   <Step title="Author or inspect loop runbooks in Dash Workflows">
@@ -23,19 +24,22 @@ This walkthrough takes you from your organization's loop runbooks in Dash to lau
     If your workflow policy is managed via CLI, you can also push an updated local bundle with `eris doctrine push`.
   </Step>
 
-  <Step title="Pull the verified policy tree and list loops">
-    Sync your organization's signed policy bundle to `~/.eris/doctrine/<orgId>/` and verify which loops are available for the repository in your current directory:
+  <Step title="Verify environment health, pull policy, and list loops">
+    Run a quick local checkup, sync your organization's verified policy tree to `~/.eris/doctrine/<orgId>/`, and list available loops:
 
     ```sh
+    eris doctor
     eris doctrine pull
     eris loop list
     ```
 
-    `eris loop list` prints one sorted loop slug per line (or `{"loops": [...]}` with `--output json`). If your machine has no pulled policy tree yet, `eris loop list` pulls it automatically—provided there are no uncommitted local edits (`doctrine-local-modified`).
+    - `eris doctor` checks local agent setup, `~/.eris/yaks.json` permissions (`--fix` repairs `0600`), signed-in org identity, and `eris.yaml` validity (add `--usage` to audit local Claude quota burn offline).
+    - If you also run OpenCode or Claude Code through Linear Workbench, run `eris workbench doctor` to verify the Linear coding worker, ACP runtime, and doctrine parsing.
+    - `eris loop list` prints one sorted loop slug per line (or `{"loops": [...]}` with `--output json`).
   </Step>
 
   <Step title="Resolve a Linear issue key or Yak ID">
-    Loops target a Linear issue key such as `ABC-123`. If you are starting from a [Yak](/yaks) observation ID (a 26-character ULID or 36-character UUID), resolve it to its cluster's Linear issue first—or pass the Yak ID directly to `launch`:
+    Loops target a Linear issue key such as `ABC-123`. If you are starting from a [Yak](/yaks) observation ID (a 26-character ULID or 36-character UUID), resolve it to its cluster's Linear issue first — or pass the Yak ID directly to `launch`:
 
     ```sh
     # Issue keys normalize offline to uppercase
@@ -48,21 +52,31 @@ This walkthrough takes you from your organization's loop runbooks in Dash to lau
     If the Yak observation has not yet been clustered onto a Linear issue, `resolve` exits `2` (`yak-unresolved`).
   </Step>
 
-  <Step title="Launch a detached loop in a worktree">
-    Create or `cd` into the repository (or an isolated git worktree for the issue) and launch the loop. Both `--cwd` (an absolute directory that is never `$HOME`) and `--model` are required:
+  <Step title="Launch a loop in a worktree (Rex 1.0 & optional --stack-on)">
+    Create an isolated git worktree for the issue and launch the loop. Both `--cwd` (an absolute directory that is never `$HOME`) and `--model` are required:
 
     ```sh
-    git worktree add .claude/worktrees/abc-123 -b feat/abc-123 origin/main
+    git worktree add --no-track -b feat/abc-123 .claude/worktrees/abc-123 origin/main
     cd .claude/worktrees/abc-123
 
+    # Default --multiplexer auto opens a dedicated Rex 1.0 window when Rex >= 1.0.0 is running
     eris loop launch one-shot ABC-123 --cwd "$PWD" --model sonnet
     ```
 
+    If `ABC-123` depends on an open sibling pull request (`#42`) in the same repository, stack directly on it without waiting for `#42` to merge:
+
+    ```sh
+    eris loop launch one-shot ABC-123 --cwd "$PWD" --model sonnet --stack-on 42
+    ```
+
+    To require Rex (failing closed before claiming if Rex is unavailable), pass `--multiplexer rex` (optionally choosing a container session label with `--rex-session my-loops`). To force a legacy detached background job without probing Rex, pass `--multiplexer legacy`.
+
     <Aside type="tip" title="What launch does automatically">
-      1. Reserves an exclusive server-side claim (`POST /v1/linear/issues/ABC-123/claim`) and writes `~/.eris/loop/claims/ABC-123.json` (`0600`).
-      2. Checks `bundle_sha` against your local tree and pulls if the org's loop runbook changed.
-      3. Spawns `claude --bg` named `eris-loop-one-shot-abc-123` with `CLAUDECODE`, `CLAUDE_CODE_*`, and `ERIS_YAKS_TOKEN` scrubbed from its environment.
-      4. Binds the session ID, adopts a Linear `AgentSession`, and moves `ABC-123` (and any unstarted parent) to `In Progress`.
+      1. Validates operands (and resolves `--stack-on <PR>` via `gh pr view` before claiming anything).
+      2. Reserves an exclusive server-side claim (`POST /v1/linear/issues/ABC-123/claim`) and writes `~/.eris/loop/claims/ABC-123.json` (`0600`).
+      3. Verifies `bundle_sha` against `~/.eris/doctrine/<orgId>/` and pulls if the org's loop runbook changed.
+      4. Opens a kept-open Rex 1.0 window named `one-shot-ABC-123` (passing scrubbed child env through a one-time `0600` wrapper file) and saves immutable coordinates under `~/.eris/loop/rex/sessions/` — or spawns `claude --bg` in legacy mode.
+      5. Binds the session ID, adopts a Linear `AgentSession`, and moves `ABC-123` (and any unstarted parent) to `In Progress`.
     </Aside>
 
     On success, `eris loop launch` prints:
@@ -72,20 +86,27 @@ This walkthrough takes you from your organization's loop runbooks in Dash to lau
     ```
   </Step>
 
-  <Step title="Monitor progress with status">
-    Inspect the running loop at any time by issue key, session name, or session ID:
+  <Step title="Focus in Rex and monitor across all cockpits">
+    List every active loop across Rex, Linear Workbench (OpenCode / Claude Code ACP), and headless background sessions with no arguments, or inspect one specific loop by issue key, session ID, Rex block ID, or session name:
 
     ```sh
+    # List all local sessions with their cockpit (rex, workbench, or headless)
+    eris loop status
+
+    # Inspect state, claim, Rex coordinates, in-flight tool calls, and latest message
     eris loop status ABC-123
+
+    # Jump straight to the loop's Rex window (or open a Workbench checkout in Rex)
+    eris loop open ABC-123
     ```
 
-    `status` outputs text only (`<id> · <name> · <state>`), along with the active `claim:` ledger entry, any `in-flight:` tool calls (flagging `stalled:` if a call exceeds the 25-minute budget), and the tail of the session's `last message:`.
-
-    If you need to stop a loop early, run `eris loop stop ABC-123` to terminate the job, release the claim (`aborted`), and return an `In Progress` issue to `Todo`. To continue a finished or failed session, run `eris loop resume ABC-123 --prompt "..."`.
+    - `eris loop attach <ref>` is an alias for `eris loop open <ref>`.
+    - To continue a live or exited Rex session (or a finished legacy job), run `eris loop resume ABC-123 --prompt "..."` (on a live Rex session, `resume` sends the prompt directly via `rex send --submit`; on an exited block, it opens a fresh Rex window with `claude --resume`).
+    - To stop a loop early, run `eris loop stop ABC-123` to interrupt cleanly (`ctrl+c` + close Rex block), release the claim (`aborted`), and return an `In Progress` issue to `Todo`.
   </Step>
 
   <Step title="Hand back results to Linear">
-    The loop prompt includes a `Claim:` ID and the exact `Hand-back:` command. When work finishes, pipe a concise markdown summary on `stdin`:
+    The launch prompt includes a `Claim:` ID and the exact `Hand-back:` command. When work finishes, pipe a concise markdown summary on `stdin`:
 
     ```sh
     eris loop hand-back ABC-123 --claim <claim-id> < result.md
@@ -95,7 +116,7 @@ This walkthrough takes you from your organization's loop runbooks in Dash to lau
   </Step>
 
   <Step title="Reap finished sessions, claims, and merged worktrees">
-    Periodically preview and clean up completed sessions, orphaned reservations (older than 15 minutes), and merged worktrees across repositories tracked in `~/.eris/clones.json`:
+    Periodically preview and clean up completed sessions (both exited/idle Rex windows and finished background jobs), orphaned reservations (older than 15 minutes), and clean merged worktrees across repositories tracked in `~/.eris/clones.json`:
 
     ```sh
     # Preview every action without changing sessions, claims, or git worktrees
@@ -105,6 +126,6 @@ This walkthrough takes you from your organization's loop runbooks in Dash to lau
     eris loop reap
     ```
 
-    Worktrees that are dirty, have open PRs, have an active process cwd inside them, or are not yet merged (`origin/main`, `main`, or closed/merged PR) are automatically preserved and counted in the final `reap:` summary line.
+    Worktrees that are dirty, have open PRs, have an active process cwd inside them, belong to a live Rex/headless loop or registered Linear Workbench session, or are not yet merged (`origin/main`, `main`, or closed/merged PR) are automatically preserved and counted in the final `reap:` summary line.
   </Step>
 </Steps>

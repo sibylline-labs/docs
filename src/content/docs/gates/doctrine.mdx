@@ -1,12 +1,12 @@
 ---
 title: Doctrine & Policies
-description: Author posture-based doctrine.md files, configure gate modes and user-impact floors, and manage org policies with eris doctrine.
+description: Author posture-based doctrine.md files, configure work gates, docs-and-skills close-out stages, linear-review review routing, and unwaivable U2/U3 floors with eris doctrine.
 sidebar:
   order: 2
   label: Doctrine & Policies
 ---
 
-A **doctrine** is a Markdown file of named **postures** — ways of working such as `rapid-prototype`, `business-as-usual`, or `launch-lock-in` — with one posture active at a time. Each posture may include a fenced `policy:` YAML block declaring which review gates run, how strictly they run, who signs off on one-way vs. two-way doors, and what evidence each user-impact tier owes before closing.
+A **doctrine** is a Markdown file of named **postures** — ways of working such as `rapid-prototype`, `business-as-usual`, or `lock-in` — with one posture active at a time. Each posture may include a fenced `policy:` YAML block declaring which pre-code and closing gates run, how close-out stages like `docs-and-skills` execute, how pull requests are reviewed (`adversarial-review`, `linear-review`, `both`, `none`), who signs off on one-way vs. two-way doors, and what evidence each user-impact tier owes before closing.
 
 ## Doctrine File Format
 
@@ -17,25 +17,30 @@ active: business-as-usual
 
 ## rapid-prototype
 Rapid prototype
-- Ship small internal experiments quickly; keep full closing checks on user-visible work.
+- Move fast and fix forward on the spine profile; file follow-ups for doc/skill drift.
 
 ```yaml
 policy:
   profile_default: spine
+  escalate_on: [one-way-door]
   gates:
-    premise-gate: lite
-    research: off
+    plan-review: off
+    final-gates: once-at-end
+  close:
+    improvement-loop: off
+    lift-to-sdk: file-only
+    docs-and-skills: file-only
   user_impact:
-    U1: [revert-path, e2e]
+    U1: [revert-path]
 ```
 
 ## business-as-usual
 Business as usual
-- Steady delivery with full pre-code review on architecture and surface changes.
+- Steady delivery with full pre-code review, Linear Review on tier-1 doors, and synchronized public docs & skills.
 
 ```yaml
 policy:
-  profile_default: spine
+  profile_default: deep
   escalate_on: [one-way-door, cross-repo-seam, U2, U3]
   signoff:
     one-way: human
@@ -43,7 +48,14 @@ policy:
     unlock: on
     raise:
       auth:
-        merge: [thermo-nuclear-code-quality-review]
+        merge: [linear-review:clean]
+  review:
+    mechanism: adversarial-review
+    one-way: both
+  close:
+    improvement-loop: on
+    lift-to-sdk: on
+    docs-and-skills: on
   ceilings:
     U3: R1
   lifts:
@@ -61,7 +73,7 @@ policy:
     digest: daily
     session_budget: 5
   user_impact:
-    U1: [revert-path]
+    U1: [revert-path, e2e]
     U2: [revert-path, zero-downtime, e2e]
     U3: [revert-path, zero-downtime, e2e, rollback-rehearsal]
 ```
@@ -102,21 +114,33 @@ Run `eris doctrine schema` to emit the full runtime JSON Schema (draft 2020-12),
 | `profile_default` | Starting work profile for new issues | Kebab-case profile name (e.g. `spine`, `deep`) |
 | `escalate_on` | Conditions that escalate an issue to `deep` | Array of `one-way-door`, `cross-repo-seam`, `U1`, `U2`, `U3` |
 | `gates` | Mode override per work gate (unnamed gates default to `on`) | Map of `<gate>` to `on \| lite \| once-at-end \| off` |
-| `close` | Close-stage mode after an issue lands | Map of `<stage>` to `on \| file-only \| off` |
-| `signoff` | Door approval and surface-unlock controls | `one-way` (`human \| self`), `two-way` (`human \| self`), `unlock` (`on \| off`, default `off`), `raise` (map of `<surface>` or `*` to `{ merge?, deploy?, effect? }` non-empty gate arrays) |
+| `close` | Close-out stage mode after an issue lands (e.g. `docs-and-skills`, `lift-to-sdk`, `improvement-loop`) | Map of kebab-case `<stage>` to `on \| file-only \| off` |
+| `signoff` | Door approval and surface-unlock controls | `one-way` (`human \| self`), `two-way` (`human \| self`), `unlock` (`on \| off`, default `off`), `raise` (map of `<surface>` or `*` to `{ merge?, deploy?, effect? }` non-empty gate arrays such as `linear-review:clean`) |
 | `ceilings` | Maximum autonomy rung per door class | Map of `all`, `U0`–`U3`, or `U<n>:<crossing>` to `R0` (human before), `R1` (human PR review after), or `R2` (automatic) |
 | `lifts` | Autonomy rung granted to bleed-reducing fixes | Map of `U0` or `U1` (or `U<0\|1>:<crossing>`) to `R1 \| R2` |
 | `remediate` | Bounded agent remediation loop on gate failures | `on` (`[final-gates-fail, unlock-gate-fail]`), `loop` (default `follow-up`), `runtime` (`default`, `escalate` matching `claude` or `opencode[/follow\|vertex\|anthropic\|go\|hybrid]`), `max_rounds` (`1`–`5`, default `2`), `scope` (`findings-only`) |
+| `routing` | Runtime, model, and effort routing for ACP agents | `runtime` (`claude \| opencode`), `model`, `effort` (`low \| medium \| high \| xhigh \| max`), `roles.{tpm,loop,review}` |
+| `review` | Pull-request review mechanism by door | `mechanism` (`adversarial-review \| linear-review \| both \| none`), `one-way` (never `none`) |
 | `ask` | Operator Ask volume and timeout controls | `two_way_timeout` (`4h`–`720h` or `none`), `digest` (`off \| hourly \| daily`), `session_budget` (`1`–`20`, default `5`) |
 | `tpm` | Thresholds for the [TPM hygiene audit](/eris/tpm-audit); none reaches a gate, a sign-off or a floor | `pulse_days` (7), `harmonize_days` (3), `harmonize_min_children` (5), `stale_wip_days` (5), `capture_days` (7), `exempt_labels` (none) |
 | `user_impact` | Required evidence per tier (`U0`–`U3`) on top of floor | Map of `U0`–`U3` to arrays of `revert-path`, `zero-downtime`, `e2e`, `rollback-rehearsal` |
 
+## Close-Out Hygiene & `docs-and-skills`
+
+The `policy.close` map governs post-merge close-out stages listed in your organization's close profiles (such as `docs-and-skills`, `lift-to-sdk`, and `improvement-loop`), each taking kebab-case stage names with mode `on`, `file-only`, or `off`:
+
+- **`docs-and-skills`** prevents shipped CLI verbs, wire contracts, MCP tools, Dash routes, and skills from drifting away from your public documentation and agent skills:
+  - **`on`:** When a merged diff touches a public-docs- or skill-bearing surface, update the affected docs and `SKILL.md` files, verify them with `launch-readiness@1` (`public-cli-parity`, `zero-internal-leak`), and record a `docs-and-skills` `PASS` receipt. Diffs touching no doc/skill surface fast-pass with zero overhead.
+  - **`file-only`:** File one deduplicated follow-up issue in Linear naming the exact drifted doc/skill targets and record its key in your close ledger.
+  - **`off`:** Record a doctrine `SKIPPED` receipt (`doctrine:<posture>`) — useful during incident postures such as `stop-bleeding`.
+- Because `policy.close` keys are evaluated by `eris doctrine gates` and `eris gate check --profile`, tightening `docs-and-skills` from `off` → `file-only` → `on` is non-widening, whereas loosening it requires passkey approval on Mandate-enabled orgs.
+
 ## Routing and Review Keys
 
-Two policy keys steer the [Eris ACP agents](/eris/acp) that run in Linear Workbench and the terminal:
+Two policy keys steer both [Eris ACP agents](/eris/acp) (in Linear Workbench and the terminal) and `eris gate check --unlock`:
 
-- `routing` picks what a session runs on: `runtime` (`claude` or `opencode`), `model` (as the runtime's catalogue names it) and `effort` (`low`, `medium`, `high`, `xhigh`, `max`). Per-role entries under `roles` (`tpm`, `loop`, `review`) override the posture-wide values.
-- `review` picks how pull requests are reviewed: `mechanism` (`adversarial-review` by default, `linear-review`, `both`, `none`) and `one-way`, the review for one-way doors, which is never `none`.
+- **`routing`** picks what a session runs on: `runtime` (`claude` or `opencode`), `model` (as the runtime's catalogue names it), and `effort` (`low`, `medium`, `high`, `xhigh`, `max`). Per-role entries under `roles` (`tpm`, `loop`, `review`) override the posture-wide values.
+- **`review`** picks how pull requests are reviewed: `mechanism` (`adversarial-review` by default, `linear-review`, `both`, `none`) and `one-way`, the review for one-way doors, which is never `none`.
 
 ```yaml
 policy:
@@ -130,6 +154,8 @@ policy:
     mechanism: adversarial-review
     one-way: both
 ```
+
+When a posture sets `policy.review` (or `signoff.raise` adds `linear-review` / `linear-review:clean` on a surface), `eris gate check --unlock merge` emits `@review\t<mechanism>\t<source>` and adds the required review gate to one-way merges. On a one-way door lacking a head-bound `linear-review` receipt, `eris gate check --unlock merge --pr <N>` emits `@dispatch\tlinear-review\teris gate linear-review --issue <KEY> --pr <N>`; on a two-way PR, it prints `@unlock\tnot-needed` and spends `$0` on external review credits. See [External Review Gates (`linear-review`)](/gates/receipts-and-surfaces#external-review-gates-linear-review).
 
 An operator's spoken override ("run this deep on opus") can raise the profile or the review and pick a model, but never lowers a floor or drops a review a one-way door, a `U2` or `U3` change, or a `signoff.raise` gate needs. `eris doctrine schema` prints every key with its plain-English meaning.
 
@@ -187,7 +213,7 @@ eris doctrine push
 
 ### Passkey Approval on Widening Pushes
 
-When an organization has **Mandate** enabled, any `eris doctrine push` or `eris doctrine settings set` that loosens oversight — such as weakening a gate mode, raising a ceiling, editing a remediation loop, or relaxing a CI setting — fails with `doctrine-push-needs-approval`.
+When an organization has **Mandate** enabled, any `eris doctrine push` or `eris doctrine settings set` that loosens oversight — such as weakening a gate mode, relaxing `close.docs-and-skills`, raising a ceiling, editing a remediation loop, or relaxing a CI setting — fails with `doctrine-push-needs-approval`.
 
 1. Open [dash.sibylline.group/gates/approve](https://dash.sibylline.group/gates/approve) and sign in as a **Mandate owner**.
 2. Complete the WebAuthn passkey ceremony to receive a 5-minute, single-save handle.
@@ -204,7 +230,7 @@ ERIS_GATES_APPROVAL=<handle> eris doctrine settings set ci.untracked_prs allow
 
 | Setting Key | Valid Values | Purpose |
 |---|---|---|
-| `skills_repo` | `<owner>/<repo>` or `unset` | GitHub repository for your team's harness kit (defaults to `sibylline-labs/harness`) |
+| `skills_repo` | `<owner>/<repo>` or `unset` | GitHub repository for your team's custom org skills repo (optional; hosted public and org skills also serve directly from `https://mcp.sibylline.group/mcp`) |
 | `staleness` | `soft \| hard` | Whether machines on an older `bundle_sha` receive a `WARN` (`soft`) or a `409` refusal (`hard`) on receipt writes |
 | `ci.check_profile_in_ci` | `on \| off` | Whether `eris gate ci` runs the `profile` leg on pull requests |
 | `ci.untracked_prs` | `block \| warn \| allow` | How `eris gate ci` handles pull requests without a Linear issue key |
