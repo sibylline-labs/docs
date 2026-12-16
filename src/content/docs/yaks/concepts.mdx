@@ -40,10 +40,14 @@ Yaks prevents Linear Triage floods at two distinct layers: **exact idempotency a
   Obs["Incoming Observation<br/>POST /v1/yaks"] --> S1{"Stage 1: SHA-256<br/>Idempotency Key Dedupe"}
   S1 -->|"Session replay"| Replay["Return 202 YakReceipt<br/>(replay: true, zero duplicate)"]
   S1 -->|"Fresh observation"| Split["Enqueue Pending (202)<br/>Kind Pool Split: fatal vs report"]
-  Split --> S2{"Stage 2: Similarity Match<br/>Keyword >= 0.60 or Levenshtein >= 0.85<br/>(Possible: >= 0.30 or >= 0.60)"}
-  S2 -->|"No match"| Mint["Mint New [Yak] Issue<br/>Create fresh cluster in Triage"]
-  S2 -->|"Matches cluster"| State{"Target Cluster<br/>Linear State?"}
+  Split --> S2A{"Stage 2a: Semantic Dedup<br/>gemini-decision-1 (up to 100 recent)<br/>Strong >= 0.75 · Possible >= 0.55"}
+  S2A -->|"Fallback (timeout / disabled /<br/>refusal / < 0.55)"| S2B{"Stage 2b: Deterministic Floor<br/>Keyword >= 0.60 or Lev >= 0.85<br/>(Possible: Lev >= 0.60 or KW >= 0.30 & Lev >= 0.40)"}
+  S2A -->|"Unmatched >= 0.55"| Mint["Mint New [Yak] Issue<br/>Auto-route project + label group"]
+  S2B -->|"No match"| Mint
+  S2A -->|"Strong / Possible match"| State{"Target Cluster<br/>Linear State?"}
+  S2B -->|"Strong / Possible match"| State
   State -->|"Open issue"| Append["Append Observation Comment<br/>Increment observation_count"]
+  State -->|"Duplicate with open survivor"| Survivor["Relink Cluster to Survivor<br/>Append Observation Comment"]
   State -->|"Closed issue"| Relate["New [Yak] Issue + related Link<br/>Preserve closed-issue lineage"]`}</pre>
 
 ### Stage 1: Exact replay deduplication (`idempotency_key`)
@@ -79,28 +83,43 @@ const idempotency_key = sha256Hex(material);
   Because `--repro` and `--repo` are excluded from `deriveIdempotencyKey`, re-running the exact same `--summary`, `--body`, and `--evidence` in the same session solely to attach or edit `--repro` or `--repo` resolves to the existing observation (`replay: true`) and does not overwrite the stored provenance. Include `--repro` on your initial submission when you have one.
 </Aside>
 
-### Stage 2: Similarity clustering (`YakTenant` background `pass`)
+### Stage 2: Semantic deduplication with deterministic fallback (`YakTenant` background `pass`)
 
-Accepted observations land in `YakTenant`'s SQLite `observations` table with `status = 'pending'`, and `POST /v1/yaks` immediately returns HTTP `202`. Asynchronously, the Durable Object's scheduled `pass` job drains pending batches (up to 25 observations per pass) and compares each observation's `summary` against existing clusters of the same kind (`report` or `fatal`):
+Accepted observations land in `YakTenant`'s SQLite `observations` table with `status = 'pending'`, and `POST /v1/yaks` immediately returns HTTP `202`. Asynchronously, the Durable Object's scheduled `pass` job drains pending batches (up to `25` observations per pass) and clusters each unclustered observation against existing clusters of the same kind (`report` or `fatal`) in two layers:
+
+#### 1. Semantic paraphrase deduplication (`gemini-decision-1`)
+
+When intelligent routing is active, `YakTenant` sends the observation's stored, post-redaction `summary` and `body` (body capped at `16,384` chars, total decision input and criteria capped at `128 KiB`) to `gemini-decision-1` (`purpose: "yak.dedup"`, `9`-second deadline) along with the kind's most recently seen clusters (up to `100` candidates by default, capped at `254`, plus the neutral `"unmatched"` catch-all).
+
+- **Strong semantic match (`confidence >= 0.75`)**: Joins the matched cluster, increments `observation_count`, and appends a standard **observation comment** (`observationComment`) to the cluster's open Linear issue.
+- **Possible semantic match (`0.55 <= confidence < 0.75`)**: Joins the matched cluster and appends a **low-confidence comment** (`lowConfidenceComment`) quoting `match_why` (method, band, confidence, and threshold only—never raw model prose or yak text).
+- **Unmatched (`choice === "unmatched"` with `confidence >= 0.55`)**: Founds a new cluster (`canonical_summary = summary`) and files a fresh `[Yak]` (or `[Yak][Fatal]`) issue in Linear.
+
+#### 2. Fail-open deterministic floor (keyword overlap & Levenshtein similarity)
+
+Whenever `gemini-decision-1` is disabled, unbound, timed out, rate-limited, refused, oversize, returned an invalid key, or answered below the `0.55` confidence floor, `YakTenant` logs one enum-only `yak.decision_fallback` warning (zero yak text in logs or spans) and **immediately falls back** to deterministic matching (`classifyMatch`) across all clusters of the same kind:
 
 1. **Normalization**: Lowercases the summary, splits on non-alphanumeric boundaries, and extracts significant tokens (`3` or more characters, excluding common English stopwords).
-2. **Scoring**: Computes two metrics against each candidate cluster's `canonical_summary` and `keywords`:
+2. **Scoring**: Computes two metrics against each candidate cluster's `canonical_summary`:
    - **Keyword overlap**: `|A ∩ B| / min(|A|, |B|)`
-   - **Levenshtein similarity**: `1 - distance / max(|a|, |b|)` over normalized summaries (up to 256 characters)
-3. **Band-major classification**: Candidates are classified into three bands and ranked band-first (`strong` beats `possible`, then highest score, then oldest cluster ID):
+   - **Levenshtein similarity**: `1 - distance / max(|a|, |b|)` over normalized summaries (up to `256` characters)
+3. **Band-major classification**: Candidates are classified into three bands and ranked band-first (`strong` beats `possible`, then highest score, then lowest cluster ID):
 
-| Match band | Threshold | Linear filing action |
-|---|---|---|
-| **Strong** | Keyword overlap `>= 0.60` **or** Levenshtein similarity `>= 0.85` | Assigns the observation to the cluster, increments `observation_count`, and appends a structured **observation comment** (`observationComment`) to the cluster's open Linear issue. |
-| **Possible** | Keyword overlap `>= 0.30` **or** Levenshtein similarity `>= 0.60` | Assigns the observation to the cluster and appends a **low-confidence comment** (`lowConfidenceComment`) quoting the match reason (`match_why`) so humans can split it if distinct. |
-| **None** | Below both `possible` thresholds | Mints a brand-new cluster (`canonical_summary = summary`) and creates a new `[Yak]` (or `[Yak][Fatal]`) issue in Linear. |
+| Match band | Semantic threshold (`gemini-decision-1`) | Deterministic fallback threshold (`classifyMatch`) | Linear filing action |
+|---|---|---|---|
+| **Strong** | `confidence >= 0.75` | Keyword overlap `>= 0.60` **or** Levenshtein similarity `>= 0.85` | Assigns the observation to the cluster, increments `observation_count`, and appends a structured **observation comment** (`observationComment`) to the cluster's open Linear issue. |
+| **Possible** | `0.55 <= confidence < 0.75` | Levenshtein similarity `>= 0.60`, **or** (keyword overlap `>= 0.30` **and** Levenshtein similarity `>= 0.40`) | Assigns the observation to the cluster and appends a **low-confidence comment** (`lowConfidenceComment`) quoting the match reason (`match_why`) so humans can split it if distinct. |
+| **None** | `"unmatched"` with `confidence >= 0.55` | Below both `possible` bands (including weak keyword-only matches with Levenshtein `< 0.40`) | Mints a brand-new cluster (`canonical_summary = summary`) and creates a new `[Yak]` (or `[Yak][Fatal]`) issue in Linear. |
+
+See [Routing, Caps & Dashboard](/yaks/configuration-and-dash#intelligent-yak-routing-gemini-decision-1) for how `gemini-decision-1` also routes founding issues across open Linear projects and label groups while upholding the same fail-open and zero-yak-text telemetry invariants.
 
 ### Closed-issue lineage: relate, never reopen
 
-Before appending a comment to an existing cluster's `current_issue_id`, `YakTenant` checks the Linear issue's current workflow state `type`:
+Before appending a comment to an existing cluster's `current_issue_id`, `YakTenant` checks the Linear issue's workflow state `type` (from its webhook state record when already closed, otherwise live from Linear):
 
 - **Open states** (`triage`, `backlog`, `unstarted`, `started`): Appends the new observation comment to the active issue (up to `comments_per_cluster_cap`).
-- **Closed states** (`completed`, `canceled`, `duplicate`): Never reopens a finished ticket. Instead, `YakTenant` stamps `closed_observed_at` on the old link in `cluster_issues`, creates a fresh `[Yak]` issue in Triage, updates `current_issue_id`, and creates a Linear `related` issue relation linking the new regression back to its closed predecessor.
+- **Duplicate state** (`duplicate`): Follows Linear's duplicate link to an open survivor issue when one exists, re-points the cluster to that survivor, and appends the comment there instead of opening a redundant issue.
+- **Closed states** (`completed`, `canceled`, or a `duplicate` with no open survivor): Never reopens a finished ticket. Instead, `YakTenant` stamps `closed_observed_at` on the old link in `cluster_issues`, creates a fresh `[Yak]` issue in Triage, updates `current_issue_id`, and creates a Linear `related` issue relation linking the new regression back to its closed predecessor.
 
 ### Deterministic Linear writes and what a receipt promises
 
@@ -115,26 +134,27 @@ Filing friction is only half the loop. Eris Yaks pairs directly with **[Plutus (
 1. **Triage the hot clusters**: Run `eris yak clusters --days 7 --min-sightings 3` (or open `/yak/activity` in Dash) to rank the friction costing the most agent turns.
 2. **Resolve any yak ID to its Linear issue**: `eris loop resolve <ISSUE|YAK-ID>` accepts either a Linear issue key (`ABC-123`) or a 26-character ULID / 36-character UUID yak observation or cluster ID. For a yak ID, Eris queries `GET /v1/yaks/observations/<id>` and `GET /v1/yaks/clusters/<cluster>` and emits `{ issue, yak }` (exiting `2` with `yak-unresolved` if the observation has not been filed to Linear yet).
 3. **Run a `yak-expedite` loop**: Launch an org-authored `yak-expedite` loop runbook (`eris loop launch yak-expedite <YAK-ID> --cwd <abs> --model <m>`). The detached background session holds the issue's claim, reads the scrubbed evidence and `--repro` command, implements and verifies the fix, opens a draft or ready PR, and reports back via `eris loop hand-back`.
-4. **Track `--vendor` fixes end to end**: When you report an issue in `eris` itself with `--vendor`, Sibylline runs its own fix loop and posts milestone checkpoints (`Triaged`, `Fix started`, `Fix in review`, `Fix merged`, `Released`, `Fixed`) visible in `eris yak reports` and Dash (`/yak/support/<id>`).
+4. **Track `--vendor` fixes end to end**: When you report an issue in `eris` itself with `--vendor`, Sibylline runs its own fix loop and posts milestone checkpoints (`triaged`, `fix-started`, `pr-open`, `merged`, `released`, `fixed`, or `wont-fix`) visible via `eris yak reports`, `eris yak status <vendor-report-id>`, and Dash (`/yak/support/<id>`).
 
 ## Non-blocking agent safety: the exit-code contract
 
-When an agent is mid-task fixing a production bug and notices stale documentation, running `eris yak` must never break its shell pipeline because the developer forgot `eris login` or Wi-Fi dropped. At the same time, if the agent passes a nonexistent flag or omits `--summary`, it needs a fast local error so it can correct its command on the spot.
+When an agent is mid-task fixing a production bug and notices stale documentation, running `eris yak` must never break its shell pipeline because Wi-Fi dropped or an endpoint is momentarily unreachable. At the same time, if the agent passes a nonexistent flag, omits `--summary`, or runs on a completely signed-out machine, it needs a clear exit code so a broken invocation or unauthenticated filing is never mistaken for delivered.
 
 `eris yak issue|suggest|fatal` enforces a strict split based on one question: **could the calling agent have done anything differently in its invocation?**
 
 | Failure or outcome class | Examples | Exit code | Stream behavior (text mode) |
 |---|---|---|---|
 | **Accepted delivery** (fresh or replay) | `202` receipt from `/v1/yaks` | `0` | `recorded: <id>` or `already recorded: <id>` on `stdout`. If the org has no destination yet, also prints `WARN` (`yak-parked-unconfigured`) on `stderr`. |
-| **Environment, auth, entitlement, or transport issue** | Missing or permissive `~/.eris/yaks.json`, unresolved token, `401` (`yak-unauthorized`), `402` (`yak-not-entitled`), `413` or over 256 KiB (`yak-payload-too-large`), `5xx` (`yak-transport-error`), 30s timeout (`yak-timeout`), DNS/offline (`yak-unreachable`), redaction growth overflow (`yak-redaction-overflow`) | `0` | Empty `stdout`; one `WARN` line + slug on `stderr`. The agent's task continues uninterrupted. |
+| **Environment, credential, entitlement, or transport issue** | Permissive or malformed `~/.eris/yaks.json`, `ERIS_YAKS_TOKEN` without `ERIS_YAKS_URL` (`yak-url-unresolved`), `401` (`yak-unauthorized`), `402` (`yak-not-entitled`), `413` or over 256 KiB (`yak-payload-too-large`), `5xx` (`yak-transport-error`), 30s timeout (`yak-timeout`), DNS/offline (`yak-unreachable`), redaction growth overflow (`yak-redaction-overflow`) | `0` | Empty `stdout`; one `WARN` line + slug on `stderr`. The agent's task continues uninterrupted. |
 | **Incomplete local install** | Missing `node_modules` in an `eris` checkout (`yak-deps-not-installed`) | `0` | Empty `stdout`; structured block on `stderr`, exiting `0` because the operator's install state is not agent misuse. |
+| **Signed out (no token on machine)** | Neither `~/.eris/yaks.json` nor `ERIS_YAKS_TOKEN` resolves a bearer (`eris-login-required`) | `3` | Empty `stdout`; 4-line `ERROR` / `slug:` / `fix:` / `docs:` block on `stderr` so an unauthenticated filing that went nowhere is never read as delivered. |
 | **Agent invocation misuse** | Missing `--summary` or `--body`, bare positional text (`yak-positional-arg`), conflicting `--body` and `--body-file`, unreadable file, `--body-file -` when `stdin` is a TTY (`yak-stdin-is-a-tty`), field over max length (`yak-summary-too-long`, `yak-body-too-long`, `yak-evidence-too-long`, `yak-repro-too-long`, `yak-repo-too-long`, `yak-repo-hints-too-many`), unknown flag or verb | `1` | Empty `stdout`; 4-line `ERROR` / `slug:` / `fix:` / `docs:` block on `stderr`. |
 | **Missing Bun runtime** | `bun` binary missing from `PATH` (`eris-bun-missing`) | `1` | Emitted by the outer shim before any command router runs. |
 
-Under `--output json` (or `--json`), `eris yak issue|suggest|fatal` writes **exactly one JSON object to `stdout` and nothing to `stderr`** across every delivered, warn, and misuse outcome (branch on `delivered: boolean`, never on `id == null`), preserving the exact same exit codes above.
+Under `--output json` (or `--json`), `eris yak issue|suggest|fatal` writes **exactly one JSON object to `stdout` and nothing to `stderr`** across every delivered, warn, signed-out, and misuse outcome (branch on `delivered: boolean`, never on `id == null`), preserving the exact same exit codes above.
 
 <Aside type="note" title="Query & admin verbs vs. filing verbs">
-  Unlike the three filing verbs, query and administrative commands—`eris yak status`, `eris yak reports`, `eris yak clusters`, `eris yak show`, `eris yak retry`, `eris yak discover`, `eris yak config get`, and `eris yak config set`—exit `1` on auth, permission, validation, or network failures so setup and triage scripts never mistake a failed read or configuration write for success. (On `eris yak retry <id>`, an observation that is not in `failed` state answers `requeued: false` and exits `0`.) Conversely, `eris yak ready` **always exits `0`** with empty `stderr` so `SessionStart` hooks never error. See [Output & Exit Codes](/eris/output-and-exit-codes).
+  Unlike the three filing verbs, query and administrative commands—`eris yak status`, `eris yak reports`, `eris yak clusters`, `eris yak show`, `eris yak retry`, `eris yak checkpoint`, `eris yak discover`, `eris yak config get`, and `eris yak config set`—exit `1` on auth, permission, validation, or network failures (and `3` when signed out with `eris-login-required`) so setup and triage scripts never mistake a failed read or configuration write for success. (On `eris yak retry <id>`, an observation that is not in `failed` state answers `requeued: false` and exits `0`.) Conversely, `eris yak ready` **always exits `0`** with empty `stderr` so `SessionStart` hooks never error. See [Output & Exit Codes](/eris/output-and-exit-codes).
 </Aside>
 
 ## Local secret scanning and redaction
