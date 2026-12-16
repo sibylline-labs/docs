@@ -1,0 +1,113 @@
+---
+title: Moments & Sync
+description: Local-to-hosted three-way lore sync, hosted lore_moments with 90-day retention and strict HR/legal/health/pay exclusion, opt-in lore sync --share-moments, and dionysus.session@1 privacy boundaries.
+sidebar:
+  order: 2
+  label: Moments & Sync
+---
+
+<Badge text="Early Access" variant="info" />
+
+Dionysus stores two distinct kinds of team memory inside each organization's `DionysusTenant`: **Team Lore** (durable product reflexes, etymology, precedent, and artifact manifests) and **Moments** (short-lived, verbatim episodic quotes from Slack and opt-in agent chats). Both are governed by strict sync cursors, retention bounds, and privacy firewalls.
+
+## Local-to-Hosted Sync (`lore sync`)
+
+The local `lore` CLI keeps a personal SQLite store at `~/.lore/lore.db` and syncs with Olympus (`GET` / `POST /v1/lore/sync`) using your existing `eris login` member token:
+
+```sh
+# Pull team changes, three-way merge locally, and push local confirmations and manifests
+lore sync
+
+# Inspect structured sync counts, conflicts, refusals, and cursor state
+lore sync --json
+```
+
+<Aside type="note" title="Member token required">
+  `/v1/lore/sync` carries `chatham_house` items, so it requires a human member's own Bearer token. Service tokens are rejected with `403 lore_member_required`. Only `GET /v1/lore/reflexes` (confirmed, non-Chatham items with no vectors) accepts non-member principals.
+</Aside>
+
+### How Three-Way Merge & Conflict Resolution Work
+
+1. **Tenant change cursor (`meta.head`):** Every accepted item, decision, and manifest receives the next monotonic change number in `DionysusTenant`. Pulling from `since_decision_id` returns every change past that cursor oldest-first (default `200`, max `500` per page).
+2. **Three-way card merge:** On pull, `lore sync` merges each card across three states—the last-synced `base`, the `local` card, and the `hosted` card:
+   - Evidence receipts only grow, and pruned receipts stay pruned.
+   - If both sides changed a card's curation state since `base`, **the team's hosted value wins** and the conflict is reported in the sync summary.
+   - Pushes carry each item's `base_rev` (`0` for new items); stale revisions return in `conflicts` without overwriting newer hosted state, triggering a re-pull and merge (up to 3 rounds).
+3. **Idempotent decisions & authority enforcement:**
+   - Every decision carries a 64-hex SHA-256 content `uid`, so re-sending after a lost response adds nothing.
+   - **`chatham_locked`:** Once an item is marked `chatham_house`, no push can downgrade its temperature to `cultural` or `operational`.
+   - **`admin_required`:** Org-wide `retire` and `compost` decisions (and moving stored items into or out of `retired`) are accepted only from an organization **admin**. Refused rows stay local and cause `lore sync` to exit `1` with the refusal reason.
+4. **Manifest hygiene & org binding:**
+   - Artifact Osmosis manifests travel with repo name, brand, surface, dependency names, file paths, and traits only—source lines (`theme_lines`, `ux_snippets`) never cross the wire.
+   - A local SQLite store binds to the first organization it syncs with (`sync_meta`); attempting to sync it to a different org fails closed (`lore_sync_refused`).
+5. **Hosted embeddings & batch bounds:** Each push accepts up to **50 items**, **500 decisions**, and **50 manifests** within a **4 MiB** payload ceiling. Items missing a 768-dim float32 embedding (`3,072` bytes / `4,096` base64 chars) are embedded on the host when `hosted_dream_enabled` is on and fair-use budget permits.
+
+## Hosted Episodic Moments (`lore_moments`)
+
+While Team Lore distills durable patterns, **Moments** capture the verbatim, human lines that make a team's history recognizable—inside jokes, roasts, hot takes, war stories, and `#oh` quote-wall entries.
+
+Every hosted moment carries one of five kinds—`funny`, `roast`, `hot_take`, `rage`, or `quote_wall`—and obeys four non-negotiable invariants:
+
+| Invariant | Enforcement in `DionysusTenant` |
+|---|---|
+| **Always `chatham_house`** | Every moment is strictly internal. `recallMoments` checks the channel's trust zone and returns an empty list on `external_shared`. |
+| **90-day retention (`LORE_MOMENT_DAYS = 90`)** | Every write prunes moments older than 90 days, and every pull or recall filters `at >= now - 90 days` so even an idle organization never serves expired moments. Future dates past a 1-day UTC grace window are rejected. |
+| **Strict HR, legal, health & pay exclusion** | Capture runs without a model judgment pass, so a deterministic exclusion filter (`isShareable`) drops any line whose `quote` or `context` touches legal disputes/lawsuits/lawyers/NDAs/tribunals, HR/disciplinary/grievances/redundancy/severance/performance reviews/harassment/discrimination/firing, salaries/payslips/compensation/bonuses, or medical/health/therapy/medication/pregnancy/bereavement/divorce—plus anything under 8 non-emoji characters. |
+| **Secret scrubbing & bounded length** | Secrets are replaced with `[REDACTED_SECRET]` before storage. Quotes are capped at `400` characters and context at `300` characters. |
+
+### How Moments Are Captured in Slack
+
+Dionysus captures moments automatically from **internal public channels** and **`#oh`** (never from `external_shared` channels, and never from private channels other than `#oh`):
+
+1. **Quote wall (`#oh`):** Every eligible message posted in an internal `#oh` channel is captured as `kind: "quote_wall"` (and auto-siphoned silently as `chatham_house` Lore).
+2. **Emoji reactions:** Adding `:duck:`, `:joy:`, or `:skull:` (`MOMENT_REACTIONS`) to a human message captures it as `kind: "funny"`. Adding `:bookmark:` or `:duck:` (`BOOKMARK_REACTIONS`) siphons the message into unreviewed Team Lore—so `:duck:` performs both actions.
+3. **Sensitive banter bursts:** When a burst in an internal public channel scores `chatham_sensitive >= 0.7` in `pure_banter` or `casual_chat` mode, Dionysus keeps up to the last **5 lines** as moments using the scores the burst already has (zero extra model calls). Serious work talk scored sensitive is never captured.
+
+All Slack-captured moments are keyed by `slack:<channel>:<ts>`, so a message that is both posted in `#oh` and reacted to is stored once, attributed to the speaker's plain display/real name with zero raw Slack user IDs stored.
+
+## Opt-In CLI Sync: `lore sync --share-moments`
+
+Local agent chats (Claude Code and OpenCode sessions) can also produce memorable quotes via `lore moments --extract --apply`. Those moments stay strictly local by default—running plain `lore sync` never uploads or downloads a single moment.
+
+To opt in for one run:
+
+```sh
+lore sync --share-moments
+```
+
+Key privacy and sync mechanics of `--share-moments`:
+
+- **Explicit per run, never remembered:** Omitting `--share-moments` on the next `lore sync` immediately stops moment sharing.
+- **Independent cursor (`moments_since`):** Moments advance on their own change counter (`meta.moments_head`), separate from Lore cards and decisions. A teammate who opts in later starts from `0` and receives all active moments from the last **90 days** (up to `500` per pull page, `200` per push batch).
+- **Local-origin push only:** Pushing sends only moments captured on this machine within the last 90 days; pulled teammate moments are marked shared as they land and are never pushed back.
+- **Host-side speaker attribution & collision-free dedup:** Push payloads carry no `speaker` field—`DionysusTenant` stamps `speaker` from the verified member token and keys each row `<memberId>:<localUid>`. No member can put words in another member's mouth or overwrite another member's moment. If a push response is lost in transit, pulling the row back matches its local UID and marks it shared without duplicating it.
+
+## `dionysus.session@1`: Privacy Boundaries and Tools
+
+When a full workspace member asks `@Dionysus` a question in an **internal** channel—or triggers an untagged `addressed_bot` (`>= 0.80`) or budgeted `playful_hygiene_bait` (`>= 0.65`) reply in a `propose` / `autonomous_safe` channel—Dionysus launches a single-turn `dionysus.session@1` agent run (when `dials_dionysus.session_enabled` is enabled).
+
+### Privacy & Runtime Boundaries
+
+- **Zero runs on `external_shared`:** `ambientOpenSession` refuses to open a session on `external_shared` channels, and `DionysusSessionToolsEntrypoint` re-reads both the channel's live trust zone and the asker's full-member status on **every single tool call**. If a channel becomes externally shared while a run is in flight, both subsequent tool calls and the final reply are dropped.
+- **No tenant or Slack IDs in model input:** The agent receives only the scrubbed thread/channel transcript (up to `24,000` chars), plain teammate names, `today` (`YYYY-MM-DD`), and the question. Each tool call passes only `{ org, runKey, callId, tool, args }`; Dionysus resolves the channel, asker, and Slack team strictly from its own `ambient_sessions` row.
+- **Strict schema decoding & fixed toolset:** The 14-tool catalog is fixed—nothing in user chat or tool output can add or widen a tool. Every tool's arguments are decoded with excess properties rejected (`onExcessProperty: "error"`), and every tool answer is scrubbed of secrets and capped at `12,000` characters.
+- **Bounded writes & clean fallbacks:** Each session has a **90-second** TTL (`SESSION_TTL_MS`). Mention runs that fail or expire fall back cleanly to a tool-less `draftAnswer`; untagged runs that fail remain silent. All filing and proposal tools share a hard cap of **`2` writes per run** (`DIONYSUS_WRITES_MAX`), deduplicated by `callId`, with filing receipt lines appended by Dionysus rather than written by the model.
+
+### Fixed 14-Tool Catalog
+
+| Tool | Kind | Scope & Guardrails |
+|---|---|---|
+| `lore_moments_query` | Read | Queries hosted 90-day moments (`speaker`, `days` 1–90, default 14 days, max 30 rows; falls back to up to 10 older rows within 90 days if window is empty). |
+| `lore_lookup` | Read | Semantic search over internal confirmed/chatham Lore cards with verbatim receipts. |
+| `slack_recall` | Read | Reads up to 80 recent lines across up to 8 readable internal team channels (governed by [`private_recall`](/lore/dash-and-integrations#private-recall-controls)). |
+| `linear_issues` | Read | Searches open Linear issues by keyword (`key`, `title`, `state`, `assignee`—never bodies or comments). |
+| `gates_status` | Read | Reads an issue's Formal Gates receipts (`gate`, `verdict`, `at`). |
+| `github_prs` | Read | Lists up to 20 `open` or `merged` PRs for an authorized `owner/name` repo (`number`, `title`, `author`, `at`). |
+| `team_scoreboard` | Read | Combines merged GitHub PR counts and completed Linear issues/story points per teammate (`days` 1–30, default 7; bots counted separately). |
+| `yak_list` | Read | Lists the org's busiest yak clusters over `7` or `30` days (`summary`, counts, linked issue, `last_seen`). |
+| `socrates_status` | Read | Reads pending Socrates candidate count and open review Epics (or `not_enrolled`). |
+| `demeter_runs` | Read | Lists up to 15 recent Demeter cloud runs and authorized repositories (no prompts, sandbox IDs, or credentials). |
+| `yak_file` | Write *(mention-only)* | Files a yak via `apps/yak` for the asker's verified active Slack seat (shares 2-write cap). |
+| `linear_file_issue` | Write *(mention-only)* | Files a Linear issue via Yak routing (`suggest`) for the asker's verified active Slack seat (shares 2-write cap). |
+| `demeter_assign_session` | Proposal *(mention-only)* | Verifies an open Linear issue and authorized repo, then posts a `:+1:`-gated proposal for a paid Demeter run. Never starts a run directly. |
+| `yak_expedite` | Proposal *(mention-only)* | Same as `demeter_assign_session`, plus requires the issue to appear in the org's 30-day top yak clusters. Never starts a run directly. |

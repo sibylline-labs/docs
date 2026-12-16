@@ -94,6 +94,7 @@ const nimbusConfig = defineNimbusConfig({
       { label: "Pragma", autogenerate: { directory: "pragma" } },
       { label: "OpenCode Teleport", autogenerate: { directory: "teleport" } },
       { label: "Demeter Cloud", autogenerate: { directory: "demeter" } },
+      { label: "Dionysus (Lore)", autogenerate: { directory: "lore" } },
       { label: "Hera Framework", autogenerate: { collection: "hera" } },
       { label: "Mandate", autogenerate: { collection: "mandate" } },
       { label: "RFCs", autogenerate: { directory: "rfcs" } },
