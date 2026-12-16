@@ -1,0 +1,210 @@
+---
+title: HAL _links & Tool Catalog
+description: Shape response links with @sibylline-labs/hera/hal (full, next, none), mirror structuredContent for code-mode scripts, traverse _links.next and _links.auth chains, and inspect every Olympus MCP tool schema.
+sidebar:
+  order: 3
+  label: HAL _links & Tool Catalog
+---
+
+Every tool call on `https://mcp.sibylline.group/mcp` returns **HAL `_links`** shaped by [`@sibylline-labs/hera/hal`](/hera). Instead of stuffing tool orchestration recipes into long system prompts, agents read the next tool, its arguments, and any required auth or skill pointer directly from each tool's structured reply.
+
+## `structuredContent` Mirroring & Link Relations
+
+`apps/mcp` shapes every tool payload through `shapeHalResponse` and emits the exact same object in two places on the MCP tool result:
+
+```json
+{
+  "resultType": "complete",
+  "content": [
+    {
+      "type": "text",
+      "text": "{\"skills\":[...],\"_links\":{\"next\":{\"tool\":\"sibylline_guide\",\"args\":{\"uri\":\"skill://public/v0.2.0/install/SKILL.md\"},\"why\":\"Read the first skill.\"}}}"
+    }
+  ],
+  "structuredContent": {
+    "skills": ["..."],
+    "_links": {
+      "next": {
+        "tool": "sibylline_guide",
+        "args": { "uri": "skill://public/v0.2.0/install/SKILL.md" },
+        "why": "Read the first skill."
+      }
+    }
+  }
+}
+```
+
+- **Mirrored for every runtime:** Code-mode harnesses and modern MCP clients read `structuredContent` directly as JSON; text-only models read the identical JSON string from `content[0].text`. Links never hide exclusively inside `_meta`.
+- **Action links are data, never shell strings:** A `_links.next` action carries `{ tool, args, why }` naming an exact catalog tool and its JSON arguments — never a shell command string — so callers can check it against an allowlist before executing.
+- **Standard & extension rels:**
+  - `self` (`{ href, title, method: "tools/call" }`) — the tool or `skill://` resource that produced the reply.
+  - `docs` (`{ href }`) — documentation URL for the tool's product family.
+  - `support` (`{ href: "mailto:support@sibylline.group", title: "Sibylline support" }`).
+  - `next` (`{ tool, args, why }`) — the recommended next tool call in the workflow.
+  - `auth` (`{ href, kind, scopes, why }`) — where to obtain authorization (`kind: "oauth-protected-resource"`, `"mandate"`, or `"passkey"`).
+  - `sibylline:skill` (`{ href, why }`) — namespaced extension rel attached to `gates_*` and `socrates_*` replies pointing to your organization's compiled `work` skill (`skill://org/<bundle_sha>/work/SKILL.md`). This lookup is optional: if the skills store is temporarily unreachable, the link is omitted rather than failing a healthy product call.
+
+## Controlling Link Density (`links`, `X-Sibylline-Links`, `X-Links-Mode`)
+
+Interactive sessions benefit from `self`/`docs`/`support` context, whereas scripted code-mode loops want minimal token overhead. Olympus resolves the response's link mode per tool call in strict precedence order:
+
+1. **Tool argument `links`** (accepted on every tool in the catalog): `"full"`, `"next"`, or `"none"`.
+2. **HTTP header `X-Sibylline-Links`**: session-level default read first by `apps/mcp`.
+3. **HTTP header `X-Links-Mode`**: standard Hera HAL header (`HAL_LINKS_MODE_HEADER`).
+4. **Default**: `"full"` when none of the above is set.
+
+Values are case-insensitive and trimmed. Any unrecognised value fails closed with JSON-RPC **`-32602`** (`'links' must be "full", "next" or "none"`), never silently falling back to `"full"`.
+
+| Mode | On Success (`isError` absent / `false`) | On Error (`isError: true`) | Recommended Use |
+|---|---|---|---|
+| `full` *(default)* | All defined rels (`self`, `docs`, `support`, `next`, `auth`, `sibylline:skill`) | All defined rels | Interactive agent exploration and first-time discovery. |
+| `next` | Only `next` and `auth` | Only `next` and `auth` | Code-mode scripts and multi-step autonomous loops. |
+| `none` | `_links` key omitted completely (never `{}`) | Keeps `next` and `auth` so failures remain recoverable | Tight data fetches where you only need raw payload bytes on success. |
+
+<CodeGroup titles={["links: full", "links: next", "links: none"]}>
+```json
+{
+  "bundle_sha": "a1b2c3d4e5f6",
+  "bundle": { "active": "rapid-prototype" },
+  "_links": {
+    "self": { "href": "https://mcp.sibylline.group/mcp", "title": "doctrine_get", "method": "tools/call" },
+    "docs": { "href": "https://docs.sibylline.group/gates/quickstart" },
+    "support": { "href": "mailto:support@sibylline.group", "title": "Sibylline support" },
+    "next": { "tool": "graph_query", "args": {}, "why": "Read the org's graph before you change it." },
+    "sibylline:skill": { "href": "skill://org/a1b2c3d4e5f6/work/SKILL.md", "why": "The org's /work skill." }
+  }
+}
+```
+
+```json
+{
+  "bundle_sha": "a1b2c3d4e5f6",
+  "bundle": { "active": "rapid-prototype" },
+  "_links": {
+    "next": { "tool": "graph_query", "args": {}, "why": "Read the org's graph before you change it." }
+  }
+}
+```
+
+```json
+{
+  "bundle_sha": "a1b2c3d4e5f6",
+  "bundle": { "active": "rapid-prototype" }
+}
+```
+</CodeGroup>
+
+## `_links.next` & `_links.auth` Traversal Chains
+
+Olympus wires `_links.next` both within product families and across product boundaries so a `links: "next"` walk guides an agent end-to-end:
+
+<pre class="mermaid">{`flowchart LR
+  subgraph Public["Anonymous Discovery Chain"]
+    PC["public_catalog"] -->|"_links.next (first skill)"| SG1["sibylline_guide"]
+    SG1 -->|"_links.next (next file)"| SG2["sibylline_guide"]
+  end
+
+  subgraph Core["Cross-Product Engineering Walk"]
+    SC["socrates_consult"] --> GC["gates_check"]
+    GC --> DG["doctrine_get"]
+    DG --> GQ["graph_query"]
+    GQ --> GB["graph_boundaries"]
+    GB --> YF["yak_file"]
+  end
+
+  subgraph Families["Within-Family Chains"]
+    YS["yak_status"] --> YSH["yak_show"]
+    ML["mandate_list"] --> MV["mandate_verify"]
+    DRL["demeter_runs"] --> DR["demeter_run"]
+  end
+
+  subgraph PreAuth["Mandate Widening Loop"]
+    GR["gates_record / gates_skip<br/>(widening refusal)"] -->|"_links.next + _links.auth<br/>kind: mandate"| MR["mandate_request"]
+    MR -->|"_links.auth<br/>kind: passkey (sign_url)"| Human["Human WebAuthn Approval"]
+    Human -->|"Retry with mandate_handle"| GR
+  end`}</pre>
+
+| Source Tool | `_links.next` Target | `_links.auth` / Extension Rels |
+|---|---|---|
+| `public_catalog` | `sibylline_guide` (with `{ uri }` of first skill) | `_links.auth` (`kind: "oauth-protected-resource"`) when anonymous |
+| `sibylline_guide` | `sibylline_guide` (next resource file in the same skill, when more exist) | `_links.auth` (`kind: "oauth-protected-resource"`) when anonymous |
+| `socrates_consult` | `gates_check` | `sibylline:skill` (org `work` skill) |
+| `gates_check` | `doctrine_get` | `sibylline:skill` (org `work` skill) |
+| `doctrine_get` | `graph_query` | `sibylline:skill` (org `work` skill) |
+| `graph_query` | `graph_boundaries` | — |
+| `graph_boundaries` | `yak_file` | — |
+| `yak_status` | `yak_show` | — |
+| `mandate_list` | `mandate_verify` | — |
+| `demeter_runs` | `demeter_run` | — |
+| `gates_record` / `gates_skip` *(on widening refusal)* | `mandate_request` | `_links.auth` (`kind: "mandate"`, `scopes: ["mandate:write"]`) + `sibylline:skill` |
+| `mandate_request` *(when reply carries `sign_url`)* | — | `_links.auth` (`kind: "passkey"`, `href: <sign_url>`, `scopes: ["mandate:write"]`) |
+
+## Complete Tool Catalog Reference
+
+Every product tool publishes concrete JSON Schema `properties`, `required` keys, and contract-derived `enum` arrays in `tools/list` (`additionalProperties: false` at the top level; every tool also accepts the optional `links` argument).
+
+Shared wire invariants across all product tools:
+
+- **Path-segment hygiene:** Every tool taking an `id` (`yak_show`, `mandate_verify`) rejects empty strings, `.`, `..`, `/`, and `\` with JSON-RPC `-32602` before URL encoding.
+- **Single-attempt error mapping:** Product `4xx` refusals pass through as `isError: true` tool results carrying `{ status, code, detail? }`. Transport errors and upstream `5xx` responses return `isError: true` with `{ status: 503, code: "<product>_unavailable" }`.
+
+### Public & Skills (`noauth`)
+
+| Tool | Scope | Arguments | Behavior |
+|---|---|---|---|
+| `public_catalog` | `noauth` | *(none beyond optional `links`)* | Lists every skill in the latest published public catalog (`name`, `description`, `uri`). |
+| `sibylline_guide` | `noauth` (`gates:read` for `skill://org/...`) | `uri?: string`, `name?: string` | Reads one skill file by version-pinned `skill://` URI, or resolves the latest public skill by `name`. Returns `{ uri, digest, size, text }`. |
+
+### Formal Gates & Doctrine (`gates`)
+
+| Tool | Scope | Backend Route | Required & Key Arguments |
+|---|---|---|---|
+| `gates_check` | `gates:read` | `GET /v1/gates/receipts?issue=<issue>` | **`issue`** (`string`, e.g. `"ABC-123"`). Returns the issue's recorded gate receipts. |
+| `gates_record` | `gates:write` | `POST /v1/gates/receipts` | **`body`** (`{ receipt: { issue, gate, verdict, ... } }`), optional **`mandate_handle`** (`string`). Records a gate receipt. |
+| `gates_skip` | `gates:write` | `POST /v1/gates/receipts` | **`body`** (`{ receipt: ... }`), optional **`mandate_handle`** (`string`). Sets `body.receipt.verdict = "SKIPPED"` and records the skip receipt. |
+| `doctrine_get` | `gates:read` | `GET /v1/gates/policy` | *(none)* — returns the organization's live policy bundle (`bundle`, `bundle_sha`, postures, profiles, loops, and overrides). |
+
+### Socrates (`socrates`)
+
+| Tool | Scope | Backend RPC | Required & Key Arguments |
+|---|---|---|---|
+| `socrates_consult` | `socrates:read` | `SocratesRpc.consult` | **`request`**: `{ doc, project? }`. **`doc`** enum: `one_pager`, `lbd`, `ka`, `retro`, `canon`, `practices`. `project` is required when multiple projects are enrolled. |
+| `socrates_capture` | `socrates:write` | `SocratesRpc.submit` | **`request`**: `{ schema_version: "1.0.0", candidate: { kind, title, statement, source, project?, scope?, section?, evidence?, target? }, now? }`. **`candidate.kind`** enum: `decision`, `practice`, `prd`, `conflict`. **`target`** enum matches `doc` kinds above. |
+
+### Eris Yaks (`yak`)
+
+| Tool | Scope | Backend Route | Required & Key Arguments |
+|---|---|---|---|
+| `yak_file` | `yak:write` | `POST /v1/yaks` | **`body`**: `{ schema_version: "2.0.0", verb, route, summary, body, device_id, execution_id, evidence?, idempotency_key? }`. **`verb`** enum: `issue`, `suggest`, `fatal`. **`route`** enum: `workspace`, `vendor`. |
+| `yak_status` | `yak:read` | `GET /v1/yaks/status` | *(none)* — returns the organization's yak ingestion and routing status. |
+| `yak_show` | `yak:read` | `GET /v1/yaks/observations/:id` | **`id`** (`string`, single path segment). Reads one filed observation. |
+
+### Olympus Bus (`bus`)
+
+| Tool | Scope | Backend RPC | Required & Key Arguments |
+|---|---|---|---|
+| `bus_subscribe` | `bus:write` *(member only)* | `BusChannelRpc.mintLease` | **`request`**: `{ can_subscribe: string[] (min 1), can_publish: string[], caller_session?, ttl_seconds? (60–86400), mode? }`. **`mode`** enum: `sandbox` (default), `member_session`. Mints a one-time `obl_` lease (returned once, never logged) for connecting to the Bus WebSocket; service tokens receive `403 member_required`. |
+| `bus_publish` | `bus:write` | `BusChannelRpc.publish` | **`id`** (`string`, dedupe key), **`message`**: `{ channel: "bus-channel@1", kind, to, delivery, body, reply_to? }`, optional **`active_within_seconds`** (`1`–`604800`). **`kind`** enum: `agent.steer`, `agent.nudge`, `agent.handback`, `duck.context`. **`delivery`** enum: `queue`, `steer`, `context`. |
+| `bus_roster` | `bus:read` *(member only)* | `BusMachinesRpc.read` | Optional **`member_id`** (`string`). Lists connected machines first with cursors and lag. Service tokens receive `403 member_required`; non-admins are pinned to their own `member_id` (`403 forbidden` when naming another member). |
+
+### Mandate (`mandate`)
+
+| Tool | Scope | Backend Route | Required & Key Arguments |
+|---|---|---|---|
+| `mandate_request` | `mandate:write` | `POST /v1/mandates/requests` | **`body`**: `{ terms: object, ttl_seconds? (>= 1) }`. Opens a mandate request and surfaces `sign_url` in `_links.auth` (`kind: "passkey"`). |
+| `mandate_verify` | `mandate:read` | `GET /v1/mandates/:id` | **`id`** (`string`, single path segment). Reads one mandate and its current standing. |
+| `mandate_list` | `mandate:read` | `GET /v1/mandates` | *(none)* — returns the organization's mandate tree. |
+
+### Pragma / Graph (`graph`)
+
+| Tool | Scope | Backend Route | Required & Key Arguments |
+|---|---|---|---|
+| `graph_query` | `graph:read` | `GET /v1/graph` | Optional **`query`**: `Record<string, string>` query-string parameters for the org graph view. |
+| `graph_boundaries` | `graph:read` | `GET /v1/graph/blast-radius` | **`query`**: `{ srn, depth? }`. **`srn`** (required) is the node SRN whose dependents to traverse; `depth` is an integer `1`–`12` as a string (default `"6"`). |
+
+### Demeter (`demeter`)
+
+| Tool | Scope | Backend Route | Required & Key Arguments |
+|---|---|---|---|
+| `demeter_run` | `demeter:write` | `POST /v1/demeter/runs` | **`body`**: `{ repo, prompt (<= 32768 chars), idempotency_key?, model?: { providerID, id, variant? }, max_wall_seconds? (60–14400), budget_micro_usd? (>= 0) }`. Starts a sandboxed cloud agent run. |
+| `demeter_runs` | `demeter:read` | `GET /v1/demeter/runs` | Optional **`query`**: `{ status?, limit? ("1"–"50"), cursor? }`. **`status`** enum: `queued`, `forking`, `granting`, `running`, `waiting_human`, `paused`, `budget_exceeded`, `cancelled`, `settling`, `succeeded`, `failed`. |

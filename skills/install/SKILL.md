@@ -1,46 +1,64 @@
 ---
 name: install
-description: Connect a coding agent to the Sibylline MCP server and, only when needed, install the eris CLI. Use when a user asks to set up or connect Sibylline in Claude Code, OpenCode, VS Code or Cursor.
+description: Connect a coding agent or Linear workspace to the Sibylline Olympus MCP server and, only when needed, install the eris CLI. Use when a user asks to set up or connect Sibylline in Claude Code, OpenCode, VS Code, Cursor, or Linear.
 metadata:
   kind: guide
 ---
 
 # Install Sibylline
 
-## 1. Connect the MCP server
+## 1. Connect the Olympus MCP server
 
-`https://mcp.sibylline.group/mcp` serves the public skills without sign-in and without installing anything.
+`https://mcp.sibylline.group/mcp` serves Sibylline's public skills with no sign-in and nothing to install. Calling a protected Olympus product tool or reading an org-compiled skill (`skill://org/...`) triggers OAuth 2.1 Lazy Auth automatically.
 
-Claude Code:
+### Claude Code
 
 ```sh
 claude mcp add --transport http sibylline https://mcp.sibylline.group/mcp
 ```
 
-OpenCode (native Skills over MCP needs the `mcp_skills` flag):
+### OpenCode
+
+Enable the `mcp_skills` flag for native SEP-2640 skills loading:
 
 ```sh
 opencode mcp add sibylline --url https://mcp.sibylline.group/mcp --global
 OPENCODE_FLAGS=mcp_skills opencode
 ```
 
-VS Code (Copilot), in `~/.copilot/mcp-config.json`:
+### VS Code (Copilot)
+
+Add to `~/.copilot/mcp-config.json` (or `.vscode/mcp.json`):
 
 ```json
 { "mcpServers": { "sibylline": { "type": "http", "url": "https://mcp.sibylline.group/mcp" } } }
 ```
 
-Cursor, in `~/.cursor/mcp.json`:
+### Cursor
+
+Add to `~/.cursor/mcp.json` (or `.cursor/mcp.json`):
 
 ```json
 { "mcpServers": { "sibylline": { "url": "https://mcp.sibylline.group/mcp" } } }
 ```
 
-Then call the `public_catalog` tool and read a skill with `sibylline_guide`.
+### Linear (Custom MCP Connector)
 
-## 2. Install the CLI (only for signed-in products)
+Linear authorizes at connect time. Point the Custom MCP Connector at the auth-required alias:
 
-`eris` needs Bun `>= 1.4.4`. Ask the user before installing anything.
+```text
+https://mcp.sibylline.group/org/mcp
+```
+
+This challenges immediately with all read scopes and opens Dash browser consent once during setup.
+
+### Verify
+
+Call `public_catalog` and read any skill with `sibylline_guide` (pass `links: "next"` in scripted loops).
+
+## 2. Install the `eris` CLI (only for local CLI workflows)
+
+`eris` needs Bun `>= 1.4.4`. Ask the user before installing anything:
 
 ```sh
 bun add -g @sibylline-labs/eris@latest
@@ -50,4 +68,4 @@ eris whoami
 
 Ask the user to approve the browser device code. Never ask them to paste a token.
 
-Full steps: `https://docs.sibylline.group/platform/quickstart/index.md`.
+Full Olympus MCP docs: `https://docs.sibylline.group/mcp/index.md`
