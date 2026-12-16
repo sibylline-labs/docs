@@ -92,7 +92,7 @@ Under `--json` / `--output json`, **nothing is written to `stderr`** on any outc
 }
 ```
 
-When `delivered` is `false` (either `exit 0` warn or `exit 1` misuse):
+When `delivered` is `false` (`exit 0` warn, `exit 1` misuse, or `exit 3` signed out):
 
 ```json
 {
@@ -104,8 +104,8 @@ When `delivered` is `false` (either `exit 0` warn or `exit 1` misuse):
     "skipped": false
   },
   "error": {
-    "slug": "yak-token-unresolved",
-    "reason": "no yaks token: run 'eris login' ..."
+    "slug": "eris-login-required",
+    "reason": "not signed in: run 'eris login', or set ERIS_YAKS_TOKEN"
   }
 }
 ```
@@ -116,19 +116,20 @@ Always branch on `record.delivered`—never on `record.id == null`. Note that `c
 
 ## Query, triage & admin subcommands
 
-Unlike the three filing verbs, `status`, `reports`, `clusters`, `show`, `retry`, `discover`, `config get`, and `config set` bound requests at **15 seconds** and exit **`1`** on auth, permission, validation, or network failures (writing the 4-line failure block to `stderr` and nothing to `stdout`). On `retry`, targeting a valid observation that is not in `failed` state answers `requeued: false` and exits `0`. `ready` bounds requests at **3 seconds** and **always exits `0`** with empty `stderr`.
+Unlike the three filing verbs, `status`, `reports`, `clusters`, `show`, `retry`, `checkpoint`, `discover`, `config get`, and `config set` bound requests at **15 seconds** and exit **`1`** on auth, permission, validation, or network failures (`3` when signed out with `eris-login-required`), writing the 4-line failure block to `stderr` and nothing to `stdout`. On `retry`, targeting a valid observation that is not in `failed` state answers `requeued: false` and exits `0`. `ready` bounds requests at **3 seconds** and **always exits `0`** with empty `stderr`.
 
 ### `eris yak status`
 
-Checks whether the active organization has a Linear destination configured, total observations received, pending queue depth, and the most recently filed Linear issue identifier (`GET /v1/yaks/status`). Runnable with any user or service token (`yak:read` or `yak:write`).
+Without an argument, checks whether the active organization has a Linear destination configured, total observations received, pending queue depth, and the most recently filed Linear issue identifier (`GET /v1/yaks/status`). With a `<vendor-report-id>` argument, reads one of your organization's `--vendor` reports with its Linear state and fix-loop checkpoints (`GET /v1/yaks/vendor-reports/:id`). Runnable with any user or service token (`yak:read` or `yak:write`).
 
 ```sh
 eris yak status
 eris --json yak status
+eris yak status <vendor-report-id>
+eris --json yak status <vendor-report-id>
 ```
 
-`--json` output (`YakStatus`):
-
+<CodeGroup titles={["Org status (--json)", "Vendor report status (--json)"]}>
 ```json
 {
   "configured": true,
@@ -138,6 +139,31 @@ eris --json yak status
   "oldest_pending_received_at": null
 }
 ```
+
+```json
+{
+  "id": "01JC4M7Q9R8V2N6T4W0Y2B4D6E",
+  "summary": "eris yak discover --team fails when team name contains spaces",
+  "issue_identifier": "ABC-123",
+  "issue_url": "https://linear.app/issue/ABC-123",
+  "state": { "name": "Done", "type": "completed" },
+  "submitted_at": "2026-11-18T10:15:00.000Z",
+  "checkpoints": [
+    {
+      "id": "01JC4N2A8B9C0D1E2F3G4H5J6K",
+      "stage": "fixed",
+      "note": "Trimmed and quoted team names during discovery lookup.",
+      "release": "0.6.0",
+      "command": "eris update",
+      "created_at": "2026-11-19T14:20:00.000Z"
+    }
+  ]
+}
+```
+</CodeGroup>
+
+- In text mode with `<vendor-report-id>`, prints `summary:`, `issue:` (`not filed yet` until filed), `state:`, one `<created_at>  <stage>  <note>` row per checkpoint, and a final remediation line when the latest checkpoint is `fixed` (`fixed in <release> — run: <command>`) or `wont-fix` (`won't fix: <reason>`).
+- **Exit `1` failures (with id)**: `vendor-report-not-found`, `yak-unauthorized`, `yak-reports-forbidden`, `yak-reports-unconfigured`, `yak-reports-unavailable`, `yak-admin-unavailable`.
 
 ### `eris yak ready`
 
@@ -311,15 +337,56 @@ eris --json yak retry 01M75PC29DE94YJYJHQZNJ4M48
 - If the observation exists but is in another status (`pending` or `processed`), leaves it untouched and prints `not requeued: <id> is <status>, only a failed observation is requeued` (`{ "requeued": false, "status": "<status>" }`, exit `0`).
 - **Exit `1` failures**: `yak-retry-missing-id`, `yak-retry-not-found`, `yak-retry-admin-required`, `yak-retry-unavailable`, `yak-unauthorized`, `yak-admin-unavailable`.
 
+### `eris yak checkpoint`
+
+Records a reporter-facing progress checkpoint on a `--vendor` report (`POST /v1/yaks/vendor-reports/:id/checkpoints`) so the submitting organization can read progress via `eris yak status <vendor-report-id>`, Dash (`/yak/support/<id>`), and IDs-only `yak.checkpoint` Agent Bus events. **Authorized strictly for the vendor's own organization** (other orgs receive `403 vendor_operator_required`).
+
+```sh
+eris yak checkpoint <vendor-report-id> \
+  --stage <stage> \
+  --note <text> \
+  [--release <v>] \
+  [--command <cmd>] \
+  [--reason <text>]
+```
+
+| Flag | Required | Bound / Rules | Description |
+|---|---|---|---|
+| `--stage <stage>` | Yes | Closed enum | One of `triaged`, `fix-started`, `pr-open`, `merged`, `released`, `fixed`, or `wont-fix`. |
+| `--note <text>` | Yes | `1..500` chars | Reporter-safe summary of what changed at this stage. |
+| `--release <v>` | When `--stage fixed` | `1..80` chars | Release version carrying the fix. |
+| `--command <cmd>` | When `--stage fixed` | `1..200` chars | Command the submitting user runs to pick up the fix (for example `eris update`). |
+| `--reason <text>` | When `--stage wont-fix` | `1..500` chars | Explanation of why the report will not be fixed. |
+
+- Posting the same `(observation_id, stage)` again is idempotent: prints `already recorded checkpoint <id> (<stage>)` (`replay: true` under `--json`, exit `0`).
+- **Exit `1` failures**: `yak-checkpoint-invalid`, `vendor-report-not-found`, `vendor-operator-required`, `yak-checkpoint-unavailable`, `yak-unauthorized`, `yak-admin-unavailable`.
+
+`--json` output:
+
+```json
+{
+  "checkpoint": {
+    "id": "01JC4N2A8B9C0D1E2F3G4H5J6K",
+    "stage": "fixed",
+    "note": "Trimmed and quoted team names during discovery lookup.",
+    "release": "0.6.0",
+    "command": "eris update",
+    "created_at": "2026-11-19T14:20:00.000Z"
+  },
+  "replay": false
+}
+```
+
 ### `eris yak discover`
 
-Lists the Linear teams in your connected workspace alongside the projects, workflow states, and issue labels for a selected team (`GET /v1/yaks/discovery[?team_id=]`). **Requires an organization admin user token.**
+Lists the Linear teams in your connected workspace alongside the projects, workflow states, plain issue labels, and label groups for a selected team (`GET /v1/yaks/discovery[?team_id=]`). **Requires an organization admin user token.**
 
 ```sh
 eris yak discover [teams|projects|states|labels] [--team <id|key|name>]
 ```
 
-- Optional positional `kind`: `teams`, `projects`, `states`, or `labels`. Omit to render all four tables in text mode (`--json` always returns the full `YakDiscovery` payload).
+- Optional positional `kind`: `teams`, `projects`, `states`, or `labels`. Omit to render all sections in text mode (`--json` always returns the full `YakDiscovery` payload).
+- Under `labels`, plain labels (`isGroup: false`) print under `labels` (valid for `--labels`) and Linear label groups (`isGroup: true`) print under a separate `label groups` table (valid for `--component-label-group`).
 - `--team <id|key|name>`: Resolves the target team by Linear UUID, team key (such as `PLAT`), or team name (case-insensitive). Defaults to the workspace's first team.
 
 `--json` output (`YakDiscovery`):
@@ -330,21 +397,25 @@ eris yak discover [teams|projects|states|labels] [--team <id|key|name>]
   "team_id": "a6765249-e33c-4432-8941-10178d62479b",
   "projects": [{ "id": "61192c72-219b-4148-91c0-f2bce5f698cb", "name": "DX", "status": { "name": "In Progress", "type": "started" } }],
   "workflow_states": [{ "id": "498dab64-c3f4-4a0f-a9f2-90ab1fe64dff", "name": "Triage", "type": "triage", "position": 0 }],
-  "labels": [{ "id": "7a7f8cb3-a638-433d-b0a4-1585e4250eb6", "name": "Yak", "isGroup": false, "teamId": "a6765249-e33c-4432-8941-10178d62479b" }],
+  "labels": [
+    { "id": "7a7f8cb3-a638-433d-b0a4-1585e4250eb6", "name": "Yak", "isGroup": false, "teamId": "a6765249-e33c-4432-8941-10178d62479b" },
+    { "id": "3c1b8e9a-12d4-4f6a-9c8b-7e6d5a4b3c2d", "name": "Component", "isGroup": true, "teamId": "a6765249-e33c-4432-8941-10178d62479b" }
+  ],
   "default_state_id": "498dab64-c3f4-4a0f-a9f2-90ab1fe64dff"
 }
 ```
 
 ### `eris yak config get`
 
-Reads the active organization's stored Linear destination (`GET /v1/yaks/config`). Runnable with any user or service token.
+Reads the active organization's stored Linear destination and intelligent routing settings (`GET /v1/yaks/config`). Runnable with any user or service token.
 
 ```sh
 eris yak config get
 eris --json yak config get
 ```
 
-`--json` output (`YakConfigRead`) returns `{ "configured": false, "vendor_tenant": false }` when unconfigured, or the stored configuration object when configured:
+- **Text mode**: Prints `configured: no` when unconfigured, or `configured: yes` followed by `team:`, `project:`, `state:`, `labels:`, `auto-route projects:` (`on` or `off`), `component group:` (`<name>  <id>` or `none`), and `updated:`.
+- `--json` output (`YakConfigRead`) returns `{ "configured": false, "vendor_tenant": false }` when unconfigured, or the stored configuration object (including resolved `names` when available) when configured:
 
 ```json
 {
@@ -353,34 +424,50 @@ eris --json yak config get
     "team_id": "a6765249-e33c-4432-8941-10178d62479b",
     "project_id": null,
     "state_id": "498dab64-c3f4-4a0f-a9f2-90ab1fe64dff",
-    "label_ids": ["7a7f8cb3-a638-433d-b0a4-1585e4250eb6"]
+    "label_ids": ["7a7f8cb3-a638-433d-b0a4-1585e4250eb6"],
+    "auto_route_projects": true,
+    "component_label_group_id": "3c1b8e9a-12d4-4f6a-9c8b-7e6d5a4b3c2d"
+  },
+  "names": {
+    "team": { "key": "PLAT", "name": "Platform" },
+    "project": null,
+    "state": "Triage",
+    "labels": {
+      "7a7f8cb3-a638-433d-b0a4-1585e4250eb6": "Yak",
+      "3c1b8e9a-12d4-4f6a-9c8b-7e6d5a4b3c2d": "Component"
+    }
   },
   "updated_at": "2026-11-11T10:15:00.000Z",
   "updated_by": {
     "kind": "user",
     "id": "mem_01HZX...",
     "name": "Alex Rivera"
-  }
+  },
+  "vendor_tenant": false
 }
 ```
 
 ### `eris yak config set`
 
-Sets or updates the organization's Linear destination (`PUT /v1/yaks/config`). **Requires an organization admin user token.**
+Sets or updates the organization's Linear destination and `gemini-decision-1` intelligent routing preferences (`PUT /v1/yaks/config`). **Requires an organization admin user token.**
 
 ```sh
 eris yak config set \
   [--team <id|key|name>] \
   [--project <id|name|none>] \
   [--state <id|name|none>] \
-  [--labels <id|name,...>]
+  [--labels <id|name,...>] \
+  [--auto-route-projects <true|false>] \
+  [--component-label-group <id|name|none>]
 ```
 
 - `--team <id|key|name>`: Required on an organization's first `config set`; optional on subsequent patches.
-- `--project <id|name|none>`: Target Linear project, or `none` to clear back to `null` (team default).
+- `--project <id|name|none>`: Default Linear project (fallback when `auto_route_projects` is off or uncertain), or `none` to clear back to `null` (team default).
 - `--state <id|name|none>`: Initial Linear workflow state, or `none` to clear back to `null` (team default).
-- `--labels <id|name,...>`: Comma-separated and repeatable base label list, or `none` to clear `label_ids` to `[]`.
-- `--json` output (`YakStoredConfig`): `{ config, updated_at, updated_by }`.
+- `--labels <id|name,...>`: Comma-separated and repeatable plain base label list (`isGroup: false`), or `none` to clear `label_ids` to `[]`.
+- `--auto-route-projects <true|false>`: Enables (`true`, default) or disables (`false`) `gemini-decision-1` routing of founding yaks across the team's open Linear projects (never targeting a vendor inbox; falling back to `--project`). Any value other than `true` or `false` exits `1` (`yak-config-bad-value`).
+- `--component-label-group <id|name|none>`: Linear label group (`isGroup: true`, listed under `label groups` in `eris yak discover labels`) whose one active child label `gemini-decision-1` may apply to a founding yak; plain labels are refused (`yak-config-no-match`), and `none` clears it to `null`.
+- `--json` output (`YakStoredConfig`): `{ config, updated_at, updated_by, names? }`.
 
 ---
 
@@ -418,7 +505,7 @@ The `yak` plugin also registers the authentication and organization management c
 
 ## Wire contract v2 (`@sibylline-labs/yak-contract`)
 
-Programmatic consumers can import the Zod schemas, constants, JSON Schema, and idempotency derivation directly from `@sibylline-labs/eris/yak-contract` (or the standalone `@sibylline-labs/yak-contract` package; see [Packages](/eris/packages)):
+Programmatic consumers can import the Effect Schemas, constants, JSON Schema, and idempotency derivation directly from `@sibylline-labs/eris/yak-contract` (or the standalone `@sibylline-labs/yak-contract` package; see [Packages](/eris/packages)):
 
 ```ts
 import {

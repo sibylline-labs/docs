@@ -1,0 +1,113 @@
+---
+title: Security & Egress
+description: Zero-secret Firecracker sandbox posture, demeter-egress six-leg allowlisted proxy, branch-scoped GitHub App push grants, secret scrubbing, entitlement gates, and org limits.
+sidebar:
+  order: 4
+  label: Security & Egress
+---
+
+Demeter Cloud is built around one security invariant: **an autonomous coding agent inside a cloud sandbox should never hold a long-lived secret, should never reach arbitrary hosts, and should never be able to merge code or push to protected branches.**
+
+---
+
+## Zero-Secret Sandbox Posture
+
+Every run executes inside an isolated **Archil Firecracker KVM microVM** pinned to US regions (`aws-us-east-1` / `aws-us-west-2`):
+
+- **Zero long-lived credentials in the VM:** Sandboxes never receive LLM API keys (`oc_sk_`), GitHub installation tokens (`ghs_`), Linear API keys, Logfire keys (`pylf_`), `sib_` Olympus tokens, or attach tokens (`dat_`). The sandbox provider's environment validator (`refuseSandboxEnv`) fails closed if any credential prefix is ever passed into a sandbox environment map.
+- **One attenuated credential permitted:** On member-started runs (when Olympus Bus channels are enabled), Demeter delivers one short-lived, scope-attenuated `obl_` [Olympus Bus lease](/bus/channels-and-duck#attenuated-cloud-sandbox-leases-obl_) to `/root/.config/eris/bus-lease` (mode `0600`), scoped strictly to `session:<id>` and `repo:<owner/repo>`. Org-policy trigger runs receive no bus lease.
+- **Deny-by-default firewall (`DenyDefaultPolicy`):** Every sandbox boots with `default: "deny"`. Only explicitly allowlisted hostnames leave the VM via Archil `forward_url` to `https://api.sibylline.group/v1/internal/demeter/egress/<leg>`, where Archil injects the opaque per-run `X-Egress-Token` (`egr_<orgId>_<secret>`) **outside** the VM. The sole direct SNI allow rule is `bus.sibylline.group` for `obl_` WebSocket upgrades (never present on sealed warm templates).
+- **System-level OpenCode policy lock:** `/etc/opencode/opencode.json` locks the sandbox to managed HTTP transport so every inference call traverses the egress proxy. Headless session permissions automatically allow reading `.env` templates inside the repo while denying interactive `question` prompts so unattended runs never hang waiting on a human.
+
+---
+
+## Allowlisted Egress Proxy (`demeter-egress`)
+
+`demeter-egress` is an isolated Data Plane Worker holding one SQLite Durable Object (`EgressGrant`) per organization. Every outbound sandbox request must present a valid `X-Egress-Token` matching both its SHA-256 hash and the calling `archil-sandbox-id` (compared in constant time) against an active, unexpired grant—otherwise the proxy refuses immediately with `401 egress_unauthorized`, `403 grant_revoked`, or `403 grant_expired`.
+
+### The Six Egress Legs
+
+| Leg | Allowed Host(s) | Available During | What the Proxy Enforces |
+|---|---|---|---|
+| **`inference`** | `opencode.ai` (`/inference/*`) | Active runs | Injects managed inference key; enforces hard micro-USD budget (`402 budget_exceeded`), `$0.25` in-flight holds (max `4` concurrent), canonical paths, no WebSocket upgrades, and streaming `stream_options.include_usage: true` (bodies up to `8 MiB`). |
+| **`github`** | `github.com`, `api.github.com` | Active runs & template builds | Mints single-repo token from `demeter-github`; inspects `git-receive-pack` pushes before forwarding; forces `draft: true` on PR creation; scrubs outbound JSON bodies; blocks all other GitHub REST/GraphQL writes. |
+| **`olympus`** | `api.sibylline.group` (`/v1/*`) | Active runs | Blocks `/v1/internal`, `/v1/demeter`, and `/v1/accounts` (preventing proxy loopback or control-plane probing); injects an ephemeral proxy-held service token for exact allowlisted `/v1/linear/*`, `/v1/gates/*`, and `/v1/socrates/*` routes; scrubs all outbound bodies. |
+| **`mcp`** | `mcp.sibylline.group` (`POST /mcp`) | Active runs | Serves public MCP skills and strictly read-only tools (`doctrine_get`, `gates_check`, `socrates_consult`) with `64 KiB` max body size and outbound secret scrubbing. |
+| **`registry`** | `registry.npmjs.org`, `pypi.org`, `files.pythonhosted.org`, `index.crates.io`, `static.crates.io`, `codeload.github.com` | **Template builds only** (`push_ref_prefix: null`) | Read-only `GET`/`HEAD`, no credentials injected, canonical tarball paths with no query string on `codeload.github.com`. **Refused (`403 api_not_allowed`) on every active run.** |
+| **`logfire`** | `logfire-us.pydantic.dev`, `logfire-eu.pydantic.dev` | **`logfire-alert-triage` runs only** (`allow_logfire: true`) | Read-only `GET /v1/query` only; proxy injects the query token outside the VM. All other methods and paths return `403 api_not_allowed`. |
+
+### Outbound Secret Scrubbing
+
+Every outbound JSON payload leaving the `github` (PR creation), `olympus`, and `mcp` legs passes through a fail-closed secret scrubber before leaving the proxy:
+
+- Matches secret-prefixed tokens (`sib_`, `obl_`, `ghs_`, `ghp_`, `oc_sk_`, `dat_`, `pylf_`, `egr_`, `key-`, and other registered prefixes followed by 8+ token characters) and replaces the secret tail with `[REDACTED]` while preserving valid JSON.
+- Fails closed on compressed or non-JSON bodies (`400 body_unscrubbable`) and bodies exceeding **256 KiB** (`413 body_too_large_to_scrub`)—nothing is ever forwarded unscrubbed.
+
+---
+
+## Branch-Scoped Git Push Guard & Dedicated GitHub App
+
+### Dedicated Write-Capable App (`sibylline-demeter`)
+
+Read-only webhook ingestion for [Olympus Bus](/bus/ingest-and-webhooks) uses `sibylline-olympus` with zero write scopes. Code-writing permissions (`contents: write`, `pull_requests: write`, `metadata: read`) live exclusively in the separate **`sibylline-demeter`** GitHub App (`demeter-github` Worker):
+
+- **Double-gated repository allowlist:** A write token is minted only for a repository that is **both** granted in the GitHub App installation *and* explicitly listed in your organization admin's allowlist (`eris demeter connect-github repos <owner/repo>...`, up to **100 repositories**).
+- **Single-repo installation tokens:** Every write token is requested from GitHub scoped to `repositories: [allowedRepo]` alone—never organization-wide. Cached tokens are reused only while more than **10 minutes** remain; installation repo lists re-sync from GitHub at least every **1 hour**.
+- **Read-only template build tokens:** During template warming, `demeter-github` mints `contents: read` tokens for installed sibling repositories so private workspace dependencies can be fetched without granting write access.
+- **Instant unbind revocation:** `eris demeter connect-github unbind --yes` removes the binding and revokes minted tokens upstream.
+
+### Git Smart HTTP & REST API Guardrails
+
+Before forwarding a single packfile byte on `POST /<owner>/<repo>/git-receive-pack`, `demeter-egress` parses the git pkt-line command header (rejecting compressed or malformed headers with `403 malformed_receive_pack`) and enforces:
+
+1. **Run branch prefix only:** Standard runs may push or delete **only** plain branches under `refs/heads/demeter/<run_id>/*` (runs automatically check out `demeter/<run_id>/work` before prompting). Any push touching `main`, `master`, tags (`refs/tags/*`), another run's prefix, or any ref outside the prefix is refused with **`403 protected_ref`**.
+2. **Teleport feature-branch fast-forward:** A run started via [OpenCode Teleport](/teleport/sibylline-cloud) may additionally update its one granted feature branch—**never delete it**, never target the repository's default branch or a GitHub protected branch (`403 protected_ref`), and only when GitHub's compare API confirms the update is a strict fast-forward (`403 not_fast_forward` otherwise).
+3. **Draft pull requests only; zero merges:** On `api.github.com`, runs may call `GET /repos/<allowed_repo>/*` and `POST /repos/<allowed_repo>/pulls`—where the proxy forcibly injects **`draft: true`** into the JSON body. Merging pull requests, writing refs via the REST API, calling GraphQL, or targeting another repository are all refused with **`403 api_not_allowed`**.
+
+---
+
+## Budget Enforcement, Rate Limits & Concurrency Slots
+
+### Hard Micro-USD Spend Guard & In-Flight Holds
+
+- Every inference call reserves an in-flight hold of **`$0.25`** (`250,000` micro-USD, capped at remaining budget) inside `EgressGrant` before forwarding upstream.
+- If `spent_micro_usd + sum(in_flight_holds) >= budget_micro_usd`, the proxy immediately returns **`402 budget_exceeded`** before calling the model provider.
+- Up to **`4` concurrent in-flight inference calls** are admitted per run (`429 inference_busy` above that cap).
+- Holds settle to exact streamed `usage.cost` / `usageMetadata.cost` when the response finishes. If a `POST` call drops, errors, overflows the meter, or omits a usage frame—or if a hold remains unsettled for **30 minutes**—it books at least the `$0.25` uncosted floor so failed or aborted streams are never unbilled.
+
+### Limits & Quotas Summary
+
+| Resource | Limit / Bound | Enforcement |
+|---|---|---|
+| **Run spend cap (`--budget-usd`)** | Default **`$5.00`**, max **`$100.00`** | Enforced per call in `EgressGrant` (`402 budget_exceeded`) |
+| **Run wall clock** | Default **`45 min`** (`2,700s`), max **`4 hours`** (`14,400s`) | Run cancelled (`wall_timeout`) by `DemeterRun` |
+| **Concurrent runs per org** | **`3`** (early / free), **`10`** (paid), **`20`** (internal) | Queued in `DemeterTenant` slots; retried every `30s` |
+| **Egress request rate** | **`120 req/min`** bucket (refill `2/s`) per run | Enforced in `EgressGrant` (template `registry` reads exempt) |
+| **Concurrent inference calls** | **`4`** per run (`$0.25` hold each) | Enforced in `EgressGrant` (`429 inference_busy`) |
+| **Warm templates per org** | **`12`** live generations | LRU eviction of oldest idle `warm` template |
+| **Triggers per org** | **`50`** triggers; cooldown `60`–`86,400s` (default `900s`) | Enforced in `DemeterTenant` (`409 triggers_exhausted`) |
+| **GitHub allowed repos** | **`100`** repositories | Enforced in `demeter-github` |
+| **Attach tokens** | **`15 min`** TTL; max **`32`** concurrent live tokens per run | Enforced in `AttachRoute` (`409 attach_tokens_exhausted`) |
+| **Prompt / body size** | **`32,768`** chars prompt; **`64 KiB`** start-run body | Checked client-side (`exit 2`) and server-side (`400`) |
+| **Retention** | **`24h`** failed/budget-exceeded fork; **`90d`** run & grant metadata | Automatic alarm sweep; full org purge deletes all four Workers + sandboxes |
+
+---
+
+## Principals, Entitlements & Revocation
+
+| Operation | Principal Required | Entitlement `none` | Entitlement `lapsed` | Entitlement active |
+|---|---|---|---|---|
+| `connect-github status` | Human admin | `402` | **Open** | **Open** |
+| `connect-github start`, `exchange`, `repos` | Human admin | `402` | `402` | **Open** |
+| `connect-github unbind` | Human admin | `402` | **Open** | **Open** |
+| `templates list` | Human admin | `402` | **Open** | **Open** |
+| `templates warm`, `refresh` | Human admin | `402` | `402` | **Open** |
+| `triggers list`, `delete` | Human admin | `402` | **Open** | **Open** |
+| `triggers create`, `enable`, `disable` | Human admin | `402` | `402` | **Open** |
+| `runs` (list) | Any signed-in principal | `402` | **Open** | **Open** |
+| `run` (start) | Any signed-in principal | `402` | `402` | **Open** |
+| `cancel` | Run owner or human admin | `402` | **Open** | **Open** |
+| `attach` | Human member | `402` | `402` | **Open** |
+
+- **Service tokens:** May start and list runs (`demeter:write` / `demeter:read`), but are refused (`403 human_required`) on `attach`, `cancel`, `connect-github`, `templates`, and `triggers`.
+- **Member departure (`member.left@1`):** When a member leaves an organization, Demeter automatically cancels all live runs that member started and revokes all of their active attach tokens and open attach streams (`1008 grant_revoked`). Org-policy trigger runs (`member_id: null`) continue unaffected.

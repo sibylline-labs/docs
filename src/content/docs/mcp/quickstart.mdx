@@ -1,0 +1,163 @@
+---
+title: MCP Quickstart
+description: Connect Claude Code, OpenCode, VS Code, Cursor, or Linear to https://mcp.sibylline.group/mcp, verify anonymous and authenticated calls, and migrate away from forked sibylline-labs/harness skill repositories.
+sidebar:
+  order: 1
+  label: Quickstart
+---
+
+Connect your coding agent or Linear workspace to **Olympus MCP** in under a minute. Public skills work immediately with no sign-in and no local packages; OAuth 2.1 sign-in runs automatically the first time your agent calls a protected Olympus tool or reads an org-compiled skill.
+
+## Choose Your Endpoint
+
+- **Most coding agents (`Claude Code`, `OpenCode`, `VS Code`, `Cursor`):** Connect to **`https://mcp.sibylline.group/mcp`**. Discovery and public skills succeed anonymously, and Lazy Auth opens OAuth 2.1 consent only when an authenticated tool is called.
+- **Connect-time-only OAuth clients (`Linear`):** Connect to **`https://mcp.sibylline.group/org/mcp`**. This alias challenges anonymous discovery immediately with every advertised `:read` scope so the client finishes OAuth consent once during setup.
+
+## Connect Your Client
+
+<Tabs syncKey="mcp-client">
+  <TabItem label="Claude Code">
+    Register Olympus MCP as an HTTP transport server:
+
+    ```sh
+    claude mcp add --transport http sibylline https://mcp.sibylline.group/mcp
+    ```
+
+    Claude Code connects anonymously for public skills and handles HTTP `401` and `403 insufficient_scope` OAuth 2.1 challenges automatically via RFC 8252 loopback. If you prefer upfront organization sign-in at connect time, use `https://mcp.sibylline.group/org/mcp` instead.
+  </TabItem>
+  <TabItem label="OpenCode">
+    Add the server globally and launch OpenCode with the `mcp_skills` flag so native SEP-2640 skills (`skills/list` and `skills/get`) load directly into OpenCode's skill picker:
+
+    ```sh
+    opencode mcp add sibylline --url https://mcp.sibylline.group/mcp --global
+    OPENCODE_FLAGS=mcp_skills opencode
+    ```
+
+    Without `OPENCODE_FLAGS=mcp_skills`, OpenCode still accesses every public skill through the `public_catalog` and `sibylline_guide` tools and standard `resources/*` methods.
+  </TabItem>
+  <TabItem label="VS Code">
+    Add `sibylline` to `~/.copilot/mcp-config.json` (user-wide) or `.vscode/mcp.json` (workspace):
+
+    ```json
+    {
+      "mcpServers": {
+        "sibylline": {
+          "type": "http",
+          "url": "https://mcp.sibylline.group/mcp"
+        }
+      }
+    }
+    ```
+
+    Olympus's OAuth 2.1 server allows port-agnostic loopback redirects (RFC 8252) so VS Code's dynamic loopback port fallback succeeds cleanly, and unions granted + needed scopes on `403 insufficient_scope` so stepping up for one product preserves your existing product grants.
+  </TabItem>
+  <TabItem label="Cursor">
+    Add `sibylline` to `~/.cursor/mcp.json` (global) or `.cursor/mcp.json` (project):
+
+    ```json
+    {
+      "mcpServers": {
+        "sibylline": {
+          "url": "https://mcp.sibylline.group/mcp"
+        }
+      }
+    }
+    ```
+
+    Restart or reload Cursor's MCP servers panel; `public_catalog`, `sibylline_guide`, and the full tool catalog appear immediately.
+  </TabItem>
+  <TabItem label="Linear">
+    In your Linear workspace's **Custom MCP Connectors** settings, add a new remote HTTP MCP server pointing at the auth-required alias:
+
+    ```text
+    https://mcp.sibylline.group/org/mcp
+    ```
+
+    Linear uses connect-time OAuth with callback `https://linear.app/connect/mcp/callback` (pre-registered on Olympus's bounded DCR redirect allowlist). Pointing Linear at `/org/mcp` immediately triggers a `401` challenge requesting all 7 read scopes (`gates:read`, `socrates:read`, `yak:read`, `bus:read`, `mandate:read`, `graph:read`, `demeter:read`) and opens `dash.sibylline.group/oauth/authorize` to bind the connector to your Olympus organization.
+  </TabItem>
+</Tabs>
+
+## Verify Your Connection
+
+<Steps>
+  <Step title="Smoke-test anonymous discovery and public skills">
+    Ask your agent to call `public_catalog` and read a skill with `sibylline_guide`, or probe the endpoint directly with `curl`:
+
+    <CodeGroup titles={["Request (server/discover)", "Request (public_catalog)"]}>
+    ```sh
+    curl -sS -X POST https://mcp.sibylline.group/mcp \
+      -H "content-type: application/json" \
+      -d '{"jsonrpc":"2.0","id":1,"method":"server/discover"}'
+    ```
+
+    ```sh
+    curl -sS -X POST https://mcp.sibylline.group/mcp \
+      -H "content-type: application/json" \
+      -d '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"public_catalog","arguments":{"links":"next"}}}'
+    ```
+    </CodeGroup>
+
+    `server/discover` answers immediately with protocol `2026-07-28`, `capabilities.extensions["io.modelcontextprotocol/skills"]`, and `cacheScope: "public"`. `public_catalog` returns the latest version-pinned `skill://public/<release>/<name>/SKILL.md` entries alongside `_links.next` (pointing to `sibylline_guide`) and `_links.auth` (pointing to RFC 9728 Protected Resource Metadata).
+  </Step>
+
+  <Step title="Trigger Lazy Auth on a protected tool">
+    Ask your agent to call a read-only organization tool such as `doctrine_get` or `yak_status`. On `/mcp`, Olympus answers HTTP `401` with:
+
+    ```text
+    WWW-Authenticate: Bearer resource_metadata="https://mcp.sibylline.group/.well-known/oauth-protected-resource/mcp", scope="gates:read"
+    ```
+
+    Your client discovers `https://mcp.sibylline.group/.well-known/oauth-authorization-server`, opens your browser to `https://dash.sibylline.group/oauth/authorize?request=<id>`, and asks you to approve the requested scopes for your signed-in Olympus organization. Once approved, the client exchanges the single-use `soc_` code (verified with PKCE `S256`) for a 1-hour opaque `sib_` access token and a 30-day rotating `sor_` refresh token, then retries the tool automatically.
+
+    You can inspect and revoke connected MCP applications at any time in **Dash Settings** (`https://dash.sibylline.group/settings`).
+  </Step>
+
+  <Step title="Optionally install the eris CLI for local machine workflows">
+    MCP alone covers public skills, org-compiled playbooks, and all 19 hosted Olympus product tools. Install `@sibylline-labs/eris` only when you also need local terminal capabilities — such as the local Bus WebSocket daemon (`eris bus run`), git-anchored gate checks (`eris gate ci`), or local diagnostics (`eris doctor`):
+
+    ```sh
+    bun add -g @sibylline-labs/eris@latest
+    eris login
+    eris whoami
+    ```
+
+    See the [Olympus Platform Quickstart](/platform/quickstart) for full CLI authentication steps.
+  </Step>
+</Steps>
+
+## Retiring Forked `sibylline-labs/harness` Skill Repositories
+
+<Aside type="caution" title="Deprecation notice: prefer mcp.sibylline.group/mcp over forked skill repos">
+  Forking [`sibylline-labs/harness`](/gates/harness) to distribute organization skills across developer machines is deprecated in favor of **`https://mcp.sibylline.group/mcp`**. New setups should connect directly to Olympus MCP instead of maintaining a forked skills repository or running `eris org-skills install` on every workstation.
+</Aside>
+
+Why Olympus MCP replaces forked harness repos:
+
+- **Zero drift across developer laptops and cloud sandboxes:** Public skills serve directly from immutable, content-addressed R2 releases (`skill://public/<release>/...`), and org skills (`work`, `socrates`, `bus-filter`, plus `repo:<owner>/<name>` override layers) compile automatically whenever your Formal Gates policy bundle changes (`policy.updated@1`).
+- **No per-repo git sync or stale symlinks:** Updating a posture, gate mode, or loop in Dash or via `eris doctrine push` immediately refreshes your organization's `skill://org/<bundle_sha>/...` manifest for every connected agent — local coding sessions and cloud Demeter sandboxes alike.
+- **Clean migration path:**
+  1. Connect your agent clients to `https://mcp.sibylline.group/mcp` (or `/org/mcp` for Linear).
+  2. Push your organization's postures, profiles, loops, and optional `repo:<owner>/<name>` overrides into your hosted Formal Gates bundle (`eris doctrine push` or [dash.sibylline.group/gates](https://dash.sibylline.group/gates)).
+  3. Verify `skills/list` (or `sibylline_guide`) returns your compiled `skill://org/<bundle_sha>/work/SKILL.md`, then archive your forked harness skill repository.
+
+Local developer hooks or agent definitions that cannot live remotely (such as local git pre-commit hooks or custom local subagent files) can stay in your repository's `.claude/` directory; shared Sibylline skills and org doctrine playbooks live on `mcp.sibylline.group/mcp`.
+
+## Next Steps
+
+<CardGrid>
+  <LinkCard
+    title="Lazy Auth & OAuth 2.1"
+    description="Inspect the exact anonymous allowlist, 401/403 step-up headers, CIMD & DCR rules, token lifetimes, and mandate_handle pre-authorization."
+    href="/mcp/lazy-auth-and-oauth"
+  />
+  <LinkCard
+    title="HAL _links & Tool Catalog"
+    description="Use links: next in code-mode scripts and browse all 21 tools with exact parameter schemas."
+    href="/mcp/hal-code-mode"
+  />
+  <LinkCard
+    title="Skills Catalog & SEP-2640"
+    description="Understand skill://public vs skill://org URIs, SHA-256 blob verification, and Gates policy compilation."
+    href="/mcp/skills-catalog"
+  />
+</CardGrid>

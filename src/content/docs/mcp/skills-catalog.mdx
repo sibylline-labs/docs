@@ -1,0 +1,114 @@
+---
+title: Skills Catalog & SEP-2640
+description: Triple skill exposure over SEP-2640, MCP resources, and noauth tools; content-addressed skill://public and skill://org R2 storage with SHA-256 verification; OIDC publishing; and Gates policy bundle compilation.
+sidebar:
+  order: 4
+  label: Skills Catalog & SEP-2640
+---
+
+Olympus serves every public and organization skill from one immutable, content-addressed **Cloudflare R2** store (`apps/skills`) and exposes it across three MCP wire interfaces so every client — from SEP-2640-native harnesses to basic tool-only models — reads the exact same version-pinned bytes.
+
+## Triple Skill Exposure from One Manifest
+
+| Wire Surface | Methods / Tools | Auth Required on `/mcp` | Response Shape |
+|---|---|---|---|
+| **SEP-2640 Skills Extension** (`io.modelcontextprotocol/skills`) | `skills/list`, `skills/get` | `skills/list` anonymous (adds org skills when verified); `skills/get` anonymous for `skill://public/...`, `gates:read` for `skill://org/...` | `skills/list` → `{ skills: SkillEntry[] }`; `skills/get` → `{ skill: SkillEntry }` |
+| **Standard MCP Resources** | `resources/list`, `resources/read`, `resources/directory/read` | `resources/list` anonymous; `resources/read` anonymous for `skill://public/...`; `resources/directory/read` requires `gates:read` | `resources/list` & `resources/directory/read` → `{ resources }`; `resources/read` → `{ contents: [{ uri, mimeType, text \| blob }] }` |
+| **Universal Tool Fallback (`noauth`)** | `public_catalog`, `sibylline_guide` | Anonymous for public skills; `sibylline_guide` requires `gates:read` for `skill://org/...` | HAL-shaped `structuredContent` + mirrored JSON text carrying `_links.next` and `_links.auth` |
+
+- `resources/read` returns `mimeType: "text/markdown"` with `text` when the blob decodes as valid UTF-8, falling back to `mimeType: "application/octet-stream"` with base64 `blob` for binary assets.
+- A failed `SKILLS` store or Gates policy read is treated as a required leg: `apps/mcp` returns JSON-RPC `-32003` on HTTP `503` rather than returning a silently empty skill list.
+
+## Content-Addressed `skill://` URI Grammar & SHA-256 Digests
+
+Every `skill://` URI pins an exact immutable version, so the bytes behind a URI never mutate in place:
+
+| Scope | URI Pattern | Version Segment |
+|---|---|---|
+| **Public catalog release** | `skill://public/<release>/<name>/<path...>` | Semver tag `vX.Y.Z` (optional pre-release), e.g. `skill://public/v0.2.0/install/SKILL.md` |
+| **Org-default policy bundle** | `skill://org/<bundle_sha>/<name>/<path...>` | 12 lowercase hex SHA-256 prefix of canonical `{ bundle, settings }`, e.g. `skill://org/a1b2c3d4e5f6/work/SKILL.md` |
+| **Repo-scoped org override** | `skill://org/<bundle_sha>/repo/<owner>/<repo>/<name>/<path...>` | Same 12-hex `bundle_sha`, with `<owner>/<repo>` lowercased |
+
+URI and integrity invariants:
+
+- **Reserved name `repo`:** `<name>` matches `1`–`64` lowercase alphanumeric/hyphen characters and may never be `"repo"`, keeping repo-scoped org URIs unambiguous.
+- **No path traversal:** No URI segment may be empty, `.`, or `..`; invalid URIs are rejected with `-32602 Invalid skill URI`.
+- **SHA-256 digest verification on every read:** Every `SkillEntry.resources[]` item lists `{ uri, digest: "sha256:<64-lowercase-hex>", size }`, and the `"dynamic"` resource form is refused. Each blob in R2 is keyed by its 64-hex SHA-256 digest and re-hashed on read (`readBlob`); any mismatch fails closed with `503 digest_mismatch` rather than serving corrupted bytes.
+- **Strict tenant isolation:** An organization URI carries a `bundle_sha` (a version), never an org ID. `apps/skills` always derives the R2 prefix from the verified caller's bare ULID (`orgs/<ulid>/...`), so another organization's URI reads as `not_found` (`-32002`).
+
+## R2 Storage Layout, Caching & 90-Day Expiry
+
+```text
+SKILLS_STORE (R2)
+├── public/
+│   ├── latest.json                                       # { "release": "v0.2.0" } (monotonic semver CAS)
+│   └── <release>/
+│       ├── manifest.json                                 # { "fingerprint", "skills" } (write-once)
+│       └── blobs/<64-hex-sha256>                         # immutable file bytes
+├── orgs/
+│   └── <org-ulid>/
+│       └── <bundle_sha>/
+│           ├── manifest.json                             # org-default compiled skills
+│           ├── blobs/<64-hex-sha256>
+│           └── repo/<owner>/<name>/
+│               ├── manifest.json                         # repo-override compiled skills
+│               └── blobs/<64-hex-sha256>
+└── superseded/
+    └── <org-ulid>/<bundle_sha>                           # empty create-only marker (90d expiry clock)
+```
+
+- **Write ordering prevents partial reads:** Blobs are written first, then `manifest.json` is written create-only (`onlyIf: { etagDoesNotMatch: "*" }`), and for public releases `public/latest.json` advances last via ETag compare-and-swap (monotonically by semver precedence). A crash mid-publish leaves no visible manifest.
+- **Public edge cache acceleration:** Because public manifests and blobs are immutable, `apps/skills` accelerates public reads through Workers `caches.default` (`Cache-Control: public, max-age=31536000, immutable`). Cache errors fall through transparently to R2. Org objects bypass the shared public cache.
+- **90-day superseded bundle retention:** Whenever a new `bundle_sha` compiles for an organization, prior compiled shas receive an empty create-only marker at `superseded/<ulid>/<bundle_sha>`. A daily scheduled cron sweeps markers older than **90 days**:
+  1. Re-checks the organization's live `bundle_sha` with `GATES` (if a policy revert made the sha live again, the marker is deleted and its bytes stay intact).
+  2. Deletes `manifest.json` objects first so concurrent readers receive `not_found` rather than a manifest pointing to missing blobs.
+  3. Purges the remaining blobs and deletes the marker last.
+- **Organization deletion:** When an organization is deleted, `SkillsPurgeEntrypoint.purgeOrg` deletes every object under both `orgs/<ulid>/` and `superseded/<ulid>/` without touching public releases.
+
+## How Public Skills Publish (GitHub Actions OIDC)
+
+Public releases publish directly from `sibylline-labs/docs` on tagged releases (`v*`) via `POST https://api.sibylline.group/v1/skills/public/publish` with **zero static deploy tokens**:
+
+1. **GitHub Actions OIDC verification:** `apps/skills` verifies an `RS256` JWT against `https://token.actions.githubusercontent.com/.well-known/jwks` requiring:
+   - `aud == "olympus-skills"`
+   - `repository_owner == "sibylline-labs"`
+   - `repository == "sibylline-labs/docs"`
+   - `ref == "refs/tags/<release>"`
+   - `job_workflow_ref == "sibylline-labs/docs/.github/workflows/publish-skills.yml@refs/tags/<release>"`
+2. **Exact YAML frontmatter equality:** `buildEntries` parses every `SKILL.md` frontmatter block and refuses `invalid_request` before any R2 write if frontmatter is missing, unparsable, has duplicate keys, or differs on any key from the declared `SkillFrontmatter` (preventing load failures in strict clients such as OpenCode `OPENCODE_FLAGS=mcp_skills`).
+3. **Write-once idempotency & bounds:** Re-publishing the same release tag with an identical content fingerprint succeeds and finishes advancing `latest.json`; different content under an existing tag is refused with `release_exists`. Payloads are capped at **`2 MiB`** total body, **`64`** skills per release, **`64`** files per skill, and **`1 MiB`** per file.
+
+### Public Catalog Skills
+
+The current public release (`scripts/publish-skills.ts`) ships 8 public skills over `mcp.sibylline.group/mcp`:
+
+| Skill | Purpose |
+|---|---|
+| `install` | Connect Claude Code, OpenCode, VS Code, Cursor, or Linear to `mcp.sibylline.group/mcp` and optionally install `@sibylline-labs/eris`. |
+| `mandate` | Inspect, verify, and narrow passkey-signed Mandate authority with `@sibylline-labs/mandate`. |
+| `pragma` | Author and verify inline AST pragmas, `pragma.yaml` manifests, and boundary policies with `@sibylline-labs/pragma`. |
+| `agent-bus` | Wire coding agents and Executor events onto Olympus Bus and `@sibylline-labs/agent-bus`. |
+| `teleport` | Teleport dirty local OpenCode sessions into BYO servers or Sibylline Cloud. |
+| `gates-v2` | Configure composable GitHub PR gates with `sibylline-labs/gates-action`. |
+| `eris-doctor` | Run `eris doctor` to diagnose CLI sign-in, Socrates enrolment, Bus, and harness health. |
+| `docs` | Navigate and fetch Markdown pages and section `llms.txt` indexes from `https://docs.sibylline.group`. |
+
+## How Org Skills Compile from Gates Policy Bundles
+
+Authenticated organizations automatically receive compiled skills derived from their hosted **Formal Gates** policy bundle (`gates-contract/v1.5`) — no separate skills repository required.
+
+<pre class="mermaid">{`flowchart LR
+  Save["Policy Save<br/>Dash or eris doctrine push"] --> GatesDO["GatesTenant DO<br/>Stores versioned bundle_sha"]
+  GatesDO -->|"Outbox: policy.updated@1"| Events["apps/events Queue"]
+  Events -->|"SkillsRefreshEntrypoint<br/>.policyUpdated"| Skills["apps/skills<br/>renderOrgSkills()"]
+  Skills -->|"Read live bundle_sha"| GatesDO
+  Skills -->|"Write org default + repo:* layers"| R2["R2 SKILLS_STORE<br/>orgs/[ulid]/[bundle_sha]/"]
+  R2 -->|"skills/list · sibylline_guide"| Agents["Connected Agents &<br/>Demeter Sandboxes"]`}</pre>
+
+- **Proactive refresh + lazy compile:** Saving a policy appends a `policy.updated@1` outbox event to the estate `EVENTS` queue, triggering `SkillsRefreshEntrypoint.policyUpdated` to pre-compile the org default and every `repo:<owner>/<name>` override layer at Gates's live `bundle_sha`. If an agent reads a new `bundle_sha` before the refresh finishes, `listOrg` / `compileOrgScope` compiles and caches it idempotently on first read.
+- **Deterministic 3-skill output:** For each scope, `renderOrgSkills` deterministically compiles byte-identical files tagged with `metadata: { bundle_sha, posture }`:
+  - **`work`**: Active posture name and bullets, ordered `stages/<gate>.md` files for every gate required by the active posture's `profile_default` whose effective mode is not `off` (gates turned `off` by doctrine emit no stage file), every loop file under `loops/<loop>.md`, and the closing `eris gate check --issue <KEY> --profile <profile>` instruction.
+  - **`socrates`**: Org-consistent consult (`eris socrates consult --brief`) and capture (`eris socrates submit`) workflow.
+  - **`bus-filter`**: Narrow subscription (`eris bus subscribe --from-now`), ack, and unwatch discipline for Olympus Bus.
+- **Per-repository override layers (`repo:<owner>/<name>`):** When a Gates bundle defines an entry under `overrides["repo:<owner>/<name>"]`, `apps/skills` resolves that single scope with `resolveGatesBundle` and writes it under `skill://org/<bundle_sha>/repo/<owner>/<name>/`. Repositories without an explicit override receive the org-default manifest with zero cross-scope fallback.
+- **Zero-secret Demeter sandbox access:** Cloud runs inside Demeter sandboxes reach `https://mcp.sibylline.group/mcp` through the `demeter-egress` MCP leg, which derives a `gates:read` service caller from the run's egress grant over the `MCP` Worker binding — giving sandboxes live access to your organization's compiled skills with zero credentials stored inside the VM.

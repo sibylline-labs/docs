@@ -125,23 +125,23 @@ Merge this `SessionStart` entry into `~/.claude/settings.json` (global across al
 | Permissive or malformed `~/.eris/yaks.json` | `yaks: <reason>: run 'chmod 600 ~/.eris/yaks.json'` (or `'eris login'`) | No | `"skipped"` |
 | Token expired or revoked (`401`) | `yaks: the yaks endpoint refused this machine's token: run 'eris login' ...` | No | `"refused"` |
 
-## 4. Writing high-signal reports that cluster cleanly
+## 4. Writing high-signal reports that cluster and route cleanly
 
-Because `YakTenant` clusters observations by comparing normalized `--summary` tokens and Levenshtein similarity (see [Verbs, Clustering & Safety](/yaks/concepts)) and selects component labels from summary words and repository hints, small habits in how agents format flags dramatically improve Linear triage quality:
+Because `YakTenant` evaluates your post-redaction `--summary` and `--body` with `gemini-decision-1` for semantic paraphrase deduplication and project/label-group routing—and falls back to normalized `--summary` keyword overlap and Levenshtein similarity whenever semantic dedup falls open (see [Verbs, Clustering & Safety](/yaks/concepts) and [Routing, Caps & Dashboard](/yaks/configuration-and-dash))—small habits in how agents format flags dramatically improve Linear triage quality:
 
 1. **Keep `--summary` stable, specific, and free of volatile IDs (max 200 chars)**
    - **Good**: `"AGENTS.md says run test:changed; no such script in package.json"`
    - **Good**: `"pre-commit hook rejects migration filenames starting with ISO date"`
-   - **Avoid**: `"Command failed at 2026-11-11T14:02:19Z in pid 48291 on /Users/alex/worktree-9"` — volatile timestamps, PIDs, and local paths lower Levenshtein similarity and dilute keyword overlap across sessions.
-2. **Put narrative in `--body` and raw output in `--evidence`**
-   - `--body` (max 4,000 chars) should explain what the agent attempted, what happened, and what should have happened instead. For multi-line markdown, pipe stdin with `--body-file -` using a single-quoted heredoc so shell expansion never eats backticks.
+   - **Avoid**: `"Command failed at 2026-11-11T14:02:19Z in pid 48291 on /Users/alex/worktree-9"` — volatile timestamps, PIDs, and local paths lower deterministic fallback similarity and make Linear titles harder to scan.
+2. **Put clear context in `--body` and raw output in `--evidence`**
+   - `--body` (max 4,000 chars) should explain what the agent attempted, what happened, and which subsystem or workflow was affected. Both semantic deduplication and `gemini-decision-1` project/label-group routing read `--summary` and `--body` together, so naming the affected service, tool, or doc helps auto-routing pick the right open Linear project and label-group child cleanly. For multi-line markdown, pipe stdin with `--body-file -` using a single-quoted heredoc so shell expansion never eats backticks.
    - `--evidence` or `--evidence-file` (max 20,000 chars) holds raw command output, stack traces, or config snippets so the Linear description stays scannable.
 3. **Include `--repro` on the first filing when a one-liner demonstrates the issue**
    - Pass `--repro "<command>"` (max 2,000 chars), such as `--repro "bun run test:changed"`. Eris stores it as inert text at `provenance.repro.command` and never executes it locally.
 4. **Use `--repo` when reporting friction in another repository**
    - When an agent is working in `acme/web` and hits a broken OpenAPI generator or SDK shipped from `acme/platform-sdk`, pass `--repo acme/platform-sdk` (repeatable up to 20 repos). When `--repo` is omitted, `eris yak` automatically derives the current checkout's git `origin` remote (`owner/name` or nested GitLab `group/subgroup/project`).
 5. **Pass `--vendor` only for defects or suggestions in `eris` itself**
-   - Adding `--vendor` routes the submission (`route: "vendor"`) to Sibylline's own tracker rather than your team's Linear workspace. Track your organization's submitted vendor reports from the CLI with `eris yak reports` or in Dash at `/yak/support`.
+   - Adding `--vendor` routes the submission (`route: "vendor"`) to Sibylline's own tracker rather than your team's Linear workspace. Track your organization's submitted vendor reports from the CLI with `eris yak reports` (or inspect one report's checkpoints with `eris yak status <vendor-report-id>`) or in Dash at `/yak/support`.
 
 ### Multi-line example without `/tmp` files
 
@@ -171,6 +171,7 @@ eris yak show <cluster-or-observation-id>
 
 # Track your organization's --vendor submissions and their Linear status
 eris yak reports
+eris yak status <vendor-report-id>
 
 # Requeue a failed observation (org admin)
 eris yak retry <observation-id>

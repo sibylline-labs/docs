@@ -1,0 +1,145 @@
+---
+title: Triggers & Templates
+description: Event-driven cloud runs from Olympus Bus (Yak backlog pickup and Logfire alert triage) and pre-warmed paused per-repo Firecracker templates.
+sidebar:
+  order: 3
+  label: Triggers & Templates
+---
+
+Demeter Cloud pairs **server-side event triggers** (starting unattended cloud runs straight from [Olympus Bus](/bus) deliveries with zero laptop daemon required) with **warm paused `(org, repo)` templates** (forking a fresh sandbox in ~2.5 seconds with dependencies already installed and `opencode serve` warm in RAM).
+
+---
+
+## Event-Driven Triggers (`eris demeter triggers`)
+
+Triggers evaluate every archived [Olympus Bus](/bus/events-reference) delivery (`linear.issue` and `logfire.alert`) server-side right after the event is archived and appended to your organization's bus. All trigger mutations require a **human organization admin**.
+
+### Built-In Presets
+
+`--preset` populates default match fields and the run prompt template. Any flag you pass explicitly replaces that preset field's default.
+
+| Field | `yak-backlog-pickup` | `logfire-alert-triage` |
+|---|---|---|
+| **Default name (`--name`)** | `Yak backlog pickup` | `Logfire alert triage` |
+| **Event type (`--event-type`)** | `linear.issue` | `logfire.alert` |
+| **Action (`--action`)** | `create` (plus `state_type: "triage"`) | `fired` |
+| **Subjects (`--subject`)** | none (all matching issues) | none by default — pass `--project-slug <slug>` (adds `logfire:project:<slug>`) or `--subject <glob>` |
+| **Any of these labels (`--label`)** | `Yak` | none |
+| **None of these labels (`--labels-none`)** | `routine:skip` | none |
+| **Cooldown (`--cooldown-seconds`)** | `900` (15 minutes, range `60`–`86400`) | `900` (15 minutes, range `60`–`86400`) |
+| **Default run behavior** | Reads the Linear issue/comments, fixes on `demeter/<run_id>/work`, runs repo gates, opens a draft PR, comments back | Queries Logfire (`GET /v1/query`), inspects repo source, posts a structured RCA to Linear (does not push code unless asked) |
+
+### Creating Triggers
+
+```sh
+# 1. Yak backlog pickup: resolves "Yak" and "routine:skip" against team ABC's Linear labels
+eris demeter triggers create \
+  --repo acme/app \
+  --preset yak-backlog-pickup \
+  --team ABC
+
+# 2. Logfire alert triage scoped to one Logfire project with a 30-minute cooldown
+eris demeter triggers create \
+  --repo acme/app \
+  --preset logfire-alert-triage \
+  --project-slug acme-prod \
+  --cooldown-seconds 1800
+
+# 3. Create a custom-filtered trigger turned off initially
+eris demeter triggers create \
+  --name "API yak pickup" \
+  --repo acme/api \
+  --preset yak-backlog-pickup \
+  --team ENG \
+  --subject 'linear:project:api*' \
+  --label Yak \
+  --labels-none routine:skip \
+  --labels-none blocked \
+  --disabled
+```
+
+### Linear Label ID Resolution (`--team` vs. UUIDs)
+
+Olympus Bus envelopes are content-free and carry **Linear label UUIDs only**—never label names. Because of this:
+
+- **With `--team <KEY>`** (a Linear team's key, name, or ID): `eris` fetches the team's and workspace's non-group labels from `GET /v1/yaks/discovery` (requires org admin + your organization's [Eris Yaks](/yaks/configuration-and-dash) Linear connection), resolves every `--label` and `--labels-none` reference by ID or case-insensitive name, and prints each mapping to `stderr`:
+  ```text
+  labels_any: Yak = 11111111-2222-3333-4444-555555555555
+  labels_none: routine:skip = 66666666-7777-8888-9999-aaaaaaaaaaaa
+  ```
+  If a name matches zero labels, matches more than one label, or appears in both `--label` and `--labels-none`, `eris` aborts with exit `3` (`demeter-label-unresolved`) and creates nothing—so a typo in `--labels-none` can never silently widen a trigger.
+- **Without `--team`:** Every `--label` and `--labels-none` value must already be a lowercase UUID (list your team's label UUIDs with `eris yak discover labels --team <KEY>`). Because `yak-backlog-pickup` defaults to the label names `Yak` and `routine:skip`, it requires `--team` unless you explicitly pass both `--label` and `--labels-none` as UUIDs.
+- **Preset invariants:** `yak-backlog-pickup` requires at least one `labels_any` ID so it cannot fire blindly on every new Triage issue. `logfire-alert-triage` requires `--project-slug <slug>` or at least one `--subject <glob>`, and `--project-slug` is accepted only on `logfire-alert-triage`.
+
+### Cooldowns, Deduplication & Org-Policy Execution
+
+- **Per-subject cooldown:** Cooldowns (`60`–`86,400` seconds, default `900s`) are keyed on `(trigger_id, dedup_key)`, where `dedup_key` is the event's `linear:issue:<KEY>` subject (for Yak triggers) or `logfire:alert:<id>` subject (for Logfire triggers), falling back to `delivery:<delivery_id>`.
+- **Delivery deduplication & redrive:** Bus deliveries are deduplicated on `delivery_id` (7-day retention). If a matched run's initial start fails transiently, Demeter's `redrive` job retries unstarted trigger runs every `5 minutes` for up to `24 hours`.
+- **Org-policy runs (`member_id: null`):** Trigger-started runs are owned by the organization rather than an individual member, run with the default `$5.00` budget and `45-minute` wall clock, and are **not** cancelled if an individual member leaves the organization.
+- **Trigger limits:** Each organization may store up to **50 triggers**, with up to `16` `--subject` globs (max `255` chars each), `16` `--label` IDs, `16` `--labels-none` IDs, `8` `--action` names (max `32` chars), and a `--name` up to `80` chars.
+
+### Listing, Toggling & Deleting Triggers
+
+```sh
+# List all org triggers (TSV: trigger_id, enabled|disabled, preset, repo, name)
+eris demeter triggers list
+
+# Turn an existing trigger on or off
+eris demeter triggers enable 01J9X8K3M4N5P6Q7R8S9T0V1W2
+eris demeter triggers disable 01J9X8K3M4N5P6Q7R8S9T0V1W2
+
+# Permanently delete a trigger (--yes required; stays open while entitlement is lapsed)
+eris demeter triggers delete 01J9X8K3M4N5P6Q7R8S9T0V1W2 --yes
+```
+
+<Aside type="caution" title="CLI enable / disable replace semantics">
+  `eris demeter triggers enable` and `disable` read your trigger list and replace the target trigger via `PUT /v1/demeter/triggers/:id` with only `enabled` changed (no request is sent if the trigger already has that state). If another admin edits the same trigger between the read and the `PUT`, the CLI overwrites that concurrent change. Direct API callers can use `PATCH /v1/demeter/triggers/:id` (`{ "enabled": true }`) or pass `If-Match: "<updated_at>"` on `PUT` (`412 trigger_version_conflict` on mismatch).
+</Aside>
+
+---
+
+## Template Pre-Warming (`eris demeter templates`)
+
+Each enabled `(org, repo)` keeps a paused Archil Firecracker template checkpoint at **`$0/hr` compute** with the base toolchain (`opencode` V2, `bun`, `@sibylline-labs/eris`, `git`, `rg`, `ast-grep`), a shallow checkout at `/workspace/repo`, installed dependencies, and `opencode serve` warm in memory. Every run copy-on-write forks from that committed checkpoint (~2.5 seconds) without waking the template, giving each run an isolated root filesystem.
+
+### Managing Templates
+
+All template commands require a **human organization admin**:
+
+```sh
+# List all template generations (TSV: repo, status, step, error_code, template_id)
+eris demeter templates list
+
+# Start building a template for an allowlisted repo, or return the active warm/building one
+eris demeter templates warm acme/app
+
+# Build a fresh generation alongside the current warm template (zero downtime for runs)
+eris demeter templates refresh acme/app
+```
+
+- **`warm` is idempotent:** Calling `warm` on a repository that already has a `building` or `warm` generation returns that existing generation.
+- **`refresh` rotates without disrupting runs:** `refresh` builds a new generation alongside the existing `warm` checkpoint so concurrent runs keep forking from the current warm template until the new one reaches `warm`. Calling `refresh` while a generation is already `building` returns HTTP `409 template_building`.
+
+### 11-Step Build Pipeline & Sealing
+
+Every template generation walks a deterministic, idempotent 11-step state machine (`building` → `warm`, `failed`, or `retiring`):
+
+<pre class="mermaid">{`flowchart LR
+  A["1. authorize"] --> B["2. image"] --> C["3. create"] --> D["4. grant"] --> E["5. network"] --> F["6. clone"]
+  F --> G["7. install"] --> H["8. serve"] --> I["9. seal"] --> J["10. pause"] --> K["11. checkpoint → warm"]`}</pre>
+
+1. **`authorize`:** Verifies the repository is installed on `sibylline-demeter` and on the org's allowlist (`repo_not_authorized` otherwise).
+2. **`image` & `create`:** Ensures the base OCI image is pulled and boots a 2 vCPU / 4 GiB Firecracker microVM in `aws-us-east-1` with a deny-all initial network policy.
+3. **`grant` & `network`:** Provisions a 1-hour read-only build grant (`push_ref_prefix: null`, no git push allowed) and attaches the template build network policy, which temporarily adds read-only access to public package registries (`registry.npmjs.org`, `pypi.org`, `files.pythonhosted.org`, `index.crates.io`, `static.crates.io`, and canonical `codeload.github.com` tarballs) plus read-only installed sibling repos for workspace dependencies.
+4. **`clone` & `install`:** Clones `--depth 1` into `/workspace/repo` and installs dependencies safely without executing repository code:
+   - **JavaScript / TypeScript (`bun.lock`, `bun.lockb`, `package-lock.json`, `pnpm-lock.yaml`):** Validates that `node_modules` is not a symlink, no symlink escapes `/workspace/repo`, and no workspace pattern in `package.json` or `pnpm-workspace.yaml` traverses outside the checkout; then runs `bun install --frozen-lockfile --ignore-scripts --no-env-file` under an isolated empty config and cache directory (`14-minute` timeout).
+   - **Python (`uv.lock`):** Removes any committed `.venv`, checks symlinks, and runs `uv sync --frozen --no-build --no-install-workspace --no-config` (wheels only—no PEP 517 build backend execution).
+   - Repositories without a recognized lockfile skip installation cleanly.
+5. **`serve`:** Starts `opencode serve` on port `4096` bound to `/workspace/repo` with a per-template 256-bit internal password and waits for `/api/info` HTTP `200`.
+6. **`seal`, `pause`, `checkpoint`:** **Revokes the build grant and re-networks the template to `SEALED_POLICY` (deny-all, zero rules)** *before* pausing and committing the checkpoint. No warm template checkpoint carries active credentials or package-registry access into future runs.
+
+### Retention, Eviction & Retries
+
+- **Warm capacity:** Each organization holds up to **12 live template generations** (`building` + `warm`). Opening a 13th generation evicts the least-recently-used idle `warm` template automatically.
+- **Retries & timeouts:** Transient step failures retry up to **5 attempts**; a step waiting longer than **20 minutes** fails with `<step>_stuck`. Failed or retired generations are torn down automatically once no child run forks depend on them.
+- **Bus notifications:** Template lifecycle transitions emit `demeter.template` events (`warm`, `failed`, `retired`) onto [Olympus Bus](/bus/events-reference#cloud-agents-demeter) so local tools and monitors stay informed without polling.

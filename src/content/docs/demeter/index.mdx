@@ -1,0 +1,126 @@
+---
+title: Demeter Cloud
+description: Fault-isolated, zero-secret cloud coding agent sandboxes running OpenCode V2 inside Firecracker microVMs—driven on demand from eris demeter, event triggers, or OpenCode Teleport.
+sidebar:
+  order: 0
+  label: Overview
+  group:
+    label: Demeter Cloud
+---
+
+<Badge text="Early Access" variant="info" />
+
+**Demeter Cloud** runs fault-isolated coding agents inside ephemeral Firecracker microVMs on your repositories—without placing long-lived API keys, GitHub tokens, or workspace secrets inside the sandbox. Launch runs directly from your terminal (`eris demeter run`), wake them automatically from [Olympus Bus](/bus) events (`eris demeter triggers`), or hand off a live local session with uncommitted edits via [OpenCode Teleport](/teleport/sibylline-cloud).
+
+<CopyPrompt text="Read https://docs.sibylline.group/demeter/quickstart/index.md, check my login with `eris whoami`, inspect my Demeter GitHub connection with `eris demeter connect-github status`, and list existing templates with `eris demeter templates list`." />
+
+<Aside type="note" title="Early-access availability">
+  Demeter Cloud is currently enabled per organization behind the `portal_feature_demeter` feature flag (`dash.sibylline.group/demeter`) and the `demeter` product entitlement. Organizations without the flag receive HTTP `403 feature_disabled`; organizations whose entitlement has never been enabled (`none`) receive HTTP `402` (`demeter-entitlement-lapsed`). All 17 `eris demeter` leaf verbs are bundled in public [`@sibylline-labs/eris`](/eris/installation).
+</Aside>
+
+## OpenCode Teleport (BYO) vs. Demeter Cloud
+
+Demeter Cloud powers the managed cloud backend for [OpenCode Teleport](/teleport) *and* operates as a standalone unattended cloud agent platform with zero laptop required:
+
+| Capability | [OpenCode Teleport (BYO)](/teleport/byo-server) | [OpenCode Teleport + Sibylline Cloud](/teleport/sibylline-cloud) | **Demeter Cloud (`eris demeter`)** |
+|---|---|---|---|
+| **Compute substrate** | Your own remote `opencode serve` (HTTPS, Tailscale, SSH) | Managed Archil Firecracker microVM (US regions) | Managed Archil Firecracker microVM (US regions) |
+| **Account needed?** | **No** (MIT OSS package) | Yes (`teleport login` + `demeter` entitlement) | Yes (`eris login` + `demeter` entitlement) |
+| **Warm `(org, repo)` templates** | Manual setup on your host | Automatic CoW fork from paused template | Managed via `eris demeter templates` (`$0/hr` paused) |
+| **Unattended runs & triggers** | No (session handoff only) | Hand off live local session + pull back | Yes — CLI runs (`eris demeter run`) & bus triggers (`yak-backlog-pickup`, `logfire-alert-triage`) |
+| **Secrets posture** | Managed by your remote host | Zero long-lived secrets in VM; branch-scoped push guard | Zero long-lived secrets in VM; `demeter-egress` proxy + single-repo GitHub App |
+| **Live terminal attach** | `teleport attach` / `opencode --server` | Auto-attach via `teleport cloud` | `eris demeter attach <runId>` (15-minute `dat_` token) |
+
+## Architecture: Control Plane vs. Data Plane Isolation
+
+Demeter Cloud separates **Control Plane orchestration** from **statically stable Data Plane Workers**. Once a run starts, its Data Plane Workers hold self-contained per-run grants in their own SQLite Durable Objects and never call the Control Plane on the hot path—so a Control Plane deploy or outage never interrupts active inference, git pushes, or live human attach sessions.
+
+<pre class="mermaid">{`flowchart TB
+  subgraph Edge["Public Edge"]
+    GW["API Gateway (api.sibylline.group)<br/>Auth & Routing"]
+  end
+
+  subgraph Control["Control Plane (Stateful Orchestration)"]
+    EVENTS["Event Fan-Out<br/>Bus Triggers & Departures"]
+    DEM["Demeter Control Plane<br/>DemeterTenant + DemeterRun DOs<br/>Templates · Triggers · Slots · Metering"]
+    BUS["Olympus Bus<br/>obl_ Sandbox Leases"]
+  end
+
+  subgraph Data["Isolated Data Plane (Statically Stable)"]
+    EGRESS["demeter-egress<br/>EgressGrant DO<br/>Inference · GitHub · Olympus · MCP · Registry · Logfire"]
+    PROXY["demeter-proxy<br/>AttachRoute DO<br/>opencode --server · SSE · PTY WS"]
+    GH["demeter-github<br/>sibylline-demeter App<br/>Single-Repo Write Tokens"]
+  end
+
+  subgraph Compute["Archil Firecracker MicroVMs (US Regions)"]
+    TPL["Paused (org, repo) Template<br/>$0/hr · Sealed Checkpoint"]
+    VM["Forked Run Sandbox (Zero Secrets)<br/>opencode serve · eris · git · bun"]
+    FW["Sandbox Firewall<br/>default: deny · forward_url + X-Egress-Token"]
+    TPL -. "CoW fork (~2.5s)" .-> VM
+    VM --> FW
+  end
+
+  subgraph Upstreams["External Upstreams"]
+    OC["Managed Inference<br/>opencode.ai/inference"]
+    GITHUB["GitHub<br/>github.com / api.github.com"]
+  end
+
+  EVENTS -->|"dispatch / revokeMember"| DEM
+  GW -->|"/v1/demeter/*"| DEM
+  GW -->|"/v1/demeter/runs/:id/opencode/*"| PROXY
+  GW -->|"/v1/demeter/github/*"| GH
+  GW -->|"/v1/internal/demeter/egress/*"| EGRESS
+
+  DEM -->|"provision / revoke EgressGrant"| EGRESS
+  DEM -->|"provision / revoke AttachRoute"| PROXY
+  DEM -->|"mint / revoke obl_ lease"| BUS
+  DEM -->|"fork / network / stop / usage"| Compute
+
+  FW -->|"HTTPS forward_url"| GW
+  EGRESS -->|"inject credential + meter cost"| OC
+  EGRESS -->|"mint single-repo token"| GH
+  EGRESS -->|"git branch guard + draft PRs"| GITHUB
+  PROXY -->|"X-Archil-Token + internal Basic"| VM
+  VM -->|"WSS obl_ lease (direct SNI)"| BUS`}</pre>
+
+### Four Independent Workers
+
+1. **Control Plane (`demeter`):** Owns per-organization triggers, `(org, repo)` paused template builds, `DemeterRun` lifecycle state machines, concurrency slots, and compute metering. Never sits on the request path of an active sandbox.
+2. **Egress Proxy (`demeter-egress`):** Receives every outbound sandbox HTTPS request via Archil `forward_url`, authenticates the per-run `X-Egress-Token` injected outside the VM, swaps in upstream credentials, enforces hard micro-USD budgets with in-flight holds, enforces branch-scoped git push and draft-PR guardrails, and scrubs secrets on outbound payloads.
+3. **Attach Proxy (`demeter-proxy`):** Serves interactive `opencode --server` sessions at `/v1/demeter/runs/:id/opencode/*` using short-lived 15-minute Basic-auth attach tokens, normalizing client workspace paths to `/workspace/repo` and revoking live SSE and PTY WebSocket streams immediately on cancel, expiry, or member departure.
+4. **Write GitHub App Custodian (`demeter-github`):** Hosts the dedicated write-capable `sibylline-demeter` GitHub App (`contents: write`, `pull_requests: write`, `metadata: read`) separately from read-only webhook ingestion. Mints short-lived single-repo installation tokens exclusively for repositories that are both installed and explicitly allowlisted by an organization admin.
+
+## Explore Demeter Cloud
+
+<CardGrid>
+  <LinkCard
+    title="Quickstart"
+    description="Sign in, connect the sibylline-demeter GitHub App, warm your first repository template, launch a run, and attach with OpenCode V2."
+    href="/demeter/quickstart"
+  />
+  <LinkCard
+    title="Runs & Attach"
+    description="Run lifecycle states, spend caps, idempotency keys, cursor pagination, cancellation, retained failed forks, and OpenCode V2 attach mechanics."
+    href="/demeter/runs-and-attach"
+  />
+  <LinkCard
+    title="Triggers & Templates"
+    description="Automate Yak backlog pickup and Logfire alert triage from Olympus Bus events, and manage warm paused per-repo checkpoints."
+    href="/demeter/triggers-and-templates"
+  />
+  <LinkCard
+    title="Security & Egress"
+    description="Zero-secret sandbox posture, six allowlisted egress legs, branch-scoped push guards, secret scrubbing, entitlement gates, and concurrency limits."
+    href="/demeter/security-and-egress"
+  />
+  <LinkCard
+    title="CLI Reference"
+    description="Complete verified syntax, flags, principal gates, exit codes, and error slugs for every eris demeter command."
+    href="/demeter/cli-reference"
+  />
+  <LinkCard
+    title="OpenCode Teleport"
+    description="Hand off a live local OpenCode V2 session with uncommitted edits to Sibylline Cloud and pull it back when done."
+    href="/teleport/sibylline-cloud"
+  />
+</CardGrid>

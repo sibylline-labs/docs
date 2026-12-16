@@ -1,0 +1,145 @@
+---
+title: Olympus MCP
+description: Zero-install Streamable HTTP MCP server at https://mcp.sibylline.group/mcp uniting SEP-2640 public and policy-compiled org skills, Lazy Auth OAuth 2.1, HAL _links code-mode steering, and 19 authenticated Olympus product tools.
+sidebar:
+  order: 0
+  label: Overview
+  group:
+    label: Olympus MCP
+---
+
+**Point any MCP-capable coding agent at `https://mcp.sibylline.group/mcp` and start using Sibylline immediately — zero CLI install, zero forked skill repositories, and zero upfront sign-in for public skills.**
+
+<CopyPrompt text="Connect to https://mcp.sibylline.group/mcp, call public_catalog, and read the install skill with sibylline_guide so we can verify my client setup." />
+
+**Olympus MCP** is Sibylline's hosted Model Context Protocol front door (`olympus-mcp`, version `1.0.0`). Behind one edge origin (`mcp.sibylline.group`), it exposes three tightly integrated capabilities:
+
+- **Zero-install public & org skills (SEP-2640):** Immutable, SHA-256-verified public playbooks from R2 served anonymously with zero Durable Object reads, seamlessly joined by your organization's policy-compiled skills (`work`, `socrates`, `bus-filter`, plus per-repo overrides) once signed in.
+- **Lazy Auth & shared OAuth 2.1:** Connect anonymously on `/mcp` and trigger OAuth 2.1 (with Client ID Metadata Documents, bounded Dynamic Client Registration, PKCE `S256`, RFC 8252 loopback, and Dash browser consent) only when a session first calls an authenticated product tool or reads `skill://org/...`. Connect-time-only clients such as Linear use `/org/mcp` to consent once upfront.
+- **HAL `_links` code-mode steering (`@sibylline-labs/hera/hal`):** Every tool result carries structured `_links` (`self`, `docs`, `support`, `next`, `auth`, and `sibylline:skill`) in both `structuredContent` and mirrored JSON text, with caller-controlled density (`full`, `next`, or `none`) for tight scripted loops across all **21 tools** (`2` anonymous + `19` product tools).
+
+## Two Endpoints, One Server
+
+`mcp.sibylline.group` exposes two Streamable HTTP paths backed by the same server and tool catalog:
+
+| Endpoint | Auth Posture | Discovery & Public Skills | Intended Clients |
+|---|---|---|---|
+| `https://mcp.sibylline.group/mcp` | **Anonymous-first (Lazy Auth)** | Served immediately with no token; `401` fires only on a protected tool or `skill://org/...` call, naming minimal required scopes. | **Claude Code**, **OpenCode**, **VS Code**, **Cursor**, **ChatGPT** — clients that react to mid-session `401` / `403` OAuth challenges. |
+| `https://mcp.sibylline.group/org/mcp` | **Auth-required alias** | Challenges *every* anonymous request (including `server/discover` and `initialize`) with `401` naming all 7 advertised `:read` scopes. | **Linear** and other connect-time-only OAuth clients that authorize once when adding the server. |
+
+<Aside type="note" title="Per-endpoint audience pinning (RFC 8707)">
+  Every OAuth 2.1 access token is pinned to the exact endpoint URL it was issued for (`https://mcp.sibylline.group/mcp` or `https://mcp.sibylline.group/org/mcp`). A token minted for `/mcp` is refused on `/org/mcp` and on every `api.sibylline.group` route.
+</Aside>
+
+## Zero-Install Public Skills vs. Authenticated Product Tools
+
+| Dimension | Public Tier (`noauth`) | Authenticated Org Tier (`Bearer`) |
+|---|---|---|
+| **Credential required** | None (`Authorization` header omitted) | OAuth 2.1 `sib_` access token or `eris` Bearer token verified for the call's `(product, access)` |
+| **Exposed methods & tools** | `server/discover`, `initialize`, `ping`, `tools/list`, `resources/list`, `skills/list`, `skills/get` & `resources/read` on `skill://public/...`, plus `public_catalog` and `sibylline_guide` | Everything in the public tier plus `resources/directory/read`, `skill://org/<bundle_sha>/...`, and all **19** product tools (`gates_*`, `doctrine_get`, `socrates_*`, `yak_*`, `bus_*`, `mandate_*`, `graph_*`, `demeter_*`) |
+| **Storage & latency path** | R2 `SKILLS_STORE` accelerated by the Workers Cache API (`immutable`); touches zero Durable Objects | Edge auth via `accounts` + `Org` Durable Object; product calls routed over Worker service bindings (`GATES`, `SOCRATES`, `YAK`, `BUS`, `MANDATE`, `GRAPH`, `DEMETER`) |
+| **Result caching hints** | `cacheScope: "public"`, `ttlMs: 60000` | `cacheScope: "private"`, `ttlMs: 60000` |
+| **Flood protection** | Per-IP anonymous limiter (`120 req/min`, fails closed with `503` if unavailable, `429` when exceeded) + L1 edge shed | L1 edge shed + per-org product seat, entitlement, and rate-limit enforcement |
+
+## Architecture
+
+`mcp.sibylline.group` cleanly separates edge authentication (`apps/gateway`), the stateless MCP wire adapter (`apps/mcp`), content-addressed skill storage (`apps/skills`), and OAuth 2.1 issuance (`apps/accounts`):
+
+<pre class="mermaid">{`flowchart LR
+  subgraph Clients["MCP Clients"]
+    CC["Claude Code · OpenCode<br/>VS Code · Cursor"]
+    LIN["Linear (Connect-Time OAuth)"]
+    OAI["ChatGPT / OpenAI Clients"]
+  end
+
+  subgraph Edge["mcp.sibylline.group (Gateway)"]
+    GW["Edge Router<br/>L1 Shed · 64 KiB Body Cap<br/>Strips Authorization & Cookies"]
+    OAuth["OAuth 2.1 AS (accounts)<br/>/.well-known/oauth-authorization-server<br/>/oauth/authorize · /token · /register"]
+    Consent["dash.sibylline.group<br/>Browser Consent & Connected Apps"]
+  end
+
+  subgraph Adapter["apps/mcp (Stateless Worker)"]
+    MCP["McpEntrypoint<br/>JSON-RPC 2.0 · Lazy Auth Challenges<br/>HAL _links Shaping · Zero Stores/Keys"]
+  end
+
+  subgraph Backends["Skills & Product Workers"]
+    Skills["apps/skills<br/>R2 SKILLS_STORE + Edge Cache<br/>SEP-2640 Public & Org Bundles"]
+    Products["Product Doors & RPCs<br/>gates · socrates · yak · bus<br/>mandate · graph · demeter"]
+  end
+
+  CC -->|"POST /mcp (Lazy Auth)"| GW
+  LIN -->|"POST /org/mcp (Auth-Required)"| GW
+  OAI -->|"POST /mcp (200 isError Auth)"| GW
+  GW -->|"/.well-known & /oauth/*"| OAuth
+  OAuth <-->|"302 Consent & Grants"| Consent
+  GW -->|"requirement · handle · refuse"| MCP
+  MCP -->|"SKILLS binding"| Skills
+  MCP -->|"Verified ProductCtx"| Products`}</pre>
+
+Key architectural invariants:
+
+1. **The gateway never parses JSON-RPC bodies.** When an `Authorization` header is present, the gateway asks `McpEntrypoint.requirement` for the request's `(product, access)` need, verifies the Bearer token against `accounts` for that exact need and `<origin><path>` audience, and hands any `401` / `402` / `403` refusal back to `McpEntrypoint.refuse`. A presented invalid token never silently downgrades to anonymous.
+2. **Credentials never reach the MCP Worker.** The gateway strips `Authorization`, `Cookie`, and forwarded client IP headers before constructing the `McpRequestEnvelope`, passing only the verified `RpcCaller` and `ProductCtx` alongside it.
+3. **Stateless adapter with single-attempt upstream calls.** `apps/mcp` binds no Durable Object and holds no signing keys. Every product call makes a single attempt and maps transport or `5xx` failures to a structured `isError: true` result (`{ status: 503, code: "<product>_unavailable" }`).
+
+## Wire & Protocol Contract
+
+Olympus MCP speaks single-message JSON-RPC 2.0 over Streamable HTTP `POST`:
+
+- **Accepted methods per path:**
+  - `POST /mcp` and `POST /org/mcp` — JSON-RPC 2.0 requests and notifications (`Content-Type: application/json`, max body **`64 KiB`**, larger payloads return HTTP `413`). Non-`POST` requests return `405` (`Allow: POST`) because the server emits no SSE stream.
+  - `GET /.well-known/oauth-protected-resource`, `GET /.well-known/oauth-protected-resource/mcp`, and `GET /.well-known/oauth-protected-resource/org/mcp` — RFC 9728 Protected Resource Metadata (`Cache-Control: public, max-age=300`).
+  - `GET /.well-known/oauth-authorization-server`, `GET /oauth/authorize`, `POST /oauth/token`, and `POST /oauth/register` — OAuth 2.1 Authorization Server endpoints.
+  - All other paths return `404` (`api.sibylline.group` routes are unreachable on `mcp.sibylline.group`).
+- **One message per `POST`:** JSON-RPC batches, non-objects, missing `method`, or any `jsonrpc` other than `"2.0"` return `-32600 Invalid Request` (HTTP `400`). Unparseable JSON returns `-32700 Parse error` (HTTP `400`). Notifications (messages omitting `id`) return HTTP `202` with an empty body.
+- **Modern `server/discover` & legacy `initialize`:**
+  - `server/discover` returns `resultType: "complete"`, `supportedVersions: ["2026-07-28", "2025-11-25"]`, `capabilities: { tools: {}, resources: {}, extensions: { "io.modelcontextprotocol/skills": {} } }`, `ttlMs: 60000`, `cacheScope: "public" | "private"`, and `_meta["io.modelcontextprotocol/serverInfo"]` (`{ name: "olympus-mcp", version: "1.0.0" }`).
+  - Legacy `initialize` negotiates the client's requested version when it is in `{"2025-11-25", "2025-06-18", "2025-03-26"}`, otherwise defaulting to `"2025-11-25"`.
+
+### JSON-RPC Error Codes
+
+| Code | HTTP Status | Meaning |
+|---|---|---|
+| `-32700` | `400` | `Parse error` — request body is not valid JSON. |
+| `-32600` | `400` | `Invalid Request` — batch array, missing `method`, or `jsonrpc !== "2.0"`. |
+| `-32601` | `200` | `Method not found` — JSON-RPC method is not supported. |
+| `-32602` | `200` | `Invalid params` — unknown tool, invalid `links` mode, malformed `skill://` URI, path traversal in `id`, or schema decode failure. |
+| `-32603` | `200` | `Internal error` — missing verified product context. |
+| `-32001` | `401` / `402` / `403` | Auth, scope, or entitlement refusal (`data: { code, scope }`, accompanied by `WWW-Authenticate` on `401`/`403`; OpenAI clients receive HTTP `200` `isError` on `tools/call`). |
+| `-32002` | `200` | `Resource not found` — unknown skill URI, another org's URI, or empty directory prefix. |
+| `-32003` | `503` | `Skills are unavailable` — required `SKILLS` store or Gates policy read failed (never masked as an empty list). |
+
+## Explore Olympus MCP
+
+<CardGrid>
+  <LinkCard
+    title="Quickstart"
+    description="Copy-paste MCP configs for Claude Code, OpenCode, VS Code, Cursor, and Linear, plus migration guidance from forked harness repos."
+    href="/mcp/quickstart"
+  />
+  <LinkCard
+    title="Lazy Auth & OAuth 2.1"
+    description="Anonymous allowlist, client-aware 401/403 step-up challenges, CIMD + bounded DCR + loopback OAuth, mandate_handle pre-auth, and per-tool scopes."
+    href="/mcp/lazy-auth-and-oauth"
+  />
+  <LinkCard
+    title="HAL _links & Tool Catalog"
+    description="Control link density (full, next, none), walk cross-product _links.next chains, and inspect all 21 tools with exact schemas and enums."
+    href="/mcp/hal-code-mode"
+  />
+  <LinkCard
+    title="Skills Catalog & SEP-2640"
+    description="Content-addressed R2 storage, skill://public vs skill://org URIs, SHA-256 verification, OIDC publishing, and Gates policy compilation."
+    href="/mcp/skills-catalog"
+  />
+  <LinkCard
+    title="Olympus Platform Quickstart"
+    description="Sign in to Dash, install the optional @sibylline-labs/eris CLI, and manage multi-org tokens."
+    href="/platform/quickstart"
+  />
+  <LinkCard
+    title="Formal Gates & Doctrine"
+    description="Configure the hosted policy bundle that compiles directly into your organization's MCP skills."
+    href="/gates/doctrine"
+  />
+</CardGrid>
