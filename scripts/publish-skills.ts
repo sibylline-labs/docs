@@ -10,7 +10,22 @@ import { lstatSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { parse } from "yaml";
 
-export const PUBLIC_SKILLS = ["install", "mandate", "pragma", "agent-bus", "teleport", "gates-v2", "eris-doctor", "docs"] as const;
+export const PUBLIC_SKILLS = [
+  "install",
+  "getting-started",
+  "agent-bus",
+  "teleport",
+  "demeter",
+  "mandate",
+  "gates-v2",
+  "formal-gates",
+  "pragma",
+  "socrates",
+  "eris-yaks",
+  "eris-doctor",
+  "lore",
+  "docs",
+] as const;
 export const PUBLISH_URL = "https://api.sibylline.group/v1/skills/public/publish";
 export const OIDC_AUDIENCE = "olympus-skills";
 export const MAX_BODY_BYTES = 2 * 1024 * 1024;

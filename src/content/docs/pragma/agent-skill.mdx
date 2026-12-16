@@ -13,6 +13,9 @@ Install the standalone **`pragma`** [Agent Skill](https://agentskills.io/specifi
 ## Install the Skill
 
 <Tabs syncKey="pragma-skill-install">
+  <TabItem label="Olympus MCP (zero install)">
+    Connect your coding agent to `https://mcp.sibylline.group/mcp` — the `pragma` public skill is served anonymously over SEP-2640 and `sibylline_guide` with zero local files to sync. See [Olympus MCP Quickstart](/mcp/quickstart).
+  </TabItem>
   <TabItem label="skills CLI (GitHub)">
     Install globally into `~/.agents/skills/` (and `~/.claude/skills/` when Claude Code is present):
 
@@ -59,5 +62,5 @@ exceptions:
 ````
 
 <Aside type="tip" title="Composing with Formal Gates">
-  If your team also runs **[Formal Gates](/gates)**, `pragma check` and `sibylline-labs/pragma@v1` act as a deterministic `$0` structural gate alongside `sibylline-labs/gates-action@v1`—catching undeclared keys, vendor leaks, and isolated-plane calls before human or passkey sign-off.
+  If your team also runs **[Formal Gates](/gates)**, `pragma check` and `sibylline-labs/pragma@v1` act as a deterministic `$0` structural gate alongside `sibylline-labs/gates-action@v2`—catching undeclared keys, vendor leaks, and isolated-plane calls before human or passkey sign-off.
 </Aside>

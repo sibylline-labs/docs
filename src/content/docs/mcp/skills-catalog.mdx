@@ -80,18 +80,24 @@ Public releases publish directly from `sibylline-labs/docs` on tagged releases (
 
 ### Public Catalog Skills
 
-The current public release (`scripts/publish-skills.ts`) ships 8 public skills over `mcp.sibylline.group/mcp`:
+The public release (`scripts/publish-skills.ts`) ships all **14** audited public skills over `mcp.sibylline.group/mcp`:
 
 | Skill | Purpose |
 |---|---|
 | `install` | Connect Claude Code, OpenCode, VS Code, Cursor, or Linear to `mcp.sibylline.group/mcp` and optionally install `@sibylline-labs/eris`. |
-| `mandate` | Inspect, verify, and narrow passkey-signed Mandate authority with `@sibylline-labs/mandate`. |
-| `pragma` | Author and verify inline AST pragmas, `pragma.yaml` manifests, and boundary policies with `@sibylline-labs/pragma`. |
-| `agent-bus` | Wire coding agents and Executor events onto Olympus Bus and `@sibylline-labs/agent-bus`. |
-| `teleport` | Teleport dirty local OpenCode sessions into BYO servers or Sibylline Cloud. |
-| `gates-v2` | Configure composable GitHub PR gates with `sibylline-labs/gates-action`. |
-| `eris-doctor` | Run `eris doctor` to diagnose CLI sign-in, Socrates enrolment, Bus, and harness health. |
-| `docs` | Navigate and fetch Markdown pages and section `llms.txt` indexes from `https://docs.sibylline.group`. |
+| `getting-started` | Onboard across all Sibylline OSS wedges & Olympus Cloud via MCP or `eris login`, verify org state (`eris whoami`, `eris doctor`), and navigate `llms.txt`. |
+| `agent-bus` | Wire coding agents and Executor MCP Events onto GA Olympus Bus (`eris bus`) and MIT `@sibylline-labs/agent-bus`. |
+| `teleport` | Teleport dirty local OpenCode V2 sessions into BYO servers or Demeter Cloud with `@sibylline-labs/opencode-teleport`. |
+| `demeter` | Connect GitHub repos, pre-warm templates, automate triggers, and run/attach zero-secret cloud sandboxes via `eris demeter`. |
+| `mandate` | Inspect, verify, and narrow passkey-signed authority with `@sibylline-labs/mandate`, Executor/MCP middleware, and Mandate Pay (`@sibylline-labs/mandate-payments`). |
+| `gates-v2` | Configure zero-SaaS Composable Gates v2 (`launch-readiness@1`, `gates.yaml`, `gates-action@v2`) in GitHub CI and locally. |
+| `formal-gates` | Inspect hosted org doctrines, record SHA-bound Linear receipts, run `eris gate linear-review`, and manage tier-1 surface locks. |
+| `pragma` | Author and verify inline AST pragmas, schema `0.8.0` event flows, `pragma.yaml`, and boundary policies with `@sibylline-labs/pragma`. |
+| `socrates` | Consult living docs and Canon, classify locally with `rubric@v4`, submit candidates, and resolve closed `Harmonize` Epics via `eris socrates`. |
+| `eris-yaks` | Configure `gemini-decision-1` Intelligent Yak Routing and file, triage, or retry redacted tooling friction reports via `eris yak`. |
+| `eris-doctor` | Run local zero-account Claude quota, prompt, and setup checkups (`eris doctor --usage`) and install reversible guardrails. |
+| `lore` | Read surface reflexes, clarify house idioms, sync hosted Team Lore and 90-day opt-in moments, and operate `@Dionysus` Slack postures. |
+| `docs` | Navigate and fetch Markdown pages and all 17 section `llms.txt` indexes (plus `/rfcs/index.md`) from `https://docs.sibylline.group`. |
 
 ## How Org Skills Compile from Gates Policy Bundles
 

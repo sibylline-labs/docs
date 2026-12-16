@@ -1,6 +1,6 @@
 ---
 title: "Eris CLI (@sibylline-labs/eris)"
-description: "The open-source CLI, agent skill distribution, and TypeScript SDK for Sibylline products — designed equally for human engineers and autonomous coding agents."
+description: "The Apache-2.0 open-source CLI, bundled agent skill distribution, Linear ACP Workbench bridge, and TypeScript SDK for Sibylline products — designed equally for human engineers and autonomous coding agents."
 sidebar:
   order: 0
   group:
@@ -8,7 +8,7 @@ sidebar:
   label: "Overview"
 ---
 
-`@sibylline-labs/eris` is the single open-source command-line interface, agent-skill distribution, and composable TypeScript SDK for the [Olympus Platform](/platform). Published under **Apache-2.0** on npm and developed in the open at [github.com/sibylline-labs/eris](https://github.com/sibylline-labs/eris), `eris` gives both human operators and autonomous coding agents one deterministic surface for authentication, organization management, service tokens, Slack ask linking, archived events, [Eris Yaks](/yaks), [Socrates](/socrates), [Formal Gates & Doctrine](/gates), and [Plutus Loops](/plutus).
+`@sibylline-labs/eris` is the single open-source command-line interface, bundled agent-skill distribution, Linear ACP Workbench bridge, and composable TypeScript SDK for the [Olympus Platform](/platform). Published under **Apache-2.0** on npm (`sibylline-labs/eris/LICENSE`) and developed in the open at [github.com/sibylline-labs/eris](https://github.com/sibylline-labs/eris), `eris` gives both human operators and autonomous coding agents one deterministic surface across authentication, organization administration, quota diagnostics (`eris doctor`), [Eris Yaks](/yaks), [Socrates](/socrates), [Formal Gates & Doctrine](/gates), [Plutus Loops](/plutus), [Mandate & Asks](/gates/mandate-and-asks), [Olympus Bus](/bus), [Demeter Cloud](/demeter), [Linear ACP Workbench](/eris/workbench), and [TPM Audit](/eris/tpm-audit).
 
 ## Quick install
 
@@ -32,48 +32,56 @@ To add `@sibylline-labs/eris` to a project's dependencies (for CI scripts or [su
 
 <PackageManagers pkg="@sibylline-labs/eris" />
 
+<Aside type="tip" title="Zero-install MCP alternative">
+  If you only want your coding agent to read Sibylline skills or call Olympus product tools without installing a local CLI, connect directly to [`https://mcp.sibylline.group/mcp`](/mcp/quickstart). Install `@sibylline-labs/eris` when you want local terminal workflows, `eris doctor`, `eris bus run`, Rex 1.0 Plutus loops, or Linear ACP Workbench.
+</Aside>
+
 ## Built for humans and coding agents alike
 
 Traditional developer CLIs optimize for interactive terminals at the expense of autonomous agents — mixing progress spinners into `stdout`, returning ambiguous exit codes, or requiring brittle prompt instructions to guess flags. `eris` eliminates that friction by enforcing one contract across every command:
 
 - **Strict stream separation:** Primary payloads and `--json` records go exclusively to `stdout`; `INFO` / `WARN` diagnostics, interactive prompts, and structured failure blocks go exclusively to `stderr`.
 - **Self-describing command grammar:** Agents inspect `eris docs --json` (`eris-docs/1`) or `eris <path> --help --json` (`eris-help/1`) in process with zero network calls instead of carrying stale flag tables in system prompts.
-- **Bundled Agent Skills:** `eris skills install` writes version-matched `SKILL.md` playbooks directly to `~/.agents/skills/` and links `~/.claude/skills/`, turning Claude Code, OpenCode, Cursor, Codex, and 70+ compatible harnesses into first-class operators.
+- **Bundled Agent Skills:** `eris skills install` writes all 8 version-matched `SKILL.md` playbooks (`eris-bus`, `eris-doctor`, `eris-socrates`, `eris-yaks`, `socrates-capture`, `socrates-consult`, `socrates-resolve`, `yak-filing`) directly to `~/.agents/skills/` and links `~/.claude/skills/`, turning Claude Code, OpenCode, Cursor, Codex, and 70+ compatible harnesses into first-class operators.
 - **Client-side outbound scanning:** Every outbound text payload passes through local Gitleaks secret rules and a 13-class deterministic redaction pipeline before a single byte reaches the network.
 - **Zero-cascade failure blocks:** Every failure prints a single machine-parseable `ERROR` / `slug:` / `fix:` / `docs:` block on `stderr` indexed in the [Error Slug Catalog](/eris/errors).
 
 ## Public command tree
 
-Every public build of `@sibylline-labs/eris` composes core's built-in commands with **5 plugins** at build time (`yak`, `socrates`, `doctrine`, `gate`, `loop`):
+Every public build of `@sibylline-labs/eris` composes core's built-in commands with **15 plugins** at build time (`yak`, `socrates`, `doctor`, `doctrine`, `org-skills`, `gates`, `gate`, `loop`, `ask`, `mandate`, `bus`, `demeter`, `acp`, `workbench`, `tpm`):
 
 <pre class="mermaid">{`flowchart LR
-  Root["@sibylline-labs/eris<br/>eris CLI"]
+  Root["@sibylline-labs/eris<br/>eris CLI (Apache-2.0 · 15 Plugins)"]
 
-  Root --> Auth["Platform & Auth (yak plugin)<br/>login · logout · whoami<br/>org · tokens · slack · events"]
-  Root --> Yak["Eris Yaks (yak plugin)<br/>yak issue · suggest · fatal · ready<br/>status · reports · clusters · show · retry<br/>discover · config get|set"]
-  Root --> Soc["Socrates (socrates plugin)<br/>socrates submit · classify · resolve · enrol<br/>discover · consult · status<br/>evidence · policy · settings"]
-  Root --> Gates["Formal Gates & Doctrine<br/>doctrine check · schema · gates · effect<br/>set · pull · push · settings · history · path<br/>gate record · skip · check · ci<br/>surface lock · unlock · digest"]
-  Root --> Loop["Plutus Loops (loop plugin)<br/>loop list · resolve · launch · resume<br/>status · reap · stop · hand-back"]
+  Root --> Auth["Platform & Auth (yak)<br/>login · logout · whoami<br/>org · tokens · slack · events"]
+  Root --> Yak["Eris Yaks (yak)<br/>yak issue · suggest · fatal · ready<br/>status · reports · clusters · show<br/>retry · checkpoint · discover · config"]
+  Root --> Soc["Socrates (socrates)<br/>socrates submit · classify · resolve · enrol<br/>discover · consult · export-review<br/>status · evidence · policy · settings"]
+  Root --> Gates["Formal Gates, Mandate & Asks<br/>doctrine · gates init · org-skills install<br/>gate record|skip|check|ci|monotone|schema|linear-review|remediate<br/>surface lock|unlock|digest · ask · mandate"]
+  Root --> Exec["Execution & Cloud<br/>loop list|resolve|launch|open|attach|resume|status|reap|stop|hand-back<br/>bus run|status|subscribe|pull|ack|send|duck|roster|lease|channel<br/>demeter connect-github|templates|triggers|run|runs|cancel|attach"]
+  Root --> Wb["Linear Workbench, Doctor & TPM<br/>workbench setup|status|uninstall|doctor<br/>acp loop|tpm|review · tpm audit · doctor"]
   Root --> Meta["Core Agent & Shell Tooling<br/>skills install|lint · docs<br/>completion bash|zsh · update · --version"]`}</pre>
 
 | Command Group | Subcommands | Purpose |
 |---|---|---|
 | `eris login` / `eris logout` | — | Authenticate a machine via RFC-8628 browser device code (`~/.eris/yaks.json`, mode `0600`) and auto-pull the org's hosted doctrine/policy tree (`~/.eris/doctrine/<orgId>/`), or remove the active org's token. |
 | `eris whoami` | — | Inspect which org the current directory acts as (`ERIS_ORG`, `eris.yaml` `repo.org`, or default), token source, role, tier, Linear state, and entitlements. |
-| `eris org` | `members [deactivate \| admin grant\|revoke]`, `connect-linear`, `github`, `connect-github`, `disconnect-github`, `billing checkout\|portal`, `webhooks logfire [revoke]`, `delete` | Manage members and admin roles, connect Linear or GitHub Apps, open Stripe Checkout/Billing Portal links, read/rotate Logfire alert webhooks, or schedule/cancel org deletion. |
+| `eris doctor` | — | Check local AI-agent usage, quota burn, agent setup (`--usage`, `--days`, `--project`), signed-in org health (`--org`), and safe local repairs (`--fix`). |
+| `eris org` | `members [deactivate \| admin grant\|revoke]`, `connect-linear`, `github`, `connect-github`, `disconnect-github`, `billing checkout\|portal`, `webhooks logfire\|executor`, `delete` | Manage members and admin roles, connect Linear or GitHub Apps, open Stripe Checkout/Billing Portal links, read/rotate Logfire and Executor webhooks, or export/delete the org. |
 | `eris tokens` | `ls`, `create`, `revoke` | List tokens, mint `sib_` service tokens with `product:access` scopes for CI/automation, and revoke tokens. |
-| `eris slack` | `link`, `unlink` | Preview and bind your Slack account (via a one-time ask-button link) so Slack ask responses authenticate as you, or remove your link. |
+| `eris slack` | `link`, `unlink` | Preview and bind your Slack account (via a one-time link URL) so Slack ask and Lore responses authenticate as you, or remove your link. |
 | `eris events` | `list`, `parked` | Read archived org events by product and UTC day (`list`), or inspect invalid parked lines (`parked`, operator org). |
-| `eris yak` | `issue`, `suggest`, `fatal`, `ready`, `status`, `reports`, `clusters`, `show`, `retry`, `discover`, `config get\|set` | Report redacted, deduplicated tooling observations to Linear, inspect hot clusters and vendor reports, retry failed observations, and configure the Yaks destination ([Yaks CLI Reference](/yaks/cli-reference)). |
-| `eris socrates` | `submit`, `classify`, `resolve`, `enrol`, `discover`, `consult`, `status`, `evidence`, `policy`, `settings` | Read Canon and living docs, score candidates locally under `rubric@v4`, submit decision candidates, enrol Linear projects, and resolve closed review Epics ([Socrates CLI Reference](/socrates/cli-reference)). |
+| `eris yak` | `issue`, `suggest`, `fatal`, `ready`, `status`, `reports`, `clusters`, `show`, `retry`, `checkpoint`, `discover`, `config get\|set` | Report redacted, deduplicated tooling observations to Linear, inspect hot clusters and vendor reports, record vendor checkpoints, retry failed observations, and configure intelligent routing ([Yaks CLI Reference](/yaks/cli-reference)). |
+| `eris socrates` | `submit`, `classify`, `resolve`, `enrol`, `discover`, `consult`, `export-review`, `status`, `evidence`, `policy`, `settings` | Read Canon and living docs, export Linear Review criteria, score candidates locally under `rubric@v4`, submit decision candidates, enrol projects, and resolve closed review Epics ([Socrates CLI Reference](/socrates/cli-reference)). |
 | `eris doctrine` | `check`, `schema`, `gates`, `effect`, `set`, `pull`, `push`, `settings`, `history`, `path` | Validate `doctrine.md` posture `policy:` blocks, inspect effective gate maps and JSON Schema, diff policy/surface effects, and pull/push hosted org bundles ([Doctrine Contract](/gates/doctrine)). |
-| `eris gate` | `record`, `skip`, `check`, `ci` | Record and verify `gate-receipt@v2` comments on tracker issues, enforce user-impact floors and ask gates, and run the GET-only PR gate check in CI ([Gate Receipts & Surfaces](/gates/receipts-and-surfaces)). |
-| `eris surface` | `lock`, `unlock`, `digest` | Per-surface kill switch (`surface-lock` receipts on surface ledger issues) and unlocked one-way action roll-ups ([Gate Receipts & Surfaces](/gates/receipts-and-surfaces)). |
-| `eris loop` | `list`, `resolve`, `launch`, `resume`, `status`, `reap`, `stop`, `hand-back` | Run org-authored loops from `~/.eris/doctrine/<orgId>/loops/` as claimed background Claude Code sessions and clean up finished worktrees ([Plutus CLI Reference](/plutus/cli-reference)). |
-| `eris skills` | `install [<skill>...]`, `lint [<dir>]` | Install bundled Agent Skills (`eris-yaks`, `yak-filing`, `eris-socrates`, `socrates-consult`, `socrates-capture`, `socrates-resolve`) or lint any skill tree against its `kind:` contract. |
-| `eris docs` | — | Emit the complete composed command reference in human text or `eris-docs/1` JSON. |
-| `eris completion` | `bash`, `zsh` | Emit static, zero-latency shell tab-completion scripts generated from the verb registry. |
-| `eris update` / `--version` | — | Print upgrade commands for `@sibylline-labs/eris` (or run verified in-place binary updates in compiled distributions) and print build identity. |
+| `eris gate` / `eris surface` / `eris gates` / `eris org-skills` | `gate record\|skip\|check\|ci\|monotone\|schema\|linear-review\|remediate`, `surface lock\|unlock\|digest`, `gates init`, `org-skills install` | Record and verify `gate-receipt@v2/v3` comments, run idempotent Linear PR reviews, scaffold repos, enforce surface kill-switches, and install org skill repos ([Gates CLI Reference](/gates/cli-reference)). |
+| `eris ask` / `eris mandate` | `ask [wait\|list\|withdraw\|stats]`, `mandate use\|request\|mint\|revoke\|inspect` | Track operator asks and spend, request, attenuate, inspect, or revoke online Mandate handles ([Mandate & Operator Asks](/gates/mandate-and-asks)). |
+| `eris loop` | `list`, `resolve`, `launch`, `open`, `attach`, `resume`, `status`, `reap`, `stop`, `hand-back` | Run org-authored loops from `~/.eris/doctrine/<orgId>/loops/` in kept-open **Rex 1.0** windows or detached sessions with server-side Linear claims and dual-cockpit Workbench tracking ([Plutus CLI Reference](/plutus/cli-reference)). |
+| `eris bus` | `run`, `status`, `subscribe`, `unwatch`, `pending`, `bind`, `register`, `pause`, `resume`, `pull`, `unsubscribe`, `lease`, `send`, `duck`, `roster`, `channel`, `ack` | Run the local machine event bus daemon, subscribe/ack subjects, coordinate cross-harness Agent Channels and Duck broadcasts, and mint `obl_` sandbox leases ([Olympus Bus](/bus)). |
+| `eris demeter` | `connect-github`, `templates`, `triggers`, `run`, `runs`, `cancel`, `attach` | Connect GitHub repos, pre-warm templates, automate Yak/Logfire triggers, and launch, list, cancel, or attach OpenCode V2 to zero-secret cloud sandboxes ([Demeter Cloud CLI Reference](/demeter/cli-reference)). |
+| `eris workbench` / `eris acp` | `workbench setup\|status\|uninstall\|doctor`, `acp loop\|tpm\|review` | Register and verify `eris-loop`, `eris-tpm`, and `eris-review` ACP agents with Linear's local coding worker ([Linear Workbench](/eris/workbench), [ACP Agents](/eris/acp), [Two Cockpits](/eris/dual-cockpit)). |
+| `eris tpm` | `audit` | Run read-only TPM hygiene audits over Linear initiatives, projects, and Socrates capture/review setup ([TPM Audit](/eris/tpm-audit)). |
+| `eris skills` | `install [<skill>...]`, `lint [<dir>]` | Install all 8 bundled Agent Skills (`eris-bus`, `eris-doctor`, `eris-socrates`, `eris-yaks`, `socrates-capture`, `socrates-consult`, `socrates-resolve`, `yak-filing`) or lint any skill tree against its `kind:` contract. |
+| `eris docs` / `completion` / `update` | `docs`, `completion bash\|zsh`, `update`, `--version` | Emit the `eris-docs/1` command registry, generate static shell completions, print upgrade commands, and display build identity. |
 
 ## Explore the Eris CLI documentation
 
@@ -95,17 +103,37 @@ Every public build of `@sibylline-labs/eris` composes core's built-in commands w
   />
   <LinkCard
     title="Core Command Reference"
-    description="Flags, environment variables, and text/JSON output examples for login, logout, whoami, org, tokens, slack, events, skills, docs, completion, and update."
+    description="Flags, environment variables, and text/JSON output examples for login, logout, whoami, doctor, org, tokens, slack, events, skills, docs, completion, and update."
     href="/eris/commands"
   />
   <LinkCard
+    title="Linear Workbench (eris workbench)"
+    description="Register eris-loop, eris-tpm, and eris-review with Linear's local coding worker and verify setup with eris workbench doctor."
+    href="/eris/workbench"
+  />
+  <LinkCard
+    title="ACP Agents (eris acp)"
+    description="How eris acp loop, tpm, and review wrap coding agents over Agent Client Protocol with doctrine routing and live plans."
+    href="/eris/acp"
+  />
+  <LinkCard
+    title="Two Cockpits: Workbench & Terminal"
+    description="Drive the same governed loops and claims from Linear Workbench or a Rex 1.0 terminal without collisions."
+    href="/eris/dual-cockpit"
+  />
+  <LinkCard
+    title="TPM Audit (eris tpm audit)"
+    description="Read-only hygiene audit across Linear initiatives, projects, and Socrates capture/review configuration."
+    href="/eris/tpm-audit"
+  />
+  <LinkCard
     title="SDK & Subpackages"
-    description="Embed outbound-scan, yak-redact, yak-contract, socrates-core, gates-contract, and the plugin composition SDK into your own TypeScript services and CLIs."
+    description="Embed outbound-scan, yak-redact, yak-contract, socrates-core, gates-contract, bus-contract, and the plugin composition SDK."
     href="/eris/packages"
   />
   <LinkCard
     title="Error Slug Catalog"
-    description="Complete reference for every stable error and warning slug emitted across core, update, login, org, tokens, slack, events, skills, yak, socrates, doctrine, gate, surface, and loop."
+    description="Complete reference for every stable error and warning slug emitted across core and all composed plugins."
     href="/eris/errors"
   />
 </CardGrid>

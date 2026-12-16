@@ -33,8 +33,18 @@ For product-specific subcommand trees, see:
   />
   <LinkCard
     title="Plutus Loops CLI Reference"
-    description="eris loop list, resolve, launch, resume, status, reap, stop, and hand-back."
+    description="eris loop list, resolve, launch, open, attach, resume, status, reap, stop, and hand-back."
     href="/plutus/cli-reference"
+  />
+  <LinkCard
+    title="Demeter Cloud CLI Reference"
+    description="eris demeter connect-github, templates, triggers, run, runs, cancel, and attach."
+    href="/demeter/cli-reference"
+  />
+  <LinkCard
+    title="Linear Workbench & ACP Agents"
+    description="eris workbench setup|status|uninstall|doctor, eris acp loop|tpm|review, and dual-cockpit tracking."
+    href="/eris/workbench"
   />
 </CardGrid>
 
@@ -159,8 +169,7 @@ signed in to: 01HZX3K5Q8W2N4R6T8V0Y2B4D6 (default), 01J09R2M4P6Q8S0T2V4X6Z8B0D
 role: admin
 tier: free
 linear: connected
-deletion: none scheduled
-entitlements: accounts active, yak active, socrates active
+entitlements: accounts active, yak active, socrates active, linear-proxy active, gates active, bus active
 ```
 
 ```json
@@ -176,7 +185,10 @@ entitlements: accounts active, yak active, socrates active
   "entitlements": {
     "accounts": "active",
     "yak": "active",
-    "socrates": "active"
+    "socrates": "active",
+    "linear-proxy": "active",
+    "gates": "active",
+    "bus": "active"
   }
 }
 ```
@@ -256,7 +268,7 @@ eris org connect-linear [--no-browser] [--json]
 
 ### `eris org github`, `connect-github`, and `disconnect-github` {#eris-org-github}
 
-Inspect, bind, or unbind a GitHub App installation so pull request, review, comment, and CI events flow onto the org's bus (requires org admin privileges and an active `bus` product entitlement; otherwise refused with [`org-scope-denied`](/eris/errors#org-scope-denied) or [`org-bus-lapsed`](/eris/errors#org-bus-lapsed)).
+Inspect, bind, or unbind a GitHub App installation so pull request, review, comment, and CI events flow onto the org's GA `bus` (requires org admin privileges and an active `bus` entitlement; otherwise refused with [`org-scope-denied`](/eris/errors#org-scope-denied) or [`org-bus-lapsed`](/eris/errors#org-bus-lapsed)).
 
 ```sh
 eris org github [--json]
@@ -319,16 +331,18 @@ https://checkout.stripe.com/c/pay/cs_live_example
 ```
 </CodeGroup>
 
-### `eris org webhooks logfire` {#eris-org-webhooks}
+### `eris org webhooks logfire` and `executor` {#eris-org-webhooks}
 
-Read or rotate the webhook URL that posts this org's Logfire alerts onto its bus (`GET /v1/org/webhooks/logfire` and `POST /v1/org/webhooks/logfire/revoke`, org admin required).
+Read or rotate the webhook credentials that post this org's Logfire alerts (`GET /v1/org/webhooks/logfire`, `POST /v1/org/webhooks/logfire/revoke`) or Executor MCP Events (`logfire` and `executor` subcommands, org admin required) onto its bus.
 
 ```sh
 eris org webhooks logfire [revoke] [--json]
+eris org webhooks executor [rotate | revoke | delivery] [--json]
 ```
 
-- **Credential handling:** The printed URL embeds a secret path token (`/v1/webhooks/logfire/<orgId>/<token>`); keep it out of chat and logs.
-- **Active `bus` check:** Reading the URL while the org's `bus` entitlement is inactive prints a `WARN` on `stderr` noting that deliveries will receive `402`. Passing `revoke` requires an active `bus` entitlement ([`org-bus-lapsed`](/eris/errors#org-bus-lapsed)) and immediately invalidates the previous URL.
+- **Credential handling:** Printed URLs and Executor `whsec_` signing secrets are live credentials; keep them out of chat and logs.
+- **Executor rotation & delivery:** `rotate` issues a new `whsec_` signing secret on the same URL with a 5-minute overlap; `revoke` replaces both URL and signing secret immediately; `delivery` prints the latest Executor webhook delivery status (`{ last }` under `--json`).
+- **Active `bus` check:** Reading the URL while the org's `bus` entitlement is inactive prints a `WARN` on `stderr` noting that deliveries will receive `402`. Passing `revoke` or `rotate` requires an active `bus` entitlement ([`org-bus-lapsed`](/eris/errors#org-bus-lapsed)).
 - **Exit codes:** `0` on success; `1` on failure ([`org-admin-required`](/eris/errors#org-admin-required), [`org-bus-lapsed`](/eris/errors#org-bus-lapsed), [`org-unknown-verb`](/eris/errors#org-unknown-verb)).
 
 <CodeGroup titles={["Text", "JSON (--json)"]}>
@@ -577,7 +591,7 @@ revoked 01HZX6R2D4F6H8K0M2P4R6T8V0
 
 ## `eris skills install` {#eris-skills-install}
 
-Install the Agent Skills bundled with this `eris` build (`eris-yaks`, `yak-filing`, `eris-socrates`, `socrates-consult`, `socrates-capture`, `socrates-resolve`) into `~/.agents/skills/<skill>` and, when `~/.claude` exists, link them under `~/.claude/skills/<skill>`.
+Install the 8 Agent Skills bundled with this `eris` build (`eris-bus`, `eris-doctor`, `eris-socrates`, `eris-yaks`, `socrates-capture`, `socrates-consult`, `socrates-resolve`, `yak-filing`) into `~/.agents/skills/<skill>` and, when `~/.claude` exists, link them under `~/.claude/skills/<skill>`.
 
 ```sh
 eris skills install [<skill>...] [--json]
@@ -724,14 +738,35 @@ Distributions compiled into standalone binaries via `@sibylline-labs/eris/sdk` t
 
 ---
 
-## Product plugins: Yaks, Socrates, Gates, Plutus, Asks, Mandate, and Bus
+## `eris doctor` {#eris-doctor}
+
+Check local AI-agent usage, quota burn, agent setup, signed-in organization health, and local repo configuration (exits `0` when all checks pass, `1` when checks report failures while still writing the full `eris.doctor` v1 JSON document under `--json`).
+
+```sh
+eris doctor [--usage] [--days <n>] [--project <name>] [--org <id>] [--fix] [--json]
+```
+
+| Flag | Description |
+|---|---|
+| `--usage` | Run only local AI-agent usage, quota, and setup checks (zero account, zero network; skips org and repo checks). |
+| `--days <n>` | Days of local agent transcripts to inspect (default `14`, range `1`–`365`). |
+| `--project <name>` | Narrow usage checks to projects whose path or name matches. |
+| `--org <id>` | Check only the specified signed-in org (machine, usage, and repo checks still run). |
+| `--fix` | Apply safe local repairs (such as tightening `~/.eris/yaks.json` permissions to `0600`). |
+
+---
+
+## Product plugins: Yaks, Socrates, Gates, Plutus, Asks, Mandate, Bus, Demeter, Workbench, ACP, and TPM
 
 In addition to core and platform commands above, `@sibylline-labs/eris` composes product plugins whose complete verb references live in their dedicated documentation sections:
 
 - **`eris yak`** (`issue`, `suggest`, `fatal`, `ready`, `status`, `reports`, `clusters`, `show`, `retry`, `checkpoint`, `discover`, `config get|set`) — [Yaks CLI Reference](/yaks/cli-reference)
-- **`eris socrates`** (`submit`, `classify`, `resolve`, `enrol`, `discover`, `consult`, `status`, `evidence`, `policy`, `settings`) — [Socrates CLI Reference](/socrates/cli-reference)
+- **`eris socrates`** (`submit`, `classify`, `resolve`, `enrol`, `discover`, `consult`, `export-review`, `status`, `evidence`, `policy`, `settings`) — [Socrates CLI Reference](/socrates/cli-reference)
 - **`eris doctrine`** (`check`, `schema`, `gates`, `effect`, `set`, `pull`, `push`, `settings`, `history`, `path`) — [Doctrine Contract](/gates/doctrine)
-- **`eris gate`, `eris surface`, `eris gates init`, & `eris org-skills install`** (`gate record|skip|check|ci|monotone|schema|remediate`, `surface lock|unlock|digest`) — [Gates CLI Reference](/gates/cli-reference)
-- **`eris loop`** (`list`, `resolve`, `launch`, `resume`, `status`, `reap`, `stop`, `hand-back`) — [Plutus CLI Reference](/plutus/cli-reference)
+- **`eris gate`, `eris surface`, `eris gates init`, & `eris org-skills install`** (`gate record|skip|check|ci|monotone|schema|linear-review|remediate`, `surface lock|unlock|digest`) — [Gates CLI Reference](/gates/cli-reference)
+- **`eris loop`** (`list`, `resolve`, `launch`, `open`, `attach`, `resume`, `status`, `reap`, `stop`, `hand-back`) — [Plutus CLI Reference](/plutus/cli-reference)
 - **`eris ask` & `eris mandate`** (`ask [wait|list|withdraw|stats]`, `mandate use|request|mint|revoke|inspect`) — [Mandate & Operator Asks](/gates/mandate-and-asks)
-- **`eris bus`** (`run`, `status`, `subscribe`, `unwatch`, `pending`, `pull`, `ack`, `unsubscribe`, `bind`, `register`, `send`, `duck`, `roster`, `lease`, `channel`) — [Olympus Bus](/bus)
+- **`eris bus`** (`run`, `status`, `subscribe`, `unwatch`, `pending`, `pull`, `ack`, `unsubscribe`, `bind`, `register`, `pause`, `resume`, `send`, `duck`, `roster`, `lease`, `channel`) — [Olympus Bus](/bus)
+- **`eris demeter`** (`connect-github`, `templates`, `triggers`, `run`, `runs`, `cancel`, `attach`) — [Demeter Cloud CLI Reference](/demeter/cli-reference)
+- **`eris workbench` & `eris acp`** (`workbench setup|status|uninstall|doctor`, `acp loop|tpm|review`) — [Linear Workbench](/eris/workbench), [ACP Agents](/eris/acp), and [Two Cockpits](/eris/dual-cockpit)
+- **`eris tpm audit`** — [TPM Audit](/eris/tpm-audit)

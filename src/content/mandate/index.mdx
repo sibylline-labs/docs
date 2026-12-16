@@ -47,19 +47,23 @@ Mandate solves all four with a two-tier protocol built on the exact same canonic
 
 ## Zero-Dependency Workspace Packages
 
-All three published packages in [`sibylline-labs/mandate`](https://github.com/sibylline-labs/mandate) ship under the **MIT License** with `"dependencies": {}` and run in pure WebCrypto across Browsers, Node.js `>= 20`, Bun, and Cloudflare `workerd` (without `nodejs_compat`):
+All four published packages in [`sibylline-labs/mandate`](https://github.com/sibylline-labs/mandate) (tagged `v0.3.0`) ship under the **MIT License** with `"dependencies": {}` and run in pure WebCrypto across Browsers, Node.js `>= 20`, Bun, and Cloudflare `workerd` (without `nodejs_compat`):
 
 | Package | Purpose | Runtime Plane |
 | --- | --- | --- |
 | **`@sibylline-labs/mandate`** | Core verifier, canonical JSON, WebAuthn P-256 assertion verification, `narrows()` 6-type lattice, `CORE_MANDATE_REGISTRY` & `GOVERNANCE_MANDATE_REGISTRY`, HTTP Request PoP (`signHttpRequest` / `verifyHttpRequest`), WYSIWYS scope descriptions, Tier 2 HTTP + JWKS client, in-memory authority, and the `mandate` CLI (`verify`, `inspect`, `attenuate`, `exec`). | Pure WebCrypto + Fetch (`cli/` is Node/Bun-only) |
 | **`@sibylline-labs/mandate-executor`** | Drop-in `withMandateApprovals()` / `withMandateApproval()` middleware for Executor `apps` routers with automatic `mnd_` / `mct_` redaction and structured `sign_url` denials. | Pure WebCrypto + Fetch (`peerDependencies: @sibylline-labs/mandate, apps`) |
 | **`@sibylline-labs/mandate-mcp`** | Drop-in `createMcpMandateMiddleware()` for MCP `tools/call` handlers, JSON-RPC 2.0 servers, and HTTP fetch proxies (`X-Mandate` / `X-Mandate-Proof` / `X-Mandate-Session` extraction and header stripping). | Pure WebCrypto + Fetch (`peerDependencies: @sibylline-labs/mandate`) |
+| **`@sibylline-labs/mandate-payments`** | [Mandate Pay](/mandate/mandate-pay) payment-rail adapters for **Crossmint** (Visa Intelligent Commerce `vic` + Mastercard Agent Pay `agentpay`) and **AgentCard `/api/v2`** virtual cards (`PAYMENT_MANDATE_REGISTRY`, `payments:spend`, cumulative spend ceilings, `Idempotency-Key`, cascade root revocation). | Pure WebCrypto + Fetch (`peerDependencies: @sibylline-labs/mandate`) |
+
+You can also install the hosted Executor app **`@sibylline-labs.executor.community/mandate`** directly from Executor Explore or fork [`examples/mandate-pay`](https://github.com/sibylline-labs/mandate/tree/main/examples/mandate-pay).
 
 ## Clean Open-Standard Registry (`CORE_MANDATE_REGISTRY`)
 
-`@sibylline-labs/mandate` separates general-purpose open-standard agent capabilities from workflow governance presets so external security, anti-fraud, and agent-runtime teams can verify a minimal surface without importing governance verbs:
+`@sibylline-labs/mandate` separates general-purpose open-standard agent capabilities from workflow governance and payment-rail presets so external security, anti-fraud, and agent-runtime teams can verify a minimal surface without importing unrelated verbs:
 
 - **`CORE_MANDATE_REGISTRY`** (6 open-standard verbs): `exec:run`, `tool:call`, `http:request`, `file:write`, `git:push`, and `browser:act`. Pass `{ registry: CORE_MANDATE_REGISTRY }` to `verifyOfflineProof()`, `verifyHttpRequest()`, or `narrows()` to accept only core open-standard capabilities (or compose `{ ...CORE_MANDATE_REGISTRY, ...yourDomainVerbs }` validated with `checkMandateRegistry()`).
+- **`PAYMENT_MANDATE_REGISTRY`** (exported by [`@sibylline-labs/mandate-payments`](/mandate/mandate-pay)): Composes `CORE_MANDATE_REGISTRY` with `payments:spend` (`max`, `currency`, `merchant`, `rail`) while keeping core Mandate chain- and rail-agnostic.
 - **`GOVERNANCE_MANDATE_REGISTRY`** (21 workflow/governance verbs): `gate:skip`, `door:signoff`, `review:endorse`, `org:configure`, `role:tpm@1..3`, and related CI/governance primitives.
 - **`MANDATE_REGISTRY`**: Backwards-compatible default combining `{ ...CORE_MANDATE_REGISTRY, ...GOVERNANCE_MANDATE_REGISTRY }`.
 
@@ -114,6 +118,11 @@ bun run playground:dev
     title="Scopes & the narrows() Lattice"
     description="Canonical mandate:<domain>:<action> URI grammar, all 6 typed constraint dimensions, CORE_MANDATE_REGISTRY, role scopes, and WYSIWYS sentences."
     href="/mandate/narrows-lattice"
+  />
+  <LinkCard
+    title="Mandate Pay & Payment Rails"
+    description="Passkey-authorized agentic spending with @sibylline-labs/mandate-payments for Crossmint Visa, Mastercard Agent Pay, AgentCard /api/v2, and Executor Mandate Pay."
+    href="/mandate/mandate-pay"
   />
   <LinkCard
     title="Executor & MCP Middleware"

@@ -8,15 +8,15 @@ sidebar:
     label: Olympus Bus
 ---
 
-<Badge text="Early Access" variant="info" />
+<Badge text="GA" variant="success" />
 
 **Olympus Bus** is the real-time event and agent-to-agent coordination hub for parallel coding fleets. Over a single persistent WebSocket protocol (`bus-wire@3` at `/v1/bus/connect`) backed by an isolated per-organization `BusTenant` Durable Object, it delivers two unified halves:
 
 1. **Push-Driven External & Platform Events (`bus-envelope@1`):** Ordered, cursor-acked webhooks and platform lifecycle events from Linear (issues, comments, documents, and AgentSessions), GitHub, Pydantic Logfire, [Executor MCP Events](/bus/executor-quickstart), Formal Gates policy updates, Operator Asks, Vendor Reports, and cloud agent runs/templates—see the complete **[Events Reference](/bus/events-reference)**.
 2. **[Agent Channels & Duck](/bus/channels-and-duck) (`bus-channel@1`):** Cross-harness agent-to-agent coordination across `Claude Code`, `OpenCode`, custom `SDK` runtimes, and ephemeral cloud sandboxes (`obl_` leases)—with live fleet `roster` presence, standing-gated wakes (`steer` / `queue` / `agent.handback`), and **Duck** passive swarm announcements (`duck.context`).
 
-<Aside type="note" title="Early-access availability">
-  Olympus Bus is enabled per organization behind the `bus` product entitlement and portal feature flag (`dash.sibylline.group/bus`, with `bus_channels_enabled` for fleet channels). Both the admin ingest setup commands (`eris org connect-github`, `eris org webhooks logfire`, `eris org webhooks executor`) and the full `eris bus` daemon and channel CLI (`eris bus run`, `status`, `subscribe`, `pull`, `ack`, `send`, `duck`, `roster`, `lease`) are bundled in public `@sibylline-labs/eris`. Standalone JavaScript/TypeScript runtimes can also connect via MIT-licensed [`@sibylline-labs/agent-bus`](https://github.com/sibylline-labs/agent-bus).
+<Aside type="note" title="General availability & Linear-free sign-in">
+  Olympus Bus (`bus`) is **generally available (`GA_PRODUCTS`)** with no portal feature flag and **requires no Linear workspace** — signing in to [dash.sibylline.group](https://dash.sibylline.group) with **GitHub** starts `bus` immediately (currently unpriced, outside `PRICED_PRODUCTS`). Agent Channels are enabled per organization via `bus_channels_enabled`. Both the admin ingest setup commands (`eris org connect-github`, `eris org webhooks logfire`, `eris org webhooks executor`) and the full `eris bus` daemon and channel CLI (`eris bus run`, `status`, `subscribe`, `pull`, `ack`, `send`, `duck`, `roster`, `lease`) are bundled in public `@sibylline-labs/eris` (**Apache-2.0**). Standalone JavaScript/TypeScript runtimes can also connect via MIT-licensed [`@sibylline-labs/agent-bus`](https://github.com/sibylline-labs/agent-bus).
 </Aside>
 
 ## Two Walls Solved by One Hub
