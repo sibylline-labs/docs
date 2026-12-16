@@ -110,7 +110,7 @@ Each skill has a focused trigger condition so agents load procedural instruction
 | `socrates-resolve` | [Socrates](/socrates) | Unprompted when a Socrates review Epic closes in Linear, or when the user asks to resolve a reviewed Epic. | Checks whether `auto_resolve` already handled the Epic (`eris socrates settings policy`), inspects every child issue's state (`Done` / `Canceled` / open) and reviewer comments, warns on pending edit instructions, and executes `eris socrates resolve <epic>`. |
 
 <Aside type="tip" title="Zero-Install MCP Public Skills Catalog (SEP-2640)">
-  In addition to the 8 skills bundled inside `@sibylline-labs/eris`, Olympus serves all **14 public Sibylline skills** directly over [Olympus MCP](/mcp/skills-catalog) (`https://mcp.sibylline.group/mcp`, no sign-in required) alongside `/llms.txt` and `.md` page mirrors on `docs.sibylline.group`. The legacy `sibylline-labs/harness` fork workflow is deprecated in favor of `mcp.sibylline.group/mcp` and [org-scoped skills](/gates/harness) (`eris org-skills install`).
+  In addition to the 8 skills bundled inside `@sibylline-labs/eris`, Olympus serves all **15 public Sibylline skills** directly over [Olympus MCP](/mcp/skills-catalog) (`https://mcp.sibylline.group/mcp`, no sign-in required) alongside `/llms.txt` and `.md` page mirrors on `docs.sibylline.group`. The legacy `sibylline-labs/harness` fork workflow is deprecated in favor of `mcp.sibylline.group/mcp` and [org-scoped skills](/gates/harness) (`eris org-skills install`).
 </Aside>
 
 ## Linting skill trees (`eris skills lint`)

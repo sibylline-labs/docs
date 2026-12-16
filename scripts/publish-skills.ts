@@ -23,6 +23,7 @@ export const PUBLIC_SKILLS = [
   "socrates",
   "eris-yaks",
   "eris-doctor",
+  "linear-workbench",
   "lore",
   "docs",
 ] as const;

@@ -67,7 +67,7 @@ Pick the wedge or hosted product that removes your next bottleneck:
 <CardGrid>
   <LinkCard
     title="Olympus MCP & Public Skills"
-    description="Zero-install Streamable HTTP server at mcp.sibylline.group/mcp uniting 14 public R2 skills (SEP-2640), Lazy Auth OAuth 2.1, HAL _links steering, and 19 product tools."
+    description="Zero-install Streamable HTTP server at mcp.sibylline.group/mcp uniting 15 public R2 skills (SEP-2640), Lazy Auth OAuth 2.1, HAL _links steering, and 19 product tools."
     href="/mcp"
   />
   <LinkCard
@@ -158,7 +158,7 @@ Start zero-install over MCP, sign in with **GitHub or Linear**, and install `@si
 
 <Steps>
   <Step title="Connect your agent over MCP (zero install, zero sign-in)">
-    Point your agent at `https://mcp.sibylline.group/mcp`. All 14 public skills are served anonymously over SEP-2640, MCP Resources, and `public_catalog` / `sibylline_guide`, and calling an authenticated tool triggers OAuth 2.1 Lazy Auth automatically.
+    Point your agent at `https://mcp.sibylline.group/mcp`. All 15 public skills are served anonymously over SEP-2640, MCP Resources, and `public_catalog` / `sibylline_guide`, and calling an authenticated tool triggers OAuth 2.1 Lazy Auth automatically.
 
     <Tabs syncKey="mcp-client">
       <TabItem label="Claude Code">
@@ -226,6 +226,16 @@ Start zero-install over MCP, sign in with **GitHub or Linear**, and install `@si
     entitlements: accounts trialing, yak trialing, graph none, socrates trialing, linear-proxy trialing, gates trialing, bus trialing, mandate none, demeter none, dionysus none
     ```
   </Step>
+  <Step title="Optional: register Eris agents with Linear Workbench">
+    Run `eris workbench setup` from your globally installed `eris` to register `eris-loop`, `eris-tpm`, and `eris-review` with Linear's local coding worker, then verify the setup with `eris workbench doctor`:
+
+    ```bash
+    eris workbench setup
+    eris workbench doctor
+    ```
+
+    This works both signed out (against local `doctrine.md`) and signed in (with hosted Doctrine, Socrates context, and gate receipts). See [Linear Workbench (`/eris/workbench/`)](/eris/workbench/) for runtime requirements, multi-repo `--workspace-root` setup, and signed-out vs. signed-in capabilities.
+  </Step>
 </Steps>
 
-Next, jump directly into [Olympus MCP Quickstart](/mcp/quickstart), [Olympus Platform Quickstart](/platform/quickstart), [Olympus Bus](/bus), [Formal Gates Quickstart](/gates/quickstart), [Mandate Pay](/mandate/mandate-pay), [Pragma Quickstart](/pragma/quickstart), [OpenCode Teleport Quickstart](/teleport/quickstart), or [Demeter Cloud Quickstart](/demeter/quickstart).
+Next, jump directly into [Linear Workbench](/eris/workbench/), [Olympus MCP Quickstart](/mcp/quickstart), [Olympus Platform Quickstart](/platform/quickstart), [Olympus Bus](/bus), [Formal Gates Quickstart](/gates/quickstart), [Mandate Pay](/mandate/mandate-pay), [Pragma Quickstart](/pragma/quickstart), [OpenCode Teleport Quickstart](/teleport/quickstart), or [Demeter Cloud Quickstart](/demeter/quickstart).

@@ -68,4 +68,6 @@ eris whoami
 
 Ask the user to approve the browser device code. Never ask them to paste a token.
 
+To also register `eris-loop`, `eris-tpm`, and `eris-review` with Linear's local coding worker, run `eris workbench setup` from that global install (and check with `eris workbench doctor`) — see the `linear-workbench` skill or `https://docs.sibylline.group/eris/workbench/index.md`.
+
 Full Olympus MCP docs: `https://docs.sibylline.group/mcp/index.md`
