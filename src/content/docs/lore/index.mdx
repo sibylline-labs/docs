@@ -1,0 +1,116 @@
+---
+title: Dionysus (Lore)
+description: Ambient team anthropology and institutional memory from Slack and opt-in coding-agent sessions—unspoken product reflexes, house idioms, episodic moments, and grounded team recall.
+sidebar:
+  order: 0
+  label: Overview
+  group:
+    label: Dionysus (Lore)
+---
+
+<Badge text="Early Access" variant="info" />
+
+**Your team carries dozens of unwritten rules—product reflexes, house idioms, war stories, and cultural precedent—that never make a PRD, yet every fresh coding session rediscovers the hard way.**
+
+[Socrates](/socrates) governs explicit architectural truth through formal review Epics and living documents in Linear. **Dionysus (Lore)** captures the other half of institutional memory: the cultural intrinsics, unspoken UX reflexes (keyboard shortcuts, slide-overs over modals, theme conventions), house vocabulary, and day-to-day team precedent that live across developer machines, coding-agent transcripts, and Slack channels.
+
+<Aside type="note" title="Early-access availability">
+  Dionysus (Lore) is currently in **Early Access (Pre-GA)**:
+
+  - **Entitlement:** Starts disabled (`none`) and is enabled per organization by operator entitlement (`dionysus`), free during Early Access (not yet GA or billed through self-serve trials).
+  - **No Linear workspace required:** Core Team Lore sync, Dash `/lore`, and ambient Slack work without a Linear workspace. Linear issue checks and filings only apply when Linear is connected to your organization.
+  - **What is live now:** Hosted Team Lore sync (`/v1/lore/*`), the Dash portal at `dash.sibylline.group/lore`, and the hosted `@Dionysus` ambient Slack bot (with workspace installation provisioned during Early Access). The local `lore` CLI is distributed directly with Early Access rather than public npm.
+  - **Not yet shipped publicly:** There are no public Eris CLI Lore subcommands and no hosted Olympus MCP tools for Lore yet.
+</Aside>
+
+## Why Unwritten Team Knowledge Breaks Coding Agents
+
+Explicit ADRs and PRDs cover *what* was formally decided, but teams still lose velocity to three kinds of unwritten context:
+
+- **Silent product-reflex regressions:** A fresh coding session ships a modal where your team standardized on slide-over sheets a year ago, skips keyboard navigation, or omits clipboard affordances because nobody put those habits into a spec.
+- **Opaque house shorthand:** Acronyms, nicknames, project codenames, and *"remember what broke last time we touched this?"* precedent force either wrong guesses or repeated Slack interruptions.
+- **Noisy or leaky bots in chat:** Naive Slack bots either chatter uninvited in busy channels, hallucinate facts without citations, or leak internal banter into shared customer/partner channels.
+
+Dionysus solves all three with **two-speed local activation** on developer machines paired with a **fail-closed, shadow-first ambient Slack plane** in Olympus.
+
+## Architecture
+
+Every organization's hosted Team Lore, channel posture state, shadow digest, and episodic moments live inside an isolated, US-pinned `DionysusTenant` SQLite Durable Object (`org:<orgId>`), bridged to local developer stores via `lore sync` and to Slack via `apps/ingest-slack` and `dionysus.session@1`:
+
+<pre class="mermaid">{`flowchart LR
+  subgraph Local["Developer Machine (Local SQLite ~/.lore/lore.db)"]
+    Discover["lore discover / dream<br/>Claude Code · OpenCode · Osmosis"]
+    Swipe["lore swipe (TUI / Web)<br/>Confirm · Reject · Chatham Only"]
+    Activate["Two-Speed Agent Use<br/>lore reflexes · lore check · lore lookup"]
+    Sync["lore sync [--share-moments]<br/>Three-Way Merge · Opt-In Moments"]
+    Discover --> Swipe --> Activate
+    Swipe <--> Sync
+  end
+
+  subgraph Olympus["Olympus Cloud (US-Pinned Per-Org Tenant)"]
+    Tenant[("DionysusTenant DO<br/>Items · Decisions · Manifests<br/>Moments (90d) · Postures · Digest")]
+    Ingest["apps/ingest-slack<br/>HMAC Verify · Noise Drop"]
+    Ambient["Ambient Router & Live Plane<br/>gemini-decision-1 · Backoff · Rituals"]
+    Session["dionysus.session@1<br/>Fixed 14-Tool Agent (Internal Only)"]
+    Dash["Dash /lore Portal<br/>Overview · Team Lore · Moments"]
+    Ingest --> Ambient
+    Ambient <--> Tenant
+    Ambient <--> Session
+    Session <--> Tenant
+    Dash <--> Tenant
+  end
+
+  subgraph Connected["Slack & Sibylline Surfaces"]
+    Slack["Slack Channels (@Dionysus)<br/>Shadow -> Propose -> Autonomous"]
+    Sinks["Yaks · Socrates · Linear · GitHub<br/>& Demeter (Thumbs-Up Gated)"]
+  end
+
+  Sync <-->|"POST/GET /v1/lore/sync"| Tenant
+  Slack <-->|"POST /v1/webhooks/slack/events"| Ingest
+  Ambient -->|"Replies · Proposals · Rituals"| Slack
+  Session -->|"Read Doors & Proposals"| Sinks
+  Ambient -->|"Confirmed Filings & Runs"| Sinks`}</pre>
+
+## Two-Speed Local Activation + Hosted Ambient Plane
+
+Dionysus operates across three complementary loops:
+
+1. **Push Reflexes (Before You Build):** Local hooks (`lore reflexes`, `lore check <plan.md>`) surface confirmed, surface-scoped product and workflow reflexes before code is written—treated as defaults to adopt or waive in one line (`lore waive`), never silent omissions.
+2. **Pull Clarification (When Shorthand Appears):** Hybrid FTS5 + 768-dim cosine vector search (`lore lookup`) returns structured cards carrying meaning, `anti_misread` guidance, temperature, and dated verbatim receipts.
+3. **Hosted Team Lore & Ambient Slack (`@Dionysus`):** `lore sync` shares curated cards, decisions, and manifest fingerprints across your organization's `DionysusTenant`. In Slack, `@Dionysus` starts strictly in **`shadow`** mode, respects a mechanical **`external_shared`** firewall, answers explicit mentions with receipts, and—only where an admin raises channel posture—offers grounded precedent saves and member-confirmed work proposals.
+
+## Lore Vocabulary: Lanes, Temperatures & Curation States
+
+Every Lore item synced through `/v1/lore/sync` carries a structured lane, temperature, and curation state owned by the Olympus and Lore contracts:
+
+| Dimension | Values | Meaning |
+|---|---|---|
+| **Lane** | `product_ux` · `etymology_banter` · `anthropology_precedent` · `workflow_eng` | Classifies whether an item is an embodied UI/product reflex, house etymology/banter, historical precedent, or engineering workflow habit. |
+| **Species** | `reflex` · `etymology` · `precedent` · `anthropology` · `banter` | Specific structural kind of team knowledge stored on the card. |
+| **Temperature** | `operational` · `cultural` · `chatham_house` | Controls how agents may use it: `operational` applies directly to code/design; `cultural` informs tone/framing; `chatham_house` is **comprehend-only—never quoted in external channels, public docs, or PRs**, and never downgraded once marked (`chatham_locked`). |
+| **Curation State** | `unreviewed` · `confirmed` · `chatham_only` · `retired` · `rejected` · `graduated` | Tracks human curation via `lore swipe` and `lore graduate`. Only `confirmed` non-Chatham items are served by `GET /v1/lore/reflexes`; only org admins can push org-wide `retire` or `compost` decisions. |
+
+## Explore Dionysus (Lore)
+
+<CardGrid>
+  <LinkCard
+    title="Ambient Slack & Posture"
+    description="Trust zones, the shadow -> propose -> autonomous_safe ladder, external_shared silence, @Dionysus mute, thumbs-up filings, social backoff, and scheduled rituals."
+    href="/lore/ambient-slack-and-posture"
+  />
+  <LinkCard
+    title="Moments & Sync"
+    description="Three-way lore sync, hosted lore_moments, 90-day retention, HR/legal/health/pay exclusion, opt-in --share-moments, and dionysus.session@1 privacy boundaries."
+    href="/lore/moments-and-sync"
+  />
+  <LinkCard
+    title="Dash & Integrations"
+    description="Dash /lore tabs, Slack seat linking, Yaks/Socrates/Demeter integrations behind active-member thumbs-up confirmation, private recall controls, and fair-use metering."
+    href="/lore/dash-and-integrations"
+  />
+  <LinkCard
+    title="Socrates Living Docs"
+    description="Compare Dionysus's cultural anthropology with Socrates's formal architectural decision governance in Linear."
+    href="/socrates"
+  />
+</CardGrid>

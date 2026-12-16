@@ -1,0 +1,105 @@
+---
+title: Dash & Integrations
+description: Operate Team Lore in Dash (/lore), link Slack seats, review shadow digests, gate Demeter runs behind member thumbs-up confirmation, and configure private recall and fair-use dials.
+sidebar:
+  order: 3
+  label: Dash & Integrations
+---
+
+<Badge text="Early Access" variant="info" />
+
+Once your organization has the `dionysus` Early Access entitlement, the Olympus portal at `dash.sibylline.group/lore` provides read-only visibility into synced Lore and Moments alongside admin posture controls for every Slack channel Dionysus has joined.
+
+## Dash `/lore` Portal
+
+Before an organization has synced its first Lore item or invited `@Dionysus` to a Slack channel, `/lore` displays the three-step guided onboarding (**What it is**, **How it fits together**, **Set it up**), tracking live progress as items sync and channels enroll. Once active, `/lore` organizes around three tabs:
+
+| Tab | Route | Audience & Capabilities |
+|---|---|---|
+| **Overview** | `/lore` | Displays four summary figures (**Lore items**, **Decisions**, **Moments**, and **This month** fair-use spend vs. included allowance), the **Slack channels** table with trust-zone chips and posture controls, and the 7-day **What Dionysus did** shadow digest. |
+| **Team Lore** | `/lore/items` | Read-only searchable table of synced Lore items (up to 4 pull pages of 500 changes; embeddings stripped server-side before reaching the browser), filterable by **Lane**, **Temperature** (`Chatham House` highlighted), and **State**, with expandable verbatim receipts. Curation (`confirm`, `reject`, `chatham_only`, `retire`) stays in the local CLI (`lore swipe`). |
+| **Moments** | `/lore/moments` | Read-only searchable table of hosted moments from the last **90 days**, filterable by **Said by** and **Kind** (`Funny`, `Roast`, `Hot take`, `Rage`, `Quote wall`), showing source (`Slack`, `Claude Code`, `OpenCode`) and date. |
+
+### Channel Posture Controls & Shadow Digest
+
+On the **Overview** tab:
+
+- **Trust-zone chips & lockouts:** Each Slack channel shows its name, lock icon if private, `Quote wall` chip for `#oh`, live trust-zone chip (`Internal work`, `Internal banter`, `Shared outside`, or `Unverified`), and last verification timestamp.
+- **Admin-only posture selector:** Organization **admins** can change posture on verified internal channels between `Shadow`, `Propose`, and `Autonomous`. Lowering a posture saves immediately; **raising** a posture opens a confirmation dialog describing what Dionysus may do uninvited and reminding the admin that anyone in the channel can revert to shadow with `@Dionysus mute`. External or unverified channels render as **`Shadow` · `Locked`** with no selector for any viewer.
+- **Text-free shadow digest:** The **What Dionysus did** table reads `GET /v1/portal/lore/ambient/shadow-digest?days=7` (supporting up to `30` days and `500` rows on the API). Rows show timestamp, channel, summon (`Unprompted`, `Mention`, `Bookmark`), action taken, counterfactual **`Would have, out of shadow`** action, and decision cost in USD. **No Slack message text, user IDs, or drafted replies ever enter the digest.**
+
+<Aside type="tip" title="Terminal digest view">
+  Early Access users with the `lore` CLI can also inspect the same text-free digest from the terminal with `lore ambient-digest --days 7` (1–30 days), which reads `/v1/lore/ambient/shadow-digest` directly without opening the local SQLite database.
+</Aside>
+
+## Slack Seat Linking (`/slack/link`)
+
+Any Slack-initiated write—confirming a work proposal (`:+1:`), filing via `@Dionysus` (`yak_file` / `linear_file_issue`), or starting a proposed Demeter run (`:+1:`)—requires a live mapping between the Slack user and an active Olympus organization member:
+
+1. **One-time link code:** If an unlinked Slack user reacts `:+1:` on a proposal, Dionysus whispers a private, **one-time 10-minute** link to `dash.sibylline.group/slack/link?code=...` (backed by `apps/asks`).
+2. **Identity preview before binding:** Opening `/slack/link` calls `POST /v1/portal/slack/link/preview` and renders the exact Slack real name, `@handle`, user ID, and workspace ID that the code belongs to. The confirmation button is disabled until the preview succeeds, preventing cross-user link spoofing.
+3. **Always-available unlink:** Members can unlink their Slack account at any time from `/slack/link` (`POST /v1/portal/slack/unlink`)—unlinking remains open even if an organization's plan has lapsed.
+
+## Yaks, Socrates & Demeter Integrations
+
+Dionysus connects to sibling Olympus services through narrow, typed per-service RPC doors, always deriving the tenant strictly from `DionysusTenant`'s own `org:<orgId>` name:
+
+| Sibling Product | What Dionysus Can Read | How Writes Are Gated |
+|---|---|---|
+| **[Eris Yaks](/yaks)** | Top yak clusters over 7 or 30 days (`yak_list`). | Mention-only `yak_file` (active linked seat), member `:+1:` on `propose_work`, or public-channel `autonomous_safe` auto-filing. Linear issues proposed from Slack route through Yak's `suggest` verb. |
+| **[Socrates](/socrates)** | Pending candidate count and open review Epics (`socrates_status`). | Member `:+1:` on `propose_work` or public-channel `autonomous_safe` auto-filing for `socrates_decision` candidates; local CLI can also graduate confirmed operational cards with `lore graduate --submit --project "<name>"`. |
+| **Linear & [Formal Gates](/gates)** | Open issue keyword search (`linear_issues`), issue state (`ritual` checks), completed issues/points (`team_scoreboard`), and issue gate receipts (`gates_status`). | Mention-only `linear_file_issue` (via Yak routing) or member `:+1:` on `propose_work`. Never reads issue descriptions or comments. |
+| **GitHub** | Open/merged PR list (`github_prs`), merged PR counts (`team_scoreboard`), and PR/open-PR count ritual checks. | Read-only (zero GitHub writes from Dionysus). |
+| **Demeter Cloud** | Up to 15 recent runs and authorized repositories (`demeter_runs`—run ID, repo, status, error code, spend, timestamps only). | **Strictly `:+1:`-gated proposal flow** via `demeter_assign_session` and `yak_expedite` (detailed below). |
+
+### Demeter Run Tools Behind Thumbs-Up
+
+Dionysus can inspect recent Demeter cloud runs (`demeter_runs`) and propose launching a new cloud run from Slack (`demeter_assign_session` for any open Linear issue; `yak_expedite` for an open issue present in the organization's 30-day top yak clusters), under four hard safety invariants:
+
+1. **Proposal-only from the agent:** Neither `demeter_assign_session` nor `yak_expedite` can start a run. Both require an explicit `@Dionysus` mention, verify that the Linear issue exists and is neither completed nor canceled, verify that Demeter is authorized for the target `owner/name` repository, consume one of the run's `2` write slots, and post:
+
+   ```text
+   Start a Demeter run to work on <ISSUE> in <owner/repo>? It is a paid cloud run. React :+1: to start it.
+   ```
+
+2. **Active member confirmation & deterministic idempotency:** Only a live-verified active organization member reacting `:+1:` claims the proposal and calls `DemeterDionysusRpc.startRun` with `idempotency_key = "dionysus:<channel>:<proposal_ts>"`. Repeated reactions or retries always resolve to the single started run and never launch duplicates.
+3. **Fixed prompt safety (zero prompt injection from Slack):** The sandbox prompt is constructed deterministically from a fixed house template parameterized **only** by the verified Linear issue key and authorized `owner/name` repository (plus standard Demeter sandbox rules and yak reproduction instructions for `yak_expedite`). **No Slack message text and no LLM-generated prose ever reach the Demeter sandbox prompt.**
+4. **Narrow RPC boundary:** `DemeterDionysusEntrypoint` exposes `listRuns` and `startRun` only—Dionysus cannot steer, cancel, or attach to running Demeter sessions, and run reads never return prompts, member IDs, sandbox IDs, or credentials.
+
+## Private Recall Controls
+
+When answering an explicit `@Dionysus` mention or running `slack_recall` inside an internal channel, Dionysus may read recent messages from up to **7 other channels** (8 total including the asking channel, prioritizing `#oh` first—50 latest messages from `#oh`, 25 messages from the last 7 days for work channels) to ground its answer.
+
+Cross-channel private recall is controlled by the `dials_dionysus.private_recall` setting:
+
+| Mode | Public Internal Channels | Other Private Internal Channels | `external_shared` Channels |
+|---|---|---|---|
+| `asker_member` *(default)* | Recalled for verified full workspace members. | Recalled **only** if the asker is a full workspace member **and** appears in that private channel's live, complete Slack member list (checked on every call). | **Never recalled** (fail-closed regardless of dial value). |
+| `same_channel_only` | Recalled for verified full workspace members. | **Never recalled** (only the asking channel itself is read). | **Never recalled**. |
+
+Nothing read during cross-channel recall is ever stored in `DionysusTenant` or written to logs; any channel whose metadata or member list times out or cannot be read completely is silently excluded.
+
+## Fair-Use Metering & Operational Dials
+
+Hosted Team Lore embeddings, ambient `gemini-decision-1` classifications, and mention drafts are metered per organization in micro-USD per UTC calendar month (`GET /v1/lore/status`), controlled without redeploys via two platform dials (`pricing_lore` and `dials_dionysus`):
+
+### Monthly Fair-Use Allowance (`pricing_lore`)
+
+- **Default allowance:** **`$5.00` / org / month** (`5,000,000` micro-USD) in **`warn`** overage mode.
+- **Overage modes:**
+  - `warn` *(default)* — Logs `dionysus.fair_use_exceeded` and displays a banner in Dash `/lore`; usage past the allowance is not billed and sync continues.
+  - `bill_overage` — Continues normal sync and hosted embeddings; overage is tracked for billing.
+  - `byo_key_fallback` — Pauses hosted embeddings past the monthly allowance while keeping sync writes open.
+  - `hard_cap` — Rejects `POST /v1/lore/sync` pushes with `402 fair_use_exceeded` until the next UTC month. Read paths (`GET /v1/lore/sync`, `GET /v1/lore/reflexes`, `GET /v1/lore/status`) remain `200 OK`.
+
+### Operational Dials (`dials_dionysus`)
+
+| Dial | Default | Effect |
+|---|---|---|
+| `ambient_enabled` | `true` | Master kill switch for the ambient Slack plane. When `false`, incoming Slack events are dropped (mentions included) and due bursts/watches/sessions are purged without judgment; due rituals wait on 15-minute retries. |
+| `hosted_dream_enabled` | `true` | Enables server-side 768-dim embedding for vectorless items pushed via `/v1/lore/sync`. |
+| `session_enabled` | `true` | Routes internal full-member questions to `dionysus.session@1`; when `false`, all mentions fall back to the tool-less draft path. |
+| `private_recall` | `asker_member` | Controls cross-channel private recall (`asker_member` vs. `same_channel_only`). |
+| `quiescence_ms` / `max_window_ms` | `35,000` / `120,000` | Burst coalescing quiet period and maximum flush window in milliseconds. |
+| `daily_decide_quota` | `2,000` | Maximum ambient `gemini-decision-1` calls per org per UTC day. |
+| `social_watch_ms` | `1,800,000` | Wait window (30 minutes) before settling an uninvited post's social watch if no `:-1:` arrived sooner. |
