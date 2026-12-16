@@ -1,6 +1,6 @@
 ---
 title: Receipts & Surfaces
-description: Record SHA-bound gate receipts, verify profiles and derived @floor/@door/@asks checks, and manage tier-1 surface registries and kill-switches.
+description: Record SHA-bound gate receipts, run idempotent eris gate linear-review unlock checks, verify profiles and derived @floor/@door/@asks rows, and manage tier-1 surface kill-switches.
 sidebar:
   order: 3
   label: Receipts & Surfaces
@@ -8,29 +8,31 @@ sidebar:
 
 Formal Gates records every gate decision as a structured **`gate-receipt@v2`** (or Mandate-stamped **`gate-receipt@v3`**) entry in your organization's `GatesTenant` Durable Object and appends a human-readable summary comment with a record SHA footer directly to the Linear issue.
 
-`eris gate check` and `eris gate ci` always evaluate the stored JSON record — never by scraping Linear comment prose.
+`eris gate check`, `eris gate ci`, and Composable Gates v2 `receipt:<gate>` rules always evaluate the stored JSON record — never by scraping Linear comment prose.
 
 ## Recording Receipts (`eris gate record`)
 
 ```sh
 eris gate record <gate> \
   --issue <KEY> \
-  --verdict PASS|AMENDED|BLOCKING \
-  --artifact <path> \
+  [--verdict PASS|AMENDED|BLOCKING] \
+  [--artifact <path>] \
   [--rubric <name@version>]... \
   [--doctrine <path>] \
   [--impact U0|U1|U2|U3] \
   [--authorized <grant>] \
+  [--mandate <handle>] \
   [--evidence <text>]... \
-  [--log|--test-run|--e2e|--screenshot|--video <file>]... \
+  [--log|--test-run|--e2e|--review-report|--screenshot|--video <file>]... \
   [--actor <who>]
 ```
 
 Key guarantees and limits:
-- **Committed & pushed artifact pinning:** When `--artifact` resides inside a git checkout with a hosted `origin`, `eris` records `{ repo, branch, commit, path }` and the file's SHA-256. The artifact **must be committed at `HEAD` and `HEAD` pushed to `origin`** (`gate-artifact-uncommitted`, exit `3` otherwise). Files outside git are hashed by absolute path.
-- **Stored artifact copy (`<= 48 KiB`):** On `PASS` or `AMENDED`, `eris` attaches a gzipped base64 copy of the artifact (up to `48 KiB` encoded) so `eris gate check` can still re-verify the hash after a feature branch is deleted. Binary/non-UTF-8 files and files matching local secret scan rules omit the stored copy with a `WARN` on stderr (requiring the live file at check time).
-- **Inline text evidence (`<= 16 KiB`):** `--evidence <text>` (repeatable) and `--log`, `--test-run`, `--e2e <file>` (each up to `16 KiB`) are carried inline with their SHA-256 digests.
+- **Committed & pushed artifact pinning:** When `--artifact` resides inside a git checkout with a hosted `origin`, `eris` records `{ repo, branch, commit, path }` and the file's SHA-256. The artifact **must be committed at `HEAD` and `HEAD` pushed to `origin`** (`gate-artifact-uncommitted`, exit `3` otherwise). Files outside the worktree (such as `<git-dir>/eris/...`) are recorded as file artifacts with a verified stored copy.
+- **Stored artifact copy (`<= 48 KiB`):** On `PASS` or `AMENDED`, `eris` attaches a gzipped base64 copy of the artifact (up to `48 KiB` encoded) so `eris gate check` and `gates-action@v2` can still re-verify the hash after a feature branch is deleted. Binary/non-UTF-8 files and files matching local secret scan rules omit the stored copy with a `WARN` on stderr (requiring the live file at check time).
+- **Inline text & review reports (`<= 16 KiB`):** `--evidence <text>` (repeatable), `--log`, `--test-run`, `--e2e <file>`, and `--review-report <file>` (`review-report@1`, validated with its verdict derived when `--verdict` is omitted) are carried inline with their SHA-256 digests.
 - **Media uploads (`<= 25 MiB`):** `--screenshot` (`.png`, `.jpg`, `.jpeg`, `.gif`, `.webp`) and `--video` (`.mp4`, `.webm`, `.mov`) up to `25 MiB` are uploaded privately to your organization's Linear workspace via `POST /v1/gates/assets`; `eris gate check` re-verifies stored media digests via `GET /v1/gates/assets/digest`.
+- **Mandate stamping (`gate-receipt@v3`):** Passing `--mandate <handle>` (or setting `ERIS_MANDATE` when `--authorized` is absent) spends one Mandate use and stamps the stored receipt as `gate-receipt@v3`.
 - **Impact tier & downgrades:** `--impact U0|U1|U2|U3` declares the issue's user-impact class. Once `U2` or `U3` is recorded, a later receipt may only lower the class when accompanied by a human `--authorized` grant.
 - **Idempotent retries:** `eris` generates a deterministic `comment_id` and retries rate-limited `429` writes safely without creating duplicate Linear comments. Stdout emits the `comment_id` for use with `eris gate check --expect`.
 
@@ -40,17 +42,17 @@ Key guarantees and limits:
 eris gate skip <gate> \
   --issue <KEY> \
   --reason "<why, >= 12 characters>" \
-  --authorized <grant> \
+  (--authorized <grant> | --mandate <handle>) \
   --artifact <path> \
   [--doctrine <path>] [--impact U0|U1|U2|U3] [--actor <who>]
 ```
 
-`--authorized` is mandatory (missing it exits `2`) and accepts only three grant forms:
+Either `--authorized` or `--mandate` (or `ERIS_MANDATE` in the environment) is mandatory (missing both exits `2`). `--authorized` accepts only three grant forms:
 
 | Grant Form | When It Holds |
 |---|---|
 | `'<name> asked: <request>'` | Recorded verbatim as a human grant. |
-| `doctrine:<posture>` | Holds only when the active posture sets `gates.<gate>: off` (re-evaluated on every `check`). |
+| `doctrine:<posture>` | Holds only when the active posture sets `gates.<gate>: off` (or `close.<gate>: off`, re-evaluated on every `check`). |
 | `repo:no-eris-yaml` | Holds only when `<gate>` is `define-future` and the git repo has no root `eris.yaml`. |
 
 Any other string starting with `doctrine` or `repo` is rejected (`gate-skip-unauthorized`, exit `3`). A skipped requirement **never** satisfies the user-impact floor (`@floor`).
@@ -60,11 +62,12 @@ Any other string starting with `doctrine` or `repo` is rejected (`gate-skip-unau
 ```sh
 eris gate check \
   --issue <KEY> \
-  (--gates <a,b,...> | --profile <name> [--profiles <file>]) \
+  (--gates <a,b,...> | --profile <name> [--profiles <file>] | --unlock merge|deploy|effect [--base <ref>] [--head-sha <sha>] [--registry <file>] [--target <owner/repo>] [--effect-kind <kind>] [--announce]) \
   [--doctrine <file>] [--ladder <file>] \
   [--expect <comment-id,...>] \
   [--burden <rubric.yaml> --base <ref>] \
-  [--pr <N>] [--asks] [--dry-run]
+  [--pr <N>] [--asks] [--dry-run] \
+  [--effort low|medium|high|max] [--head-sha <sha>] [--diff-sha256 <sha256>]
 ```
 
 `eris gate check` reads all receipts on `<KEY>`, takes the latest receipt per gate by store timestamp, prints `<gate>\t<status>\t<verdict>` rows on stdout, and exits `0` only if every row passes (and `3` otherwise).
@@ -99,6 +102,41 @@ After the requested gate rows, `eris gate check` prints derived verification row
 3. **`@remediate\tunsupported\t-`**: Emitted (and fails exit `3`) if an unhandled `remediate` receipt is present.
 4. **`@asks\t<clear|open>\t<n>`** *(when `final-gates` is checked, or `--asks`)*: Checks open blocking asks bound to `--issue` (and `--pr <N>` when given). Any open blocking ask — or an unreachable asks store — fails exit `3`. Passing `--asks` also prints a single `{"asks":{...}}` JSON line.
 
+## External Review Gates (`linear-review`)
+
+**`linear-review`** (and `linear-review:clean`) is a first-class external review unlock gate in `.claude/surfaces.yml` `one_way_unlock.<action>`, Doctrine `policy.signoff.raise`, and `policy.review` (`linear-review` or `both`). Unlike local harness review skills, it carries no `review-report@1` vocabulary fields; instead, it binds directly to the PR's head SHA via `pr: <N> @ <headSha>`.
+
+- **Zero spend on two-way PRs:** On a two-way PR, `eris gate check --unlock merge` emits `@unlock\tnot-needed` and dispatches nothing (`$0` spent on Linear Review credits).
+- **One-way dispatch:** On a one-way PR whose bar includes `linear-review` without a passing head-bound receipt, `eris gate check --unlock merge --pr <N>` emits `@dispatch\tlinear-review\teris gate linear-review --issue <KEY> --pr <N>`.
+- **`:clean` enforcement:** `linear-review:clean` requires verdict `PASS` (`0` open findings); unsupported qualifiers (such as `:max`) fail closed. Any commit outside gate notes after the reviewed SHA marks the receipt `stale-head`.
+
+### Running `eris gate linear-review`
+
+```sh
+eris gate linear-review --issue <KEY> --pr <N> \
+  [--repo <owner/repo>] \
+  [--wait|--no-wait] \
+  [--timeout <sec>] [--poll <sec>] \
+  [--no-request] [--dry-run] [--actor <who>]
+```
+
+`eris gate linear-review` inspects the PR's `headRefOid` and conversation comments through `gh` and posts `@linear review` **at most once per head SHA** so a run never double-bills:
+
+| PR Comments State at Target `headSha` | Behavior |
+|---|---|
+| Completed Linear Review matching `headSha` | Records the receipt immediately; posts nothing |
+| `@linear review` comment newer than every Linear Review comment | Waits for the in-flight run; posts nothing |
+| No review, or only reviews of older head SHAs | Posts `@linear review` (open PR only) unless `--no-request`, then waits |
+| Latest review stopped (`review-stopped.svg`) | Fails closed: `gate-linear-review-stopped` (exit `3`) |
+| Workspace out of Linear Review credits | Fails closed: `gate-linear-review-credits` (exit `3`) |
+| Unparseable `linear:sourceMetadata` or count mismatch | Fails closed: `gate-linear-review-unknown` (exit `3`) |
+
+- `--poll` defaults to `15` seconds and `--timeout` to `600` seconds (`gate-linear-review-timeout`, exit `3`). If the PR head moves while polling, it stops with `gate-linear-review-head-moved` (exit `3`).
+- `--no-wait` reads once and exits `3` (`gate-linear-review-pending`) unless a completed review already exists.
+- `--no-request` never posts `@linear review` — use it when waiting on a review requested via Linear's own `request_linear_review` tool.
+- `--dry-run` reports what it would do without posting or recording.
+- Writes a deterministic summary artifact to `<git-dir>/eris/linear-review-<sha12>.md` and records `linear-review` (`PASS` on `0` open findings, `BLOCKING` otherwise) with evidence lines `pr: <N> @ <headSha>`, `review: <url>`, `findings: <n> open`, and one `finding:` line per open finding. Stdout prints `linear-review\t<PASS|BLOCKING>\t<headSha>\t<n> open\t<comment-id>` (or JSON with `--output json`), and the recorded receipt is directly consumable in Composable Gates v2 via `receipt:linear-review`.
+
 ### Exit Codes (`eris gate` & `eris surface`)
 
 | Code | Meaning |
@@ -106,7 +144,7 @@ After the requested gate rows, `eris gate check` prints derived verification row
 | `0` | Success (all checked gates and derived rows pass, or receipt/lock recorded) |
 | `1` | Unknown subcommand or missing required CLI flag (`gate-usage`) |
 | `2` | Invalid flag value or malformed argument (e.g. invalid `--verdict`, `--verdict SKIPPED`, `gate-evidence-too-large`) |
-| `3` | Gate check failed, precondition unmet, or store/policy refusal (`gate-check-failed`, `gate-artifact-uncommitted`, `gate-skip-unauthorized`, `gate-receipt-unseen`, `gate-monotone-wider`, `gate-unlock-human`, `surface-lock-unauthorized`, `doctrine-out-of-date`) |
+| `3` | Gate check failed, precondition unmet, or store/policy refusal (`gate-check-failed`, `gate-artifact-uncommitted`, `gate-skip-unauthorized`, `gate-receipt-unseen`, `gate-monotone-wider`, `gate-unlock-human`, `gate-linear-review-*`, `surface-lock-unauthorized`, `doctrine-out-of-date`) |
 
 ## Tier-1 Surface Registry (`.claude/surfaces.yml`)
 
@@ -124,8 +162,8 @@ surfaces:
     one_way_unlock:
       merge:
         - posture-check
+        - linear-review:clean          # external Linear Review bound to PR headSha
         - adversarial-review:max       # effort qualifier on review-report@1
-        - integration-tests:clean      # :clean requires PASS (not AMENDED)
     audit_ttl: 30d                     # <n>d or <n>h (default: 30d)
     change_budget: 10                  # unlocked merges per audit (default: 10)
     ledger: ABC-100                    # distinct Linear issue key per surface

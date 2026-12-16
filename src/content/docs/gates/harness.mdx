@@ -1,47 +1,74 @@
 ---
-title: Starter Harness Kit
-description: Explore sibylline-labs/harness — 23 skills across 4 kinds, 5 dual-runtime agents, 18 resident rules, SessionStart hooks, and eris skills lint.
+title: Skills & Harness
+description: Connect coding agents to https://mcp.sibylline.group/mcp for always-fresh public and doctrine-compiled skills, plus optional local hooks and eris skills lint.
 sidebar:
   order: 5
-  label: Starter Harness Kit
+  label: Skills & Harness
 ---
 
-[`sibylline-labs/harness`](https://github.com/sibylline-labs/harness) (Apache-2.0) is the public starter kit of coding-agent skills, subagent definitions, resident rules, and opt-in hooks built to pair with Formal Gates (`eris doctrine`, `eris gate`, `eris surface`).
+<Aside type="note" title="Hosted MCP replaces the template-fork workflow">
+  Forking and manually syncing [`sibylline-labs/harness`](https://github.com/sibylline-labs/harness) is **retired**. Connect your coding agent directly to **`https://mcp.sibylline.group/mcp`** for always-fresh public skills (zero sign-in, zero `npx`, zero repo sync) and live doctrine-compiled org skills over `io.modelcontextprotocol/skills` and MCP Resources.
+</Aside>
 
-Teams can use `sibylline-labs/harness` directly or fork it as their organization's own skills repository.
+## Connect via Hosted MCP (Recommended)
 
-## Installing the Starter Kit
-
-Install your organization's configured skills repository directly with `eris org-skills install` (defaults to `sibylline-labs/harness` when no custom `skills_repo` is configured; distinct from `eris skills install`, which installs the bundled Yaks and Socrates CLI skills), install skills globally via the open-source `skills` CLI, or clone the full kit directly:
+Add the Sibylline Labs MCP server once in your coding agent — public skills (`gates-v2`, `formal-gates`, `eris-doctor`, `pragma`, `agent-bus`, `mandate`, `teleport`, `socrates`, `eris-yaks`, `install`, `docs`) serve immediately with **no account required**, and signing in upgrades the same endpoint with your organization's live hosted tools and doctrine:
 
 <Tabs syncKey="starter-harness">
-  <TabItem label="eris org-skills (recommended)">
+  <TabItem label="Claude Code (MCP)">
     ```sh
-    # Install the org's configured harness globally (~/.eris/harness)
+    claude mcp add --transport http sibylline-labs https://mcp.sibylline.group/mcp
+    ```
+  </TabItem>
+  <TabItem label="OpenCode (MCP)">
+    ```sh
+    opencode mcp add sibylline-labs --url https://mcp.sibylline.group/mcp --global
+    ```
+  </TabItem>
+  <TabItem label="Org skills repo (optional)">
+    ```sh
+    # For teams maintaining a custom org skills_repo with local hooks/rules
     eris org-skills install
 
-    # Or install into the current project, or switch a project install back to global
+    # Or install into the current project, or switch back to global
     eris org-skills install --project
     eris org-skills install --switch-global
     ```
   </TabItem>
-  <TabItem label="skills CLI (skills only)">
-    ```sh
-    npx skills add sibylline-labs/harness -g
-    ```
-  </TabItem>
-  <TabItem label="git clone (full kit)">
-    ```sh
-    git clone https://github.com/sibylline-labs/harness.git ~/.eris/harness
-    ```
-  </TabItem>
 </Tabs>
 
-## Inventory: 23 Skills, 5 Agents, 18 Rules
+For OpenCode, enable MCP skill discovery with `OPENCODE_FLAGS=mcp_skills`.
+
+## Optional Local Hooks (`SessionStart` & `PreToolUse`)
+
+Checks that must inspect local `Edit`/`Bash` tool calls before execution or inject active posture prose at session start still run locally as lightweight shell hooks from `sibylline-labs/harness` (`hooks/`) or your organization's own repo.
+
+### `SessionStart` Posture Hook (`doctrine-posture.sh`)
+
+`hooks/doctrine-posture.sh` injects your organization's active posture prose and effective gate map (`eris doctrine gates`) at the top of every new Claude Code session context. It reads `~/.eris/doctrine/<orgId>/doctrine.md` (set `ERIS_ORG` if you belong to multiple organizations) and always exits `0` so a session never fails to start:
+
+```json
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash ~/.eris/harness/hooks/doctrine-posture.sh"
+          }
+        ]
+      }
+    ]
+  }
+}
+```
+
+## Archive Reference: `sibylline-labs/harness` Layout
+
+[`sibylline-labs/harness`](https://github.com/sibylline-labs/harness) (Apache-2.0) remains available as a public archive reference and optional source of local hooks, agents, and resident rules:
 
 ### 23 Skills Across 4 Kinds
-
-Every skill in `skills/*/SKILL.md` declares a `kind:` in frontmatter so `eris skills lint` can enforce its structural contract:
 
 | Kind | Count | Skills |
 |---|---|---|
@@ -64,49 +91,23 @@ Each subagent ships in both Claude Code (`agents/<name>.md`) and OpenCode (`open
 
 ### 18 Resident Rules & 14 Playbooks
 
-`rules/` contains **18 resident rule files** paired with **14 deep playbooks** in `rules/playbooks/`. Resident rules stay concise (trigger, core statement, and red flags) while linking to their playbook on demand so context windows are never bloated upfront:
+`rules/` contains **18 resident rule files** paired with **14 deep playbooks** in `rules/playbooks/` so triggers stay concise in context while deep playbooks load only on demand:
 
 - **Reasoning & premise discipline:** `premise-observed-not-inferred`, `diagnose-from-observation-not-prior`, `ask-what-the-check-could-not-see`, `break-the-false-binary`, `dont-read-churn-as-rot`
 - **Blast radius & ownership:** `close-the-blast-radius`, `work-at-the-owning-layer`, `codebase-is-the-pattern-authority`, `plan-before-code-not-after`, `six-month-maintenance-test`
 - **Execution & hygiene:** `agent-orchestration`, `search-tools`, `no-exec-from-tmp`, `dont-poll-a-harness-that-notifies`, `route-the-finding-dont-record-it`, `tasking-mode-discipline`, `skill-development`, `tests-should-not-lock-in-bugs`
 
-## Opt-In `SessionStart` Hook (`doctrine-posture.sh`)
+## Custom Org Repos & `eris skills lint`
 
-`hooks/doctrine-posture.sh` injects your organization's active posture prose and effective gate map (`eris doctrine gates`) at the top of every new Claude Code session context. It reads `~/.eris/doctrine/<orgId>/doctrine.md` (set `ERIS_ORG` if you belong to multiple organizations) and always exits `0` so a session never fails to start.
+Organizations that keep custom internal skills or hooks in their own Git repository can point Formal Gates at it and lint every change in CI:
 
-Opt in by adding the hook to `~/.claude/settings.json` (or your project's `.claude/settings.json`), pointing to your checkout of `sibylline-labs/harness`:
+```sh
+# Point Formal Gates at your custom org skills repository (admin only)
+eris doctrine settings set skills_repo your-org/harness
 
-```json
-{
-  "hooks": {
-    "SessionStart": [
-      {
-        "hooks": [
-          {
-            "type": "command",
-            "command": "bash ~/.eris/harness/hooks/doctrine-posture.sh"
-          }
-        ]
-      }
-    ]
-  }
-}
+# Validate every skill under skills/ and .claude/skills/ against the kind contracts
+eris skills lint .
 ```
-
-## Customizing & Linting Your Org's Harness
-
-1. **Fork or template:** Create your organization's copy from `sibylline-labs/harness` on GitHub (public or private).
-2. **Register in Gates Settings:** Point Formal Gates at your repository via CLI or Dash ([dash.sibylline.group/gates/settings](https://dash.sibylline.group/gates/settings)):
-
-   ```sh
-   eris doctrine settings set skills_repo your-org/harness
-   ```
-
-3. **Lint every change with `eris skills lint`:** Before pushing skill edits, validate all skills under `skills/` and `.claude/skills/` against the six `kind:` contracts:
-
-   ```sh
-   eris skills lint .
-   ```
 
 | `kind:` | Contract Checked by `eris skills lint` |
 |---|---|

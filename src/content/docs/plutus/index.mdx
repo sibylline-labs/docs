@@ -1,6 +1,6 @@
 ---
 title: Plutus (Loops)
-description: Run org-authored autonomous loops as detached background sessions in isolated git worktrees, backed by server-side Linear issue claims and webhook arbitration.
+description: Run org-authored autonomous loops in Rex 1.0 windows or detached sessions, stack PRs with --stack-on, coordinate with OpenCode & Linear Workbench, and enforce server-side Linear claims.
 sidebar:
   order: 0
   label: Overview
@@ -12,61 +12,67 @@ sidebar:
 
 Even when a team scripts ad-hoc background agents, two failure modes appear immediately: parallel sessions collide on the same Linear issue (or fight the hosted Linear Agent for replies), and copy-pasted prompts drift in verification rigor across repositories.
 
-**Plutus** turns org-authored runbooks into **detached background loops** (`eris loop`) running in isolated git worktrees—coordinated by server-side issue claims, live policy synchronization, gate-receipt auto-renewal, and secret-scanned hand-backs to Linear.
+**Plutus** turns org-authored runbooks into managed **worktree loops** (`eris loop`) — running by default in dedicated **Rex 1.0** windows so operators can focus, inspect, and intervene at any time, with automatic fallback to detached background sessions — coordinated by server-side issue claims, stacked PR support (`--stack-on`), Dual Cockpit parity with **OpenCode** and **Linear Workbench**, gate-receipt auto-renewal, and secret-scanned hand-backs to Linear.
 
 ## How Plutus works across the stack
 
-Every loop run connects three layers across your machine, [Olympus Gates](/gates), and Linear:
+Every loop run connects four layers across your machine, Rex 1.0 / Linear Workbench, [Formal Gates](/gates), and Linear:
 
-1. **Hosted loop runbooks (`bundle.loops`)**: Organization admins author named markdown runbooks (such as `one-shot`, `yak-expedite`, `follow-up`, or `improvement-loop`) in **[Dash Workflows](https://dash.sibylline.group/gates/workflows)** or push policy bundles with `eris doctrine push`. Loops are stored inside the org's Gates policy bundle and synced locally to `~/.eris/doctrine/<orgId>/loops/<slug>.md` (up to `256 KiB` per loop). Nothing on a developer's machine authors a loop outside the verified policy tree.
-2. **Detached worktree execution (`eris loop`)**: The public CLI verbs in `@sibylline-labs/eris` (`list`, `resolve`, `launch`, `resume`, `status`, `reap`, `stop`, `hand-back`) spawn loops as detached Claude Code background jobs (`claude --bg`) named `eris-loop-<slug>-<issue>` inside `--cwd`. Child processes inherit a scrubbed environment with `CLAUDECODE`, `CLAUDE_CODE_*`, and `ERIS_YAKS_TOKEN` stripped. Distributions can also plug in additional runtimes (such as OpenCode) through the `LoopDefaults` SDK in `eris/sdk`.
-3. **Server-side claim coordination (`/v1/linear/*`)**: Before spawning, `eris loop launch` reserves an exclusive claim per org and issue via `POST /v1/linear/issues/:key/claim` and records it in `~/.eris/loop/claims/<ISSUE>.json` (`0600`). Once the session starts, `eris loop` binds the session ID, moves the issue (and an unstarted parent) to `In Progress`, makes the platform Linear app the issue's delegate, and opens or adopts a Linear `AgentSession` titled `plutus · <loop> · <runtime> · <session>`.
-4. **Gate auto-renewal & webhook arbitration**: Every `POST /v1/gates/receipts` recorded against a claimed issue automatically renews the active claim and posts an `action` activity onto the session. At the Edge Gateway (`/v1/webhooks/linear`), incoming `AgentSessionEvent` deliveries check `claimedByPlutus` against Gates before forwarding so the hosted Linear Agent never collides with an active loop.
-5. **Secret-scanned hand-back & cleanup**: When finished, the loop pipes its report into `eris loop hand-back <ISSUE> --claim <id>`. Eris scans the body locally with vendored Gitleaks rules (`loop-secret-detected`, non-overridable), releases the claim on the gateway with the hand-back as the session response, and clears the delegate. `eris loop reap` tidies finished jobs, orphaned reservations, and clean merged worktrees.
+1. **Hosted loop runbooks (`bundle.loops`):** Organization admins author named markdown runbooks (such as `one-shot`, `yak-expedite`, `follow-up`, or `improvement-loop`) in **[Dash Workflows](https://dash.sibylline.group/gates/workflows)** or push policy bundles with `eris doctrine push`. Loops are stored inside the org's Gates policy bundle and synced locally to `~/.eris/doctrine/<orgId>/loops/<slug>.md` (up to `256 KiB` per loop). Nothing on a developer's machine authors a loop outside the verified policy tree.
+2. **Rex 1.0 multiplexer & legacy fallback (`eris loop`):** Under `--multiplexer auto` (the default), when a healthy **Rex `>= 1.0.0`** server is running, `eris loop launch` opens an interactive session in its own kept-open Rex window under `--rex-session` (default `eris-loops`) and persists immutable coordinates (`{server, session_id, window_id, block_id}`). Jump straight to any running loop with `eris loop open <ref>` (alias `attach`). When Rex is absent or stopped, `auto` falls back cleanly to legacy detached Claude Code jobs (`claude --bg`). Child processes always inherit a scrubbed environment (`CLAUDECODE`, `CLAUDE_CODE_*`, `ERIS_YAKS_TOKEN` stripped; Rex passes child env via a single-use `0600` file unlinked before `exec`).
+3. **OpenCode, Linear Workbench & Dual Cockpit:** Sessions started from [Linear Workbench](/eris/workbench) via [`eris acp`](/eris/acp) (running on **OpenCode** or Claude Code) register alongside Rex and headless loops. Running `eris loop status` with no arguments lists every active session with its cockpit (`rex`, `workbench`, `headless`), `eris loop open <ref>` opens a Workbench session's checkout in Rex, and `eris loop reap` protects active Workbench checkouts from cleanup. Custom CLI distributions can also register OpenCode or other runtimes directly into `eris loop launch --runtime <name>` via `LoopDefaults.runtimes` (including `LoopRuntime.attach` for Rex window attachment).
+4. **Stacked PRs (`--stack-on <PR>`):** When a slice depends on an open sibling PR, pass `--stack-on 123` (or `#123`). Before claiming anything, `eris loop launch` verifies the PR is open and in-repo via `gh pr view` and injects a `Stack on:` instruction directing the loop to branch from `origin/<head>`, open its PR against `<head>`, and never rebase or force-push after recording a gate receipt.
+5. **Server-side claims, gate auto-renewal & secret-scanned hand-back:** `eris loop launch` reserves an exclusive claim per org and issue (`POST /v1/linear/issues/:key/claim`), moves unstarted issues to `In Progress`, and adopts a Linear `AgentSession`. Every `POST /v1/gates/receipts` recorded mid-loop renews the claim automatically, while the Edge Gateway arbitrates incoming webhooks so the hosted Linear Agent never collides with an active loop. On completion, `eris loop hand-back <ISSUE> --claim <id>` scans stdin locally with vendored Gitleaks rules (`loop-secret-detected`, non-overridable) before releasing the claim and posting the summary to Linear.
 
 <pre class="mermaid">{`flowchart LR
   Issue["Linear Issue / Yak ID<br/>(ABC-123 or ULID/UUID)"]
-  Launch["eris loop launch<br/>Normalise & check live sessions"]
+  Launch["eris loop launch<br/>--multiplexer auto|rex|legacy<br/>--stack-on #PR"]
   Claim["Olympus Gates (/v1/linear)<br/>POST .../claim (reserve -> bind)"]
   Tree["Policy Tree Sync<br/>~/.eris/doctrine/<orgId>/loops/<slug>.md"]
-  Session["Detached Worktree Session<br/>claude --bg (eris-loop-<slug>-<issue>)"]
+  Rex["Rex 1.0 Window (default)<br/>or Legacy claude --bg / OpenCode Workbench"]
   Receipts["Gate Receipts<br/>POST /v1/gates/receipts<br/>Auto-renews claim + activity"]
   HandBack["eris loop hand-back<br/>Gitleaks scan -> POST .../release"]
-  Reap["eris loop reap<br/>Stop done jobs + remove merged worktrees"]
+  Reap["eris loop reap<br/>Close finished sessions + merged worktrees"]
 
   Issue --> Launch
-  Launch -->|"1. Reserve claim"| Claim
-  Claim -->|"2. Check bundle_sha"| Tree
-  Tree -->|"3. Compose prompt"| Session
-  Session -->|"4. Record gates"| Receipts
+  Launch -->|"1. Check --stack-on & reserve"| Claim
+  Claim -->|"2. Verify bundle_sha"| Tree
+  Tree -->|"3. Compose prompt"| Rex
+  Rex -->|"4. Record gates"| Receipts
   Receipts -.->|"Renews lease"| Claim
-  Session -->|"5. Pipe stdin body"| HandBack
+  Rex -->|"5. Pipe stdin body"| HandBack
   HandBack -->|"6. Clear delegate & post"| Claim
   HandBack --> Reap`}</pre>
 
 ## Key invariants
 
-- **No silent double-claiming**: The gateway enforces at most one live claim per organization and issue. A second launch on an already-claimed issue is refused with `linear-issue-claimed` (exit `3`) naming the active holder, unless `--unclaimed` is passed for a non-mutating follow-on loop.
-- **No stale loop prompts**: Every claim reply carries the org's live `bundle_sha`. If the local policy tree on disk does not match `bundle_sha`, `eris loop launch` automatically runs a verified policy pull before reading the loop body—while refusing to overwrite locally edited policy files (`doctrine-local-modified`).
-- **Environment & secret isolation**: Background child processes never inherit parent `CLAUDECODE` / `CLAUDE_CODE_*` session markers or `ERIS_YAKS_TOKEN`, and `eris loop hand-back` refuses any body matching a vendored Gitleaks rule before a single network request leaves the machine.
-- **Zero-credential local ledger**: `eris` holds no Linear OAuth secret on disk—every tracker read, state transition, claim, and release goes through the Olympus gateway using your `eris login` bearer token.
+- **No silent double-claiming:** The gateway enforces at most one live claim per organization and issue. A second launch on an already-claimed issue is refused with `linear-issue-claimed` (exit `3`) naming the active holder (unless `--unclaimed` is passed), and a Linear Workbench `eris-loop` session refuses to work an issue already held by a local loop (`loop-claim-active`).
+- **Rex owns the PTY; the bus owns wakes:** Rex 1.0 provides live terminal visibility and human intervention (`eris loop open <ref>`), addressed strictly by immutable UUIDs (`session_id`, `window_id`, `block_id`) — never mutable labels. Structured wakes and hand-backs stay on [Olympus Bus](/bus) and Linear.
+- **No stale loop prompts:** Every claim reply carries the org's live `bundle_sha`. If `~/.eris/doctrine/<orgId>/` lags `bundle_sha`, `eris loop launch` pulls the latest policy automatically — while refusing to overwrite locally edited policy files (`doctrine-local-modified`).
+- **Environment & secret isolation:** Background and Rex child processes never inherit `CLAUDECODE`, `CLAUDE_CODE_*`, or `ERIS_YAKS_TOKEN`, secrets never enter Rex's saved `options.env`, and `eris loop hand-back` refuses any body matching a vendored Gitleaks rule before a single byte leaves the machine.
+- **Diagnostics built in:** Run `eris doctor` to audit local agent usage, auth, and `eris.yaml` health, and `eris workbench doctor` to verify the Linear coding worker, OpenCode / Claude Code ACP runtimes, and doctrine parsing.
 
 ## Explore the documentation
 
 <CardGrid>
   <LinkCard
     title="Quickstart"
-    description="Author or pull loop runbooks, resolve a Linear issue or Yak ID, launch a detached worktree loop, inspect status, hand back, and reap."
+    description="Launch loops in Rex 1.0 windows, stack PRs with --stack-on, focus with eris loop open, inspect cockpits, run eris doctor, hand back, and reap."
     href="/plutus/quickstart"
   />
   <LinkCard
     title="CLI Reference & SDK"
-    description="Complete command, flag, prompt format, local ledger, Gitleaks scan, exit code, JSON schema, and LoopDefaults SDK reference."
+    description="Complete reference for eris loop (including Rex 1.0, open/attach, --stack-on, Workbench sessions, repo.session_root, Gitleaks scan, and LoopDefaults SDK)."
     href="/plutus/cli-reference"
   />
   <LinkCard
-    title="Gated Delivery"
-    description="See how gate receipts recorded mid-loop automatically renew active claims and attach cryptographic evidence to the issue."
+    title="Two Cockpits & Workbench"
+    description="Run OpenCode or Claude Code via Linear Workbench (eris acp) alongside terminal loops under one shared doctrine and claim ledger."
+    href="/eris/dual-cockpit"
+  />
+  <LinkCard
+    title="Formal Gates"
+    description="See how gate receipts recorded mid-loop auto-renew claims and pair with Composable Gates v2 and linear-review."
     href="/gates"
   />
   <LinkCard

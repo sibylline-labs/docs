@@ -1,16 +1,272 @@
 ---
-title: GitHub Action (CI)
-description: Enforce hosted doctrine profiles, monotonic surface governance, and tier-1 merge unlocks on pull requests with sibylline-labs/gates-action@v1.
+title: GitHub Action (v2 & CI)
+description: Run zero-SaaS Composable Gates v2 (gates-action@v2, launch-readiness@1, gates.yaml, check-pack@1, gate-attestation@2, linear:extension) or hosted v1 eris gate ci on every pull request.
 sidebar:
   order: 4
   label: GitHub Action (CI)
 ---
 
-`sibylline-labs/gates-action@v1` runs `eris gate ci` as a required pull request check. It fetches your organization's live hosted policy and settings from `https://api.sibylline.group`, validates the pull request's receipts and `.claude/surfaces.yml` diff against the merge-base, and makes **strictly `GET`-only requests** (`gate-ci-write-refused` if any non-`GET` call is attempted).
+[`sibylline-labs/gates-action@v2`](https://github.com/sibylline-labs/gates-action) (Apache-2.0) runs **Composable Gates v2** directly on your GitHub runner's Node.js (`>= 20`) runtime from a zero-install bundle (`dist/gates.mjs`) — with **no external account, no API token, and no `eris` install** required in v2 mode — while remaining 100% backwards-compatible with hosted v1 `eris gate ci`.
 
-## Workflow Setup
+## Mode Selection (`auto`, `v2`, `v1`)
 
-Add `.github/workflows/gates.yml` to your repository:
+`action.yml` resolves execution mode deterministically from action inputs (never interpolating `${{ inputs.* }}` directly into shell commands):
+
+| Condition | Mode Selected | What Runs |
+|---|---|---|
+| `mode: v2`, or `pack` / `policy` is set, or `token` is empty and `gates.yaml` exists | **`v2`** | Zero-install `dist/gates.mjs eval` over packs/policy, writing `$GITHUB_STEP_SUMMARY` and `gate-attestation@2` outputs. If `token` is also set without local `receipts`, passes `api-url` as the fallback hosted `gates-contract/v1` receipt store for `receipt:<gate>` rules. |
+| `mode: v1`, or `token` is set with neither `pack` nor `policy` | **`v1`** | Downloads checksum-verified `eris` (`SHA256SUMS`) and runs strictly `GET`-only `eris gate ci` against your hosted org policy and `.claude/surfaces.yml`. Fails closed (`v1_token_missing`) if `token` is empty. |
+
+## Zero-SaaS v2 Workflows
+
+### Run `launch-readiness@1` directly
+
+```yaml
+name: launch-readiness
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  gates:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf88b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+      - uses: sibylline-labs/gates-action@v2
+        with:
+          pack: launch-readiness@1
+```
+
+### Drive checks from `gates.yaml` (`gates-policy@2`)
+
+```yaml
+name: gates
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  gates:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf88b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+      - uses: sibylline-labs/gates-action@v2
+        id: gates
+        with:
+          policy: gates.yaml
+          attestations-out: .gates/attestations.json
+      - name: Verify attestation bundle
+        run: |
+          test "${{ steps.gates.outputs.verdict }}" = "pass"
+          test -n "${{ steps.gates.outputs.attestations-sha }}"
+```
+
+- **`fetch-depth: 0` is mandatory:** both v2 path-rule diff matching and v1 merge-base surface comparison read git history back to the PR merge-base.
+- **Keep the job named `gates`:** repository branch protection rulesets match the job name.
+
+## Flagship Built-in Pack: `launch-readiness@1`
+
+`launch-readiness@1` ships built into `sibylline-labs/gates-action@v2` and codifies four public-release checks:
+
+| Check ID | What It Verifies |
+|---|---|
+| `launch-readiness/public-cli-parity` | Parses fenced shell CLI invocations in `README.md` and `docs/**/*.md` against the built binary's `--help` and subcommand usage tree; fails closed (`cli_parity_failed` / `cli_binary_missing`) on undocumented or missing verbs/flags. |
+| `launch-readiness/clean-room-install` | Runs `npm pack`, verifies every declared `bin` file exists inside the tarball, installs into an isolated empty directory under a stripped environment (`--ignore-scripts`), and runs smoke commands verbatim (`clean_room_failed`). |
+| `launch-readiness/zero-internal-leak` | Fails closed (`internal_leak_detected`) on non-standard issue-tracker keys, internal domains, private paths, configurable forbidden terms, and secret literals across tracked files, paths, and the last 200 commit messages (exempting standard RFC 8628 fixtures, calendar months, and NFR compound IDs). |
+| `launch-readiness/zero-flag-onboarding` | Optional unflagged HTTP smoke probe (`--onboarding-url` or `gates.yaml` config) asserting HTTP 200 onboarding with zero manual feature flags (`onboarding_probe_failed` / `onboarding_url_missing`). Skips cleanly when `required: false` and unset. |
+
+Configure any check under `config:` in `gates.yaml`:
+
+```yaml
+schema: gates-policy@2
+packs:
+  - launch-readiness@1
+config:
+  launch-readiness/public-cli-parity:
+    package_dir: packages/core
+    doc_files: ["README.md", "docs/**/*.md"]
+  launch-readiness/clean-room-install:
+    package_dir: packages/core
+    offline: true
+    smoke_commands:
+      - ["mycli", "--version"]
+      - ["mycli", "--help"]
+  launch-readiness/zero-internal-leak:
+    forbidden_prefixes: ["PROJ"]
+    allowed_prefixes: ["CUSTOM"]
+    forbidden_domains: ["internal.example"]
+    forbidden_paths: ["private-notes/"]
+    forbidden_terms: ["internal-codename"]
+    allow_paths: ["docs/examples.md"]
+    scan_history: true
+  launch-readiness/zero-flag-onboarding:
+    url: https://app.example.com/onboarding
+    required: false
+    expect_status: [200]
+    expect_body_contains: ["Sign in"]
+    forbid_body_contains: ["feature flag required", "waitlist only"]
+rules:
+  - id: release-readiness
+    when:
+      paths: ["src/**", "bin/**", "README.md", "package.json"]
+    require:
+      - launch-readiness@1
+```
+
+## Authoring Custom Check Packs (`check-pack@1`)
+
+Define reusable packs in local YAML/JSON files (under 256 KiB, strict unique keys) and load them via `packs:` in `gates.yaml` or `--pack ./checks/security.yaml`:
+
+```yaml
+schema: check-pack@1
+pack: repo-security@1
+description: Custom repository checks
+checks:
+  - id: repo-security/typecheck
+    kind: shell
+    command: ["bun", "run", "typecheck"]      # argv array (shell: false), or explicit run:
+    timeout_ms: 60000
+
+  - id: repo-security/no-eval
+    kind: ast-grep
+    inline_rules: |
+      id: no-eval
+      language: TypeScript
+      severity: error
+      message: Avoid dynamic eval
+      rule:
+        pattern: eval($$$)
+    paths: ["src"]
+
+  - id: repo-security/health
+    kind: http-probe
+    url: https://status.example.com/health    # HTTPS by default; cross-origin redirects strip credentials
+    expect_status: [200]
+
+  - id: repo-security/release-mandate
+    kind: mandate-verify
+    proof_path: .gates/release-mandate.json   # offline mandate-proof@1 or Tier-2 MandateStamp
+    required_scope: "mandate:work:admin?work_ref=github:acme/repo"
+    expected_rp_id: "example.com"
+
+  - id: repo-security/plan-reviewed
+    kind: receipt-verify
+    gate: plan-review
+    receipt_path: .gates/receipts.json
+    allow_skipped: false
+```
+
+Five check kinds are supported: `shell` (256 KiB output cap, bounded timeout up to 600s), `ast-grep` (`ast-grep scan --json=stream`), `http-probe` (HTTPS by default, 1 MiB body cap, loopback allowed locally), `mandate-verify` (pure WebCrypto ES256 verification), and `receipt-verify` (verifies stored `gate-receipt@v1/v2/v3` records — never accepting a `gate-attestation@2` in place of a receipt).
+
+## Declarative Policy (`gates-policy@2`) & Stored Gate Receipts
+
+In `gates.yaml`:
+- Predicates inside `when:` (`paths`, `labels`, `surface`, `branches`, `always`) combine with logical **AND**; values inside an array combine with logical **OR** (supporting `!negation` globs).
+- Matched rules union their `require:` entries, deduplicate by `check_id`, merge duplicate `receipt:<gate>` options monotonically (`allow_skipped: false` and `require_human_grant: true` dominate), and execute checks in lexicographical `check_id` order.
+- A failed check transitions to `waived` **only** when a cryptographically verified Mandate proof covering `mandate:gate:skip?gate=<check_id>` or `mandate:gate:waive_evidence?requirement=<check_id>` is supplied via `waiver-proof` / `--waiver-proof`.
+- Require stored gate receipts (including `receipt:linear-review` or `receipt:docs-and-skills`) either **offline** via local JSON (`receipts.path`) or **hybrid** against a read-only `gates-contract/v1` store (`receipts.store_url` + `token_env`, or action `token` + `api-url`; raw `token` literals in YAML are forbidden):
+
+```yaml
+schema: gates-policy@2
+packs:
+  - launch-readiness@1
+receipts:
+  store_url: https://api.sibylline.group     # or path: .gates/receipts.json for zero-SaaS offline mode
+  token_env: GATES_RECEIPT_TOKEN
+rules:
+  - id: workflow-gates
+    when:
+      always: true
+    require:
+      - receipt:understand-scope
+      - receipt:premise-gate
+      - receipt:final-gates
+  - id: tier-1-auth
+    when:
+      paths: ["src/auth/**"]
+    require:
+      - receipt: linear-review
+        allow_skipped: false
+      - receipt: door-signoff
+        require_human_grant: true
+        allow_skipped: false
+```
+
+## Attestations (`gate-attestation@2`) & `linear:extension` PR Comments
+
+Every v2 check produces a deterministic, secret-redacted `gate-attestation@2` record hashed with canonical UTF-16 key ordering (`evidence_sha`, `attestation_sha`, `bundle_sha`) — verify any emitted bundle offline with `gates verify-attestation attestations.json`.
+
+For teams using Linear Reviews on GitHub PRs, Composable Gates v2 also formats a Markdown summary paired with a validated **`linear:extension` v1** HTML comment block (`riskScore` levels `1..4` with up to 8 prioritized `areas` and `explanations`, plus optional `onBehalfOf` `agent`/`model` attribution):
+
+```sh
+# Standalone CLI (available on gates-action main; --format pr-comment writes Markdown + linear:extension v1)
+gates eval --pack launch-readiness@1 \
+  --format pr-comment \
+  --agent opencode \
+  --model gemini-4-neon \
+  --pr-comment .gates/pr-comment.md
+```
+
+<Aside type="note" title="Release channel note for linear:extension">
+  The `sibylline-labs/gates-action@v2` tag (`v2.1.1`) includes the full v2 engine, `launch-readiness@1`, `gates-policy@2`, `check-pack@1`, `gate-attestation@2`, and `receipt-verify`. The `pr-comment-out` / `agent` / `model` / `pr-comment-path` `linear:extension` formatter is merged on `sibylline-labs/gates-action` `main` for the upcoming `v2.2.0` release.
+</Aside>
+
+## Action Inputs & Outputs
+
+### Composable Gates v2 Inputs (Zero-SaaS)
+
+| Input | Required | Default | Description |
+|---|---|---|---|
+| `pack` | No | `""` | Built-in pack (e.g. `launch-readiness@1`) or local `check-pack@1` path (comma-separated) |
+| `policy` | No | `""` | Path to a `gates-policy@2` file (e.g. `gates.yaml`) |
+| `mode` | No | `auto` | Execution mode: `auto`, `v2`, or `v1` |
+| `working-directory` | No | `.` | Repository directory to evaluate in v2 mode |
+| `attestations-out` | No | `""` | File path to write the canonical `gate-attestation@2` JSON bundle |
+| `pr-comment-out` | No | `""` | File path to write Markdown summary + `linear:extension` v1 PR comment (`main`) |
+| `agent` | No | `""` | Agent ID (`claude`, `codex`, `linear`, `pi`, `opencode`, or custom) for `onBehalfOf` (`main`) |
+| `model` | No | `""` | Model identifier (`<= 200` chars) for `onBehalfOf`; requires `agent` (`main`) |
+| `onboarding-url` | No | `""` | URL for `launch-readiness/zero-flag-onboarding` HTTP smoke probe |
+| `mandate-proof` | No | `""` | Path to a `mandate-proof@1` or `MandateStamp` JSON file for `mandate-verify` checks |
+| `waiver-proof` | No | `""` | Path to a verified Mandate proof waiving a failed check |
+| `receipts` | No | `""` | Path to a local JSON file or directory of stored gate receipts |
+| `issue` | No | `""` | Issue key for receipt requirements (defaults to PR branch/title or git branch) |
+| `base-ref` | No | `""` | Git base ref for policy path-rule diff matching |
+| `labels` | No | `""` | Comma-separated pull request labels for policy rule matching |
+| `surface` | No | `""` | Comma-separated surface tags for policy rule matching |
+
+### Composable Gates v2 Outputs
+
+| Output | Description |
+|---|---|
+| `verdict` | Overall evaluation verdict (`pass` or `fail`) |
+| `attestations-path` | Path to the written `gate-attestation@2` JSON bundle |
+| `attestations-sha` | Content-addressed SHA-256 digest of the canonical attestation bundle |
+| `pr-comment-path` | Path to the written Markdown + `linear:extension` v1 PR comment file (`main`) |
+
+### Hosted Inputs (v1 `eris gate ci` & v2 Hosted Receipt Store)
+
+| Input | Required | Default | Description |
+|---|---|---|---|
+| `token` | v1 only | `""` | Gates Service Token scoped strictly to `gates:read` (`secrets.GATES_TOKEN`). Used in v1 mode, and as the hosted receipt-store bearer in v2 mode when `policy` uses `receipt:<gate>` |
+| `api-url` | No | `https://api.sibylline.group` | Base URL of the Gates API (`ERIS_YAKS_URL` in v1; hosted receipt fallback in v2) |
+| `eris-version` | No | `""` | Specific `eris` release tag to install in v1 mode (empty installs latest) |
+| `eris-repository` | No | `sibylline-labs/eris` | GitHub repository carrying `eris` release binaries (v1 mode) |
+| `eris-token` | No | `${{ github.token }}` | Token used to download releases from `eris-repository` (v1 mode) |
+| `registry` | No | `.claude/surfaces.yml` | Path to the surfaces registry, relative to repository root (v1 mode) |
+
+## Hosted v1 Compatibility (`eris gate ci`)
+
+Existing hosted workflows continue running unchanged — pass `token` without `pack` or `policy` on either `@v2` or `@v1`:
 
 ```yaml
 name: gates
@@ -29,51 +285,27 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf88b85af677262 # v4.4.0
         with:
           fetch-depth: 0
-      - uses: sibylline-labs/gates-action@v1
+      - uses: sibylline-labs/gates-action@v2
         with:
           token: ${{ secrets.GATES_TOKEN }}
 ```
 
-- **`fetch-depth: 0` is mandatory:** `eris gate ci` computes the merge-base between the PR base and head (`HEAD^2` on two-parent GitHub PR merge commits) and reads `.claude/surfaces.yml` at the merge-base so a PR cannot lower its own bar. Shallow clones fail with `gate-unlock-unresolved`.
-- **Keep the job named `gates`:** Branch protection rulesets match the job name (`gates`).
-- **Keep all five `pull_request` types:** Re-running on `edited` ensures adding an issue key to a PR title (`ABC-123: ...`) re-evaluates the check immediately.
+- **Least-privilege `GATES_TOKEN`:** Mint a Service Token with `gates:read` only (`eris tokens create --name "github-gates-ci" --scope gates:read`). It is passed exclusively via environment variables (`ERIS_YAKS_TOKEN` / `GATES_RECEIPT_TOKEN`), never as a CLI argument. `eris gate ci` makes strictly `GET`-only requests (`gate-ci-write-refused` on any write attempt).
+- **SHA-256 binary verification (v1 mode):** Before `chmod +x`, the action verifies the downloaded `eris` release binary against `SHA256SUMS` (`linux-x64` or `darwin-arm64` runner with `gh` and `sha256sum`/`shasum`).
 
-## Action Inputs & Runner Requirements
+### How `eris gate ci` Evaluates a Ticketed PR
 
-| Input | Required | Default | Description |
-|---|---|---|---|
-| `token` | Yes | — | Gates Service Token scoped strictly to `gates:read` (stored as `secrets.GATES_TOKEN`) |
-| `api-url` | No | `https://api.sibylline.group` | Base URL of the Gates API (`ERIS_YAKS_URL`) |
-| `eris-version` | No | Empty (latest release) | Specific `eris` release tag to install |
-| `eris-repository` | No | `sibylline-labs/eris` | GitHub repository hosting `eris` release binaries |
-| `eris-token` | No | `${{ github.token }}` | Token used to download releases from `eris-repository` |
-| `registry` | No | `.claude/surfaces.yml` | Path to the surfaces registry, relative to the repository root |
-
-### Token Scope & Supply-Chain Verification
-
-- **Least-privilege `GATES_TOKEN`:** Mint a Service Token with `gates:read` only (`eris tokens create --name "github-gates-ci" --scope gates:read`). The action passes it to `eris` via `ERIS_YAKS_TOKEN` and `ERIS_YAKS_URL` environment variables — never as a CLI argument.
-- **SHA-256 binary verification:** Before executing anything, the action downloads the platform binary from `eris-repository` releases and verifies its SHA-256 digest against the release's `SHA256SUMS` file. A missing or mismatched checksum fails the step before `chmod +x`.
-- **Runner requirements:** `linux-x64` or `darwin-arm64` runner with the GitHub CLI (`gh`) and `sha256sum` or `shasum` installed.
-
-## How `eris gate ci` Evaluates a PR
-
-`eris gate ci` always reads your organization's **hosted** policy and settings (ignoring any local `~/.eris/doctrine/` directory) and outputs structured rows starting with `@policy\t<bundle_sha>\t<active posture>` and `@issue\t<KEY|->\t<ref|title|none>`.
-
-It extracts the Linear issue key from the head branch name first (`<user>/abc-123-...`), then falls back to the PR title (`ABC-123: ...`).
-
-### The Three Ticketed Legs
-
-When a PR carries a Linear issue key, `eris gate ci` runs all three legs to completion and exits `3` with the first failing leg's diagnostic block:
+`eris gate ci` reads your organization's **hosted** policy and settings (ignoring local `~/.eris/doctrine/`), extracts the Linear issue key from the head branch (`<user>/abc-123-...`) or PR title (`ABC-123: ...`), and runs three legs to completion (exiting `3` on the first failing leg):
 
 | Leg | When It Runs | What It Checks |
 |---|---|---|
-| `profile` | When `ci.check_profile_in_ci` is `on` | Evaluates the hosted posture's `profile_default` (default `spine`) against the issue's receipts, exactly like `eris gate check --profile --dry-run`. Gates set `off` by the posture print `skipped`. |
-| `monotone` | Always on ticketed PRs | Diffs `.claude/surfaces.yml`, surface `class_taxonomy` files, and `review_skills` checklists from merge-base to head. Any `@monotone` row marked `wider` fails (`gate-monotone-wider`) unless the issue's latest `surface-widen` receipt passes with a human grant and its artifact lists every wider row verbatim. |
-| `unlock` | Always on ticketed PRs | Checks whether any crossed surface may unlock `merge` autonomously. Emits `@unlock\tnot-needed` if no surface is crossed; `unlocked` if `signoff.unlock: on`, every bar gate (`one_way_unlock.merge` union `signoff.raise` union `posture-check`) passes bound to the PR head, the surface's `audit-surfaces` baseline is within `audit_ttl` and `change_budget`, the surface is unlocked, and no governance files changed; or `human-signed` if a human `door-signoff` receipt bound to the head carries `door: merge`. Otherwise fails (`gate-unlock-human`). |
+| `profile` | When `ci.check_profile_in_ci` is `on` | Evaluates the hosted posture's `profile_default` (default `spine`) against the issue's receipts, identical to `eris gate check --profile --dry-run`. |
+| `monotone` | Always on ticketed PRs | Diffs `.claude/surfaces.yml`, `class_taxonomy` files, and `review_skills` checklists from merge-base to head. Any `wider` row fails (`gate-monotone-wider`) unless approved by a human-granted `surface-widen` receipt naming every wider row verbatim. |
+| `unlock` | Always on ticketed PRs | Checks whether crossed surfaces may unlock `merge`: `@unlock\tnot-needed` if none crossed; `unlocked` if `signoff.unlock: on`, every bar gate (`one_way_unlock.merge` union `signoff.raise` union `policy.review` union `posture-check`, including head-bound `linear-review`) passes, the `audit-surfaces` baseline is within `audit_ttl` and `change_budget`, the surface is unlocked, and no governance files changed; or `human-signed` if a head-bound human `door-signoff` carries `door: merge`. Otherwise exits `3` (`gate-unlock-human`). |
 
-## Untracked PRs & Bot Allowlist
+### Untracked PRs & Bot Allowlist
 
-Configure untracked pull request handling in [dash.sibylline.group/gates/settings](https://dash.sibylline.group/gates/settings) or via `eris doctrine settings set`:
+Configure untracked pull requests in [dash.sibylline.group/gates/settings](https://dash.sibylline.group/gates/settings) or via `eris doctrine settings set`:
 
 ```sh
 # Require a Linear issue key on every PR (bots on allowlist still check surfaces)
@@ -84,5 +316,5 @@ eris doctrine settings set ci.untracked_prs warn
 eris doctrine settings set ci.bot_allowlist "dependabot[bot],renovate[bot]"
 ```
 
-- When `ci.untracked_prs` is `block` and the PR author is not on `ci.bot_allowlist`, a PR with no issue key fails immediately with `gate-issue-missing`.
-- When the author is on `ci.bot_allowlist` (or `ci.untracked_prs` is `warn` or `allow`), `eris gate ci` runs the **`surfaces`** leg instead: if the merge-base diff touches `.claude/surfaces.yml` or any path matched by a registered surface (at either the merge-base or head), it emits `@surface-path\t<file>` and fails with `gate-ci-bot-surface`, requiring a tracked Linear issue.
+- When `ci.untracked_prs` is `block` and the author is not on `ci.bot_allowlist`, a PR without an issue key fails with `gate-issue-missing`.
+- When the author is on `ci.bot_allowlist` (or `ci.untracked_prs` is `warn`/`allow`), `eris gate ci` runs the **`surfaces`** leg: if the merge-base diff touches `.claude/surfaces.yml` or any registered surface path, it emits `@surface-path\t<file>` and fails with `gate-ci-bot-surface`.

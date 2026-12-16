@@ -1,49 +1,53 @@
 ---
 title: Gates Pricing & Tiers
-description: Gates costs per seat per month with pooled API calls, pay-as-you-go overage, an optional spend cap, and a read-only lapse that never loses your audit trail.
+description: Zero-SaaS Composable Gates v2 ($0 Apache-2.0) vs. hosted Formal Gates per-seat pricing with pooled API calls, overage, optional Mandate line, and read-only lapse.
 sidebar:
   order: 9
   label: Pricing & Tiers
 ---
 
-Gates is priced per seat, with a pool of API calls shared by the whole organization. Plan details here describe general availability; for the trial and enrolment rules that apply to every product, see [Plans, Trials & Billing](/platform/billing-and-trials).
+**Composable Gates v2** (`sibylline-labs/gates-action@v2`, `launch-readiness@1`, `gates.yaml`, custom `check-pack@1`, local receipts, and offline `mandate-proof@1` checks) is **Apache-2.0 open source and `$0` forever** — no Sibylline account, no API token, and no seat required.
+
+When your team upgrades to **Hosted Formal Gates** on the [Olympus Platform](/platform/billing-and-trials) (org-wide hosted doctrine, SHA-bound `gate-receipt@v2/v3` store on Linear, Dash portal, Operator Asks, `eris gate linear-review` receipts, and forensic retention), pricing is per active seat with a shared organization call pool.
 
 ## What you pay
 
-| | Gates |
-|---|---|
-| Seat | **$3.00 per seat per month** |
-| Included usage | **200,000 Gates API calls per seat per month**, pooled across the organization |
-| Overage | **$1.00 per 100,000 calls**, billed at month end |
-| Spend cap | Optional monthly ceiling on API calls, set in [Dash Settings](/gates/dash#settings) |
-| Rate limit | 120 requests per 60 seconds |
-| Trial | The standard trial applies when Gates is generally available |
+| | Composable Gates v2 (OSS) | Hosted Formal Gates (Olympus Cloud) |
+|---|---|---|
+| License / Price | **$0 (Apache-2.0)** | **$3.00 per seat per month** |
+| Account or token required | None | Olympus org (`eris login`) |
+| Included usage | Unlimited local & GitHub runner runs | **200,000 Gates API calls per seat per month**, pooled across the organization |
+| Overage | None | **$1.00 per 100,000 calls**, billed at month end |
+| Spend cap | N/A | Optional monthly ceiling on billable writes, set in [Dash Settings](/gates/dash#settings) |
+| Rate limit | Local runner only | 120 requests per 60 seconds |
+| Trial | Free forever | 14-day card-free trial on GA ([Plans, Trials & Billing](/platform/billing-and-trials)) |
 
 A **seat** is an active organization member holding a live user (CLI) token for the product. Browser-only Dash viewers and service tokens (a CI `gates:read` token) add no seat.
 
-The call pool is shared. An organization with 10 seats includes 2,000,000 calls a month, however they are spread across people, CI and agents. Calls past the pool are billed as overage at month end, as one invoice item.
+The call pool is shared. An organization with 10 seats includes 2,000,000 calls a month across people, CI, and agents. Calls past the pool are billed as overage at month end as one invoice item.
 
 ## Tiers and the optional Mandate line
 
-Gates has a single tier. What changes between organizations is whether they hold **Mandate**, a separate product at $3.00 per seat per month:
+Hosted Formal Gates has a single tier. What changes between organizations is whether they also hold **Mandate** *(Early Access)*, a separate product at $3.00 per seat per month:
 
-| | Gates only | Gates with Mandate |
-|---|---|---|
-| Org-wide policy, receipts, `gates` check, loops | yes | yes |
-| Who may loosen the policy | an organization admin's Dash session | an admin **plus a passkey approval** that proves a human, not a browser-driving agent, approved it |
-| Agent handles for skipping gates and signing doors | no | yes |
+| | Gates v2 (OSS) | Hosted Gates only | Hosted Gates with Mandate |
+|---|---|---|---|
+| `gates-action@v2`, `launch-readiness@1`, `gates.yaml`, local receipts, offline `mandate-proof@1` | yes | yes | yes |
+| Hosted org-wide doctrine, Linear `gate-receipt@v2`, `docs-and-skills`, `linear-review`, loops, Operator Asks | no | yes | yes |
+| Who may loosen the hosted policy | local git PR review | an organization admin's Dash session | an admin **plus a passkey approval** proving a human approved it |
+| Online `mnd_` agent handles for `gate-receipt@v3` stamping, skips, and doors | no | no | yes |
 
 ## Spend cap
 
-Set **Monthly cap** in Dash to stop the organization's Gates calls at a ceiling you choose. At the cap, writes return `402` with a link to billing; reads keep working. Leave it blank for no cap.
+Set **Monthly cap** in Dash (`spend_cap_calls`) to stop billable Gates writes at a ceiling you choose. At the cap, writes return `402` with a link to billing; reads keep working. Leave it blank for no cap.
 
 ## If a payment fails
 
-1. **Grace (30 days).** A missed payment keeps Gates fully working for 30 days, with a warning in Dash.
-2. **Read-only.** After 30 days, Gates becomes read-only: every read stays available (`GET /v1/gates/*`, every Dash page, `eris gate check`, `eris surface lock`), while recording receipts, claiming issues and editing policy return `402` with a billing link.
+1. **Grace (30 days).** A missed payment keeps Hosted Gates fully working for 30 days, with a warning in Dash.
+2. **Read-only.** After 30 days, Hosted Gates becomes read-only: every read stays available (`GET /v1/gates/*`, every Dash page, `eris gate check`, `eris gate ci`, `eris surface digest`), while recording receipts, claiming issues, and editing policy return `402` with a billing link. Zero-SaaS `gates-action@v2` checks continue running locally unaffected.
 
 Your data is never deleted for a billing lapse. Fix the payment in [Dash billing](https://dash.sibylline.group/settings/billing) and writes resume where they stopped.
 
 ## Retention
 
-Receipts live in your Linear workspace as comments and in your organization's Gates store. Deleting an organization (`eris org delete --confirm <workspace>` or the Danger Zone in Dash) immediately revokes tokens and triggers the purge of your organization's Gates store; comments already posted remain in your Linear workspace.
+Receipts live in your Linear workspace as comments and in your organization's Gates store (with optional forensic archive windows of `off`, `1y`, `3y`, or `7y` configured in Dash). Deleting an organization (`eris org delete --confirm <workspace>` or the Danger Zone in Dash) immediately revokes tokens and triggers the purge of your organization's Gates store; comments already posted remain in your Linear workspace.
