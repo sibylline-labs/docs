@@ -1,0 +1,185 @@
+---
+title: "Mandate Pay & Payment Rails"
+description: "Passkey-authorized agentic spending with @sibylline-labs/mandate-payments (MIT) — disjoint PAYMENT_MANDATE_REGISTRY (payments:spend), cumulative multi-agent spend caps, idempotency, cascade revocation, Crossmint Visa & Mastercard Agent Pay, AgentCard /api/v2, and Executor Mandate Pay."
+sidebar:
+  order: 9
+  label: "Mandate Pay & Payment Rails"
+---
+
+**Mandate Pay** (`@sibylline-labs/mandate-payments`, **MIT**, `dependencies: {}`, tagged `v0.3.0` in [`sibylline-labs/mandate`](https://github.com/sibylline-labs/mandate)) extends Mandate Spec v1 to live agentic payment rails without coupling core `@sibylline-labs/mandate` to any card network or payment processor.
+
+Payment rails enforce single-card or single-order limits, but they do not provide portable hardware-backed multi-hop delegation, cross-rail cumulative spend caps across fleets of sub-agents, or instant subtree revocation. Mandate Pay adds all three in pure WebCrypto + Fetch (`Node >= 20`, `Bun`, browsers, and Cloudflare `workerd` with zero `nodejs_compat`).
+
+<PackageManagers pkg="@sibylline-labs/mandate-payments" args="@sibylline-labs/mandate" />
+
+## Architecture: Rail-Agnostic Core + Disjoint `PAYMENT_MANDATE_REGISTRY`
+
+<pre class="mermaid">{`flowchart LR
+  Human["Human Signer<br/>WebAuthn ES256 Passkey<br/>(Touch ID · YubiKey · UP=1 UV=1)"]
+  Root["Root Payment Mandate<br/>mandate:payments:spend?currency=GBP&max=2000"]
+  SubA["Sub-Agent A (Crossmint)<br/>attenuated max=1200 · rail=crossmint<br/>X-Mandate-Pop (leaf cnf.jwk)"]
+  SubB["Sub-Agent B (AgentCard)<br/>attenuated max=1200 · rail=agentcard<br/>X-Mandate-Pop (leaf cnf.jwk)"]
+  Gate["PaymentGate (createPaymentMandateGate)<br/>1. Verify Proof + PoP / Tier 2 JWKS Stamp<br/>2. Check Revocation + Idempotency-Key<br/>3. Enforce Per-Hop Cumulative Spend Ceiling"]
+  CM["Crossmint Adapter<br/>Visa (vic) · Mastercard Agent Pay (agentpay)<br/>RS256 Custom JWT · Agent Checkouts"]
+  AC["AgentCard /api/v2 Adapter<br/>OAuth2 Client Credentials · 202 Async Funding<br/>Virtual Cards · PAN/CVC Redaction"]
+
+  Human -->|"Hardware assertion"| Root
+  Root -->|"narrows()"| SubA
+  Root -->|"narrows()"| SubB
+  SubA --> Gate
+  SubB --> Gate
+  Gate -->|"0 upstream calls on deny"| CM
+  Gate -->|"0 upstream calls on deny"| AC
+  Gate -.->|"gate.revokeRoot(): DELETE / POST close"| CM
+  Gate -.->|"gate.revokeRoot(): DELETE / POST close"| AC
+`}</pre>
+
+### `PAYMENT_MANDATE_REGISTRY` and `payments:spend`
+
+`@sibylline-labs/mandate-payments` composes `CORE_MANDATE_REGISTRY` with the canonical `payments:spend` verb so every payment capability participates in the exact same monotonic `narrows()` lattice:
+
+```text
+mandate:payments:spend?currency=GBP&max=2000&merchant=curzon&rail=crossmint
+```
+
+| Parameter | Lattice Type | Required | Rule |
+| --- | --- | --- | --- |
+| `max` | `int` | Yes | Positive integer minor units (e.g., `2000` = `20.00`). Child hops can only keep or lower `max`. |
+| `currency` | `set` | Yes | Ascending subset of `SUPPORTED_PAYMENT_CURRENCIES` (e.g., `GBP`, `USD`, `EUR`). |
+| `merchant` | `ref` | No | Optional merchant identifier prefix constraint. |
+| `rail` | `set` | No | Optional subset of `agentcard`, `crossmint`. |
+
+Build and inspect scopes with deterministic helpers (`buildPaymentScope`, `parsePaymentScopeMax`, `formatMinorUnits`, `parseMinorUnits`, `formatMandateDescription`, `isValidIdempotencyKey`):
+
+```ts
+import {
+  PAYMENT_MANDATE_REGISTRY,
+  buildPaymentScope,
+  formatMinorUnits,
+} from "@sibylline-labs/mandate-payments";
+import { describeMandateScope, narrows } from "@sibylline-labs/mandate";
+
+const rootScope = buildPaymentScope({
+  maxCents: 2000,
+  currency: "GBP",
+  rail: ["crossmint", "agentcard"],
+});
+// "mandate:payments:spend?currency=GBP&max=2000&rail=agentcard,crossmint"
+
+const subAgentScope = buildPaymentScope({
+  maxCents: 1200,
+  currency: "GBP",
+  rail: "crossmint",
+});
+
+narrows([rootScope], subAgentScope, { registry: PAYMENT_MANDATE_REGISTRY }); // true
+describeMandateScope(subAgentScope, { registry: PAYMENT_MANDATE_REGISTRY });
+// "Spend up to 1200 minor units in GBP (rail=crossmint)"
+formatMinorUnits(1200); // "12.00"
+```
+
+## Unified Payment Gate (`createPaymentMandateGate`)
+
+Both payment adapters share one `PaymentGate` (`createPaymentMandateGate`) that executes cryptographic verification, revocation checks, write-reconcile-key-first `Idempotency-Key` protection, and per-hop cumulative spend accounting **before any upstream `fetch()` fires**:
+
+- **Zero upstream calls on denial:** Over-cap cumulative draws (`cap_exceeded`), widened child scopes (`widened`), replayed or conflicting idempotency keys (`idempotency_conflict`), revoked roots (`revoked`), or 1-byte tampered proofs (`invalid_signature`) fail closed at `0` upstream rail calls.
+- **Per-hop cumulative ceilings:** If a root grants `GBP 20.00` (`max=2000`) and attenuates two sub-agents at `GBP 12.00` each, Sub-Agent A drawing `GBP 12.00` leaves only `GBP 8.00` at the root — Sub-Agent B attempting `GBP 9.00` fails closed with `cap_exceeded`.
+- **Both verification tiers:** Pass `{ offline: { expectedRpId } }` for `< 1 ms` pure WebCrypto verification + `X-Mandate-Pop` (`signPaymentRequest`), or `{ online: { client | authority, verifyStamp } }` for Tier 2 Authority spend accounting and ES256 JWKS stamps.
+- **Cascading root revocation (`gate.revokeRoot(rootId)`):** Marks the root and all attenuated descendants revoked atomically and invokes every registered rail cancel handler — cancelling active Crossmint order intents / checkouts and closing issued AgentCard virtual cards.
+- **Automatic credential & PAN/CVC redaction:** `redactPaymentHeaders`, `redactPaymentText`, and `redactPaymentValue` strip API keys, buyer JWTs, and sensitive card numbers from error messages and audit logs.
+
+## Crossmint Rail (`createCrossmintPaymentAdapter`)
+
+Connects Mandate to **Crossmint Agent Cards & Agent Checkouts** (`/api/unstable` staging and production) supporting both **Visa Intelligent Commerce (`vic`)** and **Mastercard Agent Pay (`agentpay`)**:
+
+- **Custom RS256 JWKS auth:** Built-in WebCrypto RS256 helpers (`generateRs256KeyPair`, `exportRs256Jwks`, `exportRs256PublicJwk`, `createRs256JwtAuthProvider`) keep your RS256 signing key server-side and mint short-lived buyer JWTs for `getUserJwt()` — plus an optional server-key lane (`serverApiKey` + `userId`) for server-side Agent Checkouts.
+- **Mandate provenance in `description`:** `formatMandateDescription(grant, summary)` embeds the verified `chainDigest`, `rootId`, and `scope` inside Crossmint's strict `<= 10,000`-character `description` field without adding unsupported metadata keys.
+- **Checkout & verification helpers:** `createOrderIntent`, `mintCredential`, `listPaymentMethods`, `startCheckoutRun`, `getCheckoutRun`, `getCheckoutMessages`, `submitCheckoutForm`, `submitCheckoutPayment`, `cancelCheckoutRun`, plus `hasPendingCvcRecollection()` and `hasPendingVerification()` for 3DS/card-network allowance flows.
+- **Fail-closed environment safety:** Refuses a production key (`ck_production_...`) on `staging` or a staging key (`ck_staging_...`) on `production` (`rail_misconfigured`), enforces `Idempotency-Key` on `mintCredential`, and issues `DELETE /order-intents/:id` and `POST /agent-checkouts/:runId/cancel` on `gate.revokeRoot()`.
+
+```ts
+import {
+  createCrossmintPaymentAdapter,
+  createPaymentMandateGate,
+} from "@sibylline-labs/mandate-payments";
+
+const gate = createPaymentMandateGate({
+  offline: { expectedRpId: "app.acme.dev" },
+});
+
+const crossmint = createCrossmintPaymentAdapter({
+  environment: "staging",
+  apiKey: process.env.CROSSMINT_API_KEY!,
+  getUserJwt: async () => mintBuyerJwt(),
+  gate,
+});
+```
+
+## AgentCard `/api/v2` Rail (`createAgentCardPaymentAdapter`)
+
+Connects Mandate exclusively to **AgentCard `/api/v2`** virtual cards (`POST /api/v2/oauth/token`, `POST /api/v2/cards`, `GET /api/v2/cards/:card_id/credentials`, `POST /api/v2/cards/:card_id/close`):
+
+- **Cached single-flight OAuth2 `client_credentials`:** `createAgentCardOAuthProvider` caches the 1-hour JWT with single-flight deduplication and clean `AgentCardOAuthError` handling (or accepts a pre-minted bearer token).
+- **Synchronous `200`/`201` & asynchronous `202` `card_funding`:** `issueCard()` handles immediate virtual card creation as well as `202` async funding responses, paired with `collectPendingCard()` retrying `POST /api/v2/cards` under the exact same `Idempotency-Key` without double-charging the Mandate spend ledger.
+- **Idempotent cascade close:** Registering an issued card binds `POST /api/v2/cards/:card_id/close` to `gate.revokeRoot()`, closing every virtual card spawned under a revoked Mandate root.
+
+```ts
+import {
+  createAgentCardOAuthProvider,
+  createAgentCardPaymentAdapter,
+  createPaymentMandateGate,
+} from "@sibylline-labs/mandate-payments";
+
+const gate = createPaymentMandateGate({
+  offline: { expectedRpId: "app.acme.dev" },
+});
+
+const agentcard = createAgentCardPaymentAdapter({
+  auth: createAgentCardOAuthProvider({
+    clientId: process.env.AGENTCARD_CLIENT_ID!,
+    clientSecret: process.env.AGENTCARD_CLIENT_SECRET!,
+  }),
+  gate,
+});
+```
+
+## Executor Ecosystem: `@sibylline-labs.executor.community/mandate` & `examples/mandate-pay`
+
+Mandate Pay ships ready to run inside **[Executor](https://executor.sh)** on both Local Executor and Hosted Executor Cloud:
+
+- **Executor Explore app (`@sibylline-labs.executor.community/mandate`):** Install directly from Executor Explore to run passkey-authorized approvals and payment guardrails with SQLite audit storage and zero module-level runtime state.
+- **Turnkey forkable Mandate Pay template ([`examples/mandate-pay`](https://github.com/sibylline-labs/mandate/tree/main/examples/mandate-pay)):** Combines compound data-read (`mandate:brief:read`) and spending (`mandate:payments:spend`) Touch ID ceremonies, live 4-case cryptographic attack-proof suite (`mandate.simulateAttack` proving cap widening, cross-topic read, 1-byte signature tamper, and cumulative over-cap draws all fail at `0` upstream calls), direct `postMessage` WebAuthn + Crossmint PCI/ProtectedInput iframe hosting, and one-click root cascade revocation:
+
+```bash
+# Run the turnkey Mandate Pay Executor app locally (zero cloud account needed)
+executor serve
+executor apps create --name "mandate-pay" --files ./examples/mandate-pay
+executor apps deploy --app <app-id> --files ./examples/mandate-pay
+```
+
+- **Zero-account CLI dry-run ([`examples/payment-rails`](https://github.com/sibylline-labs/mandate/tree/main/examples/payment-rails)):** Run a complete 9-step multi-hop Crossmint + AgentCard + Tier 2 JWKS verification and cascade-revocation dry-run locally in under 5 seconds with `bun examples/payment-rails/index.mjs`.
+
+## Next Steps
+
+<CardGrid>
+  <LinkCard
+    title="Executor & MCP Middleware"
+    description="Wrap Executor routers with withMandateApprovals() and MCP tools/call servers with createMcpMandateMiddleware()."
+    href="/mandate/executor-and-mcp"
+  />
+  <LinkCard
+    title="Live Touch ID Passkey Playground"
+    description="Sign real ES256 passkey mandates, attenuate scopes live, and run the 1-byte tamper lab in pure browser WebCrypto."
+    href="https://docs.sibylline.group/mandate/playground/"
+  />
+  <LinkCard
+    title="Scopes & narrows() Lattice"
+    description="Canonical URI grammar, all 6 typed constraint dimensions, CORE_MANDATE_REGISTRY, and WYSIWYS descriptions."
+    href="/mandate/narrows-lattice"
+  />
+  <LinkCard
+    title="Security & Threat Model"
+    description="Adversary model, replay/theft/prompt-injection defenses, and Tier 1 vs. Tier 2 revocation boundaries."
+    href="/mandate/security"
+  />
+</CardGrid>

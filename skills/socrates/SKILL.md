@@ -1,6 +1,8 @@
 ---
 name: socrates
 description: Consult living documentation and Canon before planning, classify and submit architectural decisions or practices for review, and resolve closed review Epics in Linear using eris socrates. Use on projects enrolled in Socrates.
+metadata:
+  kind: guide
 ---
 
 # Consult, capture, and resolve decisions with Socrates (`eris socrates`)

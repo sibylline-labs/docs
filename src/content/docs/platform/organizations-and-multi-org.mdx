@@ -1,20 +1,46 @@
 ---
 title: Organizations & Multi-Org
-description: How Olympus organizations map to Linear workspaces, how admin and member roles, GitHub/Slack bindings, @Socrates routing, and seats work, and how eris routes across multiple organizations.
+description: Multi-provider GitHub and Linear organizations, username invites, unified account linking, admin and member roles, seat counting, and fail-closed multi-org routing in eris.
 sidebar:
   order: 2
   label: Organizations & Multi-Org
 ---
 
-Every Olympus organization (`OrgId`) is a **26-character uppercase Crockford Base32 ULID** (such as `01J9X8K3M4N5P6Q7R8S9T0V1W2`) bound 1:1 to a single Linear workspace. Members do not create passwords or separate accounts: signing in with Linear resolves your workspace's organization and synchronizes your profile and standing automatically.
+Every Olympus organization (`OrgId`) is a **26-character uppercase Crockford Base32 ULID** (such as `01J9X8K3M4N5P6Q7R8S9T0V1W2`). Members never create passwords: you sign in with **GitHub**, **Linear**, or both linked onto one identity, and Olympus resolves your organization memberships and roles automatically.
+
+## Multi-Provider Organizations: GitHub & Linear
+
+Olympus supports two organization origins behind the same isolated US-pinned `Org` Durable Object:
+
+| Organization Anchor | How Created | Linear Workspace Required? | Products Available Without Linear |
+| --- | --- | --- | --- |
+| **GitHub personal / team org** | First **Sign in with GitHub** at [dash.sibylline.group](https://dash.sibylline.group) | **No** (`linear: null` until an admin connects one) | **`accounts`**, **`bus`** (GA), **`mandate`** (Early Access), **`dionysus`** (Early Access) |
+| **Linear-backed org** | First **Sign in with Linear** by a Linear workspace Admin/Owner (or linking Linear onto a GitHub org) | **Yes** (1:1 `LinearWorkspacePointer` `linear-ws:<workspaceId>`) | All products, including **`yak`**, **`socrates`**, **`gates`**, **`linear-proxy`**, **`demeter`**, and **`graph`** |
+
+### Invite-by-GitHub-Username (Team Collaboration Without Linear)
+
+Any active organization `admin` can invite teammates into a GitHub or Linear-backed organization by GitHub username (`@login` or `login`) from Dash (**Members**) or the authenticated org API (`GET /v1/portal/invites`, `POST /v1/portal/invites`, `DELETE /v1/portal/invites/:inviteId` — mounted on `/v1/org/invites` as well):
+
+- **Immutable numeric GitHub identity:** Olympus resolves `@login` via GitHub's API to a branded numeric `GithubUserId` and matches acceptance strictly on `GithubUserId` — never mutable usernames or email addresses (`github_login` is display text only).
+- **Lifecycle & bounds:** Each invite transitions along `pending -> accepted | revoked | declined | expired` with a **`7`-day TTL**, at most **one live pending invite** per `(org, github_user_id)`, and a ceiling of **`100` live pending invites** per organization.
+- **No Linear install escalation:** Accepting an invite joins the member with the invited Olympus role (`member` or `admin` via an Olympus admin grant), while keeping `linear_admin = 0` so Linear workspace app install authority always stays Linear-derived.
+
+### Unified Account Linking & Multi-Org Switching
+
+A developer who signs in with **Linear** for a company workspace and **GitHub** for a personal or OSS organization can unify both providers without duplicating credentials:
+
+- **Active session required — never email matching:** Linking a GitHub identity onto an existing Linear-backed member requires an authenticated browser session in Dash (**Settings**) and runs GitHub's consent with the account picker forced (`prompt`). Email addresses are **never** used as an identity join key.
+- **`1:N` multi-org index (`GithubAccountPointer`):** Linking adds the organization to your GitHub user's `1:N` membership index and sets it as your default sign-in org while preserving all other organizations you belong to (personal or team). Attempting to link a GitHub account already held by another member in the **same** org — or linking a second GitHub user onto a member who already holds one — fails closed with `409 github_already_linked`.
+- **Switching orgs preserves live Linear standing:** Switching between orgs in Dash opens a session in the target org capped at your current session's expiry (so a chain of switches never outlasts the original sign-in). Whenever a member with a linked Linear identity signs in via GitHub or switches into a Linear-backed org, Olympus re-derives their live Linear standing (`admin` / `owner` flags) while preserving explicit Olympus admin grants.
 
 ## Roles: `admin` vs. `member`
 
-Olympus assigns every active workspace user one of two roles: `admin` or `member`.
+Olympus assigns every active member one of two effective roles: `admin` or `member`.
 
-### How Roles Are Derived From Linear
+### How Roles Are Derived
 
-On every browser sign-in at [dash.sibylline.group](https://dash.sibylline.group), Olympus queries Linear for the signing-in user's flags and the workspace's subscription plan:
+- **GitHub-created personal orgs:** The creator receives local `admin` standing. Invited teammates receive the `member` or `admin` role chosen on the invite.
+- **Linear-backed orgs:** On every browser sign-in (and every GitHub sign-in / org switch for a Linear-linked member), Olympus queries Linear for the user's flags and the workspace's subscription plan:
 
 | Linear Workspace Plan | Linear User Flags | Can Create Org | Derived Olympus Role |
 | --- | --- | --- | --- |
@@ -25,32 +51,37 @@ On every browser sign-in at [dash.sibylline.group](https://dash.sibylline.group)
 
 ### Granting and Revoking Olympus Admin
 
-An existing Olympus `admin` can promote any active `member` to `admin`—or demote any active `admin` to `member`—either from **Members** (`https://dash.sibylline.group/members`) or via the CLI:
+An existing Olympus `admin` can promote any active `member` to `admin`—or revoke an Olympus admin grant—either from **Members** (`https://dash.sibylline.group/members`) or via the CLI:
 
 ```bash
 eris org members admin grant 01J9X9A1B2C3D4E5F6G7H8J9K0
 eris org members admin revoke 01J9X9A1B2C3D4E5F6G7H8J9K0
 ```
 
-- **Persists across Linear sign-ins:** An Olympus-granted admin promotion (`POST /v1/org/members/:memberId/admin`) or Olympus demotion (`DELETE /v1/org/members/:memberId/admin`) overrides Linear's derived role on subsequent sign-ins until explicitly changed.
-- **Last-admin protection:** Demoting an admin that would leave the organization with zero active administrators is refused with `409 last_admin` (`org-last-admin`).
-- **Linear app install authority stays Linear-derived:** Neither an Olympus admin grant nor the Free-plan creator rule grants permission to install the Linear `actor=app` OAuth integration—installing or re-installing the Linear app always requires Linear-derived workspace admin or owner standing.
+- **Effective role = Linear-derived `admin` OR Olympus grant:** An Olympus admin grant (`POST /v1/org/members/:memberId/admin`) persists across Linear sign-ins while the Linear-derived role is still re-derived in both directions beside it.
+- **Linear-derived admin & last-admin protection:** `admin revoke` removes only an Olympus grant (attempting to demote a Linear-derived admin returns `409 role_from_linear`), and removing the organization's last active administrator is refused with `409 last_admin` (`org-last-admin`).
+- **Linear app install authority stays Linear-derived:** Neither an Olympus admin grant nor a GitHub invite grants permission to install the Linear `actor=app` OAuth integration—installing or re-installing the Linear app always requires Linear-derived workspace admin or owner standing (granted admins can still mint a connect link for their Linear admin to redeem).
 
 ### Permission Matrix
 
 | Capability | `member` | `admin` |
 | --- | --- | --- |
-| Sign in to Dash, view Home, Members, and Billing status | Yes | Yes |
+| Sign in to Dash (GitHub or Linear), view Home, Members, and Billing status | Yes | Yes |
+| Link own GitHub identity & switch between member orgs | Yes | Yes |
+| Authorize OAuth 2.1 MCP clients & revoke own connected apps | Yes *(capped at `write`)* | Yes *(up to `admin`)* |
 | Mint own CLI user token (`eris login` or `/settings/tokens`) | Yes (`write` scopes) | Yes (`admin` scopes) |
 | List and revoke own CLI user tokens | Yes | Yes (all org tokens) |
-| Submit Yaks (`eris yak`) & consult/submit Socrates candidates | Yes | Yes |
+| Submit Yaks (`eris yak`), consult/submit Socrates candidates, connect to Bus | Yes | Yes |
 | Link or unlink own Slack account (`eris slack link \| unlink`) | Yes | Yes |
+| Invite teammates by GitHub username or revoke pending invites | No | Yes |
 | Connect or reconnect the Linear workspace (`eris org connect-linear`) | No | Yes *(plus Linear admin/owner)* |
 | Bind or unbind GitHub App (`eris org connect-github \| disconnect-github`) | No | Yes *(plus GitHub org owner)* |
-| Read or rotate Logfire alert webhook (`eris org webhooks logfire [revoke]`) | No | Yes |
+| Read or rotate Logfire / Executor webhooks (`eris org webhooks`) | No | Yes |
 | Configure Yaks destination (`eris yak config set`) & retry observations | No | Yes |
 | Edit Socrates policy, workspace Canon, team routing, & project enrollment | No | Yes |
 | Update Formal Gates policy, settings, or forensic retention (`PUT /v1/gates/*`) | No | Yes |
+| Manage Demeter GitHub repos, templates, and triggers (`eris demeter`) | No | Yes |
+| Raise Slack channel Lore posture (`dash.sibylline.group/lore`) | No | Yes |
 | Mint and revoke headless Service Tokens (`eris tokens create`) | No | Yes |
 | Grant/revoke Olympus `admin` role or deactivate a member | No | Yes |
 | Open Stripe Checkout or Billing Portal (`/settings/billing` or `eris org billing`) | No | Yes |
@@ -58,17 +89,17 @@ eris org members admin revoke 01J9X9A1B2C3D4E5F6G7H8J9K0
 
 ## Seat Counting
 
-Olympus bills strictly for **active CLI users**, never for browser-only observers or service automation within your tier allowance:
+Olympus bills strictly for **active CLI users on priced products**, never for browser-only observers or service automation within your tier allowance:
 
-- **What counts as a seat:** A member occupies a seat on a priced product (`yak`, `socrates`, `gates`) **only while they hold at least one live `user` (CLI) token scoped to that product**. CLI tokens lazily activate a member's seat the first time they use a newly enabled GA product such as `gates`.
+- **What counts as a seat:** A member occupies a seat on a priced product (`yak`, `socrates`, `gates`) **only while they hold at least one live `user` (CLI) token scoped to that product**. CLI tokens lazily activate a member's seat the first time they use a newly enabled GA product.
 - **Browser sign-ins are free:** Signing in to [dash.sibylline.group](https://dash.sibylline.group) to review clusters, answer asks, or check billing without minting a CLI token consumes **zero** seats.
-- **Multiple machines = 1 seat:** If one engineer runs `eris login` on both a laptop and a cloud devbox, both `user` tokens belong to the same `memberId` and count as **one seat** per product.
-- **Automatic seat release:** Revoking a member's last live `user` token—or deactivating the member—immediately releases their product seats and syncs the updated quantity to Stripe.
-- **Service tokens do not consume member seats:** Headless Service Tokens (`kind: "service"`) are capped by your tier's service token allowance (`3` live service tokens on the default `free` tier).
+- **Multiple machines = 1 seat:** If one engineer runs `eris login` on both a laptop and a cloud devbox, both `user` tokens belong to the same `memberId` and count as **one seat** per priced product.
+- **Automatic seat release:** Revoking a member's last live `user` token—or letting an expiring user token lapse, or deactivating the member—immediately releases their product seats and syncs the updated quantity to Stripe.
+- **Service tokens do not consume member seats:** Headless Service Tokens (`kind: "service"`) are capped by your tier's service token allowance (`3` live service tokens on the standard `free` and `paid` tiers).
 
 ## Managing Members
 
-You can inspect workspace members, active seats, and statuses from [dash.sibylline.group/members](https://dash.sibylline.group/members) or directly from the terminal with `eris org members`.
+You can inspect workspace members, active seats, pending GitHub invites, and statuses from [dash.sibylline.group/members](https://dash.sibylline.group/members) or directly from the terminal with `eris org members`.
 
 ### Listing Members
 
@@ -80,8 +111,8 @@ eris org members
 
 ```text
 NAME         EMAIL              ROLE    STATUS       SEATS                                               ID
-Alex Rivera  alex@acme.dev      admin   active       Accounts, Yaks, Socrates, Linear proxy, Gates       01J9X8M2N3P4Q5R6S7T8V9W0XY
-Sam Chen     sam@acme.dev       member  active       Accounts, Yaks, Socrates, Linear proxy, Gates       01J9X9A1B2C3D4E5F6G7H8J9K0
+Alex Rivera  alex@acme.dev      admin   active       Accounts, Yaks, Socrates, Linear proxy, Gates, Bus  01J9X8M2N3P4Q5R6S7T8V9W0XY
+Sam Chen     sam@acme.dev       member  active       Accounts, Yaks, Socrates, Linear proxy, Gates, Bus  01J9X9A1B2C3D4E5F6G7H8J9K0
 Jordan Lee   jordan@acme.dev    member  deactivated  none                                                01J9X9P2Q3R4S5T6V7W8X9Y0Z1
 ```
 
@@ -102,7 +133,7 @@ eris org members deactivate 01J9X9A1B2C3D4E5F6G7H8J9K0
 Deactivation takes effect within a single SQLite transaction inside the `Org` Durable Object:
 1. Marks the member `deactivated` (preserving historical attribution on past reports).
 2. Deletes every active browser session belonging to that member.
-3. Revokes every live CLI `user` token owned by that member (rejecting their very next API call).
+3. Revokes every live CLI `user` token owned by that member (rejecting their very next API call and closing active Bus sockets).
 4. Clears any Olympus-granted admin promotion and releases every product seat they held.
 
 <Aside type="note" title="Self-deactivation guard">
@@ -113,7 +144,7 @@ Deactivation takes effect within a single SQLite transaction inside the `Org` Du
 
 ### GitHub App Organization Binding
 
-Organizations with [Olympus Bus](/bus) (`bus` entitlement and feature flag enabled) can bind the platform GitHub App to a GitHub organization so pull request, review, comment, and CI events stream onto the Bus:
+Organizations with **[Olympus Bus](/bus)** (`bus`, GA — no feature flag and no Linear workspace required) can bind the platform GitHub App to a GitHub organization so pull request, review, comment, and CI events stream onto the Bus:
 
 ```bash
 eris org connect-github --account acme-corp
@@ -121,12 +152,12 @@ eris org github
 eris org disconnect-github
 ```
 
-- **GitHub organization ownership proof:** `eris org connect-github` opens the platform App's GitHub installation page, waits for the installation to appear on `acme-corp`, and sends your local `gh auth token` once over `POST /v1/github/installation` so the gateway can verify via GitHub's owner-only API that you own the GitHub organization. The GitHub token is discarded immediately and never stored. Personal GitHub accounts cannot be proven.
+- **GitHub organization ownership proof:** `eris org connect-github` opens the platform App's GitHub installation page, waits for the installation to appear on `acme-corp`, and sends your local `gh auth token` once over `POST /v1/github/installation` so the gateway can verify via GitHub's owner-only API that you own the GitHub organization. The GitHub token is discarded immediately and never stored. Personal GitHub accounts cannot be proven via this org endpoint.
 - **Unbinding:** `eris org disconnect-github` (`POST /v1/github/installation/unbind`) stops event delivery to the Bus while keeping the installation reserved to your org until you uninstall the App on GitHub.
 
 ### Slack Member Identity Linking
 
-When an organization routes Formal Gates `Asks` into Slack, pressing an interactive Ask button in Slack replies ephemerally with a one-time `Link Slack account` URL (`<dash>/slack/link?code=...`, valid once for 10 minutes). Members link their Slack identity to their Olympus member via Dash or the CLI:
+When an organization routes Formal Gates `Asks` or `@Dionysus` Lore proposals into Slack, interacting in Slack replies ephemerally with a one-time `Link Slack account` URL (`<dash>/slack/link?code=...`, valid once for 10 minutes). Members link their Slack identity to their Olympus member via Dash or the CLI:
 
 ```bash
 eris slack link 'https://dash.sibylline.group/slack/link?code=...'          # preview Slack account; binds nothing
@@ -134,7 +165,7 @@ eris slack link 'https://dash.sibylline.group/slack/link?code=...' --confirm # b
 eris slack unlink                                                            # remove your Slack identity link
 ```
 
-Both `link` and `unlink` require a human member's `eris login` token (service tokens are refused with `403 member_required`). Linking requires the org's `gates` entitlement; unlinking remains open even if an entitlement has lapsed.
+Both `link` and `unlink` require a human member's `eris login` token (service tokens are refused with `403 member_required`). Unlinking remains open even if an entitlement has lapsed.
 
 ### Linear Agent Mention Handling (`@Socrates` & Plutus Arbitration)
 
@@ -151,18 +182,18 @@ Organization `admin`s can trigger immediate, irreversible organization deletion 
 eris org delete --confirm "Acme"
 ```
 
-Pass the organization's exact Linear workspace display name in `{"confirm": "<workspaceName>"}` (`confirm.trim() === workspaceName.trim()`). Once committed, **all tokens and sessions are revoked immediately and deletion cannot be cancelled**—`DELETE /v1/org/deletion` and `DELETE /v1/portal/deletion` are not supported (`405`, even though older CLI builds still list `--cancel` in help output). See [Security, Privacy & Deletion](/platform/security-and-privacy#self-serve-organization-deletion) for the full 20-step purge lifecycle.
+Pass the organization's exact display name in `{"confirm": "<workspaceName>"}` (`confirm.trim() === workspaceName.trim()`). Once committed, **all tokens, OAuth 2.1 grants, and sessions are revoked immediately and deletion cannot be cancelled** (`DELETE /v1/org/deletion` and `DELETE /v1/portal/deletion` return `405`). See [Security, Privacy & Deletion](/platform/security-and-privacy#self-serve-organization-deletion) for the full 30-step purge lifecycle.
 
 ## Multi-Org Workflows on One Machine
 
-Contractors, agencies, and engineers working across multiple Linear workspaces can stay signed into **several Olympus organizations simultaneously** on a single machine without swapping credential files.
+Contractors, agencies, and engineers working across multiple personal, OSS, and company organizations can stay signed into **several Olympus organizations simultaneously** on a single machine without swapping credential files.
 
 ### How `~/.eris/yaks.json` Stores Multiple Orgs
 
 `eris login` stores credentials in `~/.eris/yaks.json` with strict `0600` file permissions (`~/.eris` is `0700`). Because every `sib_<orgId>_<secret>` token embeds its 26-character organization ULID, `eris` automatically slots each login by organization:
 
 - Your **first** `eris login` (or a repeat login to the same organization) populates the top-level `url` and `token` fields—this becomes your machine's **default organization**.
-- Running `eris login` and approving the device code while signed into a **second** Linear workspace in your browser leaves your default organization untouched and adds the second organization under `orgs`:
+- Running `eris login` and approving the device code while signed into a **second** organization in your browser leaves your default organization untouched and adds the second organization under `orgs`:
 
 ```json title="~/.eris/yaks.json"
 {
@@ -179,7 +210,7 @@ Contractors, agencies, and engineers working across multiple Linear workspaces c
 
 ### Exact Organization Resolution Precedence
 
-Every org-bound command (`eris yak`, `eris socrates`, `eris gate`, `eris doctrine`, `eris whoami`, `eris org`, `eris slack`, `eris events`, `eris tokens`, `eris logout`) resolves which organization the current directory acts as in this exact order:
+Every org-bound command (`eris yak`, `eris socrates`, `eris gate`, `eris doctrine`, `eris bus`, `eris demeter`, `eris mandate`, `eris ask`, `eris whoami`, `eris org`, `eris slack`, `eris events`, `eris tokens`, `eris logout`) resolves which organization the current directory acts as in this exact order:
 
 <pre class="mermaid">{`
 flowchart TD
@@ -231,7 +262,7 @@ flowchart TD
 
 ### Fail-Closed Cross-Org Safety
 
-Multi-org resolution in `eris` is strictly **fail-closed** so an agent working in Client B's repository can never accidentally file a yak or decision into Org A's Linear workspace:
+Multi-org resolution in `eris` is strictly **fail-closed** so an agent working in Client B's repository can never accidentally file a yak or decision into Org A's workspace:
 
 - **No silent fallback (`org-not-signed-in`):** If `ERIS_ORG` or `eris.yaml` selects `01J9Y2A3B4C5D6E7F8G9H0J1K2` and your machine has not run `eris login` for that organization yet, `eris` refuses immediately with `org-not-signed-in` rather than falling back to your default token.
 - **No env-token cross-wiring (`org-token-mismatch`):** If `ERIS_YAKS_TOKEN` is set in the environment while `ERIS_ORG` or `eris.yaml` selects a different organization than the ULID inside `ERIS_YAKS_TOKEN`, `eris` refuses with `org-token-mismatch`.

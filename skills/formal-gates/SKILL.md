@@ -1,6 +1,8 @@
 ---
 name: formal-gates
 description: Inspect org doctrine policies (including docs-and-skills close-out stages and policy.review), record SHA-bound gate receipts on Linear issues, run idempotent eris gate linear-review checks, verify gate checks before closing work, and manage tier-1 surface locks using eris doctrine, eris gate, and eris surface.
+metadata:
+  kind: guide
 ---
 
 # Govern changes with Formal Gates (`eris doctrine`, `eris gate`, `eris surface`)

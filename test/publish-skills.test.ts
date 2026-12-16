@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parse } from "yaml";
@@ -40,13 +40,22 @@ describe("publish-skills payload", () => {
     expect(Buffer.byteLength(body)).toBeLessThan(MAX_BODY_BYTES);
   });
 
+  // admits: boundary-io: every skill folder under skills/ must be exported in PUBLIC_SKILLS so no newly authored skill is silently dropped from R2 public releases.
+  test("PUBLIC_SKILLS includes every skill folder on disk", () => {
+    const onDisk = readdirSync("skills", { withFileTypes: true })
+      .filter((entry) => entry.isDirectory())
+      .map((entry) => entry.name)
+      .sort();
+    expect(onDisk).toEqual([...PUBLIC_SKILLS].sort());
+  });
+
   // admits: algorithmic: unknown frontmatter keys and nested files must be sent, not dropped.
   test("sends every frontmatter key and nested file", () => {
     const root = fixture((r) => {
       write(r, "skills/docs/SKILL.md", skillMd("docs", "license: MIT\n"));
       write(r, "skills/docs/references/a.md", "a");
     });
-    const docs = buildRelease(root, "v0.1.0").request.skills.at(-1)!;
+    const docs = buildRelease(root, "v0.1.0").request.skills.find((s) => s.frontmatter.name === "docs")!;
     expect(docs.frontmatter["license"]).toBe("MIT");
     expect(docs.files.map((f) => f.path)).toEqual(["SKILL.md", "references/a.md"]);
   });

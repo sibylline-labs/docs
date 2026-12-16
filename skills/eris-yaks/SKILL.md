@@ -1,6 +1,8 @@
 ---
 name: eris-yaks
 description: Set up Eris Yaks and file, route, triage, or retry redacted, deduplicated tooling friction observations in Linear using eris yak ready, discover, config get|set (including --auto-route-projects and --component-label-group), issue|suggest|fatal (--vendor), status, reports, checkpoint, clusters, show, and retry. Use when configuring Yaks, tuning intelligent routing, triaging yak clusters, or when your tooling fights back mid-task.
+metadata:
+  kind: guide
 ---
 
 # Set up and file Eris Yaks (`eris yak`)

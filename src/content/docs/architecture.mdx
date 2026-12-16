@@ -1,165 +1,150 @@
 ---
 title: How Sibylline Fits Together
-description: Architecture of the Sibylline software factory — how six primitives connect local coding harnesses, isolated Olympus Durable Objects, Linear, and GitHub.
+description: Architecture of Sibylline Labs — how standalone OSS wedges, Olympus MCP, GitHub + Linear multi-provider auth, and isolated US-pinned Olympus Cloud Durable Objects compose into one software factory.
 sidebar:
   order: 1
   label: How It Fits Together
 ---
 
-## Six Walls of Parallel Agentic Engineering
+## From Standalone OSS Wedges to One Control Plane
 
-Running one coding agent interactively in a single terminal feels effortless. Scaling to ten or fifty parallel coding agents (`Claude Code`, `OpenCode`, `Cursor`, `Codex`) across isolated worktrees exposes six structural walls that ad-hoc markdown files and shell glue cannot survive:
+Running one coding agent interactively in a single terminal is easy. Scaling to dozens of parallel coding agents (`Claude Code`, `OpenCode`, `Cursor`, `VS Code`, `Codex`) across laptops, CI runners, and cloud sandboxes breaks down along structural boundaries that ad-hoc markdown files and shell glue cannot survive:
 
-1. **Session amnesia ([Socrates](/socrates)):** Fresh coding sessions start with zero institutional memory, re-litigating settled design choices, drifting across `CLAUDE.md` merge conflicts, and paging humans on routine requirements.
-2. **Silent harness friction ([Eris Yaks](/yaks)):** When a pre-commit hook blocks a legal edit, a script hangs on stdin, or a CLI flag drifts from its docs, agents quietly work around the broken tool—leaving the next fifty sessions to step on the exact same rake.
-3. **Thundering-herd outages ([Horsemen](/horsemen)):** When hosted CI goes red, a provider hits quota, or a feature is paused, dozens of concurrent loops independently diagnose the same upstream failure from scratch and flood triage with noise.
-4. **Human-keyboard bottlenecks ([Plutus](/plutus)):** Interactive agent tabs scale linearly with human attention (one to three threads at a time), while ad-hoc prompts drift wildly in execution rigor across repositories.
-5. **Unverified autonomy & review bankruptcy ([Formal Gates](/gates)):** Scaling code generation tenfold without pre-code proof and commit-pinned verification accelerates silent regressions, auth escapes, and blanket permission bypasses on one-way doors.
-6. **Polling storms, merge churn & siloed swarms ([Olympus Bus & Channels](/bus)):** Polling loops hammer Linear and GitHub into HTTP `429` walls while parallel agents across harnesses (`Claude Code`, `OpenCode`, `SDK`, cloud sandboxes) lack a safe, shared coordination layer for steering, hand-backs, live presence, and passive swarm awareness.
-
-Sibylline solves all six walls as one cohesive control loop—without pulling your team out of **Linear** and **GitHub**.
+1. **Zero-install agent onboarding ([Olympus MCP](/mcp)):** Forking and syncing local skill repositories across laptops drifts immediately. `https://mcp.sibylline.group/mcp` serves immutable, SHA-256-verified public skills from R2 anonymously alongside policy-compiled org skills, OAuth 2.1 Lazy Auth, and HAL `_links` tool steering.
+2. **Push-driven events & cross-harness coordination ([Olympus Bus](/bus) & `@sibylline-labs/agent-bus`):** Tight polling hammers Linear and GitHub into HTTP `429` walls while parallel agents across harnesses lack safe coordination. Bus delivers cursor-acked webhooks (Linear, GitHub, Logfire, Executor) alongside cross-harness Agent Channels and passive **Duck** broadcasts — working with GitHub sign-in alone.
+3. **Session mobility & zero-secret cloud runs ([OpenCode Teleport](/teleport) & [Demeter Cloud](/demeter)):** Closing a laptop kills an interactive run; starting a fresh cloud agent loses uncommitted work and session state. Teleport moves dirty worktrees and live OpenCode V2 transcripts losslessly to any BYO `opencode serve` or into **Demeter Cloud** Firecracker microVMs with zero secrets inside the sandbox.
+4. **Hardware-backed agent authority & payments ([Mandate & Mandate Pay](/mandate)):** Static bearer tokens collapse when agents touch money, production deploys, or browsers. Mandate anchors capability trees in WebAuthn ES256 passkeys, enforces monotonic `narrows()` attenuation and `< 1 ms` Edge HTTP PoP, and gates Crossmint Visa, Mastercard Agent Pay, and AgentCard `/api/v2` rails via `@sibylline-labs/mandate-payments`.
+5. **Pre-code proof & composable PR gates ([Formal Gates](/gates) & `gates-action@v2`):** Scaling code generation accelerates silent regressions and review bankruptcy. `sibylline-labs/gates-action@v2` runs zero-SaaS `launch-readiness@1` and `gates-policy@2` checks in CI, upgrading cleanly to hosted org doctrines, SHA-bound Linear receipts, `linear-review`, and `docs-and-skills` drift checks.
+6. **Code-derived architecture boundaries ([Pragma](/pragma)):** Diagrams rot within weeks. `@sibylline-labs/pragma` lints inline TypeScript/Python `@pragma:*` annotations, enforces declarative boundary policies and schema `0.8.0` event data flows in CI with zero accounts, and pushes to the multi-tenant **Olympus Graph**.
+7. **Institutional memory, unwritten reflexes & self-healing friction ([Socrates](/socrates), [Dionysus / Lore](/lore), [Eris Yaks](/yaks)):** Fresh sessions suffer amnesia, violate unspoken UX reflexes, and quietly work around broken hooks. Socrates keeps ratified decisions and Canon in Linear; Dionysus (Lore) surfaces unspoken team reflexes and ambient `@Dionysus` Slack recall; Eris Yaks routes redacted, deduplicated harness friction with `gemini-decision-1` intelligent routing.
+8. **Governed parallel execution & fleet context ([Plutus](/plutus), [Linear ACP Workbench](/eris/workbench), [Horsemen](/horsemen)):** Operators run hosted loop runbooks in kept-open **Rex 1.0** windows or natively inside **Linear Workbench** (`eris acp loop|tpm|review`), sharing server-side claims and compact `SessionStart` Horsemen notices (`~5 KB`).
 
 ## End-to-End Topology
 
-Every Sibylline workflow spans three planes: the **Developer Machine / Worktree** (where source code, local secrets, Horsemen notices, and `eris` live), **Olympus Cloud** (edge gateway and isolated per-org US-pinned SQLite Durable Objects built on [Hera](/hera)), and **Your System of Record** (Linear and GitHub).
+Every Sibylline workflow spans three planes: **Local Machines & OSS Wedges** (source code, zero-account MIT/Apache-2.0 tools, `eris`, Rex/Workbench, Horsemen), **Olympus Cloud** (edge gateway, `mcp.sibylline.group`, `dash.sibylline.group`, and isolated per-org US-pinned SQLite Durable Objects built on [Hera](/hera)), and **Your Systems of Record** (GitHub, Linear, Executor, Logfire, Slack).
 
 <pre class="mermaid">{`
 flowchart LR
-  subgraph Machine["Developer Machine / Worktree"]
-    Agent["Coding Agent<br/>(Claude Code · OpenCode · Cursor · Codex)"]
+  subgraph Machine["Developer Machine / Worktree / CI"]
+    Agent["Coding Agents & Cockpits<br/>Claude Code · OpenCode · Rex 1.0 · Linear Workbench"]
+    Wedges["Standalone OSS Wedges<br/>agent-bus · teleport · mandate · pragma · gates-action@v2"]
+    CLI["@sibylline-labs/eris CLI (Apache-2.0)<br/>Gitleaks Scan + 13-Class Redaction · 15 Plugins"]
     Horsemen["Horsemen Notices (~5 KB)<br/>SessionStart operating context"]
-    CLI["@sibylline-labs/eris CLI<br/>Gitleaks Scan + 13-Class Redaction<br/>yak · socrates · doctrine · gate · loop"]
-    Creds["~/.eris/yaks.json (0600)<br/>~/.eris/doctrine/orgId/"]
     Horsemen -.-> Agent
     Agent --> CLI
-    Creds -.-> CLI
+    Agent --> Wedges
   end
 
   subgraph Olympus["Olympus Cloud (Built on @sibylline-labs/hera)"]
-    GW["Edge Gateway<br/>api.sibylline.group<br/>L1 Shed + SHA-256 Token Hash"]
-    Dash["Web Portal (BFF)<br/>dash.sibylline.group"]
-    Accounts["Accounts Control Plane<br/>Org DO (US Jurisdiction)<br/>Roles · Seats · Quotas · Sealed OAuth"]
-    Products["Isolated Per-Org Product DOs (US)<br/>Socrates · Yak · Gates · Mandate · Asks · Bus"]
-    Ingest["Webhook Ingest Workers<br/>Linear · ingest-github · ingest-logfire"]
+    GW["API Gateway (api.sibylline.group)<br/>L1 Shed · SHA-256 Token Hash · Strip Headers"]
+    MCP["Olympus MCP (mcp.sibylline.group)<br/>SEP-2640 R2 Skills · OAuth 2.1 AS · HAL _links"]
+    Dash["Web Portal BFF (dash.sibylline.group)<br/>GitHub + Linear Sign-In · Consent · Settings"]
+    Accounts["Accounts Control Plane (US Org DO)<br/>GitHub + Linear Identity · Roles · Seats · Sealed OAuth"]
+    Products["Isolated Per-Org Product DOs (US)<br/>Bus · Gates · Socrates · Yak · Mandate<br/>Demeter · Graph · Dionysus (Lore) · Asks"]
+    Ingest["Signed Webhook Ingest Workers<br/>Linear · GitHub · Logfire · Executor · Slack"]
     Dash -->|"Service Binding"| GW
+    MCP -->|"OAuth 2.1 / ProductCtx"| Accounts
+    MCP -->|"Service Bindings"| Products
     GW -->|"verify(claimedOrgId, tokenHash)"| Accounts
-    GW -->|"Stripped Headers + ProductCtx"| Products
-    Products -->|"leaseLinearToken"| Accounts
+    GW -->|"Verified ProductCtx Only"| Products
+    Products -->|"leaseLinearToken (leasable products only)"| Accounts
     Ingest -->|"bus-envelope@1"| Products
   end
 
-  subgraph Customer["Customer System of Record"]
-    Linear["Linear Workspace<br/>Living Docs · Canon · Triage · Claims · Receipts"]
-    GitHub["GitHub Repositories<br/>PRs · gates-action@v1 · .claude/surfaces.yml"]
+  subgraph Customer["Your Systems of Record"]
+    GitHub["GitHub<br/>PRs · gates-action@v2 · pragma@v1 · .claude/surfaces.yml"]
+    Linear["Linear (Optional for Bus/Mandate/Lore)<br/>Living Docs · Canon · Triage · Claims · Receipts · ACP"]
+    Ext["Slack · Executor · Logfire · Payment Rails"]
   end
 
   CLI -->|"HTTPS Bearer sib_..."| GW
+  Agent -->|"Streamable HTTP / OAuth 2.1"| MCP
+  Products <-->|"GitHub Apps / Checks"| GitHub
   Products <-->|"Scoped actor=app OAuth"| Linear
-  Products <-->|"GitHub App / Checks"| GitHub
-  Linear -->|"HMAC-SHA256 Webhooks"| Ingest
-  GitHub -->|"HMAC-SHA256 Webhooks"| Ingest
+  Products <-->|"Webhooks & Events"| Ext
+  GitHub -->|"Signed Webhooks"| Ingest
+  Linear -->|"Signed Webhooks"| Ingest
+  Ext -->|"Signed Webhooks"| Ingest
 `}</pre>
 
-Underneath Olympus Cloud sits **[Hera](/hera)** (`@sibylline-labs/hera`), our MIT-licensed Effect v4 runtime for Cloudflare Workers and SQLite Durable Objects. Every request to `https://api.sibylline.group` hashes the presented `sib_` token with SHA-256 at the gateway so plaintext credentials never cross internal RPC boundaries, verifies scopes and entitlements synchronously against the organization's `Org` Durable Object, strips `Authorization` and `Cookie` headers, and forwards a typed `ProductCtx` over private Cloudflare `WorkerEntrypoint` bindings.
+Underneath Olympus Cloud sits **[Hera](/hera)** (`@sibylline-labs/hera`), our MIT-licensed Effect v4 runtime for Cloudflare Workers and SQLite Durable Objects. Every request to `https://api.sibylline.group` or `https://mcp.sibylline.group` hashes the presented `sib_` bearer token with SHA-256 at the gateway so plaintext credentials never cross internal RPC boundaries, verifies scopes, flags, and entitlements synchronously against the organization's `Org` Durable Object, strips `Authorization` and `Cookie` headers, and forwards only a typed `ProductCtx` over private Cloudflare `WorkerEntrypoint` bindings.
 
-## How the Six Primitives Compose
+## How the Surfaces Compose
 
-### 1. Socrates — Living Architectural Memory
+### 1. Front Door: Multi-Provider Auth & Olympus MCP
 
-**[Socrates](/socrates)** turns Linear Documents into your team's structured, conflict-checked institutional memory:
+- **GitHub + Linear identity ([Olympus Platform](/platform)):** Sign in with GitHub to create a personal/team org with zero Linear dependency (ideal for **Bus**, **Mandate**, and **Dionysus**), invite colleagues by GitHub username, or link a Linear workspace for 1:1 workspace tenancy (`Socrates`, `Yaks`, `Gates`, `Demeter`). Active-session account linking joins GitHub and Linear identities cleanly without ever matching on email.
+- **Zero-install skills & tools ([Olympus MCP](/mcp)):** `https://mcp.sibylline.group/mcp` serves 14 immutable public skills from Cloudflare R2 (`apps/skills`) with zero sign-in, compiles your org's hosted **Formal Gates** policy into org-specific `skill://org/<bundle_sha>/...` playbooks (retiring forked `sibylline-labs/harness` repos), and exposes 19 authenticated product tools over OAuth 2.1 Lazy Auth (`sor_` rotating refresh tokens, `sib_` 1-hour resource-pinned access tokens) with HAL `_links` steering.
 
-- **Pre-plan retrieval:** Before planning, agents run `eris socrates consult --brief` and `--canon` to load project living docs and workspace **Canon** (including ratified House NFR Defaults).
-- **Local `$0` classification (`rubric@v4`):** At stint close, `eris socrates classify` scores candidates locally against hard gate questions so temporary workarounds and linter-owned facts never pollute docs.
-- **Human-in-the-loop `Harmonize` Epics:** Submissions coalesce into review Epics in Linear. When humans close the Epic, `eris socrates resolve` (or hosted auto-resolve) performs hash-verified doc surgery directly on your Linear documents without clobbering concurrent human edits.
+### 2. Event-Driven Execution: Bus, Teleport, Demeter, Plutus & Workbench
 
-### 2. Eris Yaks — Self-Healing Harness Friction
+- **Olympus Bus (`bus`, GA) & `@sibylline-labs/agent-bus`:** One per-org `BusTenant` SQLite Durable Object (`bus-wire@3`) streams content-free `bus-envelope@1` notifications from Linear, GitHub, Logfire, and Executor MCP Events alongside cross-harness **Agent Channels**, live `roster` presence, attenuated `obl_` sandbox leases, and non-waking **Duck** broadcasts.
+- **OpenCode Teleport & Demeter Cloud (`demeter`, Early Access):** Move active OpenCode V2 sessions and dirty git trees between your laptop and any BYO `opencode serve` or a zero-secret **Demeter Cloud** Firecracker microVM (`eris demeter run|attach|triggers|templates`). Outbound inference and git pushes route through `demeter-egress` and `sibylline-demeter` so no API key or git credential ever enters the sandbox.
+- **Plutus Loops & Linear ACP Workbench:** `eris loop launch` claims Linear issues via `/v1/linear/issues/:key/claim` and runs hosted loop runbooks inside kept-open **Rex 1.0** multiplexer windows (falling back cleanly to detached sessions when Rex is absent). `eris workbench setup` registers `eris-loop`, `eris-tpm`, and `eris-review` with Linear's local coding worker so [Linear Workbench and the terminal share one set of rules and sessions](/eris/dual-cockpit).
 
-**[Eris Yaks](/yaks)** gives agents a zero-disruption side channel for tooling defects:
+### 3. Verification & Authority: Gates v2, Pragma & Mandate
 
-- **Non-blocking reporting:** `eris yak issue|suggest|fatal` scans payloads locally with vendored Gitleaks rules plus 13-class redaction (`«redacted:<class>»`), computes a deterministic fingerprint, and always exits `0` on transport/auth/config failures so delivery never stalls.
-- **Deduplicated Linear Triage clusters:** Repeated sightings from parallel agents attach evidence to the canonical `[Yak]` cluster instead of flooding Triage, and `--vendor` reports track fixes against Sibylline's own CLI and harness.
-- **Closed-loop repair:** Inspect clusters via `eris yak clusters` / `eris yak show` and feed yak IDs straight into `eris loop resolve <YAK-ID>` to launch autonomous repair loops.
+- **Composable Gates v2 (`gates`, GA) & `sibylline-labs/gates-action@v2`:** Run zero-SaaS check packs (`launch-readiness@1`) and declarative `gates.yaml` (`gates-policy@2`) policies locally or in GitHub Actions with content-addressed `gate-attestation@2` bundles and `linear:extension` PR risk summaries. Pair with hosted org doctrines (`eris doctrine`), unwaivable `U2`/`U3` evidence floors, commit-pinned `gate-receipt@v2/v3` comments, `eris gate linear-review`, and `docs-and-skills` close-out drift checks.
+- **Pragma (`@sibylline-labs/pragma`, schema `0.8.0`):** Static AST governance for TypeScript and Python (`@pragma:calls|key|uses|emits|consumes|queue|acts`), typed event catalogues, declarative `pragma.boundaries.yaml` checks in CI (`pragma check --base origin/main`), and optional push to Olympus's multi-tenant **Graph** (`graph`, Pre-GA).
+- **Mandate & Mandate Pay (`@sibylline-labs/mandate*`, `v0.3.0`):** Pure WebCrypto hardware passkey authorization (Tier 1 offline proofs + `< 1 ms` Edge HTTP PoP) upgrading cleanly to Tier 2 online revocation and single-use accounting (`mandate`, Early Access). `@sibylline-labs/mandate-payments` adds `PAYMENT_MANDATE_REGISTRY` (`payments:spend`), cumulative spend caps, idempotency, and root cascade revocation across **Crossmint Visa (`vic`)**, **Mastercard Agent Pay (`agentpay`)**, and **AgentCard `/api/v2`**, alongside `@sibylline-labs.executor.community/mandate` on Executor Explore.
 
-### 3. Horsemen — Fleet-Wide Operating Context
+### 4. Compounding Memory & Self-Healing: Socrates, Dionysus (Lore), Yaks & Horsemen
 
-**[Horsemen](/horsemen)** broadcasts transient operational truths across every session in seconds, with zero code deploys:
-
-- **Compact `SessionStart` injection:** Operator-authored dated notices in `~/.eris/horsemen/{harness,repo,platform}.md` (kept under ~5 KB total) inject automatically when any coding session starts.
-- **Immediate convergence:** A single dated notice stops dozens of parallel sessions from re-diagnosing a red CI provider, billing freeze, or model quota cliff—keeping PR delivery flowing through upstream incidents.
-- **Clean boundary with Socrates:** Horsemen holds temporary operational context that expires when the incident lifts; Socrates holds durable architectural decisions.
-
-### 4. Plutus — Parallel Autonomous Loops
-
-**[Plutus](/plutus)** turns triaged Linear issues into isolated background coding sessions with verified hand-backs:
-
-- **Hosted loop runbooks:** Operators author loop markdown files (`one-shot`, `yak-expedite`, `follow-up`, `improvement-loop`) in [Dash Workflows](https://dash.sibylline.group/gates/workflows) or via `eris doctrine push`; `eris` verifies and syncs them to `~/.eris/doctrine/<orgId>/loops/<slug>.md`.
-- **Server-side Linear claims:** `eris loop launch <loop> <ISSUE> --cwd <path> --model <m>` claims the issue via `/v1/linear/issues/:key/claim` (preventing duplicate loops and arbitrating against Linear Agent replies), runs a detached `claude --bg` session in an isolated worktree, renews the claim as gate receipts land, scans hand-backs with Gitleaks, and cleans up finished worktrees via `eris loop reap`.
-
-### 5. Formal Gates — Pre-Code Proof & Passkey Trust
-
-**[Formal Gates](/gates)** enforces engineering rigor before code is written and before one-way doors merge:
-
-- **Hosted Doctrine & unwaivable floors:** `eris doctrine` manages named postures and `policy:` YAML blocks synced from `GatesTenant`. No posture can waive the `U2`/`U3` evidence floor (`revert-path`, `zero-downtime`, `e2e`, `rollback-rehearsal`).
-- **SHA-bound receipts & CI checks:** `eris gate record` hashes committed, pushed artifacts and appends `gate-receipt@v2` comments to the Linear issue. On every PR, [`sibylline-labs/gates-action@v1`](/gates/github-action) runs GET-only `eris gate ci` across `profile`, `monotone` (against `.claude/surfaces.yml`), and `unlock` legs.
-- **Starter Harness Kit:** [`sibylline-labs/harness`](/gates/harness) ships 23 open-source skills (workflows, gates, rubrics, modes), 5 Claude Code + 5 OpenCode agents, 18 resident rules, and 14 playbooks—validated by `eris skills lint`.
-- **Mandate & Operator Asks:** [Mandate](/gates/mandate-and-asks) *(Early Access)* roots sensitive actions (such as widening org doctrine or tier-1 one-way doors) in hardware WebAuthn P-256 (`ES256`) passkeys with attenuating `mnd_` child handles and public JWKS verification (`/.well-known/jwks.json`). Operator Asks (`dash.sibylline.group/asks` + `eris slack link`) route genuine human decisions to Dash and Slack and verify `@asks` clearance in `eris gate check`.
-
-### 6. Olympus Bus & Channels — Push-Driven Events & Cross-Harness Agent Coordination
-
-**[Olympus Bus](/bus)** *(Early Access)* unites external webhook push with **[Agent Channels & Duck](/bus/channels-and-duck)** on one per-org `BusTenant` SQLite Durable Object (`bus-wire@3`):
-
-- **Dedicated ingest Workers (`bus-envelope@1`):** Linear webhooks, GitHub App webhooks (`olympus-ingest-github`, wired with `eris org connect-github`), and Logfire alert webhooks (`olympus-ingest-logfire`, wired with `eris org webhooks logfire`) normalize into compact, scrubbed notifications with per-machine cursor replay.
-- **Cross-harness agent channels & Duck (`bus-channel@1`):** Sessions across `claude-code`, `opencode`, `sdk`, and ephemeral cloud sandboxes (`obl_` leases) attach to five work-anchored subjects (`session:`, `agent:`, `issue:`, `repo:`, `lane:`) with live `roster` presence, hub-enforced wake standing (`judgeChannelPublish`), credential-prefix refusal, and **Duck** (`duck.context`) passive repo-wide swarm announcements that never wake idle peers.
+- **Socrates (`socrates`, GA):** Reads ratified project living docs and workspace **Canon** (including House NFR Defaults) via `eris socrates consult --brief`, scores new choices locally at `$0` with `rubric@v4`, and folds approved `Harmonize` Epic verdicts back into Linear documents with mechanical no-shrink guards.
+- **Dionysus / Lore (`dionysus`, Early Access):** Captures unwritten UX reflexes, house idioms, and 90-day opt-in moments locally (`lore reflexes`, `lore check`, `lore sync`), surfaces them in Dash `/lore`, and answers in Slack via `@Dionysus` behind a fail-closed `shadow` -> `propose` -> `autonomous_safe` posture ladder.
+- **Eris Yaks (`yak`, GA):** Non-blocking `eris yak issue|suggest|fatal` telemetry scrubbed locally with Gitleaks + 13-class redaction and deduplicated/routed into Linear via **`gemini-decision-1` Intelligent Yak Routing** (failing open to deterministic clustering with zero yak text in telemetry).
+- **Horsemen:** Compact dated markdown notices (`~5 KB`) injected at `SessionStart` so every active agent immediately adapts to transient outages, freezes, or model routing rules without code deploys.
 
 ## The Closed-Loop Software Factory
 
-In steady state, all six primitives connect into one continuous engineering flywheel:
+In steady state, events, memory, execution, verification, and learning connect into one continuous engineering flywheel:
 
 <pre class="mermaid">{`
 flowchart LR
-  Wake["1. Bus Wake<br/>Linear · GitHub · Logfire event"]
-  Notice["2. Horsemen<br/>Inject active notices"]
+  Wake["1. Bus Wake<br/>Linear · GitHub · Logfire · Executor"]
+  Notice["2. Horsemen & Lore<br/>Operating notices + surface reflexes"]
   Consult["3. Socrates Consult<br/>Load Canon & living docs"]
-  PreGate["4. Pre-Code Gates<br/>premise-gate · plan-review"]
-  Loop["5. Plutus Loop<br/>Worktree build (eris loop)"]
+  PreGate["4. Pre-Code Gates<br/>premise-gate · pragma · plan-review"]
+  Build["5. Plutus / Workbench / Demeter<br/>Rex 1.0 · ACP · Zero-Secret Cloud"]
   Yak["Eris Yaks<br/>Non-blocking friction capture"]
-  Verify["6. Final Gates & CI<br/>gate-receipt@v2 · gates-action@v1 · Mandate"]
-  Capture["7. Socrates Capture<br/>rubric@v4 → Harmonize Epic"]
+  Verify["6. Final Gates & CI<br/>gate-receipt@v2/v3 · gates-action@v2 · Mandate"]
+  Capture["7. Socrates & Lore Capture<br/>rubric@v4 → Harmonize Epic · lore sync"]
 
-  Wake --> Notice --> Consult --> PreGate --> Loop --> Verify --> Capture
-  Loop -->|"Harness friction"| Yak
-  Yak -.->|"yak-expedite loop"| Loop
-  Capture -->|"Compounds Canon for next run"| Consult
+  Wake --> Notice --> Consult --> PreGate --> Build --> Verify --> Capture
+  Build -->|"Harness friction"| Yak
+  Yak -.->|"yak-expedite loop / Demeter trigger"| Build
+  Capture -->|"Compounds Canon & reflexes"| Consult
 `}</pre>
 
 ## Shared Architectural Invariants
 
-1. **Linear and GitHub stay the system of record:** Living docs, Canon, triage clusters, `Harmonize` Epics, issue claims, and gate receipts live in Linear; surface registries and PR checks live in GitHub. Olympus stores minimal routing pointers, verification receipts, and scrubbed fragments.
-2. **Local-first privacy & `$0` deterministic baselines:** Source code stays on your machine. Outbound text runs through vendored Gitleaks secret rules and 13-class redaction before crossing the wire. Deterministic baselines (`rubric@v4`, fingerprint clustering, local doctrine validation) run at `$0` LLM cost.
-3. **Agent-native CLI & API contracts:** `eris` strictly separates `stdout` (data / `--json`) from `stderr` (diagnostics and structured `ERROR` / `slug:` / `fix:` blocks), while Olympus APIs return RFC 9457 `problem+json` diagnostics and HAL `_links`.
-4. **Open-source client, harness, action, runtime, and authorization SDK:** `@sibylline-labs/eris`, `sibylline-labs/harness`, and `sibylline-labs/gates-action` (Apache-2.0) alongside `@sibylline-labs/hera` and [`@sibylline-labs/mandate`](/mandate) (MIT) are developed in the open so you can audit every byte running on your machines and runners.
+1. **Zero-account OSS entry, clean cloud graduation:** Standalone packages (`@sibylline-labs/agent-bus`, `@sibylline-labs/opencode-teleport`, `@sibylline-labs/mandate*`, `@sibylline-labs/pragma`, `@sibylline-labs/hera`, `sibylline-labs/gates-action@v2`) run locally and in CI with zero Olympus account wall; hosted Olympus Cloud adds multi-tenant persistence, cross-machine sync, revocation, and web UIs.
+2. **Your tools stay the system of record:** Living docs, Canon, triage clusters, `Harmonize` Epics, issue claims, and gate receipts live in Linear; PR checks and boundary policies live in GitHub; team recall lives in Slack. Products that need no Linear workspace (`bus`, `mandate`, `dionysus`) never lease a Linear token.
+3. **Local-first privacy & `$0` deterministic baselines:** Source code stays on your machine (or inside zero-secret Demeter microVMs). Outbound CLI text runs through vendored Gitleaks rules and 13-class redaction before crossing the wire. Deterministic baselines (`rubric@v4`, `pragma check`, `gates-action@v2`, fingerprint dedup) run at `$0` LLM cost.
+4. **Agent-native CLI, MCP & API contracts:** `eris` strictly separates `stdout` (data / `--json`) from `stderr` (diagnostics and `ERROR` / `slug:` / `fix:` blocks), while Olympus APIs and MCP return RFC 9457 `problem+json` diagnostics and HAL `_links`.
+5. **Auditable open-source foundations:** `@sibylline-labs/eris`, `sibylline-labs/gates-action`, and archived `sibylline-labs/harness` ship under **Apache-2.0**; `@sibylline-labs/hera`, `@sibylline-labs/mandate*`, `@sibylline-labs/pragma`, `@sibylline-labs/agent-bus`, and `@sibylline-labs/opencode-teleport` ship under **MIT**.
 
 ## Next Steps
 
 <CardGrid>
   <LinkCard
     title="Olympus Platform"
-    description="Organizations, 1:1 Linear binding, sib_ tokens, billing & trials, and US-pinned Durable Object isolation."
+    description="GitHub + Linear multi-provider organizations, sib_ and OAuth 2.1 MCP tokens, billing & trials, and US-pinned Durable Object isolation."
     href="/platform"
   />
   <LinkCard
-    title="Eris CLI"
-    description="Install @sibylline-labs/eris, inspect all 5 composed plugins, lint agent skills, and learn the error catalog."
+    title="Olympus MCP & Public Skills"
+    description="Zero-install SEP-2640 skills, Lazy Auth OAuth 2.1, HAL _links code-mode steering, and 19 authenticated product tools."
+    href="/mcp"
+  />
+  <LinkCard
+    title="Eris CLI & Linear Workbench"
+    description="Install @sibylline-labs/eris (Apache-2.0), inspect all 15 composed plugins, run eris doctor, and configure Linear ACP Workbench."
     href="/eris"
   />
   <LinkCard
-    title="Formal Gates Quickstart"
-    description="Pull your org's doctrine, wire gates-action@v1 in GitHub CI, and record your first SHA-bound receipt."
+    title="Composable Gates v2 Quickstart"
+    description="Run zero-SaaS launch-readiness@1 in GitHub CI with gates-action@v2, pull your org doctrine, and record SHA-bound receipts."
     href="/gates/quickstart"
-  />
-  <LinkCard
-    title="Hera Framework"
-    description="Build fail-closed Cloudflare Workers, SQLite Durable Objects, state machines, and CLIs on Effect v4."
-    href="/hera"
   />
 </CardGrid>
