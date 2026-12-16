@@ -1,0 +1,115 @@
+---
+title: Demeter Cloud Quickstart
+description: Connect GitHub, warm a repository template, dispatch a cloud coding agent run, and attach your local OpenCode V2 client in five steps.
+sidebar:
+  order: 1
+  label: Quickstart
+---
+
+Get from zero to an attached cloud coding agent sandbox in five steps using [`@sibylline-labs/eris`](/eris/installation).
+
+## Prerequisites
+
+- **`@sibylline-labs/eris`** installed (`bun add -g @sibylline-labs/eris` or `npx @sibylline-labs/eris@latest`).
+- **Demeter Cloud early access** enabled on your Olympus organization (`portal_feature_demeter` flag + active `demeter` entitlement).
+- **Organization admin role** (human member) for connecting GitHub, warming templates, and creating triggers. Any signed-in member can dispatch or list runs; human members can attach.
+- **OpenCode V2** (`opencode` on `PATH`) if you want to attach interactively from your terminal.
+
+<Steps>
+  <Step title="Sign in to your Olympus organization">
+    Authenticate with `eris login` (or verify your active session and organization with `eris whoami`):
+
+    ```sh
+    eris login
+    eris whoami
+    ```
+
+    All `eris demeter` commands call `https://api.sibylline.group/v1/demeter` using your stored `eris login` bearer token. See [Authentication & Tokens](/platform/authentication-and-tokens) for multi-org resolution.
+  </Step>
+
+  <Step title="Connect the Demeter GitHub App and allowlist repositories">
+    Demeter uses a dedicated write-capable GitHub App (`sibylline-demeter`) so code-write scopes stay opt-in per repository. You can complete this flow either in **Dash** (`https://dash.sibylline.group/demeter`) or directly from the CLI.
+
+    Start the bind from your terminal (requires an org admin):
+
+    ```sh
+    eris demeter connect-github start
+    ```
+
+    `start` prints two tab-separated fields: `authorize_url` and `state`. Save that `state` value—you will pass it as `--cookie-state` in the next step. Open `authorize_url` in your browser, install `sibylline-demeter` on the GitHub organization or account holding your repositories, and copy the `code`, `state`, and optional `installation_id` query parameters from GitHub's callback URL.
+
+    Finish the exchange (passing the `state` printed by `start` to `--cookie-state`, not the callback's `state`):
+
+    ```sh
+    eris demeter connect-github exchange \
+      --code "<callback_code>" \
+      --state "<callback_state>" \
+      --cookie-state "<state_printed_by_start>" \
+      --installation-id 12345678
+    ```
+
+    Next, choose which installed repositories Demeter agents are allowed to write to. Only repositories present in **both** the GitHub App installation *and* your allowlist can receive write tokens:
+
+    ```sh
+    eris demeter connect-github repos acme/app acme/api
+    eris demeter connect-github status
+    ```
+
+    <Aside type="tip" title="Multiple GitHub accounts">
+      An organization can bind one `sibylline-demeter` installation per GitHub account. Pass `--mode authorize` to `connect-github start` when re-authorizing an existing installation without reinstalling the app.
+    </Aside>
+  </Step>
+
+  <Step title="Warm a repository template">
+    Pre-warm a paused Firecracker checkpoint for your repository so every run forks in seconds with dependencies pre-installed and `opencode serve` ready in memory:
+
+    ```sh
+    eris demeter templates warm acme/app
+    eris demeter templates list
+    ```
+
+    Wait until the status moves from `building` to `warm`. If you skip this step, the first `eris demeter run` on an allowlisted repository triggers a template warm automatically and waits for it to finish before forking.
+  </Step>
+
+  <Step title="Dispatch a cloud agent run">
+    Start an on-demand run against an allowlisted repository with `--prompt`, `--issue`, or both:
+
+    ```sh
+    eris demeter run \
+      --repo acme/app \
+      --issue ABC-123 \
+      --prompt "Fix the pagination off-by-one error in src/list.ts, run tests, and open a draft PR." \
+      --budget-usd 5 \
+      --idempotency-key abc-123-attempt-1
+    ```
+
+    `eris demeter run` prints one tab-separated row (`run_id`, `status`, `repo`, `spent/budget`, `error_code`)—or structured JSON with `--output json`. Check active and recent runs at any time:
+
+    ```sh
+    eris demeter runs --status running
+    ```
+  </Step>
+
+  <Step title="Attach interactively with OpenCode V2 (optional)">
+    To watch progress, inspect files, or steer a live run directly in your terminal, pass the 26-character ULID `run_id` to `attach`:
+
+    ```sh
+    eris demeter attach 01J9X8K3M4N5P6Q7R8S9T0V1W2
+    ```
+
+    `eris` checks that `opencode` is on `PATH`, mints a short-lived **15-minute** attach password, passes it solely via `OPENCODE_PASSWORD` in the child environment, and opens the sandbox's `/workspace/repo` session in your terminal UI.
+
+    If you need to stop a run early:
+
+    ```sh
+    eris demeter cancel 01J9X8K3M4N5P6Q7R8S9T0V1W2
+    ```
+  </Step>
+</Steps>
+
+## Next Steps
+
+- Learn about spend caps, cursor pagination, retained failed forks, and attach proxy mechanics in **[Runs & Attach](/demeter/runs-and-attach)**.
+- Set up unattended Yak backlog pickup and Logfire alert triage in **[Triggers & Templates](/demeter/triggers-and-templates)**.
+- Review the zero-secret egress proxy, branch-scoped git push rules, and org limits in **[Security & Egress](/demeter/security-and-egress)**.
+- Need to hand off an in-progress local OpenCode V2 session with uncommitted edits instead of starting fresh? See **[OpenCode Teleport on Sibylline Cloud](/teleport/sibylline-cloud)**.

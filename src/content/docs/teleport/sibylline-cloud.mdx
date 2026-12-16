@@ -8,6 +8,10 @@ sidebar:
 
 When you do not want to run or expose your own remote `opencode serve`, **Sibylline Cloud** (`--transport cloud` / `teleport cloud`) provisions an ephemeral cloud sandbox microVM on demand, materializes your `teleport-bundle@1` workspace and OpenCode V2 transcript, and gives you an authenticated `opencode` attach handle plus a Dash run record.
 
+<Aside type="tip" title="Looking for standalone cloud runs, triggers, templates, or GitHub setup?">
+  Sibylline Cloud sandboxes run on **[Demeter Cloud](/demeter)**. Use the Demeter Cloud guide when you want to launch unattended runs directly from the CLI (`eris demeter run`), wire event-driven triggers (`yak-backlog-pickup`, `logfire-alert-triage`), pre-warm per-repository templates, configure the `sibylline-demeter` GitHub App (`eris demeter connect-github`), or review the zero-secret egress proxy architecture.
+</Aside>
+
 ## Prerequisites
 
 - A **GitHub `origin` remote** (`https://github.com/owner/repo` or `git@github.com:owner/repo`) with **no embedded credentials** in the URL (`assertCloudGithubRemote`).

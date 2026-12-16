@@ -1,0 +1,169 @@
+---
+title: Runs & Attach
+description: Run lifecycle states, prompt composition, spend caps, idempotency keys, cursor pagination, cancellation, 24-hour retained failed forks, and OpenCode V2 attach mechanics.
+sidebar:
+  order: 2
+  label: Runs & Attach
+---
+
+Each Demeter Cloud run executes inside its own copy-on-write Firecracker microVM forked from the repository's warm paused template, driven over OpenCode V2's HTTP API by a dedicated per-run Durable Object (`DemeterRun`).
+
+## Run Lifecycle
+
+Every run starts in `queued` and progresses through explicit compare-and-set state transitions until it settles terminally in `succeeded` or `failed`:
+
+<pre class="mermaid">{`stateDiagram-v2
+  [*] --> queued
+  queued --> forking: slot acquired
+  queued --> cancelled: operator cancel
+  queued --> failed: pre-run refusal
+  forking --> granting: CoW fork ready
+  forking --> cancelled: operator cancel
+  forking --> failed: template/fork failed
+  granting --> running: grant + route + lease + network
+  granting --> cancelled: operator cancel
+  granting --> failed: grant/session failed
+  running --> waiting_human
+  waiting_human --> running
+  running --> paused
+  paused --> running
+  running --> budget_exceeded: spend >= cap
+  running --> cancelled: cancel / wall timeout
+  running --> settling: turn ended
+  waiting_human --> settling
+  paused --> settling
+  waiting_human --> cancelled
+  paused --> cancelled
+  budget_exceeded --> settling: interrupt
+  cancelled --> settling: interrupt
+  settling --> succeeded: revoke + meter + teardown + release
+  settling --> failed: revoke + meter + teardown + release
+  succeeded --> [*]
+  failed --> [*]`}</pre>
+
+### What Happens Inside Each Phase
+
+| Status | Internal Steps | Behavior |
+|---|---|---|
+| `queued` | `slot` | Acquires one organization concurrency slot (`3` early, `10` paid, `20` internal). Waits and retries every `30s` if all slots are occupied. |
+| `forking` | `template`, `fork` | Locates a `warm` template for the repository (or automatically triggers `warm` and waits for it), then copy-on-write forks an isolated microVM. |
+| `granting` | `grant`, `port`, `route`, `session`, `model`, `lease`, `network` | Provisions the per-run `EgressGrant` (plus an ephemeral proxy-held service token for allowlisted Linear/Gates/Socrates reads & writes), mints an Archil private port token, registers `AttachRoute`, creates the OpenCode session, delivers an attenuated `obl_` Olympus Bus lease for member-started runs, and enables the deny-default egress network policy. |
+| `running` | `baseline`, `prompt`, `watch` | Fetches fresh `origin/HEAD` (`--depth 1`) and checks out branch `demeter/<run_id>/work` while keeping warm ignored dependencies intact, submits the prompt with a fixed idempotent input ID (`msg_<run_id>`), and watches every `15s` for turn completion, budget exhaustion, wall clock, or host restarts (up to `2` automatic restarts; port tokens rotate `10m` before their `1h` expiry). |
+| `budget_exceeded` / `cancelled` | `interrupt` | Sends a best-effort interrupt to the OpenCode session before entering `settling`. |
+| `settling` | `revoke`, `meter`, `teardown`, `release` | Revokes the `EgressGrant`, `obl_` bus lease, and ephemeral proxy token; revokes or suspends `AttachRoute`; meters Archil compute quantities (`vcpu_hours`, `memory_gib_hours`) alongside exact inference micro-USD; deletes or pauses the fork; and releases the org concurrency slot. |
+| `succeeded` / `failed` | Terminal | Terminal outcome. Metadata is retained for **90 days** before automatic purge. |
+
+<Aside type="tip" title="24-hour retained forks on failure or budget exhaustion">
+  When a run completes cleanly (`succeeded`), is `cancelled`, or fails before entering `running`, Demeter deletes its Firecracker fork immediately during `settling`. When a run fails or hits `budget_exceeded` *while `running`*, Demeter **pauses the fork for 24 hours** and suspends its attach route so you can inspect what happened before the sandbox is deleted.
+</Aside>
+
+---
+
+## Starting a Run (`eris demeter run`)
+
+Any signed-in principal (human member or service token with `demeter:write`) can dispatch a run on an allowlisted repository:
+
+```sh
+eris demeter run \
+  --repo acme/app \
+  --issue ABC-123 \
+  --profile spine \
+  --prompt "Investigate the flaky checkout test and open a draft PR with a targeted fix." \
+  --budget-usd 10 \
+  --idempotency-key abc-123-run-1
+```
+
+### Prompt Composition & Bounds
+
+- **`--repo <owner/repo>` (required):** Lowercased automatically; must match a repository installed on `sibylline-demeter` and present in the org's allowlist.
+- **`--prompt <text>` and/or `--issue <KEY>` (at least one required):** Because the wire request (`POST /v1/demeter/runs`) carries a single `prompt` field, `eris` prepends `--issue` and `--profile` as leading header lines:
+  ```text
+  Linear issue: ABC-123
+  Profile: spine
+
+  <your prompt text>
+  ```
+  Passing `--issue ABC-123` alone generates the prompt `Work Linear issue ABC-123.`.
+- **Size caps:** The composed prompt is capped at **32,768 characters**, and the serialized JSON request body is capped at **64 KiB** (`65,536` bytes). Oversized inputs fail locally with exit `2` (`demeter-usage`) without contacting the server.
+- **Spend cap (`--budget-usd <n>`):** Optional positive dollar amount up to **`100`** (`$100.00`, up to 6 decimal places, converted to integer micro-USD). When omitted, the server applies the default **`$5.00`** cap (`5,000,000` micro-USD).
+- **Wall clock:** Defaults to **45 minutes** (`2,700s`, server maximum `4 hours` / `14,400s`). Runs that exceed their wall clock transition to `cancelled` with `error_code: "wall_timeout"`.
+
+### Safe Retries with `--idempotency-key`
+
+`eris demeter run` makes **one attempt** and never retries automatically. If a request times out or loses connectivity after possibly reaching the server:
+
+- **With `--idempotency-key <key>`** (1–128 characters): Re-running with the same key returns the existing run instead of launching a duplicate sandbox.
+- **Without `--idempotency-key`:** Inspect `eris demeter runs` first; sending a second call without a key always starts a second run.
+
+---
+
+## Listing & Filtering Runs (`eris demeter runs`)
+
+`eris demeter runs` lists your organization's runs newest first, with optional status filtering and cursor pagination:
+
+```sh
+# List the 20 newest runs (default page size)
+eris demeter runs
+
+# Filter by status and request a smaller page as JSON
+eris demeter runs --status running --limit 10 --output json
+
+# Continue from the cursor printed on stderr (or next_cursor in JSON)
+eris demeter runs --cursor 01J9X8K3M4N5P6Q7R8S9T0V1W2
+```
+
+- **`--status <status>`:** One of the 11 run statuses (`queued`, `forking`, `granting`, `running`, `waiting_human`, `paused`, `budget_exceeded`, `cancelled`, `settling`, `succeeded`, `failed`).
+- **`--limit <1-50>`:** Page size between `1` and `50` (server default `20`).
+- **Text output (`stdout`):** One tab-separated row per run:
+  ```text
+  <run_id>	<status>	<repo>	$<spent>/$<budget>	<error_code or ->
+  ```
+  When additional pages exist, `eris` prints `more runs: --cursor <next_cursor>` to **`stderr`** so piped `stdout` stays clean TSV.
+- **JSON output (`--output json`):** Returns `{ "runs": [...], "next_cursor": "<ulid>" | null }`. Each run object contains `run_id`, `org_id`, `repo`, `status`, `member_id`, `budget_micro_usd`, `spent_micro_usd`, `inference_micro_usd`, `compute_micro_usd`, `error_code`, `created_at`, and `updated_at`.
+
+<Aside type="note" title="Filtered pages can return fewer rows than --limit">
+  When filtering by `--status`, a page can contain fewer than `--limit` rows—or even zero rows—while `next_cursor` is still non-null. Keep paging until `next_cursor` is `null`.
+</Aside>
+
+---
+
+## Cancelling a Run (`eris demeter cancel`)
+
+Cancel any live run (`queued`, `forking`, `granting`, `running`, `waiting_human`, `paused`):
+
+```sh
+eris demeter cancel 01J9X8K3M4N5P6Q7R8S9T0V1W2
+```
+
+- **Who can cancel:** The human member who started the run, or any organization admin (admins can also cancel org-policy trigger runs whose `member_id` is `null`). Service tokens are refused (`403 human_required`), and non-admin members attempting to cancel another member's run receive `403 not_run_owner`.
+- **Available while lapsed:** `cancel` remains open even if your organization's previously active `demeter` entitlement has lapsed, so teams can always stop running sandboxes cleanly.
+- **Immediate revocation:** Cancelling interrupts the OpenCode session, revokes the run's `EgressGrant`, `AttachRoute` (closing any live attach streams with WebSocket close code `1008`), and `obl_` bus lease, deletes the fork, and releases the slot.
+
+---
+
+## Interactive Attach (`eris demeter attach`)
+
+Attach your local OpenCode V2 terminal UI directly to any active run (`running`, `waiting_human`, or `paused`)—or reopen a failed run's 24-hour retained fork:
+
+```sh
+eris demeter attach 01J9X8K3M4N5P6Q7R8S9T0V1W2
+```
+
+### How Attach Works Under the Hood
+
+1. **Local binary pre-flight:** Before minting any credential, `eris` verifies that `opencode` is on your `PATH`. If missing, it exits `3` (`demeter-opencode-missing`) without calling the server.
+2. **Short-lived 15-minute `dat_` token:** `POST /v1/demeter/runs/<runId>/attach` requires a human member (`403 human_required` for service tokens) and active `demeter` entitlement. The proxy mints a `dat_<orgId>_<secret>` Basic-auth password valid for **15 minutes** (`900s`, capped at the run route's expiry; at most **32 concurrent live tokens** per run; only the SHA-256 hash is stored at rest).
+3. **Password in child env only:** `eris` prints the expiry timestamp to `stderr` (`attaching to run <runId>; the attach password expires <ISO-8601>`) and runs:
+   ```sh
+   OPENCODE_PASSWORD=<token> opencode --server https://api.sibylline.group/v1/demeter/runs/<runId>/opencode
+   ```
+   The password is never passed on `argv`, never written to disk, and never printed. `eris` also strips ambient bearer credentials from the child environment and exits with OpenCode's own exit status.
+4. **No local directory operand:** `eris` intentionally passes **no directory argument** and spawns `opencode` inside a fresh empty temporary directory. Because OpenCode `chdir`s into a local directory operand before connecting, passing `/workspace/repo` would fail locally with `ENOENT`. Running from an empty temp directory keeps your local project's OpenCode config out of the cloud session, while `demeter-proxy` automatically rewrites unknown client `location[directory]` query parameters to `/workspace/repo`.
+5. **Path-prefixed, header-isolated, revocable proxy (`demeter-proxy`):**
+   - Translates `Basic opencode:<dat_token>` into the sandbox's `X-Archil-Token` and internal `opencode serve` Basic auth—neither credential ever leaves the proxy.
+   - Strips incoming client cookies, edge headers, and untrusted upstream response headers, enforcing an allowlist (`application/json`, `text/event-stream`, `text/plain`, `application/octet-stream`) plus `X-Content-Type-Options: nosniff`, `Cache-Control: no-store, no-transform`, and a sandboxing CSP on every relayed HTTP response.
+   - Tracks every live PTY WebSocket and SSE `/api/event` stream via a hibernatable watch socket on `AttachRoute`. If the run is cancelled, settles, the token expires, or the member leaves the organization, the proxy closes the WebSocket with **`1008`** (`grant_revoked` or `grant_expired`) and terminates the SSE stream immediately.
+
+<Aside type="caution" title="Use the OpenCode TUI, not opencode api">
+  `eris demeter attach` does not accept `--output json` (passing `--output` exits `1`). Use the interactive OpenCode terminal UI launched by `attach`: `opencode api` drops the URL's `/v1/demeter/runs/<runId>/opencode` path prefix.
+</Aside>
