@@ -19,9 +19,25 @@ See [Eris ACP agents](/eris/acp) for what each session does, and [Two cockpits](
 ## Prerequisites
 
 - The Linear coding worker, installed from Linear Desktop (**Settings > Workbench > This device**).
+- `@sibylline-labs/eris` installed at a **stable local path** — either globally via Bun (`bun add -g @sibylline-labs/eris@latest`) or as a compiled `eris` binary on your machine.
 - A coding agent for the sessions to run on: [OpenCode](https://opencode.ai) signed in (`opencode auth login`), or Claude Code with its ACP adapter (`npm install -g @agentclientprotocol/claude-agent-acp`).
 
-No `eris login` is needed to start: signed out, the agents read the repository's own `doctrine.md` (or the built-in defaults) and record no gate receipts.
+<Aside type="caution" title="Install eris globally — do not run setup via bunx or npx">
+  Run `eris workbench setup` from a globally installed `eris` (`bun add -g @sibylline-labs/eris@latest`) or a compiled binary, **not** via ephemeral `bunx @sibylline-labs/eris workbench setup` or `npx @sibylline-labs/eris workbench setup`. Setup writes the resolved executable and entry path of the `eris` process you invoked into the Linear coding worker's settings (`/targets/eris-<role>`). An ephemeral package-runner cache path can be evicted or rotated later, causing Workbench sessions to fail to start until you re-run `eris workbench setup`.
+</Aside>
+
+## Signed-out vs. Signed-in
+
+No `eris login` is required to start using Eris agents in Linear Workbench. Running signed out works offline against local files, while signing in with `eris login` and running `eris skills install` unlocks hosted organization governance:
+
+| Capability | Signed out (offline / no `eris login`) | Signed in (`eris login` + `eris skills install`) |
+|---|---|---|
+| **Doctrine & work profiles** | Reads `--doctrine <file>`, repository `doctrine.md`, or built-in `spine` / `deep` defaults | Pulls your organization's hosted Doctrine tree (`~/.eris/doctrine/<orgId>/` via `eris doctrine pull`) and org profiles |
+| **Live plans & spoken overrides** | Streams `eris-stage:` live plans to Workbench; honors spoken overrides and `.claude/surfaces.yml` escalation | Same live plans, spoken overrides, and surface escalation under your hosted posture |
+| **Child loops & one-way doors** | `eris-tpm` spawns child `eris-loop` worktrees; one-way doors prompt Approve / Deny in Workbench | Same child loops and Approve / Deny prompts, backed by org policy and Mandate sign-off where configured |
+| **Socrates living docs & Canon** | Not queried | `eris-tpm` consults project Socrates context (`eris socrates consult --brief`) and flags harmonization debt |
+| **Gate receipts & tracker transitions** | Disabled — agents record no gate receipts and skip login-only `eris` commands | Records SHA-bound gate receipts (`eris gate record`), runs `eris gate linear-review`, and drives Linear tracker audits (`eris tpm audit`) |
+| **Agent skills** | Public skills available via [Olympus MCP](/mcp/quickstart) (`https://mcp.sibylline.group/mcp`) | Bundled CLI skills installed locally (`eris skills install`) plus org-compiled MCP skills |
 
 ## Set up
 
@@ -31,11 +47,20 @@ eris workbench setup [--targets tpm,loop,review] [--workspace-root <dir>] [--yes
 
 Setup registers each agent as a custom ACP target (`/targets/eris-<role>` in the worker's settings) whose command is the absolute path of the `eris` you ran, followed by `acp <role>`. It writes through the worker's own CLI and changes no other agent. It asks once before it writes; anywhere without a terminal, pass `--yes`.
 
-Run it again after moving `eris`: an agent whose command changed reads `updated`, one that already matches reads `unchanged`, and a run with nothing to change writes nothing.
-
-`--workspace-root <dir>` also lets sessions open in a folder that holds several repositories, which is where `eris-tpm` usually works. Uninstall leaves the folder.
+Run it again after moving or reinstalling `eris`: an agent whose command changed reads `updated`, one that already matches reads `unchanged`, and a run with nothing to change writes nothing.
 
 stdout is one line per agent, `<added|updated|unchanged>\t<name>`. With `--output json`: `{ targets: [{ name, state, command }], folder?: { path, state } }`.
+
+### Repository discovery and Workbench trust (`eris-tpm`)
+
+`eris-tpm` coordinates work across up to 30 repositories discovered from two sources:
+
+- **Linear Desktop's `vcs.knownCheckouts`:** Without starting the worker, `eris` reads `~/.linear/local-coding-worker/config.json` (`vcs.knownCheckouts`, up to 50 absolute paths) and passes sibling checkouts outside the current folder as additional directories. Repositories you have already opened in Linear Desktop are therefore visible to `eris-tpm` automatically, even when you start a session inside a single repository.
+- **`--workspace-root <dir>`:** Adds `<dir>` to the worker's allowed folder list (`/locations/folders`) so you can open `eris-tpm` in a parent directory holding multiple repositories. When started in a non-git parent folder, `eris-tpm` scans direct subdirectories containing `.git` alongside `vcs.knownCheckouts`. `eris workbench uninstall` leaves the folder in place.
+
+<Aside type="note" title="One-time per-device repository trust prompt">
+  When `eris-tpm` spawns a child `eris-loop` worktree on a repository that contains hooks or MCP configuration, Linear Workbench pauses once per device to ask you to trust that repository before the child proceeds. Approve the trust prompt in Linear Desktop to unblock the child session; future worktrees for that repository on the same device will not ask again.
+</Aside>
 
 ### Offered by `eris gates init`
 
