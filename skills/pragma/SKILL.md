@@ -1,13 +1,13 @@
 ---
 name: pragma
-description: Maintain inline AST pragmas (@pragma:calls, @pragma:key, @pragma:uses, @pragma:emits, @pragma:consumes, @pragma:queue, @pragma:acts), event-flow descriptors, pragma.yaml manifests, and declarative boundary policies (pragma.boundaries.yaml) in TypeScript and Python repositories using @sibylline-labs/pragma. Use whenever adding or modifying service calls, environment/config keys, feature-flag reads, CDC events, Cloudflare queues, typed event consumers, or governed object exceptions, or when running pragma lint/check/graph/diff.
+description: Maintain inline AST pragmas (@pragma:calls, @pragma:key, @pragma:uses, @pragma:emits, @pragma:consumes, @pragma:queue, @pragma:entry, @pragma:acts), static descriptors (defineEventProducer, defineEventConsumer, defineEntrypoint), pragma.yaml manifests, and declarative boundary policies (pragma.boundaries.yaml) in TypeScript and Python repositories using @sibylline-labs/pragma (GraphIngest 0.8.0). Use whenever adding or modifying service calls, environment/config keys, feature-flag reads, CDC events, Cloudflare queues, typed event consumers, external doors (G-Auth and G-Posture), or governed object exceptions, or when running pragma lint/check/graph/diff.
 metadata:
   kind: guide
 ---
 
 # Govern Code Architecture with Pragma (`@sibylline-labs/pragma`)
 
-Pragma keeps service architecture, secret ownership, queue bindings, and bounded-context policies verified directly from TypeScript (`.ts`, `.tsx`) and Python (`.py`) AST declarations with zero accounts and zero network calls for local checks.
+Pragma keeps service architecture, secret ownership, queue bindings, event flows, external doors, and bounded-context policies verified directly from TypeScript (`.ts`, `.tsx`) and Python (`.py`) AST declarations (`GraphIngest` 0.8.0) with zero accounts and zero network calls for local checks.
 
 Full documentation: `https://docs.sibylline.group/pragma/index.md`, `https://docs.sibylline.group/pragma/pragmas/index.md`, `https://docs.sibylline.group/pragma/boundaries/index.md`, and `https://docs.sibylline.group/pragma/cli-and-errors/index.md`.
 
@@ -103,6 +103,40 @@ Fields: exactly one of `queue` or `from`; `consumes` (required); `subjects`, `de
 - `defineEventProducer({ queue | to, emits })` and `defineEventConsumer({ queue | from, consumes, ... })` with string literals only derive the same edges. Do not also write the pragma (`emits-derived-redundant`, `consumes-derived-redundant`).
 - Boundary rows may allowlist `events: { emits, consumes }`; an unlisted flow fails with `event-edge`.
 
+### External doors (`@pragma:entry` and `defineEntrypoint`)
+
+Declare each external door into a service (`srn:entrypoint:<service>/<door>`), splitting doors only when exposure, auth, principals, or target differ:
+
+```ts
+/**
+ * @pragma:entry
+ *   door: app
+ *   exposure: public
+ *   auth:
+ *     - kind: session-cookie
+ *   principals: [user, admin]
+ *   impact_floor: U1
+ */
+export const Route = createFileRoute("/_app")({ component: AppShell });
+```
+
+Or use a static descriptor with literals only (exported from `@sibylline-labs/pragma` and zero-I/O `@sibylline-labs/pragma/static`):
+
+```ts
+import { defineEntrypoint } from "@sibylline-labs/pragma/static";
+
+export const webhookGithub = defineEntrypoint({
+  door: "webhook-github",
+  exposure: "webhook",
+  auth: [{ kind: "delegated", verified_by: "ingest-github" }],
+  principals: ["vendor"],
+});
+```
+
+- Fields: `door` (required), `exposure` (`public | webhook | binding`; omit on Workers whose `wrangler.{json,jsonc,toml}` derives it — restating is `entry-derived-redundant`), `auth` (required non-empty list of `{ kind, gate?, verified_by?, because? }`, `kind` in `bearer | session-cookie | webhook-hmac | oauth-callback | delegated | none`), `principals` (required: `anonymous | user | admin | service | vendor | operator`), optional `impact_floor` (`U0`–`U3`), `calls`.
+- **Absent `auth` is never `none`** (`entry-auth-missing`). `kind: none` requires a non-empty `because:` and `anonymous` in `principals` (`entry-auth-none-unjustified`). `kind: delegated` requires `verified_by:` naming a service with a concrete-auth door (`entry-delegated-unverified`).
+- **G-Auth (`pragma lint`)** fails an internet-reachable Worker with no door (`entry-undeclared`) and any `entry-*` error. **G-Posture (`pragma check --base`)** compares base to head and fails `auth-weakened`, `principal-widened`, and `delegated-dangling` (`exposure-widened` is reported as a notice in `pragma diff` and PR comments without failing `pragma check`).
+
 ### Governed-object exceptions (`@pragma:acts`)
 
 Anchor objects under `discover.objects` in `pragma.yaml` (`fail_floor: closed` is default). Never author `fail: closed` (`acts-restates-derived`) or derived keys (`act`, `to`, `from`, `admits`, `enforces`, `raises`, `invariant`). Use `@pragma:acts` only for `fail: open` with a non-empty `because:`, or for `implements:` / `form:`:
@@ -126,13 +160,15 @@ bunx pragma lint
 bunx pragma check --base origin/main
 ```
 
-Optional local graph and pre-code target delta commands:
+Optional local graph, pre-code target delta, and `linear:extension` v1 risk-score commands (`pragma diff` renders `emits` thick, `consumes` dotted, and appends event counts in text diffs):
 
 ```sh
 bunx pragma graph --format mermaid --direction LR
 bunx pragma graph --graph .pragma-head.json --format html --out architecture.html
 bunx pragma check --delta design/target.delta.json
+bunx pragma check --base origin/main --format linear-extension
 bunx pragma diff design/target.delta.json --rendered .pragma-head.json
+bunx pragma diff left.json right.json --format linear-extension
 ```
 
 Only run `pragma push` when the user explicitly requests pushing a snapshot to a configured registry URL (`--url`, `PRAGMA_URL`, or `registry.url` in `pragma.yaml`).
