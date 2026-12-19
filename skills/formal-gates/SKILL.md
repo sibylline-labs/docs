@@ -31,7 +31,7 @@ eris doctrine pull
 ```
 
 - Built-in profiles: `spine` (`premise-gate`, `plan-review`, `final-gates`) and `deep` (`premise-gate`, `define-future`, `sdk-check`, `state-machine-gate`, `plan-review`, `final-gates`).
-- `policy.close.docs-and-skills` (`on | file-only | off`) prevents shipped CLI/contract/skill changes from drifting from public docs and `SKILL.md` files (fast-passing diffs touching no doc/skill surface).
+- `policy.close.docs-and-skills` (`on | file-only | off`) prevents shipped CLI/contract/skill changes from drifting from docs and `SKILL.md` files (fast-passing diffs touching no doc/skill surface). Work profiles may also run it before `final-gates` to fix in-repo docs/skills pre-merge, while scoping separate public-docs targets to platform repositories only.
 - The `U2`/`U3` floor cannot be lowered: `U2` owes `revert-path`, `zero-downtime`, `e2e`; `U3` adds `rollback-rehearsal` and is capped at rung `R1`; `final-gates` and `user-impact` can never be `off`.
 - Widening `eris doctrine push` or `eris doctrine settings set` on a Mandate org requires a 5-minute passkey handle from `https://dash.sibylline.group/gates/approve` passed as `ERIS_GATES_APPROVAL=<handle>`.
 
