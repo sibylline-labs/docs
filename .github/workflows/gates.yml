@@ -25,7 +25,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           repository: sibylline-labs/eris
-          ref: 27c0e694df29c427d896e95baf551c42a9b9d140 # main
+          ref: e3be71c2d7e9de2dab0bbabf8593f09d2b129470 # main (v0.6.2 eris-doctor agentic-harness ref)
           path: .eris-public
           persist-credentials: false
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
