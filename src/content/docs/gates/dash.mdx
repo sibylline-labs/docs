@@ -38,6 +38,7 @@ No posture can lower the `U2`/`U3` user-impact floor, turn off `final-gates` or 
 | CI | Check the profile | Fail the hosted `eris gate ci` check when a gate the issue's profile requires has no passing receipt. |
 | CI | Pull requests with no Linear issue | *Block*, *Warn*, or *Allow*. Bots on the allowlist are let through unless they touch a registered surface. |
 | Spend | Monthly cap | A ceiling on the organization's billable Gates API writes each month. Leave blank for no cap. See [Pricing & Tiers](/gates/pricing). |
+| Forensic retention | Archive window & download | Sets how far back `GET /v1/gates/archive` reaches (`off`, `1y`, `3y`, or `7y`). Nothing is deleted at any setting. **Download archive** saves `gates-archive-YYYY-MM-DD.json` as a self-describing `gates-billing/v1` bundle (`{ contract, window, since, truncated, items, attestations }`) containing confirmed receipts and stored `gate-attestation@2` records, oldest first, each with exact stored JSON and SHA-256 hash. |
 
 ## Approvals
 
