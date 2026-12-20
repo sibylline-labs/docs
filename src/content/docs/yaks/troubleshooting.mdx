@@ -183,9 +183,9 @@ EOF
 
 ## `this workspace is not entitled to Yaks` (`yak-not-entitled` / HTTP `402`)
 
-**What happened**: Your organization's 14-day trial expired without an active subscription, or all paid seats are occupied and your account does not hold an active seat.
+**What happened**: Your organization has `4+` active Yaks seats whose 14-day Team Upgrade Trial expired without a payment method on file, or its paid subscription lapsed past the `7`-day grace window. *(Organizations with `≤ 3` active seats stay on the Always-On Free Tier at `$0` forever.)*
 
-**How to fix it**: Have a workspace admin review billing and seat assignments at [dash.sibylline.group](https://dash.sibylline.group). See [Billing & Trials](/platform/billing-and-trials) for seat licensing details.
+**How to fix it**: Have a workspace admin review billing and seat assignments at [dash.sibylline.group/settings/billing](https://dash.sibylline.group/settings/billing). See [Pricing](/platform/pricing) and [Plans, Trials & Billing](/platform/billing-and-trials) for seat licensing details.
 
 ---
 
@@ -196,7 +196,7 @@ EOF
 | `yak-parked-unconfigured` | `0` (`WARN`) | Observation stored, waiting for an admin to set a Linear team (`eris yak config set --team <KEY>`). |
 | `eris-login-required` | `3` | No token in `~/.eris/yaks.json` or `ERIS_YAKS_TOKEN`; run `eris login`. |
 | `yak-unauthorized` | `0` (filing) / `1` (admin) | Bearer token rejected (`401`); re-authenticate with `eris login`. |
-| `yak-not-entitled` | `0` (`WARN`) | Workspace trial ended or caller lacks an active Yaks seat (`402`). |
+| `yak-not-entitled` | `0` (`WARN`) | Organization has `4+` active seats without an active Yaks subscription (`402`). |
 | `yak-url-unresolved` | `0` (`WARN`) | `ERIS_YAKS_TOKEN` is set without `ERIS_YAKS_URL`. |
 | `yak-unreachable` / `yak-timeout` | `0` (`WARN`) | Network unreachable or endpoint exceeded the 30s submission deadline. |
 | `yak-payload-too-large` | `0` (`WARN`) | Request exceeded `256 KiB` (`413` or local pre-check). |

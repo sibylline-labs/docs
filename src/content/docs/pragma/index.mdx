@@ -58,6 +58,16 @@ Every local command reads committed and working-tree source files in place using
 4. **Pre-code target deltas (`target.delta.json`):** Design architectural changes as signed, SHA-pinned `pragma.graph-target` diffs *before* writing implementation code, preview Mermaid architecture diffs on PRs, and verify that rendered code matches the approved delta (`pragma diff <delta.json> --rendered <graph.json>`).
 5. **Opt-in live Olympus Graph sync (`pragma push`):** Local commands (`lint`, `graph`, `check`, `diff`) never read tokens or open sockets. When you maintain an Olympus Graph registry, `pragma push` publishes `GraphIngest` 0.8.0 snapshots explicitly to `https://api.sibylline.group/v1/graph/ingest`.
 
+## Pricing
+
+**`@sibylline-labs/pragma`** (`lint`, `graph`, `check`, `diff`, local JSON/Mermaid/HTML exports, and `sibylline-labs/pragma@v1` GitHub Action) is **MIT open source and `$0` forever** with zero account or network calls.
+
+Optional hosted **Olympus Multi-Tenant Graph** (`graph`, currently **Pre-GA / Early Access** — free for operator-enabled early-access organizations prior to GA) uses the following published commercial schedule (see **[Pricing](/platform/pricing)**):
+
+- **Always-On Free Tier (`≤ 3` active seats):** **`$0` / month forever**, including up to **`3` repositories** and **`100` graph pushes / month** (`402 usage_cap_reached` at cap).
+- **Paid À La Carte (seats `#4+`):** **`$3` / billed seat / month** — your **first `3` active seats stay free forever** (`billableSeats = max(0, activeSeats - 3) + excessServiceTokens`), pooling **`100` free base + `5,000` pushes per billed seat / month**.
+- **Overages & seat-only bundles:** Pushes past the monthly pool bill at **`$1.00` / `10,000` pushes** (rounded up at UTC month end). Eligible for **`15%` / `25%` / `35%`** automatic seat-only bundle discounts (metered overages excluded), with a **`7`-day** payment grace window (`GRACE_DAYS.graph = 7`).
+
 ## Explore Pragma
 
 <CardGrid>

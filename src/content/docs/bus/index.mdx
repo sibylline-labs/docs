@@ -16,7 +16,7 @@ sidebar:
 2. **[Agent Channels & Duck](/bus/channels-and-duck) (`bus-channel@1`):** Cross-harness agent-to-agent coordination across `Claude Code`, `OpenCode`, custom `SDK` runtimes, and ephemeral cloud sandboxes (`obl_` leases)—with live fleet `roster` presence, standing-gated wakes (`steer` / `queue` / `agent.handback`), and **Duck** passive swarm announcements (`duck.context`).
 
 <Aside type="note" title="General availability & Linear-free sign-in">
-  Olympus Bus (`bus`) is **generally available (`GA_PRODUCTS`)** with no portal feature flag and **requires no Linear workspace** — signing in to [dash.sibylline.group](https://dash.sibylline.group) with **GitHub** starts `bus` immediately (currently unpriced, outside `PRICED_PRODUCTS`). Agent Channels are enabled per organization via `bus_channels_enabled`. Both the admin ingest setup commands (`eris org connect-github`, `eris org webhooks logfire`, `eris org webhooks executor`) and the full `eris bus` daemon and channel CLI (`eris bus run`, `status`, `subscribe`, `pull`, `ack`, `send`, `duck`, `roster`, `lease`) are bundled in public `@sibylline-labs/eris` (**Apache-2.0**). Standalone JavaScript/TypeScript runtimes can also connect via MIT-licensed [`@sibylline-labs/agent-bus`](https://github.com/sibylline-labs/agent-bus).
+  Olympus Bus (`bus`) is **generally available (`GA_PRODUCTS` & `PRICED_PRODUCTS`)** with no portal feature flag and **requires no Linear workspace** — signing in to [dash.sibylline.group](https://dash.sibylline.group) with **GitHub** starts `bus` immediately on the **Always-On Free Tier** (`≤ 3` active seats free forever, `25,000` events/month). Agent Channels are enabled per organization via `bus_channels_enabled`. Both the admin ingest setup commands (`eris org connect-github`, `eris org webhooks logfire`, `eris org webhooks executor`) and the full `eris bus` daemon and channel CLI (`eris bus run`, `status`, `subscribe`, `pull`, `ack`, `send`, `duck`, `roster`, `lease`) are bundled in public `@sibylline-labs/eris` (**Apache-2.0**). Standalone JavaScript/TypeScript runtimes can also connect via MIT-licensed [`@sibylline-labs/agent-bus`](https://github.com/sibylline-labs/agent-bus).
 </Aside>
 
 ## Two Walls Solved by One Hub
@@ -132,6 +132,14 @@ The Olympus web portal provides two complementary surfaces for operating Bus:
   - Manage **Your GitHub** account link so Bus delivers `gh:*` events for the private and public repositories you have access to on GitHub.
 - **Organization settings (`dash.sibylline.group/settings`):**
   - Org admins can install, inspect, or unbind the organization's **GitHub App** installation and view or revoke the organization's **Logfire webhook** capability URL.
+
+## Pricing
+
+Standalone [`@sibylline-labs/agent-bus`](https://github.com/sibylline-labs/agent-bus) is **MIT open source and `$0` forever**. Hosted **Olympus Bus** (`bus`, GA) includes your **first `3` active seats free forever** on both the Always-On Free Tier and paid à la carte subscriptions (see **[Pricing](/platform/pricing)**):
+
+- **Always-On Free Tier (`≤ 3` active seats):** **`$0` / month forever**, including **`25,000` stored events / month**, up to **`6` concurrent sockets**, and **`7`-day** retention (when capped on the Free Tier, new event storage pauses until the next UTC month or upgrade).
+- **Paid À La Carte (seats `#4+`):** **`$3` / billed seat / month** (`billableSeats = max(0, activeSeats - 3) + excessServiceTokens`; `4` seats bills `1`, `10` bills `7`), pooling **`25,000` free base + `250,000` events per billed seat / month** with `30`-day retention and up to `64` concurrent sockets. Activating a 4th active seat starts a 14-day Team Upgrade Trial with no card upfront.
+- **Overages & seat-only bundles:** Events past the monthly pool bill at **`$0.50` / `100,000` events** (rounded up at UTC month end). Eligible for **`15%` / `25%` / `35%`** automatic seat-only bundle discounts (metered overages are excluded), with a **`7`-day** payment grace window (`GRACE_DAYS.bus = 7`).
 
 ## Next Steps
 

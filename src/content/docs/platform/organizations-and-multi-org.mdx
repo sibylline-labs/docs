@@ -89,13 +89,14 @@ eris org members admin revoke 01J9X9A1B2C3D4E5F6G7H8J9K0
 
 ## Seat Counting
 
-Olympus bills strictly for **active CLI users on priced products**, never for browser-only observers or service automation within your tier allowance:
+Olympus bills strictly for **active CLI users past the first 3 free seats on each priced product**, never for browser-only observers or service automation within your tier allowance (see **[Pricing](/platform/pricing)**):
 
-- **What counts as a seat:** A member occupies a seat on a priced product (`yak`, `socrates`, `gates`) **only while they hold at least one live `user` (CLI) token scoped to that product**. CLI tokens lazily activate a member's seat the first time they use a newly enabled GA product.
+- **First `3` active seats per priced product are always free:** On every priced product (`yak`, `socrates`, `gates`, `bus`, `graph`, `mandate`, `demeter`, `dionysus`), seats `#1`–`#3` are free forever on both the Always-On Free Tier and paid à la carte subscriptions (`billableSeats = max(0, activeSeats - 3) + excessServiceTokens`; `4` active seats bills `1`, `10` bills `7`).
+- **What counts as a seat:** A member occupies a seat on a priced product **only while they hold at least one live `user` (CLI) token scoped to that product**. CLI tokens lazily activate a member's seat the first time they use a newly enabled GA product.
 - **Browser sign-ins are free:** Signing in to [dash.sibylline.group](https://dash.sibylline.group) to review clusters, answer asks, or check billing without minting a CLI token consumes **zero** seats.
 - **Multiple machines = 1 seat:** If one engineer runs `eris login` on both a laptop and a cloud devbox, both `user` tokens belong to the same `memberId` and count as **one seat** per priced product.
-- **Automatic seat release:** Revoking a member's last live `user` token—or letting an expiring user token lapse, or deactivating the member—immediately releases their product seats and syncs the updated quantity to Stripe.
-- **Service tokens do not consume member seats:** Headless Service Tokens (`kind: "service"`) are capped by your tier's service token allowance (`3` live service tokens on the standard `free` and `paid` tiers).
+- **Automatic seat release:** Revoking a member's last live `user` token—or letting an expiring user token lapse, or deactivating the member—immediately releases their product seats and syncs the updated billable quantity to Stripe.
+- **Service tokens within your tier allowance are free:** Headless Service Tokens (`kind: "service"`) include **`3` live tokens** at `$0` on the standard `free` and `paid` tiers; any live service token scoped to a priced product beyond that allowance adds to `billableSeats` for that product.
 
 ## Managing Members
 

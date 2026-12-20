@@ -90,6 +90,14 @@ Every Lore item synced through `/v1/lore/sync` carries a structured lane, temper
 | **Temperature** | `operational` · `cultural` · `chatham_house` | Controls how agents may use it: `operational` applies directly to code/design; `cultural` informs tone/framing; `chatham_house` is **comprehend-only—never quoted in external channels, public docs, or PRs**, and never downgraded once marked (`chatham_locked`). |
 | **Curation State** | `unreviewed` · `confirmed` · `chatham_only` · `retired` · `rejected` · `graduated` | Tracks human curation via `lore swipe` and `lore graduate`. Only `confirmed` non-Chatham items are served by `GET /v1/lore/reflexes`; only org admins can push org-wide `retire` or `compost` decisions. |
 
+## Pricing
+
+Dionysus (Lore) (`dionysus`) is currently in **Pre-GA Early Access** (enabled per organization via operator override, free during Early Access, and requires no Linear workspace) with the following published commercial schedule (see **[Pricing](/platform/pricing)**):
+
+- **Always-On Free Tier (`≤ 3` active seats):** **`$0` / month forever**, including local sync and a **`$0.50` / org / month** hosted inference cap.
+- **Paid À La Carte (seats `#4+`):** **`$5` / billed seat / month** — your **first `3` active seats stay free forever** (`billableSeats = max(0, activeSeats - 3) + excessServiceTokens`), including **`$1.00` / billed seat / month** of hosted inference with a **`$5.00` / org / month** paid minimum (`max($5.00, $0.50 + billedSeats × $1.00)`).
+- **Hosted LLM overage, usage-only opt-in & seat bundles:** Hosted inference past the included monthly allowance bills at **`1.25×` underlying LLM cost** (`dionysus_inference`) or falls back to BYOK. Teams on `≤ 3` seats can opt into metered inference via usage-only Checkout (`{"usage": ["dionysus"]}`) without paying for seats. Eligible for **`15%` / `25%` / `35%`** automatic seat-only bundle discounts (metered inference excluded), with a **`7`-day** payment grace window (`GRACE_DAYS.dionysus = 7`).
+
 ## Explore Dionysus (Lore)
 
 <CardGrid>

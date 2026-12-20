@@ -49,7 +49,7 @@ eris docs --json
 
 ## 4. Authenticate with GitHub or Linear (`eris login`)
 
-Sign in at `https://dash.sibylline.group` with **GitHub** (creates a personal org immediately with zero Linear dependency for GA **Olympus Bus**, **Mandate**, and **Dionysus**) or **Linear** (1:1 workspace org with 14-day no-card trials on GA products). Never ask your user to paste an API token into chat. Run `eris login` to start an RFC-8628 browser device grant:
+Sign in at `https://dash.sibylline.group` with **GitHub** (creates a personal org immediately with zero Linear dependency for GA **Olympus Bus**, **Mandate**, and **Dionysus**) or **Linear** (1:1 workspace org). Every priced GA product starts on the **Always-On Free Tier** (`<= 3` active seats free forever, no credit card required; seats `#1`–`#3` stay free on paid à la carte too, and Seat `#4` starts a 14-day Team Upgrade Trial — see `https://docs.sibylline.group/platform/pricing/index.md`). Never ask your user to paste an API token into chat. Run `eris login` to start an RFC-8628 browser device grant:
 
 ```sh
 eris login

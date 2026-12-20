@@ -86,6 +86,16 @@ bun run playground:dev
 # Open http://localhost:4173/
 ```
 
+## Pricing (OSS Tier 1 vs. Hosted Tier 2 Authority)
+
+All four open-source packages (`@sibylline-labs/mandate`, `@sibylline-labs/mandate-executor`, `@sibylline-labs/mandate-mcp`, `@sibylline-labs/mandate-payments`) and Tier 1 offline WebCrypto / Edge HTTP PoP verification are **MIT open source and `$0` forever** with zero Olympus account required.
+
+Hosted **Tier 2 Mandate Authority** (`mandate`, currently **Flagged Early Access** via `portal_feature_mandate` — works with GitHub sign-in alone, free while flagged prior to GA) follows Sibylline's published commercial schedule (see **[Pricing](/platform/pricing)**):
+
+- **Always-On Free Tier (`≤ 3` active seats):** **`$0` / month forever**, including **`1,000` online verifications / month** and up to **`50` passkeys** (`402 usage_cap_reached` at cap).
+- **Paid À La Carte (seats `#4+`):** **`$5` / billed seat / month** — your **first `3` active seats stay free forever** (`billableSeats = max(0, activeSeats - 3) + excessServiceTokens`), pooling **`1,000` free base + `50,000` verifications per billed seat / month**.
+- **Overages, bundles & safety-preserving lapse:** Verifications past the monthly pool bill at **`$0.50` / `50,000` verifications** (rounded up at UTC month end). Eligible for **`15%` / `25%` / `35%`** automatic seat-only bundle discounts (metered overages excluded), with a **`7`-day** grace window (`GRACE_DAYS.mandate = 7`). On lapse, new mints, requests, and signs return `402 entitlement_lapsed`, while **revocation, passkey removal, and audit reads always stay open**.
+
 ## Explore the Guides
 
 <CardGrid>

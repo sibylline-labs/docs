@@ -24,14 +24,14 @@ Every hosted product's availability, feature flag, Linear lease, and Stripe pric
 | --- | --- | --- | --- | --- | --- | --- |
 | **Accounts** | `accounts` | **GA** | None | Platform (included) | **No** | Control plane: organizations, members, tokens, OAuth 2.1 grants, billing, and org deletion. |
 | **Linear Proxy** | `linear-proxy` | **GA** | None | Platform (included) | **Yes** | `/v1/linear/*` operations, Plutus issue claims, and `/v1/events*` archive reads. |
-| **[Eris Yaks](/yaks)** | `yak` | **GA** | None | **`$3/seat/mo`** | **Yes** | Non-blocking harness friction reporting with `gemini-decision-1` intelligent routing into Linear. |
-| **[Socrates](/socrates)** | `socrates` | **GA** | None | **`$3/seat/mo`** + optional inference | **Yes** | Living architectural docs and Canon in Linear with daily `Harmonize` Epics and `@Socrates` agent turns. |
-| **[Formal Gates](/gates)** | `gates` | **GA** | None | **`$3/seat/mo`** + pooled usage | **Yes** | Hosted doctrines, commit-pinned `gate-receipt@v2/v3` records, `linear-review`, `docs-and-skills`, and Operator Asks. |
-| **[Olympus Bus](/bus)** | `bus` | **GA** | None *(Channels: `bus_channels_enabled`)* | Unpriced (included) | **No** | Per-org WebSocket hub (`bus-wire@3`) for Linear, GitHub, Logfire, and Executor push events plus cross-harness Agent Channels & Duck. |
-| **[Mandate](/mandate)** | `mandate` | **Flagged / Early Access** | `portal_feature_mandate` | Unpriced during Early Access | **No** | Hosted Tier 2 passkey authority, instant subtree revocation, single-use spend ledger, and Doorbell link-only signing. |
-| **[Demeter Cloud](/demeter)** | `demeter` | **Flagged / Early Access** | `portal_feature_demeter` | Unpriced during Early Access | **Yes** | Zero-secret Firecracker microVMs for OpenCode V2 runs, repo templates, and Yak/Logfire event triggers. |
-| **[Multi-Tenant Graph](/pragma/graph-and-dash)** | `graph` | **Pre-GA / Early Access** | None *(operator entitlement)* | Unpriced during Pre-GA | **Yes** | Hosted cross-repository estate architecture canvas ingesting `@sibylline-labs/pragma` snapshots. |
-| **[Dionysus (Lore)](/lore)** | `dionysus` | **Pre-GA / Early Access** | None *(operator entitlement)* | Unpriced during Early Access | **No** | Hosted Team Lore sync, 90-day opt-in moments, Dash `/lore` posture controls, and `@Dionysus` ambient Slack. |
+| **[Eris Yaks](/yaks)** | `yak` | **GA** | None | **Free `≤ 3` seats · `$3`/billed seat/mo** | **Yes** | Non-blocking harness friction reporting with `gemini-decision-1` intelligent routing into Linear. |
+| **[Socrates](/socrates)** | `socrates` | **GA** | None | **Free `≤ 3` seats · `$3`/billed seat/mo** + `1.25×` opt-in LLM | **Yes** | Living architectural docs and Canon in Linear with daily `Harmonize` Epics and `@Socrates` agent turns. |
+| **[Formal Gates](/gates)** | `gates` | **GA** | None | **Free `≤ 3` seats · `$5`/billed seat/mo** + overage / `1.25×` decisions | **Yes** | Hosted doctrines, commit-pinned `gate-receipt@v2/v3` records, `linear-review`, `docs-and-skills`, and Operator Asks. |
+| **[Olympus Bus](/bus)** | `bus` | **GA** | None *(Channels: `bus_channels_enabled`)* | **Free `≤ 3` seats · `$3`/billed seat/mo** + `$0.50/100k` overage | **No** | Per-org WebSocket hub (`bus-wire@3`) for Linear, GitHub, Logfire, and Executor push events plus cross-harness Agent Channels & Duck. |
+| **[Mandate](/mandate)** | `mandate` | **Flagged / Early Access** | `portal_feature_mandate` | Free in Early Access · **`$5`/billed seat/mo** at GA (`≤ 3` free) | **No** | Hosted Tier 2 passkey authority, instant subtree revocation, single-use spend ledger, and Doorbell link-only signing. |
+| **[Demeter Cloud](/demeter)** | `demeter` | **Flagged / Early Access** | `portal_feature_demeter` | Free in Early Access · **`$9`/billed seat/mo** at GA (`≤ 3` free) | **Yes** | Zero-secret Firecracker microVMs for OpenCode V2 runs, repo templates, and Yak/Logfire event triggers. |
+| **[Multi-Tenant Graph](/pragma/graph-and-dash)** | `graph` | **Pre-GA / Early Access** | None *(operator entitlement)* | Free in Early Access · **`$3`/billed seat/mo** at GA (`≤ 3` free) | **Yes** | Hosted cross-repository estate architecture canvas ingesting `@sibylline-labs/pragma` snapshots. |
+| **[Dionysus (Lore)](/lore)** | `dionysus` | **Pre-GA / Early Access** | None *(operator entitlement)* | Free in Early Access · **`$5`/billed seat/mo** at GA (`≤ 3` free) | **No** | Hosted Team Lore sync, 90-day opt-in moments, Dash `/lore` posture controls, and `@Dionysus` ambient Slack. |
 
 Alongside these hosted products, **[Plutus](/plutus)** coordinates background Rex 1.0 and Linear Workbench loops over `linear-proxy` and `gates`, and **[Horsemen](/horsemen)** runs as a local operator notice pattern with zero backend dependency.
 
@@ -108,8 +108,13 @@ Once a Linear workspace connection is sealed, entitled leasable product Workers 
     href="/platform/authentication-and-tokens"
   />
   <LinkCard
+    title="Pricing"
+    description="Always-On Free Tier (first 3 active seats per product free forever on Free Tier and paid à la carte), $3/$5/$9 seat ladder, 15%/25%/35% seat-only bundles, overages, and 1.25× hosted LLM."
+    href="/platform/pricing"
+  />
+  <LinkCard
     title="Plans, Trials & Billing"
-    description="GA vs. priced products (yak, socrates, gates at $3/seat/mo; bus GA & unpriced), 14-day trials, 2nd-seat rule, 200k pooled gate calls, and operational limits."
+    description="Seat #4 14-day Team Upgrade Trial, Free Tier caps, usage-only Checkout opt-in, inference spend reporting, grace windows, and operational tier limits."
     href="/platform/billing-and-trials"
   />
   <LinkCard
