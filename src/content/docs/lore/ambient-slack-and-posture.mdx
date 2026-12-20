@@ -1,6 +1,6 @@
 ---
 title: Ambient Slack & Posture
-description: Mechanical Slack trust zones, progressive per-channel postures (shadow, propose, autonomous_safe), @Dionysus mute, member-confirmed filings, social backoff, and scheduled rituals.
+description: Mechanical Slack trust zones, progressive per-channel postures, personality control settings, the link_triage channel mode, @Dionysus mute, member-confirmed filings, social backoff, and scheduled rituals.
 sidebar:
   order: 1
   label: Ambient Slack & Posture
@@ -59,20 +59,23 @@ Rather than judging single chat lines out of context, Dionysus buffers consecuti
 - **Coalescing window:** Flushes after **35 seconds** of quiet (`quiescence_ms: 35,000`), capped at **120 seconds** from the burst's first message (`max_window_ms: 120,000`) or **50 messages**—whichever comes first. Burst text is deleted as soon as the decision commits (or after two lapsed 90-second leases).
 - **Daily decision quota:** Capped at **2,000** ambient decision calls per organization per UTC day (`daily_decide_quota`). Quote walls, bookmarks, and `external_shared` channels follow deterministic routes and spend zero decision calls.
 - **Secret scrubbing:** Every message is scrubbed of common API keys, bearer tokens, webhook secrets, JWTs, and private-key blocks (`[REDACTED_SECRET]`) before embedding, model inference, or lore storage.
-- **9-question `gemini-decision-1` pass:** Each eligible burst is scored once across `mode` (`pure_banter | casual_chat | active_debugging | directive_or_decision | ritual_or_bet`), `work_kind` (`none | yak | socrates_decision | linear_issue | scheduled_ritual`), and seven calibrated probabilities (`needs_reply`, `precedent_match`, `needs_work`, `lore_worthy`, `addressed_bot`, `playful_hygiene_bait`, `chatham_sensitive`). Any failed or refused model call evaluates to zeroed scores (silence—never retried).
+- **One `gemini-decision-1` pass:** Each eligible burst is scored once across `mode` (`pure_banter | casual_chat | active_debugging | directive_or_decision | ritual_or_bet`), `work_kind` (`none | yak | socrates_decision | linear_issue | scheduled_ritual`), and seven calibrated probabilities (`needs_reply`, `precedent_match`, `needs_work`, `lore_worthy`, `addressed_bot`, `playful_hygiene_bait`, `chatham_sensitive`). The same pass also notices an untagged request to change the bot's own settings or modes (see [Control settings](#control-settings)). Any failed or refused model call evaluates to zeroed scores (silence—never retried).
 
 ### Default Thresholds & Daily Budgets
 
+The reply and work floors, the daily budgets, and the bait floor are not hidden numbers: each is computed from the channel's [control settings](#control-settings), and at the default settings they equal the values below.
+
 | Parameter | Default | Scope & Purpose |
 |---|---|---|
-| `reply_floor` | `0.78` | Minimum `needs_reply` probability for an uninvited precedent save. Adjusted dynamically by social backoff (`0.75`–`0.98`). |
+| `reply_floor` | `0.78` | Minimum `needs_reply` probability for an uninvited precedent save. Set by `chattiness` (`0.98 − chattiness / 175`). |
 | `precedent_floor` | `0.85` | Minimum `precedent_match` probability to cite an attached confirmed Lore receipt (top 3 receipts at cosine `>= 0.62`). |
-| `work_floor` | `0.80` | Minimum `needs_work` probability to propose or auto-file work in `internal_work` channels. |
+| `work_floor` | `0.80` | Minimum `needs_work` probability to propose or auto-file work in `internal_work` channels. Set by `proactivity` (`0.98 − proactivity × 0.0045`). |
 | `lore_floor` | `0.72` | Minimum `lore_worthy` probability to silently siphon a burst as unreviewed Lore. |
 | `addressed_bot` | `0.80` | Minimum probability for an untagged direct address (including common misspellings like *"dio"* or *"dionysis"*) to trigger a reply via `dionysus.session@1`. **Unbudgeted** (answering when spoken to never spends the uninvited budget). |
-| `playful_hygiene_bait` | `0.65` | Minimum probability for a light, joking dig at neglected housekeeping (stale reviews, open yaks, shipping pace) to trigger a deadpan reply with live numbers via `dionysus.session@1`. Counts against `daily_uninvited_budget`. |
-| `daily_uninvited_budget` | `2` / UTC day | Per-channel cap covering `precedent_save` and `playful_hygiene_bait` (`banter_reply`) posts. |
-| `PROPOSALS_PER_DAY` | `5` / UTC day | Per-channel cap covering `propose_work` and `auto_work` posts. |
+| `playful_hygiene_bait` | `0.65` | Minimum probability for a light, joking dig at neglected housekeeping (stale reviews, open yaks, shipping pace) to trigger a deadpan reply with live numbers via `dionysus.session@1`. Set by `sarcasm` (`1.3 − sarcasm / 100`); at `0` sarcasm no dig is answered. Counts against `daily_uninvited_budget`. |
+| `daily_uninvited_budget` | `2` / UTC day | Per-channel cap covering `precedent_save` and `playful_hygiene_bait` (`banter_reply`) posts. Set by `chattiness` (`round(chattiness × 6 / 100)`). |
+| Daily proposal budget | `5` / UTC day | Per-channel cap covering `propose_work` and `auto_work` posts. Set by `proactivity` (`round(proactivity / 8)`). |
+| Link proposals | `50` / UTC day | Separate per-channel cap on [`link_triage`](#channel-modes-link_triage) proposals, loose because people asked for them. |
 
 ### Precedent Saves vs. Explicit Mentions
 
@@ -97,15 +100,71 @@ Proposals remain open for **7 days** and obey strict actor verification:
 
 ## Social Backoff ("Reading the Room")
 
-Every uninvited post (`precedent_save`, `propose_work`, `auto_work`, `addressed_reply`, `banter_reply`) arms a social watch that evaluates how the room reacted—either immediately on a `:-1:` (`thumbsdown`) reaction on Dionysus's message, or automatically **30 minutes** later (`social_watch_ms: 1,800,000`):
+Every uninvited post (`precedent_save`, `propose_work`, `auto_work`, `addressed_reply`, `banter_reply`) arms a social watch that evaluates how the room reacted—either immediately on a `:-1:` (`thumbsdown`) reaction on Dionysus's message, or automatically **30 minutes** later (`social_watch_ms: 1,800,000`). The room moves the **stored settings people read** (never a hidden number), in steps on the 0–100 scale:
 
-| Room Signal | `reply_floor` Adjustment | `work_floor` Adjustment | `daily_uninvited_budget` |
+| Room Signal | `chattiness` | `proactivity` *(posts that proposed or filed work only)* |
+|---|---|---|
+| **Positive** *(human reply after post, or any non-downvote reaction)* | `+2` | `+2` |
+| **Cold shoulder** *(no reaction and no human reply in 30 min)* | `−9` | `−11` |
+| **Negative** *(`:-1:` / `thumbsdown` on the bot's message)* | `−12` | `−16` |
+
+Praise stops at **`40`**: only a person can make the bot louder than that, and praise never lowers a setting a person set higher. Because the floors and budgets are computed from these settings, a lower `chattiness` raises the reply floor and shrinks the daily budget on its own. Sliding the setting back up in Dash, or asking `@Dionysus` to, undoes the backoff. Changing a channel's posture does not touch its settings, and `@Dionysus mute` drops the posture to `shadow` and switches every [channel mode](#channel-modes-link_triage) off while keeping the learned settings.
+
+## Control Settings
+
+Six numbers from `0` to `100` tune how Dionysus behaves in a channel. They are the same numbers a person moves with the sliders in [Dash `/lore`](/lore/dash-and-integrations#channel-settings-sliders) and the ones `@Dionysus` reads and sets in conversation:
+
+| Setting | Default | Fixed value in a channel that is not internal | What it does |
 |---|---|---|---|
-| **Positive** *(human reply after post, or any non-downvote reaction)* | `-0.01` *(min `0.75`)* | `-0.01` *(min `0.80`, work posts only)* | Unchanged |
-| **Cold shoulder** *(no reaction and no human reply in 30 min)* | `+0.05` *(max `0.98`)* | `+0.05` *(max `0.98`, work posts only)* | Unchanged |
-| **Negative** *(`:-1:` / `thumbsdown` on the bot's message)* | `+0.07` *(max `0.98`)* | `+0.07` *(max `0.98`, work posts only)* | `-1` *(min `0`)* |
+| `humor` | `75` | `0` | How often a reply is funny; `0` is plain and factual. |
+| `sarcasm` | `65` | `0` | How dry and cutting the humor is; `0` is sincere. Higher also takes more `playful_hygiene_bait`. |
+| `chattiness` | `35` | `0` | How readily Dionysus speaks without being asked. Sets the reply floor and the daily uninvited budget; a `:-1:` lowers it. |
+| `proactivity` | `40` | `0` | How readily it proposes work nobody asked for. Sets the work floor and the daily proposal budget. |
+| `brevity` | `80` | `90` | How short a reply is; `100` is one line, `0` is the full detail allowed. |
+| `honesty` | `90` | `100` | How blunt the truth is. It never drops below `90`, since absolute honesty is not always the most diplomatic. |
 
-Setting a channel's posture in Dash (`POST /v1/lore/ambient/channels`) resets `reply_floor`, `work_floor`, and `daily_uninvited_budget` back to their defaults (`0.78`, `0.80`, `2`), while `@Dionysus mute` drops the posture to `shadow` without discarding learned backoff floors.
+- **Precedence:** a channel's own value wins over the organization's default, which wins over the built-in default. In a channel that is not internal, every setting reads at the fixed value in the table whatever is stored, and the sliders show those values locked.
+- **Conversational changes:** An active linked member can ask `@Dionysus` to turn a setting up or down, or to set it to a number, with a mention or by addressing the bot without a tag (for example, "Dionysus, tone down the sarcasm"). The change applies to the channel the request was made in. Only an organization admin's seat can change the default for every channel. Requests from unlinked Slack users, or in `external_shared` channels, are refused.
+- **Numbers only in the prompt:** The settings reach the model as numbers with fixed descriptions, so nobody's words travel through them.
+
+## Channel Modes: `link_triage`
+
+A **channel mode** is a behavior a member switches on for one channel by asking `@Dionysus` (by mention, or by addressing the bot without a tag). The only mode is `link_triage`; a mode carries nobody's words, so the list is closed. Modes can be set only on a channel that has been read as internal, are refused on `external_shared` channels (which always report none on), and `@Dionysus mute` switches every mode off.
+
+With `link_triage` on, each link dropped in the channel is thin-triaged into Linear:
+
+1. **Read the links safely.** Up to two public links per burst are previewed with the read-only [`link_preview`](/lore/moments-and-sync#link_preview-and-thread-anchoring) reader, an SSRF-safe fetcher with no access to your tokens or Slack text. A link that cannot be read is triaged from its address and the messages alone. Text-only ideas that the decision pass scores as actionable `linear_issue` work in an unthreaded burst are triaged the same way.
+2. **Pick a target by number.** Dionysus lists your organization's open Linear projects (kept for up to **10 minutes**) and each team's **Backlog**, and a draft with no tools picks one entry by its number: a project, or a team's Backlog when no project fits or the messages name that team. A number off the list proposes nothing. Page text, posts, and Slack messages are material, never instruction.
+3. **Propose in the thread.** One line shows the title, a short reason, the kind (`Spike` or `Feature`), and exactly where it would file:
+
+   ```text
+   <title>
+   <one or two lines of why>
+   File as a Backlog Spike under *<Project>* (<Team> / <KEY>)? React :+1: to file, or reply with another project or team.
+   ```
+
+4. **Move or confirm.** A reply in the thread that names another project or a team moves the proposal there as a new proposal (nothing is filed by a reply). An active member's `:+1:` files it (the same live seat check as other [work proposals](#member-only-1-confirmation-for-work-proposals)); an unlinked reactor gets the one-time link instead.
+5. **File a full issue.** Only after the `:+1:` is the body drafted, from a fresh read of the links and the thread (a draft that fails or runs out still files, from the proposal itself). The issue lands in the target team's **Backlog** state with:
+
+   | Field | Value |
+   |---|---|
+   | Body | Structured `Context`, `Scope`, `Acceptance Criteria`, and `Source` sections, with the source's own words quoted and a link to the Slack thread. Photos from a post are embedded. |
+   | Project | The chosen project, or none for a team Backlog. |
+   | Assignee | The member who confirmed, when Linear knows exactly one person of that name; otherwise the project's lead. |
+   | Priority and estimate | Priority `2` high / `3` medium / `4` low (default `3`), estimate `1` or `2`. |
+   | Labels | The team's Spike or Feature label. |
+
+   The receipt line in the thread links the filed issue.
+
+Link proposals have their own per-channel daily cap (`50`), a failed read or draft is recorded as silence with nothing half-posted, and no page's text is stored with the proposal. A member can also ask `@Dionysus` in the thread to file the open proposal, or a new issue, in a named project.
+
+## Built on Hera Ambient Primitives
+
+The ambient plane runs on the `@sibylline-labs/hera` ambient primitives instead of hand-rolled tables:
+
+- **Burst window:** deduplicates events, claims each burst, and coalesces messages on the quiet and maximum windows above, with **90-second** leases so a crashed worker's burst is simply picked up again.
+- **Progressive trust permit:** holds each channel's posture and every uninvited post, proposal, and auto-filing against the channel's budgets. A channel read as external is held at `shadow` by the permit itself, and a permit with no stored posture reads `shadow`, so a rollback boots silent.
+- **Control settings store:** the six numbers above, scoped channel over org over default, with the contract's bounds enforced on every write.
 
 ## Scheduled Rituals & Read-Only Checks
 

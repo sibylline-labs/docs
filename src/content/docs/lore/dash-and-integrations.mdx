@@ -1,6 +1,6 @@
 ---
 title: Dash & Integrations
-description: Operate Team Lore in Dash (/lore), link Slack seats, review shadow digests, gate Demeter runs behind member thumbs-up confirmation, and configure private recall and fair-use dials.
+description: Operate Team Lore in Dash (/lore), tune each channel's personality sliders, link Slack seats, review shadow digests, gate Demeter runs and Linear filings behind member thumbs-up confirmation, and configure private recall and fair-use dials.
 sidebar:
   order: 3
   label: Dash & Integrations
@@ -8,7 +8,7 @@ sidebar:
 
 <Badge text="Early Access" variant="info" />
 
-Once your organization has the `dionysus` Early Access entitlement, the Olympus portal at `dash.sibylline.group/lore` provides read-only visibility into synced Lore and Moments alongside admin posture controls for every Slack channel Dionysus has joined.
+Once your organization has the `dionysus` Early Access entitlement, the Olympus portal at `dash.sibylline.group/lore` provides read-only visibility into synced Lore and Moments alongside admin posture controls and personality sliders for every Slack channel Dionysus has joined.
 
 ## Dash `/lore` Portal
 
@@ -25,8 +25,21 @@ Before an organization has synced its first Lore item or invited `@Dionysus` to 
 On the **Overview** tab:
 
 - **Trust-zone chips & lockouts:** Each Slack channel shows its name, lock icon if private, `Quote wall` chip for `#oh`, live trust-zone chip (`Internal work`, `Internal banter`, `Shared outside`, or `Unverified`), and last verification timestamp.
+- **Channel settings sliders:** See [below](#channel-settings-sliders).
 - **Admin-only posture selector:** Organization **admins** can change posture on verified internal channels between `Shadow`, `Propose`, and `Autonomous`. Lowering a posture saves immediately; **raising** a posture opens a confirmation dialog describing what Dionysus may do uninvited and reminding the admin that anyone in the channel can revert to shadow with `@Dionysus mute`. External or unverified channels render as **`Shadow` · `Locked`** with no selector for any viewer.
 - **Text-free shadow digest:** The **What Dionysus did** table reads `GET /v1/portal/lore/ambient/shadow-digest?days=7` (supporting up to `30` days and `500` rows on the API). Rows show timestamp, channel, summon (`Unprompted`, `Mention`, `Bookmark`), action taken, counterfactual **`Would have, out of shadow`** action, and decision cost in USD. **No Slack message text, user IDs, or drafted replies ever enter the digest.**
+
+### Channel Settings Sliders
+
+Each internal channel row expands into six sliders, one per [control setting](/lore/ambient-slack-and-posture#control-settings): **Humor**, **Sarcasm**, **Chattiness**, **Proactivity**, **Brevity**, and **Honesty**. Every track runs `0`–`100%` with a one-line explanation of its two ends.
+
+- **Who can change them:** Any member of your organization can move a channel's sliders (posture stays admin-only), and the same numbers can be changed by asking `@Dionysus` in the channel, with or without a tag. The Worker re-decides every write.
+- **Saves on release:** A change saves when you let go. Changes made while a save is in flight are sent next (the last value per setting), so holding an arrow key never races itself and none is lost. A failed change shows an inline error you can retry.
+- **Honest floor:** The **Honesty** slider stops at `90%`, since absolute honesty is not always the most diplomatic.
+- **Reflects the room:** The sliders show the server's value, including any drop from a `:-1:` or a cold shoulder ([social backoff](/lore/ambient-slack-and-posture#social-backoff-reading-the-room)), so you can see and undo it.
+- **Locked outside:** A channel shared outside your organization shows the values in force there, locked, whoever is looking.
+
+Channel modes such as [`link_triage`](/lore/ambient-slack-and-posture#channel-modes-link_triage) are switched on by asking `@Dionysus` in the channel, not from a slider.
 
 <Aside type="tip" title="Terminal digest view">
   Early Access users with the `lore` CLI can also inspect the same text-free digest from the terminal with `lore ambient-digest --days 7` (1–30 days), which reads `/v1/lore/ambient/shadow-digest` directly without opening the local SQLite database.
@@ -46,15 +59,15 @@ Dionysus connects to sibling Olympus services through narrow, typed per-service 
 
 | Sibling Product | What Dionysus Can Read | How Writes Are Gated |
 |---|---|---|
-| **[Eris Yaks](/yaks)** | Top yak clusters over 7 or 30 days (`yak_list`). | Mention-only `yak_file` (active linked seat), member `:+1:` on `propose_work`, or public-channel `autonomous_safe` auto-filing. Linear issues proposed from Slack route through Yak's `suggest` verb. |
+| **[Eris Yaks](/yaks)** | Top yak clusters over 7 or 30 days (`yak_list`), and the issue a filed yak landed on by observation id (`yak_lookup`). | `yak_file` from a mention or an untagged message addressed to the bot (active linked seat; receipt links to the yak report), member `:+1:` on `propose_work`, or public-channel `autonomous_safe` auto-filing. Linear issues proposed from Slack route through Yak's `suggest` verb. |
 | **[Socrates](/socrates)** | Pending candidate count and open review Epics (`socrates_status`). | Member `:+1:` on `propose_work` or public-channel `autonomous_safe` auto-filing for `socrates_decision` candidates; local CLI can also graduate confirmed operational cards with `lore graduate --submit --project "<name>"`. |
-| **Linear & [Formal Gates](/gates)** | Open issue keyword search (`linear_issues`), issue state (`ritual` checks), completed issues/points (`team_scoreboard`), and issue gate receipts (`gates_status`). | Mention-only `linear_file_issue` (via Yak routing) or member `:+1:` on `propose_work`. Never reads issue descriptions or comments. |
+| **Linear & [Formal Gates](/gates)** | Open issue keyword search (`linear_issues`), issue state (`ritual` checks), open projects and each team's Backlog (for `link_triage`), completed issues/points (`team_scoreboard`), and issue gate receipts (`gates_status`). | Mention-only `linear_file_issue` (via Yak routing), mention-only `linear_file_to_project`, or a member `:+1:` on a `propose_work` or [`link_triage`](/lore/ambient-slack-and-posture#channel-modes-link_triage) proposal. A confirmed link files a full issue (structured body, Backlog state, assignee, priority, estimate, Spike/Feature label, media) in the chosen project or team Backlog. Never reads issue descriptions or comments for answers. |
 | **GitHub** | Open/merged PR list (`github_prs`), merged PR counts (`team_scoreboard`), and PR/open-PR count ritual checks. | Read-only (zero GitHub writes from Dionysus). |
 | **Demeter Cloud** | Up to 15 recent runs and authorized repositories (`demeter_runs`—run ID, repo, status, error code, spend, timestamps only). | **Strictly `:+1:`-gated proposal flow** via `demeter_assign_session` and `yak_expedite` (detailed below). |
 
 ### Demeter Run Tools Behind Thumbs-Up
 
-Dionysus can inspect recent Demeter cloud runs (`demeter_runs`) and propose launching a new cloud run from Slack (`demeter_assign_session` for any open Linear issue; `yak_expedite` for an open issue present in the organization's 30-day top yak clusters), under four hard safety invariants:
+Dionysus can inspect recent Demeter cloud runs (`demeter_runs`) and propose launching a new cloud run from Slack (`demeter_assign_session` for any open Linear issue; `yak_expedite` for an open issue present in the organization's 30-day top yak clusters, or the issue an observation id you just filed landed on), under four hard safety invariants:
 
 1. **Proposal-only from the agent:** Neither `demeter_assign_session` nor `yak_expedite` can start a run. Both require an explicit `@Dionysus` mention, verify that the Linear issue exists and is neither completed nor canceled, verify that Demeter is authorized for the target `owner/name` repository, consume one of the run's `2` write slots, and post:
 
