@@ -141,8 +141,8 @@ Missing credentials fail `403` (`slug: "authority-credential-missing"`), verifie
 
 ### Route Tables (`Hera.router`) & Gateway Prefix Routing (`Hera.prefixRouter`)
 
-- **`Hera.router(routes, { prefix? })`** compiles a list of routes into `(request, opts?) => Promise<Response>`. Supports `:param` and OpenAPI `{param}` segments, returns `404 route_not_found` (`application/problem+json`) on unknown paths, and returns `405 method_not_allowed` with an `Allow` header when another method matches the path. Use `resolveRequestId(request)` when building `opts.tenant` in a custom gateway.
-- **`Hera.prefixRouter(rows)`** routes API gateway traffic by longest segment-boundary prefix (`/v1/billing` matches `/v1/billing/invoices` and never `/v1/billingx`) and maps each HTTP method explicitly to an access tier (`read` / `write`), returning problem+json `404` / `405` before touching downstream Worker bindings:
+- **`Hera.router(routes, { prefix?, door? })`** compiles a list of routes into `(request, opts?) => Promise<Response>`. Supports `:param` and OpenAPI `{param}` segments, returns `404 route_not_found` (`application/problem+json`) on unknown paths, and returns `405 method_not_allowed` with an `Allow` header when another method matches the path. Use `resolveRequestId(request)` when building `opts.tenant` in a custom gateway.
+- **`Hera.prefixRouter(rows, { door? })`** routes API gateway traffic by longest segment-boundary prefix (`/v1/billing` matches `/v1/billing/invoices` and never `/v1/billingx`) and maps each HTTP method explicitly to an access tier (`read` / `write`), returning problem+json `404` / `405` before touching downstream Worker bindings:
 
 ```ts
 import { Hera } from "@sibylline-labs/hera";
@@ -416,6 +416,40 @@ export const archiveInvoices = Hera.queueConsumer({
 - **`Hera.queueConsumer({ flow })`**: the flow is carried on the returned handler as `.flow`. It does not filter messages.
 
 Write each descriptor as one object literal of string literals: Pragma reads it without executing your code.
+
+## External Doors
+
+A door is one way into a Worker from outside it: an API, a webhook, an OAuth callback. State it once, in code, and [Pragma](/pragma/pragmas#pragmaentry-alias-erisentry) mints `srn:entrypoint:<service>/<door>` with no pragma comment. Requires `@sibylline-labs/hera` 0.2.5 or later.
+
+```ts
+import { Hera } from "@sibylline-labs/hera";
+
+export const webhookGithub = Hera.defineEntrypoint({
+  door: "webhook-github",
+  exposure: "webhook",
+  auth: [{ kind: "delegated", verified_by: "ingest-github" }],
+  principals: ["vendor"],
+});
+
+export const api = Hera.router(routes, {
+  door: Hera.defineEntrypoint({
+    door: "api",
+    auth: [{ kind: "bearer" }],
+    principals: ["user"],
+    calls: ["billing"],
+  }),
+});
+
+export const gateway = Hera.prefixRouter(rows, {
+  door: Hera.defineEntrypoint({ door: "gateway", auth: [{ kind: "bearer" }], principals: ["user"] }),
+});
+```
+
+- **`Hera.defineEntrypoint(door)`**: `{ door, exposure?, auth, principals, impact_floor?, calls? }`. Values keep their literal types, and the result and its arrays are frozen. `exposure` is optional: a Worker's exposure is derived from its Wrangler config (`routes`, `workers_dev`, `preview_urls`), and restating the derived value is `entry-derived-redundant`.
+- **`door` option on `Hera.router` and `Hera.prefixRouter`**: metadata only. The router carries it as `.door`; dispatch does not change and nothing is authorized from it.
+- **Module-level constants**: when routes are built inside a per-request closure, put the descriptor on a module-level `const` so Pragma can read it.
+
+`pragma lint` fails a public Worker that declares no door (`entry-undeclared`), a door without `auth` or `principals`, an unjustified `kind: none`, and a `delegated` door whose verifier declares no concrete door. `pragma check` fails `auth-weakened`, `principal-widened` and `delegated-dangling` against the base ref. See [external doors in the syntax reference](/pragma/pragmas#pragmaentry-alias-erisentry) and the [error reference](/pragma/cli-and-errors#external-door-pragmas-and-gates).
 
 ---
 

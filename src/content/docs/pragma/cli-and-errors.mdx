@@ -16,8 +16,8 @@ pragma <command> [options]
 Commands:
   lint      Scan and validate inline pragmas (@pragma:* / eris:*) and manifests
   graph     Assemble architecture graph (--format json|mermaid|html)
-  check     Enforce boundary policy (pragma.boundaries.{yaml,yml,json,ts}) over code and target deltas
-  diff      Diff a target.delta.json or two GraphIngest JSON files (--format text|json|mermaid)
+  check     Enforce boundary policy (--format text|json|linear-extension) over code and target deltas, and door posture against the base
+  diff      Diff a target.delta.json or two GraphIngest JSON files (--format text|json|mermaid|linear-extension)
   push      Optionally push assembled GraphIngest JSON to an explicitly configured URL
 
 Options:
@@ -27,7 +27,7 @@ Options:
 
 ### `pragma lint`
 
-Scans manifests, `wrangler.{json,jsonc,toml}` files, and inline pragmas across `discover.paths` and `discover.reads`.
+Scans manifests, `wrangler.{json,jsonc,toml}` files, and inline pragmas across `discover.paths` and `discover.reads`, and runs the event-catalogue gates and the external-door gates (**G-Auth**: no public Worker without a door, no door without auth; see [External Door Pragmas & Gates](#external-door-pragmas--gates-pragmaentry-erisentry-defineentrypoint)).
 
 ```bash
 pragma lint [--cwd <dir>] [--format text|json] [--github-annotations]
@@ -51,17 +51,17 @@ pragma graph [--cwd <dir>] [--graph <file>] [--format json|mermaid|html] [--incl
 |---|---|---|
 | `--cwd <dir>` | `.` | Repository directory to scan. |
 | `--graph <file>` | — | Render a pre-assembled `GraphIngest` JSON file instead of scanning code. |
-| `--format json\|mermaid\|html` | `json` | Output renderer. |
+| `--format json\|mermaid\|html` | `json` | Output renderer. `html` is the interactive [Graph Lab explorer](/pragma/graph-and-dash#interactive-explorer-graph-lab); pair it with `--out`. |
 | `--include-keys` | `false` | Include `config_key` nodes in Mermaid output. |
 | `--direction LR\|TB` | `LR` | Mermaid flowchart direction. |
 | `--out <file>` | stdout | Write output to `<file>` instead of stdout. |
 
 ### `pragma check`
 
-Enforces `pragma.boundaries.{yaml,yml,json,ts}` across the live code graph, `forbiddenImports` directories, and changed `target.delta.json` files (or a single `--graph` / `--delta` file).
+Enforces `pragma.boundaries.{yaml,yml,json,ts}` across the live code graph, `forbiddenImports` directories, and changed `target.delta.json` files (or a single `--graph` / `--delta` file). It also compares the external doors of the `--base` ref's graph with head and fails `auth-weakened`, `principal-widened` and `delegated-dangling` (**G-Posture**, see [Boundaries](/pragma/boundaries#entrypoint-posture-g-posture)).
 
 ```bash
-pragma check [--cwd <dir>] [--policy <file>] [--base <ref>] [--graph <file>] [--delta <file>] [--format text|json] [--github-annotations]
+pragma check [--cwd <dir>] [--policy <file>] [--base <ref>] [--graph <file>] [--delta <file>] [--format text|json|linear-extension] [--sha <40-hex>]
 ```
 
 | Flag | Default | Description |
@@ -71,8 +71,8 @@ pragma check [--cwd <dir>] [--policy <file>] [--base <ref>] [--graph <file>] [--
 | `--base <ref>` | `BASE_SHA` or `origin/main` | Git ref used to discover changed `target.delta.json` files. |
 | `--graph <file>` | — | Check a pre-rendered `GraphIngest` JSON file instead of scanning code. |
 | `--delta <file>` | — | Check a single `target.delta.json` file in `target` mode. |
-| `--format text\|json` | `text` | Human-readable report or `{ ok, total, results[] }` JSON. |
-| `--github-annotations` | `false` | Emit GitHub Actions annotations. |
+| `--format text\|json\|linear-extension` | `text` | Human-readable report, `{ ok, total, results[] }` JSON, or the `linear-extension` payload. |
+| `--sha <40-hex>` | — | The commit the result is attributed to in `linear-extension` output. |
 
 ### `pragma diff`
 
@@ -80,14 +80,16 @@ Computes and renders architecture diffs across three modes:
 
 ```bash
 # 1. Baseline -> target diff from a target.delta.json
-pragma diff <delta.json> [--format text|json|mermaid]
+pragma diff <delta.json> [--format text|json|mermaid|linear-extension] [--sha <40-hex>]
 
 # 2. Verify a rendered GraphIngest JSON matches an approved target.delta.json (gateDiff)
-pragma diff <delta.json> --rendered <graph.json> [--format text|json|mermaid]
+pragma diff <delta.json> --rendered <graph.json> [--format text|json|mermaid|linear-extension]
 
 # 3. Diff any two GraphIngest JSON snapshots
-pragma diff <left.json> <right.json> [--format text|json|mermaid]
+pragma diff <left.json> <right.json> [--format text|json|mermaid|linear-extension]
 ```
+
+Event nodes and `emits` / `consumes` edges are drawn by type (emits thick, consumes dotted) in the Mermaid diff, and the text diff ends an edge line with the number of events it moves. The diff also reports `exposure-widened` for a newly reachable external door.
 
 ### `pragma push`
 
@@ -311,13 +313,64 @@ A `consumes:` entry is not a message kind (`{a}[.{b}[.{c}]][@<major>]`). Use low
 
 ---
 
+### External Door Pragmas & Gates (`@pragma:entry`, `eris:entry`, `defineEntrypoint`)
+
+A door is `srn:entrypoint:<host-service>/<door>`: one external way into a service (an API, a webhook, an OAuth callback, a web app). Every door states `auth` and `principals`; its `exposure` is derived from the host's Wrangler config (`routes` / `route` / `workers_dev` / `preview_urls`) or stated for a host no config describes. Absent auth is never `none`.
+
+#### `entry-marker-unlifted`
+An `@pragma:entry` marker was found but could not be lifted. Put it in a `/** */` JSDoc block directly above a declaration (TypeScript) or a function docstring (Python).
+
+#### `entry-line-comment`
+`@pragma:entry` sits in a `//` line comment. Move it into a `/** */` JSDoc block.
+
+#### `entry-duplicate-marker`
+One comment block holds more than one `@pragma:entry` marker. Use one door per block.
+
+#### `entry-duplicate-key`
+An entry block repeats a YAML key. State each key once.
+
+#### `entry-block-malformed`
+An entry block or descriptor has no `door`, an unknown key (allowed: `door`, `exposure`, `auth`, `principals`, `impact_floor`, `calls`), an `auth` that is not a non-empty list of `{ kind, gate?, verified_by?, because? }`, or invalid YAML. Follow the [entry field table](/pragma/pragmas#entry-fields).
+
+#### `entry-vocab-unknown`
+An `exposure`, `auth[].kind`, `principals` or `impact_floor` value is outside the vocabulary (`public|webhook|binding`; `bearer|session-cookie|webhook-hmac|oauth-callback|delegated|none`; `anonymous|user|admin|service|vendor|operator`; `U0` to `U3`). Use a listed value.
+
+#### `entry-srn-invalid`
+A `gate` is not an SRN, or a `verified_by` or `calls` entry is neither a service name nor an SRN. Use `srn:<kind>:…` or a bare service name.
+
+#### `entry-auth-missing`
+A door states no `auth` or no `principals`. Absent auth is never `none`: state how the door checks its caller and who may call it.
+
+#### `entry-auth-none-unjustified`
+A door has `auth` kind `none` without a non-empty `because:`, or its `principals` omit `anonymous`. Say why the door is open, and admit `anonymous`.
+
+#### `entry-delegated-unverified`
+A `delegated` door names no `verified_by`, names its own host, or names a service that declares no door with concrete auth (not `delegated`, not `none`) in the estate. Delegation must end at a real check: name the verifying service and declare its door.
+
+#### `entry-exposure-missing`
+A door states no `exposure` and its host has no Wrangler config to derive one. Add `exposure: public|webhook|binding`.
+
+#### `entry-host-unresolved`
+A door sits in a file no manifest's `discover.paths` owns. Move it under its service's scan root, or add the path.
+
+#### `entry-door-duplicate`
+Two declarations name the same door. Split doors only when exposure, auth, principals or target differ, under distinct names.
+
+#### `entry-derived-redundant`
+An `@pragma:entry` restates a door a `defineEntrypoint` descriptor already declares, or a door restates the exposure its host's Wrangler config derives. Delete the restatement.
+
+#### `entry-undeclared`
+A Worker its Wrangler config makes reachable from the internet (a route or custom domain, `workers_dev: true`, `preview_urls: true`, or no `workers_dev` and no route) declares no door. Add a `defineEntrypoint` descriptor or an `@pragma:entry` with its auth and principals, or set `workers_dev: false` if it should be internal.
+
+---
+
 ### Event Flow Gates (`discover.kinds`, descriptors)
 
 #### `kind-catalogue-unreadable`
 A `discover.kinds` catalogue or `subjects:` map cannot be read (bad `path.ts#Symbol`, missing file or symbol, unsupported shape, invalid kind, or empty catalogue). The catalogue gate for that transport is suppressed until it reads. Point the anchor at a module-level `const` array or object, or a string-literal union `type`.
 
 #### `descriptor-unreadable`
-A `defineEventProducer` or `defineEventConsumer` call cannot be read statically. Pass one object literal of string literals and string arrays, with exactly one of `queue` or `to` (producer) or `queue` or `from` (consumer).
+A `defineEventProducer`, `defineEventConsumer` or `defineEntrypoint` call cannot be read statically: its argument is not one object literal, a value is not a literal (a string, an array, or for doors a nested object literal), a key is unknown, a member is spread, computed or shorthand, or the source does not lex. Pass literals only; for events, exactly one of `queue` or `to` (producer) or `queue` or `from` (consumer).
 
 #### `event-uncatalogued`
 A producer or consumer moves a kind its transport's catalogue does not list. Correct the kind (the message names the nearest), or add it to the catalogue.
@@ -418,6 +471,18 @@ A service row marked `planned` now exists in the live code graph. Remove the `pl
 #### `event-edge`
 A service emits or consumes an event its policy row's `events.emits` / `events.consumes` allowlist does not name. Rows without `events` are not checked. Add the kind (or its bare name, for any version) to the row, or remove the flow.
 
+#### `auth-weakened`
+Between the base and head (a `--base` ref, or a target delta's baseline), a door that stated auth now states none, or now admits `none`. Restore the door's auth, or take the change through review as an intentional opening.
+
+#### `principal-widened`
+Between the base and head, a door admits a principal it did not (for example `[admin]` to `[admin, user]`). Restore the narrower list, or take the change through review.
+
+#### `delegated-dangling`
+Between the base and head, a `delegated` door's `verified_by` service stopped providing a door with concrete auth. Restore the verifier's door, or point `verified_by` at the service that now checks the caller.
+
+#### `exposure-widened`
+A door is newly reachable from the internet: a new `public` or `webhook` door, or a `binding` door made `public` or `webhook`. Reported by `pragma diff` and the PR comment, not failed by `pragma check`: the proof it owes is a first real contact after deploy, which no static check can see.
+
 #### `isolated-call`
 A service reaches a service listed in its `isolatedFrom` array (or a config key owned by that service) via a `calls` or `consumes` edge.
 
@@ -425,7 +490,7 @@ A service reaches a service listed in its `isolatedFrom` array (or a config key 
 A changed `target.delta.json` file in the diff could not be parsed or applied cleanly against its baseline.
 
 #### `delta-unchecked`
-An explicit `--base` ref (or `BASE_SHA`) could not be resolved by `git`, so changed `target.delta.json` files could not be enumerated.
+An explicit `--base` ref (or `BASE_SHA`) could not be resolved by `git`, so changed `target.delta.json` files could not be enumerated, or its graph could not be assembled, so entrypoint posture is unchecked.
 
 #### `forbidden-import`
 A relative import inside a configured `forbiddenImports` source directory resolves into a forbidden target directory or module.

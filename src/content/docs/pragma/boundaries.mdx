@@ -106,7 +106,28 @@ Function calls, unresolved imports, or mutable `let`/`var` bindings fail closed 
 | `planned-present` | code | Service marked `planned` now exists in the code graph; remove `planned`. |
 | `forbidden-import` | code | Relative import (`import` / `export` / `require`) inside `sourceDir` resolves into a `forbiddenTargets` regex (comment-stripped so comments/strings never false-positive). |
 | `delta-unapplied` | target | Changed `target.delta.json` file failed schema validation, `baseline.sha256` check, or application. |
-| `delta-unchecked` | target | Explicit `--base <ref>` (or `BASE_SHA`) could not be resolved by `git`. |
+| `delta-unchecked` | target | Explicit `--base <ref>` (or `BASE_SHA`) could not be resolved by `git`, or its graph could not be assembled so entrypoint posture is unchecked. |
+| `auth-weakened` | posture | Between base and head, an external door lost its auth or now admits `none`. |
+| `principal-widened` | posture | Between base and head, an external door admits a principal it did not. |
+| `delegated-dangling` | posture | Between base and head, a `delegated` door's verifier stopped providing a door with concrete auth. |
+| `exposure-widened` | posture (reported) | A new `public` or `webhook` door, or a `binding` door made reachable. Shown by `pragma diff` and the PR comment; never fails `pragma check`. |
+
+---
+
+## Entrypoint Posture (G-Posture)
+
+Posture rules need no policy row. They compare the external doors (`srn:entrypoint:<service>/<door>`, from [`@pragma:entry`](/pragma/pragmas#pragmaentry-alias-erisentry) and `defineEntrypoint`) of two graphs. `pragma check` compares the `--base` ref's graph (default `origin/main`, assembled from a detached worktree inside `.git/`) with the code at head, and the baseline of every changed `target.delta.json` with its applied target.
+
+The verdicts are monotonic:
+
+- Losing auth, or adding `none`, is `auth-weakened`.
+- Adding any principal is `principal-widened`.
+- A delegation whose verifier stops terminating auth is `delegated-dangling`.
+- A newly reachable door is `exposure-widened`. It is reported for review and never fails the check, because the proof it owes (a first real contact after deploy) is not visible to a static check.
+
+The per-door rules (a door states auth, `none` says why, delegation ends at a concrete check, a public Worker declares a door) are `pragma lint`'s **G-Auth** gates; every slug is in the [error reference](/pragma/cli-and-errors#external-door-pragmas-and-gates).
+
+Estates that run Pragma through the Sibylline harness get the same comparison as a merge gate (**G-Impact**): the door gate reads the doors of the merge-base and of the working tree with no network, reports each door a change adds or widens together with the change's impact floor, and refuses (exit `3`) on a weakened or widened door, a verifier that is gone, an unreadable door, or a door whose file no registered surface covers.
 
 ---
 
