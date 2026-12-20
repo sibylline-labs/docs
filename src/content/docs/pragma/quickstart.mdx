@@ -98,11 +98,42 @@ Go from an unannotated TypeScript or Python repository to a linted, code-derived
     </Tabs>
   </Step>
 
+  <Step title="Declare your external doors">
+    State every way into a service from outside it (an API, a webhook, an OAuth callback, a web app) with its auth and who may call it. A Cloudflare Worker's exposure is derived from its `wrangler.{json,jsonc,toml}` (`routes`, `workers_dev`, `preview_urls`), so a descriptor only states auth and principals:
+
+    ```ts title="src/door.ts"
+    import { defineEntrypoint } from "@sibylline-labs/pragma/static";
+
+    export const webhookGithub = defineEntrypoint({
+      door: "webhook-github",
+      exposure: "webhook",
+      auth: [{ kind: "delegated", verified_by: "ingest-github" }],
+      principals: ["vendor"],
+    });
+    ```
+
+    For a host no descriptor or Wrangler config covers (a web app layout, a FastAPI or Express route), use `@pragma:entry` in a JSDoc block or docstring instead:
+
+    ```ts title="src/routes/_app.tsx"
+    /**
+     * @pragma:entry
+     *   door: app
+     *   exposure: public
+     *   auth:
+     *     - kind: session-cookie
+     *   principals: [user, admin]
+     */
+    export const Route = createFileRoute("/_app")({ component: AppShell });
+    ```
+
+    A Worker reachable from the internet with no door fails `pragma lint` (`entry-undeclared`). In Hera, pass the descriptor as the `door` option of `Hera.router` or `Hera.prefixRouter` ([external doors](/hera/workers-routes-and-rpc#external-doors)).
+  </Step>
+
   <Step title="Lint pragmas and export your architecture graph">
-    Run `pragma lint` to verify every inline annotation, manifest, and env binding, then assemble the graph locally:
+    Run `pragma lint` to verify every inline annotation, manifest, env binding, and external door (**G-Auth**), then assemble the graph locally:
 
     ```bash
-    # Lint inline pragmas, undeclared env keys, and wrangler queue bindings
+    # Lint inline pragmas, undeclared env keys, wrangler queue bindings, and external doors
     bunx pragma lint
 
     # Export deterministic GraphIngest 0.8.0 JSON, Mermaid, or interactive HTML
@@ -110,6 +141,8 @@ Go from an unannotated TypeScript or Python repository to a linted, code-derived
     bunx pragma graph --format mermaid --direction LR
     bunx pragma graph --format html --out architecture.html
     ```
+
+    Open `architecture.html` for the interactive [Graph Lab](/pragma/graph-and-dash#interactive-explorer-graph-lab) with its five Ask lenses.
   </Step>
 
   <Step title="Add declarative boundary rules and CI">
@@ -131,7 +164,7 @@ Go from an unannotated TypeScript or Python repository to a linted, code-derived
         PUBLIC_ORIGIN: "CORS origin"
     ```
 
-    Verify boundaries locally against `origin/main`:
+    Verify boundaries, and door posture (**G-Posture**: `auth-weakened`, `principal-widened`, `delegated-dangling`), locally against `origin/main`:
 
     ```bash
     bunx pragma check --base origin/main
@@ -164,6 +197,6 @@ Go from an unannotated TypeScript or Python repository to a linted, code-derived
 
 ## Next Steps
 
-- Learn every pragma family (`@pragma:calls`, `@pragma:key`, `@pragma:uses`, `@pragma:emits`, `@pragma:queue`, `@pragma:acts`) in the **[Pragma Syntax Reference](/pragma/pragmas)**.
+- Learn every pragma family (`@pragma:calls`, `@pragma:key`, `@pragma:uses`, `@pragma:emits`, `@pragma:queue`, `@pragma:consumes`, `@pragma:acts`, `@pragma:entry`) in the **[Pragma Syntax Reference](/pragma/pragmas)**.
 - Explore `isolatedFrom`, `forbiddenImports`, static `pragma.boundaries.ts`, and pre-code `target.delta.json` gates in **[Boundaries & CI](/pragma/boundaries)**.
 - Teach your coding agents to maintain pragmas automatically with the **[Standalone Agent Skill](/pragma/agent-skill)**.

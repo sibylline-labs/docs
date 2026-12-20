@@ -27,7 +27,37 @@ pragma graph --format html --out architecture.html
 |---|---|---|
 | JSON (`GraphIngest` 0.8.0) | `--format json` | Baseline snapshots for `target.delta.json`, `pragma diff`, `pragma check --graph`, and `pragma push --graph`. |
 | Mermaid | `--format mermaid` | Docs, ADRs, and PR reviews (`--direction LR \| TB`, `--include-keys`). |
-| Interactive HTML | `--format html` | Single-file offline graph browser (`--out architecture.html`) for architecture reviews and onboarding. |
+| Interactive HTML | `--format html` | Single-file offline graph browser (`--out architecture.html`) for architecture reviews and onboarding. See [Graph Lab](#interactive-explorer-graph-lab). |
+
+---
+
+## Interactive Explorer (Graph Lab)
+
+`--format html` writes one self-contained HTML file with zero external CDN requests, so it opens offline and attaches cleanly to a PR or a review:
+
+```bash
+# Standalone pragma
+pragma graph --format html --out architecture.html
+
+# Render an already-assembled GraphIngest file
+pragma graph --graph architecture.graph.json --format html --out architecture.html
+```
+
+The explorer lays the graph out in bands, radial or web layouts, folds groups of nodes, and keeps a minimap and an inspector, with the **Ask** lenses below. `event` and `entrypoint` nodes have their own shapes and colours, and an inspector row for a door shows its exposure, auth, principals and `impact_floor`. Estates that run Pragma through the Sibylline harness get the same explorer from the harness's estate graph render (its `--html` option), which writes the HTML before printing the JSON, so a render or write failure prints nothing.
+
+### The five Ask lenses
+
+Each lens is a question that answers in sentences over the graph and lights the nodes and seams that are its evidence. An answer claims only what the graph states: a seam with no `gated_by` "states no gate", never "ungated". The event lenses are offered only on a graph that holds an `event` node, and the door lenses only on a graph that holds an `entrypoint` node.
+
+| Lens | Asks | Reads |
+|---|---|---|
+| **Q-Trace** | Who produces and consumes an event? | `emits` and `consumes` edges of one `event` node. |
+| **Q-Pipe** | Which events move through a queue or bus? | The `events` an edge carries through a queue or bus. |
+| **G-Liveness** | Which events have no producer, or are only archived? | Catalogued events with no `emits` edge, or whose consumers all have `role: archive`. |
+| **Q-Surface** | What is exposed, and how is each door checked? | Every `entrypoint` with its exposure, auth and principals. |
+| **Q-Reach** | Which external doors reach a service? | The external doors from which a service is reachable along the drawn seams. |
+
+The same five lenses are the `/graph` page's question switcher in Dash.
 
 ---
 
@@ -69,6 +99,17 @@ Queue sends, typed consumers, [event catalogues](/pragma/pragmas#event-catalogue
 | `service -consumes-> event` | One edge per message kind consumed. |
 
 `pragma graph --format mermaid` and `--format html` render `event` and `entrypoint` nodes with their own shapes and colours, and label a hop with its event count. To render a graph that was assembled elsewhere, pass it with `pragma graph --graph <file>`.
+
+### External Doors
+
+[`@pragma:entry`](/pragma/pragmas#pragmaentry-alias-erisentry) and [`defineEntrypoint`](/pragma/pragmas#door-descriptors-defineentrypoint) draw each door as an `entrypoint` node (`srn:entrypoint:<service>/<door>`) with its `exposure`, `auth`, `principals` and `impact_floor`:
+
+| Edge | Meaning |
+|---|---|
+| `service -provides-> entrypoint` | The host service owns the door. |
+| `entrypoint -calls-> service` | The door hands requests to a target, including a `delegated` door's verifier. |
+
+A door's `exposure` defaults to its host Worker's, derived from Wrangler `routes` / `route` / `workers_dev` / `preview_urls`. No new edge types are added. These are governance metadata: nothing authorizes a request from them.
 
 ### Bounded Redacted Metadata
 
@@ -113,6 +154,7 @@ GRAPH_TOKEN="$GRAPH_WRITE_TOKEN" pragma push \
 Once pushed to **Olympus Graph** (`POST /v1/graph/ingest`), your multi-repo estate graph is queryable across API and web portal surfaces:
 
 - **Multi-repo composition:** Leaf and root snapshots across multiple repositories merge into one organization-isolated graph (`GET /v1/graph`), projecting cross-repo `calls`, `consumes`, and `provides` edges.
-- **Open environment views & drift:** Inspect environment bindings (`env_mappings[]`), blast radius (`GET /v1/graph/blast-radius`, which does not traverse `emits` edges: an event's emitter is its producer), and environment-vs-graph drift (`GET /v1/graph/drift`) inside **Dash** (`https://dash.sibylline.group`), where the `/graph` page draws `event` and `entrypoint` nodes and `emits` edges.
+- **Open environment views & drift:** Inspect environment bindings (`env_mappings[]`), blast radius (`GET /v1/graph/blast-radius`, which does not traverse `emits` edges: an event's emitter is its producer), and environment-vs-graph drift (`GET /v1/graph/drift`) inside **Dash** (`https://dash.sibylline.group`), where the `/graph` page draws `event` and `entrypoint` nodes and `emits` edges, and answers the five [Ask lenses](#the-five-ask-lenses): **Q-Trace**, **Q-Pipe**, **G-Liveness** for events, and **Q-Surface** ("what is exposed?") and **Q-Reach** ("which doors reach this service?") for external doors.
+- **Door posture in review:** Pair the graph with `pragma check` (or the harness's door gate, **G-Impact**) so a change that weakens a door's auth or widens its principals fails before merge, and `exposure-widened` shows in the PR comment.
 - **Pre-code target vs live drift:** Combine `pragma push` on `main` with `target.delta.json` checks on feature branches so reviewers see both the multi-repo blast radius and the local Mermaid diff before merge.
 - **Always-On Free & commercial limits:** Local `pragma` commands are `$0` forever (MIT). Hosted Multi-Tenant Graph (`graph`, Pre-GA Early Access) includes `3` repos and `100` pushes/month on the Always-On Free Tier (`≤ 3` active seats), and scales at **`$3` / billed seat / month** for seats `#4+` (`100 + billedSeats × 5,000` pooled pushes/month, **`$1.00` / `10,000`** overage pushes; first `3` active seats free forever). See **[Pricing](/platform/pricing)**.
