@@ -198,7 +198,7 @@ No posture may weaken the safety floor. `eris doctrine check`, `eris doctrine pu
 └── loops/<slug>.md
 ```
 
-Every pull recomputes `bundle_sha` locally (`gate-contract-mismatch` on mismatch) and swaps the directory atomically. Subsequent `eris gate` and `eris doctrine` commands verify all files against `manifest.json`; manual edits are caught with `doctrine-local-modified` until you either restore with `eris doctrine pull` or save them with `eris doctrine push`.
+Every pull recomputes `bundle_sha` locally (`gate-contract-mismatch` on mismatch) and swaps the directory atomically. Org settings that need a newer `settings_version` than your installed `eris` reads also fail with `gate-contract-mismatch`, naming the required version and the minimum `eris` release to update to when one exists. Subsequent `eris gate` and `eris doctrine` commands verify all files against `manifest.json`; manual edits are caught with `doctrine-local-modified` until you either restore with `eris doctrine pull` or save them with `eris doctrine push`.
 
 ```sh
 # Pull the org's live bundle
@@ -238,6 +238,8 @@ ERIS_GATES_APPROVAL=<handle> eris doctrine settings set ci.untracked_prs allow
 | `spend_cap_calls` | Positive integer or `unset` | Monthly ceiling on billable `POST /v1/gates/*` writes (`402 spend_cap_reached`); `GET` and `PUT` remain uncapped |
 
 Because `eris doctrine settings set` advances the org's `bundle_sha`, run `eris doctrine pull` afterward before your next `eris doctrine push`.
+
+`GET /v1/gates/settings` includes `settings_version` (the lowest settings shape version covering what the org stored) and `min_eris` once a published `eris` release reads that version; `GET /v1/gates/policy/history` includes `settings_version` on each stored version. If Gates is rolled back below the stored settings version, it continues enforcing the settings it can read and serving the stored ones unchanged, refuses `PUT /v1/gates/policy` with `409 settings_version_unsupported`, and accepts `PUT /v1/gates/settings` in its own shape as a widening.
 
 In **Dash**, org admins can manage doctrines, settings, version history, and **forensic archive retention** (`off`, `1y`, `3y`, `7y` via `GET`/`PUT /v1/gates/retention` and `GET /v1/gates/archive`) at:
 - [dash.sibylline.group/gates/doctrines](https://dash.sibylline.group/gates/doctrines)

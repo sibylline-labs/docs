@@ -39,6 +39,13 @@ No posture can lower the `U2`/`U3` user-impact floor, turn off `final-gates` or 
 | CI | Pull requests with no Linear issue | *Block*, *Warn*, or *Allow*. Bots on the allowlist are let through unless they touch a registered surface. |
 | Spend | Monthly cap | A ceiling on the organization's billable Gates API writes each month. Leave blank for no cap. See [Pricing & Tiers](/gates/pricing). |
 
+### Settings version warnings
+
+Each Gates settings shape has a version number (`settings_version`, derived from the fields stored). Dash warns you in two cases:
+
+- **Before saving a change that raises `settings_version`:** Above *Save*, Dash names the `settings version` required and the minimum `eris` release (`min_eris`) that reads it — or notes that no `eris` release reads it yet. Once saved, machines and CI jobs on older `eris` versions stop pulling the organization's policy until they update.
+- **After a Gates rollback:** If a newer version of Gates saved the current settings than the one answering, Dash shows a warning at the top of *Settings* naming that settings version. Gates still enforces the settings shown, policy changes cannot be saved until Gates is updated (`409 settings_version_unsupported`), and saving a settings change here replaces the stored settings and counts as loosening the policy.
+
 ## Approvals
 
 Tightening saves (adding a gate, switching to a stricter posture, raising `docs-and-skills` from `off` to `on`, tightening CI settings) need only an admin session. **Loosening** saves (switching to a looser posture, removing or lightening a gate, relaxing staleness or CI settings, editing loop text, or changing `skills_repo`) are guarded:
