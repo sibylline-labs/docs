@@ -169,6 +169,74 @@ No posture may weaken the safety floor. `eris doctrine check`, `eris doctrine pu
 - **`U3` rung ceiling:** `ceilings` caps `U3` (and `U3:<crossing>`) at `R1` — `U3` changes never auto-close at `R2`.
 - **No unlock waivers:** `signoff.raise` must name at least one gate per listed action (an empty list is rejected), and any `signoff.waive` key is refused outright.
 
+## Scoped Doctrines & Org-Mandated Policy Floors
+
+Organizations can tailor policy for specific repositories, Linear teams, Linear projects, or SRNs in **`overrides.yaml`** while enforcing an org-wide safety floor in **`mandated.yaml`**.
+
+### Scope Keys & Precedence (Lowest Override Wins)
+
+When resolving the policy for a unit of work, the gateway (`GET /v1/gates/policy/resolve?issue=&repo=&srn=`) checks candidates in order from most specific to broadest and picks the **single lowest matching override** — overrides never merge across scopes:
+
+1. `srn:<prefix>:<locator>` — specific resource locator (lowercase prefix)
+2. `linear:project:<uuid>` — Linear project (lowercase UUID)
+3. `linear:team:<uuid>` — Linear team, walking parent team ancestry from leaf toward root
+4. `repo:<owner/name>` — Git repository (lowercase `owner/name`)
+5. `org` — the organization's default `doctrine.md`, `profiles.yaml`, and `loops/`
+
+### Override Modes (`complete` vs `layer`)
+
+Each entry in `overrides.yaml` operates in one of two modes (with an optional display `label:`):
+
+- **`complete`** *(default for `linear:*` overrides, and required whenever an override sets `active`, `postures`, or `loops`)*: replaces the organization default with the override's own postures, active posture, profiles, or loops.
+- **`layer`** *(default for `repo:` and `srn:` overrides that do not set `active`, `postures`, or `loops`)*: overlays a partial `policy:` block onto every posture (merging map-valued fields `gates`, `signoff`, `close`, `ceilings`, `lifts`, and `user_impact` per key while replacing scalar/list fields) and merges `profiles` by name.
+
+```yaml
+# ~/.eris/doctrine/<orgId>/overrides.yaml
+linear:team:11111111-2222-4333-8444-555555555555:
+  label: Platform Team
+  mode: complete
+  active: business-as-usual
+  postures:
+    business-as-usual:
+      name: Business as usual
+      bullets:
+        - Require full pre-code and external review on platform changes.
+      policy:
+        profile_default: deep
+repo:acme/web:
+  label: Web App
+  mode: layer
+  policy:
+    gates:
+      plan-review: lite
+```
+
+### Org-Mandated Policy Floors (`mandated.yaml`)
+
+Org admins can define `mandated.yaml` (`bundle.mandated`) to pin minimum requirements that **no posture and no team, project, repo, or SRN override may fall below**:
+
+| Floor Key | Effect |
+|---|---|
+| `gates` | Minimum gate mode per kebab-case gate (`on \| once-at-end \| lite`; never `off`) |
+| `required_gates` | Gates that must always remain required |
+| `signoff` | Minimum door controls (`one-way: human`, `two-way: human`, `unlock: off`, `raise`) |
+| `review` | Minimum PR review mechanism (`mechanism`, `one-way`) |
+| `user_impact` | Additional required evidence per `U0`–`U3` tier on top of the platform floor |
+| `close` | Minimum close-out stage mode per kebab-case stage (`on \| file-only`; never `off`) |
+| `ceilings` | Maximum allowed autonomy rung per door class |
+| `escalate_on` | Escalation conditions that always trigger `deep` |
+| `forbid_lifts` | Low-risk classes (`U0`, `U1`, or `U<0\|1>:<crossing>`) disallowed from rung lifts |
+
+Every resolved scope is **monotonically clamped** to the org floor on top of the immutable platform floor (`x-eris-floor`). Absent keys impose no extra floor. On Mandate-enabled orgs, loosening either `mandated.yaml` or any scope override requires Mandate passkey approval.
+
+### How Scope Resolution Works (`GET /v1/gates/policy/resolve`)
+
+- Commands that read the pulled doctrine tree select the work context from an explicit `--issue` flag, else `ERIS_ISSUE` in a launched session, else the git checkout's `origin` repository.
+- If the org has **no** `mandated.yaml` floor and **no** override that could govern the work (a matching `repo:` key, or any `linear:` key when an issue is named), `eris` reads `~/.eris/doctrine/<orgId>/` completely **offline**.
+- Otherwise, `eris` calls `GET /v1/gates/policy/resolve`, which returns `{ contract, bundle, bundle_sha, resolution: { matched_scope, mode?, active_posture, candidates_checked, clamped_fields } }`. Derived files are written under `~/.eris/doctrine/.scoped/` and re-materialized on every read.
+- If a floor or applicable override exists and resolution fails (missing route, unreadable Linear metadata, missing login, or missing git `origin`), `eris` fails closed with [`doctrine-scope-unresolved`](/eris/errors#doctrine-scope-unresolved) and never silently falls back to the org default.
+- In CI, `eris gate ci` resolves the PR's governing scope and prints `@scope\t<scope key|org>\t<complete|layer|->\t<fields the floor holds|->` directly after `@policy`.
+
 ## CLI Reference (`eris doctrine`)
 
 `check`, `schema`, `gates`, and `effect` run **completely offline**. `pull`, `push`, `settings`, `history`, `set`, and `path` operate against your signed-in organization (`ERIS_ORG`, else `repo.org` in `eris.yaml`, else default org).
@@ -195,10 +263,12 @@ No posture may weaken the safety floor. `eris doctrine check`, `eris doctrine pu
 ├── manifest.json     # { contract, org, bundle_sha, settings, files, pulled_at }
 ├── doctrine.md
 ├── profiles.yaml
+├── overrides.yaml    # optional: per-SRN, Linear project/team, or repo overrides
+├── mandated.yaml     # optional: org-mandated policy floor
 └── loops/<slug>.md
 ```
 
-Every pull recomputes `bundle_sha` locally (`gate-contract-mismatch` on mismatch) and swaps the directory atomically. Subsequent `eris gate` and `eris doctrine` commands verify all files against `manifest.json`; manual edits are caught with `doctrine-local-modified` until you either restore with `eris doctrine pull` or save them with `eris doctrine push`.
+`overrides.yaml` and `mandated.yaml` are written only when the organization configures scoped overrides or an org floor, respectively. Every pull recomputes `bundle_sha` locally (`gate-contract-mismatch` on mismatch) and swaps the directory atomically. Subsequent `eris gate` and `eris doctrine` commands verify all files against `manifest.json`; manual edits are caught with `doctrine-local-modified` until you either restore with `eris doctrine pull` or save them with `eris doctrine push` (which also reports `override <scope> added|removed|changed` and `mandated` changes).
 
 ```sh
 # Pull the org's live bundle

@@ -1218,6 +1218,12 @@ Notice the exit-code split on Yaks: **caller misuse** (`--summary` missing, fiel
 - **When it happens:** Gateway refused a gate receipt write (`409 doctrine_out_of_date`) because the org enforces `staleness: hard` and this machine's pulled policy copy is stale.
 - **Fix (`fix:`):** Run `eris doctrine pull`, then re-run the command.
 
+### doctrine-scope-unresolved {#doctrine-scope-unresolved}
+
+- **Exit:** `3` (`ERROR`; `1` when resolution failed in flight)
+- **When it happens:** The org's policy holds an org floor (`mandated.yaml`) or an override in `overrides.yaml` that may govern the work (matching this checkout's `repo:<owner/name>`, any `linear:` team/project override when an issue is named, or a Linear project targeted by `eris tpm audit --project`), and `GET /v1/gates/policy/resolve` could not resolve it — because the gateway lacks the route, resolution or Linear lookup failed (its underlying slug is named on the error line), no `eris login` bearer is available, git could not read the checkout's `origin`, or a project-level override was requested without an issue. `eris` never silently falls back to the org default.
+- **Fix (`fix:`):** Confirm the gateway serves `GET /v1/gates/policy/resolve`, verify `eris login` and git `origin`, or inspect the underlying error named on the `ERROR` line before re-running.
+
 ---
 
 ## Gate receipts (`gate-*`), surfaces (`surface-*`) & asks (`asks-*`) slugs

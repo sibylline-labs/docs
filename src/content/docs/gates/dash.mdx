@@ -19,9 +19,15 @@ The pages are four tabs: **Overview**, **Doctrines**, **Workflows** and **Settin
 
 ## Doctrines
 
-A doctrine is a named **posture** (for example `rapid-prototype`, `business-as-usual`, or `lock-in`). Each posture carries a description and a `policy:` block setting work gate modes (`on`, `lite`, `once-at-end`, `off`), close-out stages (`close.docs-and-skills`, `close.lift-to-sdk`, `close.improvement-loop` as `on`, `file-only`, or `off`), review policy (`review.mechanism` / `review.one-way` including `linear-review`), and the default work profile. Before you save, Dash shows **What saving changes**: one plain-English sentence per changed knob (powered by `eris doctrine effect`).
+A doctrine is a named **posture** (for example `rapid-prototype`, `business-as-usual`, or `lock-in`). Each posture carries a description and a `policy:` block setting work gate modes (`on`, `lite`, `once-at-end`, `off`), close-out stages (`close.docs-and-skills`, `close.lift-to-sdk`, `close.improvement-loop` as `on`, `file-only`, or `off`), review policy (`review.mechanism` / `review.one-way` including `linear-review`), and the default work profile.
 
-No posture can lower the `U2`/`U3` user-impact floor, turn off `final-gates` or `user-impact`, or drop required reviews on one-way doors. Both the editor and the store reject violations.
+In Gates Studio, org admins manage scoped doctrines and mandated floors directly:
+
+- **Scope Switcher (Teams / Projects / Repo or SRN).** Switch between the org default and per-scope overrides keyed by immutable Linear team/project UUID, `repo:<owner/name>`, or `srn:<prefix>:<locator>` (using **lowest-override-wins** resolution and `complete` or `layer` mode).
+- **Org Floor panel.** View the read-only platform floor and configure org-mandated floor dials (`mandated.yaml` — gates, sign-off, review, evidence, after-close stages, ceilings, escalation, and forbidden lifts). Dials held by the floor appear locked wherever a looser posture or scope tries to relax them.
+- **Review Changes.** Before saving, Dash shows **What saving changes** per scope with **Tightens** / **Loosens** badges (powered by `eris doctrine effect`) and flags any loosening that requires Mandate passkey approval.
+
+No posture or override can lower the `U2`/`U3` user-impact floor, turn off `final-gates` or `user-impact`, or drop required reviews on one-way doors. Both the editor and the store reject violations.
 
 ## Workflows
 
