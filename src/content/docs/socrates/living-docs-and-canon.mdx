@@ -145,7 +145,25 @@ While the five living documents belong to a single Linear project, **Canon** hol
 
 ### Graduating a project decision to Canon
 
-When a decision starts in one project (for example `AP-D14`) and proves to be an organization-wide invariant, add it to your Canon Linear document as either a bulleted entry (`` - `NFR-TENANT-1` Title ``) or a Markdown register row (`` | `NFR-TENANT-1` | Statement | ... | ``). From that moment on, every enrolled project sees it at the top of `eris socrates consult --brief`, and any contradicting proposal across any project surfaces a [`Conflict` review item](/socrates/harmonize-and-conflicts).
+When a decision starts in one project (for example `AP-D14`) and becomes accepted across multiple projects, Socrates automatically proposes graduation for human review — and you can also add a rule directly to your Canon Linear document as either a bulleted entry (`` - `NFR-TENANT-1` Title ``) or a Markdown register row (`` | `NFR-TENANT-1` | Statement | ... | ``).
+
+- **Automatic graduation proposals**: When `resolve` writes an accepted decision to a project's Load-Bearing Decisions, Socrates checks other enrolled projects' Load-Bearing Decisions using the same match scoring submits use:
+  - Held by **two or more projects on one team** → proposes graduation to that team's **Team Canon**.
+  - Held across **two or more teams** → proposes graduation to the **Org Canon** (Org Canon is tried first; a tier with no bound Canon doc is skipped; nothing is proposed when the target Canon or Org Canon already states the rule).
+- **Human-gated review & suppression**: Each proposal is filed once as a **`needs-input`** sub-issue on the target Canon document's review home, citing each project's entry. Marking it **Done** appends the entry through the Canon writer (under `## Current`, or the first active section of a sectioned document; reviewers may amend its `title` or `statement`, not `target`) while each project keeps its own entry. No Canon document changes until a person marks the sub-issue **Done**. Marking it **Canceled** records a tombstone that suppresses repeat proposals for that Canon document for **30 days** or until **three new projects** accept the decision; a proposal rejected for the Org Canon can still be proposed for a team's Canon.
+- **Retry semantics**: Graduation runs after the accepted project entry is written. A transient Linear failure fails the resolve so a rerun retries the proposal; final refusals are skipped and logged.
+
+Once an entry is in Canon, every governed project sees it in `eris socrates consult --brief`, and any contradicting proposal surfaces a [`Conflict` review item](/socrates/harmonize-and-conflicts).
+
+### Routing `target: "canon"` submissions
+
+When submitting a decision with `target: "canon"` via [`POST /v1/socrates/submit`](/api/socrates/submit) (or `socrates_capture`):
+
+- **Neither `project` nor `team`**: Reviewed at and written to the **Org Canon**.
+- **`project`**: Reviewed at and written to that project's **Team Canon** (previously, passing `project` placed review under the project's Epic and wrote to the Org Canon).
+- **`team`** *(optional API field, key or ID)*: Reviewed at and written to that team's **Team Canon**. Passing both `team` and `project` returns `400 socrates_canon_team_and_project`; passing `team` on any non-Canon target returns `400 socrates_team_unexpected`.
+- **No fallback to Org Canon**: If the targeted team has no bound Team Canon document, the submit is refused with `409 socrates_canon_unset` (`tier: "team"`). Omit both `project` and `team` to submit to the Org Canon instead.
+- **Separate scoping & deduplication**: Team Canon entries default their `scope:` line to the team's key and hash separately per target Canon document, so the same wording submitted to two Canons creates two entries.
 
 ## Surgical no-shrink write safety
 
