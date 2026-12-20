@@ -1179,8 +1179,8 @@ Notice the exit-code split on Yaks: **caller misuse** (`--summary` missing, fiel
 ### doctrine-push-refused {#doctrine-push-refused}
 
 - **Exit:** `3` (`ERROR`)
-- **When it happens:** `PUT /v1/gates/policy` (from `eris doctrine push`) or `PUT /v1/gates/settings` (from `eris doctrine settings set`) returned `403` or `405` because the bearer is a service token or non-admin member.
-- **Fix (`fix:`):** Sign in as an org admin with `eris login` and push again, or pull the latest changes with `eris doctrine pull`.
+- **When it happens:** `PUT /v1/gates/policy` (from `eris doctrine push`) or `PUT /v1/gates/settings` (from `eris doctrine settings set`) returned `403` or `405` because the bearer is a service token or non-admin member, or `PUT /v1/gates/policy` returned `409 settings_version_unsupported` because the org's stored settings need a newer settings version than the answering Gates build reads (for example, after a rollback).
+- **Fix (`fix:`):** For `403`/`405`, sign in as an org admin with `eris login` and push again, or pull the latest changes with `eris doctrine pull`. For `409 settings_version_unsupported`, retry once Gates is updated, or save the settings again with `eris doctrine settings set` (which replaces them in the running build's shape and counts as a widening).
 
 ### doctrine-push-needs-approval {#doctrine-push-needs-approval}
 
@@ -1363,8 +1363,8 @@ Notice the exit-code split on Yaks: **caller misuse** (`--summary` missing, fiel
 ### gate-contract-mismatch {#gate-contract-mismatch}
 
 - **Exit:** `3` (`ERROR`)
-- **When it happens:** Gateway returned an unexpected HTTP status, non-contract body, oversized response, or a policy bundle whose decoded contents failed `bundle_sha` verification.
-- **Fix (`fix:`):** Upgrade `@sibylline-labs/eris` (`eris update`).
+- **When it happens:** Gateway returned an unexpected HTTP status, non-contract body, oversized response, or a policy bundle whose decoded contents failed `bundle_sha` verification — or org settings need a newer `settings_version` than this `eris` reads. In the settings-version case, the `ERROR` line names the version required and, when a release reads it, the `eris` version to update to; when none is named, no `eris` release reads them yet.
+- **Fix (`fix:`):** Upgrade `@sibylline-labs/eris` (`eris update`) to the named version (or latest). If no `eris` release reads the stored settings yet, ask an org admin to unset the newer setting or wait for a release that reads it.
 
 ### surface-lock-unauthorized {#surface-lock-unauthorized}
 
