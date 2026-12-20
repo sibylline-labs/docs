@@ -51,7 +51,7 @@ Every organization's hosted Team Lore, channel posture state, shadow digest, and
     Tenant[("DionysusTenant DO<br/>Items · Decisions · Manifests<br/>Moments (90d) · Postures · Digest")]
     Ingest["apps/ingest-slack<br/>HMAC Verify · Noise Drop"]
     Ambient["Ambient Router & Live Plane<br/>gemini-decision-1 · Backoff · Rituals"]
-    Session["dionysus.session@1<br/>Fixed 14-Tool Agent (Internal Only)"]
+    Session["dionysus.session@1<br/>Fixed 20-Tool Agent (Internal Only)"]
     Dash["Dash /lore Portal<br/>Overview · Team Lore · Moments"]
     Ingest --> Ambient
     Ambient <--> Tenant
@@ -77,7 +77,7 @@ Dionysus operates across three complementary loops:
 
 1. **Push Reflexes (Before You Build):** Local hooks (`lore reflexes`, `lore check <plan.md>`) surface confirmed, surface-scoped product and workflow reflexes before code is written—treated as defaults to adopt or waive in one line (`lore waive`), never silent omissions.
 2. **Pull Clarification (When Shorthand Appears):** Hybrid FTS5 + 768-dim cosine vector search (`lore lookup`) returns structured cards carrying meaning, `anti_misread` guidance, temperature, and dated verbatim receipts.
-3. **Hosted Team Lore & Ambient Slack (`@Dionysus`):** `lore sync` shares curated cards, decisions, and manifest fingerprints across your organization's `DionysusTenant`. In Slack, `@Dionysus` starts strictly in **`shadow`** mode, respects a mechanical **`external_shared`** firewall, answers explicit mentions with receipts, and—only where an admin raises channel posture—offers grounded precedent saves and member-confirmed work proposals.
+3. **Hosted Team Lore & Ambient Slack (`@Dionysus`):** `lore sync` shares curated cards, decisions, and manifest fingerprints across your organization's `DionysusTenant`. In Slack, `@Dionysus` starts strictly in **`shadow`** mode, respects a mechanical **`external_shared`** firewall, answers explicit mentions with receipts, and—only where an admin raises channel posture—offers grounded precedent saves and member-confirmed work proposals. Its personality (humor, sarcasm, chattiness, proactivity, brevity, honesty) is six tunable settings per channel, and a channel can switch on `link_triage` so dropped links become proposed Linear Backlog issues.
 
 ## Lore Vocabulary: Lanes, Temperatures & Curation States
 
@@ -103,17 +103,17 @@ Dionysus (Lore) (`dionysus`) is currently in **Pre-GA Early Access** (enabled pe
 <CardGrid>
   <LinkCard
     title="Ambient Slack & Posture"
-    description="Trust zones, the shadow -> propose -> autonomous_safe ladder, external_shared silence, @Dionysus mute, thumbs-up filings, social backoff, and scheduled rituals."
+    description="Trust zones, the shadow -> propose -> autonomous_safe ladder, personality control settings, link_triage Linear filing, Hera ambient primitives, external_shared silence, @Dionysus mute, thumbs-up filings, social backoff, and scheduled rituals."
     href="/lore/ambient-slack-and-posture"
   />
   <LinkCard
     title="Moments & Sync"
-    description="Three-way lore sync, hosted lore_moments, 90-day retention, HR/legal/health/pay exclusion, opt-in --share-moments, and dionysus.session@1 privacy boundaries."
+    description="Three-way lore sync, hosted lore_moments, 90-day retention, HR/legal/health/pay exclusion, opt-in --share-moments, dionysus.session@1 tools, thread anchoring, and the SSRF-safe link_preview."
     href="/lore/moments-and-sync"
   />
   <LinkCard
     title="Dash & Integrations"
-    description="Dash /lore tabs, Slack seat linking, Yaks/Socrates/Demeter integrations behind active-member thumbs-up confirmation, private recall controls, and fair-use metering."
+    description="Dash /lore tabs and channel setting sliders, Slack seat linking, Yaks/Socrates/Linear/Demeter integrations behind active-member thumbs-up confirmation, private recall controls, and fair-use metering."
     href="/lore/dash-and-integrations"
   />
   <LinkCard

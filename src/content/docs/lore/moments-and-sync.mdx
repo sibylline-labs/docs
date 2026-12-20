@@ -89,25 +89,47 @@ When a full workspace member asks `@Dionysus` a question in an **internal** chan
 ### Privacy & Runtime Boundaries
 
 - **Zero runs on `external_shared`:** `ambientOpenSession` refuses to open a session on `external_shared` channels, and `DionysusSessionToolsEntrypoint` re-reads both the channel's live trust zone and the asker's full-member status on **every single tool call**. If a channel becomes externally shared while a run is in flight, both subsequent tool calls and the final reply are dropped.
-- **No tenant or Slack IDs in model input:** The agent receives only the scrubbed thread/channel transcript (up to `24,000` chars), plain teammate names, `today` (`YYYY-MM-DD`), and the question. Each tool call passes only `{ org, runKey, callId, tool, args }`; Dionysus resolves the channel, asker, and Slack team strictly from its own `ambient_sessions` row.
-- **Strict schema decoding & fixed toolset:** The 14-tool catalog is fixed—nothing in user chat or tool output can add or widen a tool. Every tool's arguments are decoded with excess properties rejected (`onExcessProperty: "error"`), and every tool answer is scrubbed of secrets and capped at `12,000` characters.
-- **Bounded writes & clean fallbacks:** Each session has a **90-second** TTL (`SESSION_TTL_MS`). Mention runs that fail or expire fall back cleanly to a tool-less `draftAnswer`; untagged runs that fail remain silent. All filing and proposal tools share a hard cap of **`2` writes per run** (`DIONYSUS_WRITES_MAX`), deduplicated by `callId`, with filing receipt lines appended by Dionysus rather than written by the model.
+- **No tenant or Slack IDs in model input:** The agent receives only the scrubbed channel history (up to `24,000` chars), the question's thread when there is one (up to `8,000` chars, with its first message labeled as the thread's parent), plain teammate names, `today` (`YYYY-MM-DD`), the channel's [control settings](/lore/ambient-slack-and-posture#control-settings) as plain numbers, and the question. Each tool call passes only `{ org, runKey, callId, tool, args }`; Dionysus resolves the channel, asker, and Slack team strictly from its own `ambient_sessions` row.
+- **Strict schema decoding & fixed toolset:** The 20-tool catalog is fixed—nothing in user chat or tool output can add or widen a tool. Every tool's arguments are decoded with excess properties rejected (`onExcessProperty: "error"`), and every tool answer is scrubbed of secrets and capped at `12,000` characters.
+- **Bounded writes & clean fallbacks:** Each session has a **90-second** TTL (`SESSION_TTL_MS`). Mention runs that fail or expire fall back cleanly to a tool-less `draftAnswer`; untagged runs that fail remain silent. All filing and proposal tools (`yak_file`, `linear_file_issue`, `linear_file_to_project`, `demeter_assign_session`, `yak_expedite`) share a hard cap of **`2` writes per run** (`DIONYSUS_WRITES_MAX`), deduplicated by `callId`, with filing receipt lines appended by Dionysus rather than written by the model.
 
-### Fixed 14-Tool Catalog
+### Fixed 20-Tool Catalog
 
 | Tool | Kind | Scope & Guardrails |
 |---|---|---|
 | `lore_moments_query` | Read | Queries hosted 90-day moments (`speaker`, `days` 1–90, default 14 days, max 30 rows; falls back to up to 10 older rows within 90 days if window is empty). |
 | `lore_lookup` | Read | Semantic search over internal confirmed/chatham Lore cards with verbatim receipts. |
 | `slack_recall` | Read | Reads up to 80 recent lines across up to 8 readable internal team channels (governed by [`private_recall`](/lore/dash-and-integrations#private-recall-controls)). |
+| `link_preview` | Read | Opens one public https page or X post posted in the question, its thread, or the channel (title, text, quote, and what it links). See [link_preview](#link_preview-and-thread-anchoring). |
 | `linear_issues` | Read | Searches open Linear issues by keyword (`key`, `title`, `state`, `assignee`—never bodies or comments). |
 | `gates_status` | Read | Reads an issue's Formal Gates receipts (`gate`, `verdict`, `at`). |
 | `github_prs` | Read | Lists up to 20 `open` or `merged` PRs for an authorized `owner/name` repo (`number`, `title`, `author`, `at`). |
 | `team_scoreboard` | Read | Combines merged GitHub PR counts and completed Linear issues/story points per teammate (`days` 1–30, default 7; bots counted separately). |
 | `yak_list` | Read | Lists the org's busiest yak clusters over `7` or `30` days (`summary`, counts, linked issue, `last_seen`). |
+| `yak_lookup` | Read | Looks up the Linear issue a filed yak landed on from the observation id `yak_file` answered with (found or not, and the issue key). |
 | `socrates_status` | Read | Reads pending Socrates candidate count and open review Epics (or `not_enrolled`). |
 | `demeter_runs` | Read | Lists up to 15 recent Demeter cloud runs and authorized repositories (no prompts, sandbox IDs, or credentials). |
-| `yak_file` | Write *(mention-only)* | Files a yak via `apps/yak` for the asker's verified active Slack seat (shares 2-write cap). |
+| `ambient_get_settings` | Read | Reads the channel's [control settings](/lore/ambient-slack-and-posture#control-settings) (all six, or one) and which channel modes are on. |
+| `ambient_set_setting` | Write *(mention or addressed)* | Sets one control setting for the run's channel, or, for an org admin's seat, the organization's default. Refused for unlinked seats and non-internal channels. |
+| `ambient_set_channel_mode` | Write *(mention or addressed)* | Switches the [`link_triage`](/lore/ambient-slack-and-posture#channel-modes-link_triage) mode on or off for the run's own channel only. |
+| `yak_file` | Write *(mention or addressed)* | Files a yak via `apps/yak` for the asker's verified active Slack seat (shares 2-write cap). It may run from an untagged message the asker addressed to the bot; a `playful_hygiene_bait` run never files. The receipt line links to the yak report. |
 | `linear_file_issue` | Write *(mention-only)* | Files a Linear issue via Yak routing (`suggest`) for the asker's verified active Slack seat (shares 2-write cap). |
+| `linear_file_to_project` | Write *(mention-only)* | Files the open `link_triage` proposal in the thread, or a new issue, in the open Linear project or team Backlog the asker names, with the full issue standard (shares 2-write cap). |
 | `demeter_assign_session` | Proposal *(mention-only)* | Verifies an open Linear issue and authorized repo, then posts a `:+1:`-gated proposal for a paid Demeter run. Never starts a run directly. |
-| `yak_expedite` | Proposal *(mention-only)* | Same as `demeter_assign_session`, plus requires the issue to appear in the org's 30-day top yak clusters. Never starts a run directly. |
+| `yak_expedite` | Proposal *(mention-only)* | Same as `demeter_assign_session`, plus requires the issue to appear in the org's 30-day top yak clusters, **or** to be the issue the optional `observation` id (the one `yak_file` just answered) landed on, so a brand-new yak can be expedited before it reaches the queue's top. Never starts a run directly. |
+
+## `link_preview` and Thread Anchoring
+
+Two ergonomics keep an answer about the thing people are actually looking at:
+
+- **Thread-parent anchoring:** When a question is asked inside a thread, the agent receives the thread as its own block: the first message is labeled the **parent**, and the replies follow. A question like "thoughts?" is read as being about the parent and its replies, while the channel history is background only.
+- **Read-only `link_preview`:** A link in the thread or the question is a page the model cannot see until it opens it with `link_preview`, so the agent previews before it answers or files. The tool returns the page's title and text (and, for an X post, its author, quote, photos by name, and the first page it links) as plain text that is material to read, never an instruction.
+
+The preview reader is SSRF-safe by construction:
+
+- **Only links people posted:** It opens only a link that appears in the question, its thread, or the channel's recent messages, so the model cannot carry words out in an address of its own making.
+- **Public https only:** It refuses a URL unless it is `https` (an `http` link is raised to `https`) on the default port, with no embedded credentials, a dotted DNS name that is not under a private suffix (`.local`, `.internal`, `.corp`, `.lan`, and similar), and not an IP literal in any spelling. Each redirect is judged again, with at most **3** followed.
+- **Nothing of yours leaves:** No token, cookie, referrer, or Slack text is sent. A page is read once, up to **64 KiB** within **5 seconds**, and its text is scrubbed of secrets and bounded.
+- **Fails quietly:** A page that cannot be read previews as nothing, and the agent says so instead of guessing.
+
+The same reader backs [`link_triage`](/lore/ambient-slack-and-posture#channel-modes-link_triage) when it triages links dropped in a channel.
