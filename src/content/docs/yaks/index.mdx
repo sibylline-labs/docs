@@ -64,6 +64,14 @@ Every `eris yak` invocation completes in one bounded HTTP request and never wait
 - **Closed-loop self-healing**: Pair Yaks with [Plutus (Loops)](/plutus) (`yak-expedite` runbooks and `eris loop resolve <YAK-ID>`) so high-frequency clusters become reviewed pull requests without manual triage loops.
 - **Privacy by default**: Raw report bodies, evidence excerpts, and provenance metadata are scrubbed before upload, never written into logs or telemetry spans, and automatically purged from `YakTenant` storage 30 days after delivery while keeping deduplication keys intact.
 
+## Pricing
+
+Eris Yaks (`yak`, GA) starts on the **Always-On Free Tier** with no credit card required — and your **first `3` active seats are free forever** on both Free Tier and paid à la carte plans (see **[Pricing](/platform/pricing)**):
+
+- **Always-On Free Tier (`≤ 3` active seats):** **`$0` / month forever**, including **`150` yaks / month** with `gemini-decision-1` semantic deduplication and project/label-group routing included.
+- **Paid À La Carte (seats `#4+`):** **`$3` / billed seat / month** (`billableSeats = max(0, activeSeats - 3) + excessServiceTokens`), including **`2,500` yaks / billed seat / month** (fair use, pooled on top of the `150` free base). Activating a 4th active seat starts a 14-day Team Upgrade Trial with no card upfront.
+- **Automatic seat bundles & grace:** Eligible for **`15%` / `25%` / `35%`** automatic seat-only bundle discounts across multiple paid Olympus products, with a **`7`-day** payment grace window (`GRACE_DAYS.yak = 7`).
+
 ## Explore the documentation
 
 <CardGrid>

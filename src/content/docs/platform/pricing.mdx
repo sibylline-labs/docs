@@ -1,0 +1,144 @@
+---
+title: Pricing
+description: Always-On Free Tier (first 3 active seats per priced product free forever on Free Tier and paid à la carte), per-product seat pricing ($3/$5/$9), automatic 15%/25%/35% seat-only bundle discounts, metered overages, and 1.25× hosted LLM inference across all 10 Olympus products.
+sidebar:
+  order: 4
+  label: Pricing
+---
+
+Sibylline's commercial model pairs **zero-account open-source developer wedges** (`$0` forever under MIT and Apache-2.0) with an **Always-On Free Tier** and transparent **à la carte + automatic bundle** pricing on **Olympus Cloud**.
+
+<Aside type="tip" title="First 3 active seats per priced product are always free">
+  On every priced Olympus product, your **first `3` active seats are free forever** — on the **Always-On Free Tier** and on **paid à la carte subscriptions** alike. You only pay for seats **#4 and above** (plus any live service tokens scoped to that product beyond your tier's `3`-token allowance):
+
+  - **`1`–`3` active seats** → **`0` billable seats** (`$0 / month` for seats forever, even if you opt into paid metered usage)
+  - **`4` active seats** → **`1` billable seat** (you pay for seat `#4` only)
+  - **`10` active seats** → **`7` billable seats** (you pay for seats `#4`–`#10` only)
+</Aside>
+
+## Standalone Open-Source Wedges (`$0` Forever)
+
+All standalone Sibylline packages run locally or in CI with **zero Olympus account, zero API token, and zero seat fees**:
+
+- [`@sibylline-labs/agent-bus`](/bus) (**MIT**) — Executor & MCP event client
+- [`@sibylline-labs/opencode-teleport`](/teleport) (**MIT**) — Bidirectional BYO `opencode serve` session teleportation
+- [`@sibylline-labs/mandate*`](/mandate) (**MIT**) — Offline WebAuthn ES256 passkey proofs, `< 1 ms` Edge HTTP PoP, and Mandate Pay adapters
+- [`sibylline-labs/gates-action@v2`](/gates/github-action) (**Apache-2.0**) — Composable PR check packs (`launch-readiness@1`), `gates.yaml`, and offline attestations
+- [`@sibylline-labs/pragma`](/pragma) (**MIT**) — AST architecture governance, boundary checks, and local JSON/Mermaid/HTML graph exports
+- [`@sibylline-labs/eris`](/eris) (**Apache-2.0**) — Public CLI, Linear ACP Workbench, and `eris doctor`
+- [`@sibylline-labs/hera`](/hera) (**MIT**) — Effect v4 framework for Cloudflare Workers, SQLite Durable Objects, and CLIs
+
+## All-10-Products Commercial Matrix
+
+Every product in Olympus (`packages/contracts/src/product.ts` and `packages/contracts/src/billing-plan.ts`) has one canonical pricing row below. Platform infrastructure (`accounts` and `linear-proxy`) is included at `$0`; the 8 commercial products are priced independently on a `$3 / $5 / $9` per-billable-seat ladder.
+
+| # | Product | Availability | Always-On Free (`≤ 3` Active Seats) | Paid À La Carte (Seats `#4+`) | Paid Included Usage (Per Billed Seat) | Metered Overage / Hosted LLM |
+| --- | --- | --- | --- | --- | --- | --- |
+| 1 | **[Accounts](/platform)** (`accounts`) | **GA** · Platform | Included (`$0`, `3` live service tokens) | Included (`$0`) | — | Excess live service tokens beyond `3` bill as seats on their scoped priced products |
+| 2 | **[Linear Proxy](/platform)** (`linear-proxy`) | **GA** · Platform | Included (`$0`, workspace Linear quota) | Included (`$0`) | — | None (bounded by workspace Linear API quota) |
+| 3 | **[Eris Yaks](/yaks)** (`yak`) | **GA** · Commercial | **`150` yaks / month** *(AI routing included)* | **`$3` / billed seat / mo** | **`2,500` yaks / billed seat / mo** *(fair use)* | Fair-use ceiling; no per-yak overage charge |
+| 4 | **[Socrates](/socrates)** (`socrates`) | **GA** · Commercial | **Deterministic `$0`** (`2` projects, `$0` hosted LLM) | **`$3` / billed seat / mo** | Deterministic `$0` baseline included | Optional hosted LLM **`1.25×` cost** (`socrates_inference`) |
+| 5 | **[Olympus Bus](/bus)** (`bus`) | **GA** · Commercial *(Linear-free)* | **`25,000` events / mo** · `6` sockets · `7`-day retention | **`$3` / billed seat / mo** | **`250,000` events / billed seat / mo** | **`$0.50` / `100,000` events** *(rounded up at month end)* |
+| 6 | **[Multi-Tenant Graph](/pragma/graph-and-dash)** (`graph`) | **Pre-GA** · Early Access | **`3` repos** · **`100` pushes / mo** | **`$3` / billed seat / mo** | **`5,000` pushes / billed seat / mo** | **`$1.00` / `10,000` pushes** *(rounded up at month end)* |
+| 7 | **[Formal Gates](/gates)** (`gates`) | **GA** · Commercial | **`25,000` calls / mo** · `30`-day retention · `0` hosted decisions | **`$5` / billed seat / mo** | **`200,000` calls / billed seat / mo** | **`$1.50` / `100,000` calls** + **`1.25×` cost** `gates.decisions` |
+| 8 | **[Hosted Mandate](/mandate)** (`mandate`) | **Early Access** *(flagged, Linear-free)* | **`1,000` verifications / mo** · `50` passkeys | **`$5` / billed seat / mo** | **`50,000` verifications / billed seat / mo** | **`$0.50` / `50,000` verifications** *(rounded up at month end)* |
+| 9 | **[Dionysus (Lore)](/lore)** (`dionysus`) | **Pre-GA** · Early Access *(Linear-free)* | **Local sync** + **`$0.50` / org / mo** hosted inference cap | **`$5` / billed seat / mo** | **`$1.00` / billed seat / mo** *(min **`$5.00` / org / mo**)* | Hosted LLM **`1.25×` cost** (`dionysus_inference`) or BYOK |
+| 10 | **[Demeter Cloud](/demeter)** (`demeter`) | **Early Access** *(flagged)* | **`2` compute-hours / mo** *(BYOK-only, `$0` hosted LLM)* | **`$9` / billed seat / mo** | **`10` compute-hours / billed seat / mo** | **`$0.35` / compute-hour** + hosted LLM **`1.25×` cost** (`demeter_inference`) |
+
+<Aside type="note" title="Availability vs. commercial schedule">
+  All 8 commercial products carry published prices in `PRICED_PRODUCTS`, while **availability** remains governed by `GA_PRODUCTS`. Products currently in **Early Access / Pre-GA** (`graph`, `mandate`, `demeter`, `dionysus`) start disabled (`none`) and are enabled per organization via feature flag or operator override — remaining free for flagged early-access organizations until general availability.
+</Aside>
+
+## How Seats & Pooled Usage Work
+
+<pre class="mermaid">{`flowchart LR
+  Free["Always-On Free Tier<br/>1–3 Active Seats · $0 Forever<br/>Free Tier Base Allowance"]
+  Trial["Seat #4 Team Upgrade Trial<br/>14 Days · No Card Upfront<br/>(Per Product)"]
+  Paid["Paid À La Carte + Bundles<br/>billableSeats = max(0, active - 3)<br/>Included = Free Base + billed × Per-Seat"]
+  OptIn["Usage-Only Opt-In (≤ 3 Seats)<br/>$0 Seats + Card for Metered Usage<br/>(socrates · gates · demeter · dionysus)"]
+
+  Free -->|"4th active seat activated"| Trial
+  Trial -->|"Add card in Checkout"| Paid
+  Free -->|"Opt into paid usage / LLM"| OptIn
+  Paid -->|"Drop back to ≤ 3 seats"| Free`}</pre>
+
+### Billable Seat Formula
+
+A **seat** is an active organization member holding at least one live CLI `user` token scoped to that product. Browser-only Dash viewers and Service Tokens within your tier allowance (`3` live service tokens on `free` and `paid` tiers) never count as seats.
+
+```text
+billableSeats = max(0, activeSeats - 3) + max(0, scopedServiceTokens - serviceTokenAllowance)
+```
+
+Because the first `3` active seats on every priced product are always free:
+
+- **Small teams (`1`–`3` active seats)** pay `$0` for seats forever with no 14-day solo trial cliff.
+- **Growing teams (`4+` active seats)** activate a **14-day Team Upgrade Trial** per product with no card required upfront when the 4th active seat appears, and then pay only for seats `#4+` (`4` seats = `1` billed seat; `10` seats = `7` billed seats).
+
+### Pooled Monthly Usage Formula
+
+Every organization's monthly usage pool resets on the UTC calendar month (`YYYY-MM`). Included monthly usage adds each **billed** seat's paid allowance on top of the Always-On Free Tier base (the 3 free seats never add paid capacity):
+
+```text
+includedUsage = freeTierBase + (billedSeats × paidPerSeatAllowance)
+```
+
+For example, on **Formal Gates** (`25,000` free base + `200,000` calls per billed seat):
+
+| Active Gates Seats | Billed Seats | Monthly Seat Cost *(list)* | Pooled Included Calls / Month |
+| --- | --- | --- | --- |
+| **`1`–`3` seats** | `0` | **`$0.00`** | **`25,000`** calls |
+| **`4` seats** | `1` | **`$5.00`** | **`225,000`** calls (`25,000 + 1 × 200,000`) |
+| **`10` seats** | `7` | **`$35.00`** | **`1,425,000`** calls (`25,000 + 7 × 200,000`) |
+
+For **Dionysus (Lore)** hosted inference, paid subscriptions include `max($5.00, $0.50 + billedSeats × $1.00)` per organization per month (`$0.50 / org / mo` cap on the Free Tier; `$5.00 / org / mo` minimum once at least 1 billed seat is active; `$7.50 / org / mo` at `10` active / `7` billed seats).
+
+## Automatic Seat-Only Bundle Discounts
+
+Adding multiple paid commercial products applies an **automatic seat discount** based on how many commercial products carry at least one billed seat on your organization's live subscription — no bundle SKU switches or sales calls required:
+
+| Active Paid Products | Automatic Seat Discount | Example Stack | List / Billed Seat | Net / Billed Seat |
+| --- | --- | --- | --- | --- |
+| **1 product** | **0%** | Formal Gates only | `$5.00` | **`$5.00`** |
+| **2–3 products** | **15%** | Yaks + Socrates + Gates | `$11.00` | **`$9.35`** |
+| **4–5 products** | **25%** | Yaks + Socrates + Gates + Bus + Graph | `$17.00` | **`$12.75`** |
+| **6+ products (Full Suite)** | **35%** | All 8 commercial products (`$3×4 + $5×3 + $9×1`) | `$36.00` | **`$23.40`** |
+
+<Aside type="caution" title="Bundle discounts apply to seat lines only — metered usage is excluded">
+  Automatic `15%`, `25%`, and `35%` bundle coupons attach strictly to recurring **seat line items**. They **never** discount metered call/event/verification/push/compute overages or pass-through `1.25×` hosted LLM inference. Usage-only opt-in lines (`0` billed seats) also do not count toward the paid-product bundle count.
+</Aside>
+
+## Metered Overages & Unified `1.25×` Hosted LLM
+
+### Per-Product Overage Lines
+
+Usage past your pooled monthly allowance is billed in arrears once the UTC month (`YYYY-MM`) closes, with partial overage units rounded up (`ceil`):
+
+| Product | Usage Line / Source | Overage Unit | Overage Price |
+| --- | --- | --- | --- |
+| **Formal Gates** | `gates` (`gates.calls`) | `100,000` calls | **`$1.50`** |
+| **Olympus Bus** | `bus` (`bus.events`) | `100,000` events | **`$0.50`** |
+| **Hosted Mandate** | `mandate` (`mandate.verifications`) | `50,000` verifications | **`$0.50`** |
+| **Multi-Tenant Graph** | `graph` (`graph.pushes`) | `10,000` pushes | **`$1.00`** |
+| **Demeter Cloud** | `demeter` (`demeter.compute`) | `1` compute-hour *(2 vCPU / 4 GiB)* | **`$0.35`** |
+
+### Unified `1.25×` Hosted LLM Metering
+
+Every hosted LLM line across Olympus bills at a single cost-plus rate — **`1.25×` underlying LLM cost** (`cost + 25%` markup, integer micro-USD rounded up per meter unit) on its own dedicated Stripe Billing Meter so quantities in different units never mix:
+
+| Product | Usage Line | Stripe Meter Event | What It Meters |
+| --- | --- | --- | --- |
+| **Socrates** | `socrates` (`socrates.session@1`, `socrates.resolve@2`) | `socrates_inference` | Optional agentic Canon contradiction checks, `--unfit` context, and hosted Epic resolution |
+| **Formal Gates** | `gates.decisions` | `gates_decisions` | Metered `POST /v1/decisions` calls — billed separately from `gates.calls` and never drawn from your call pool |
+| **Demeter Cloud** | `demeter.inference` | `demeter_inference` | Managed cloud sandbox inference routed through `demeter-egress` |
+| **Dionysus (Lore)** | `dionysus` (`dionysus.inference`) | `dionysus_inference` | Hosted Team Lore embeddings, ambient classifications, and recall sessions past the included allowance |
+
+### Usage-Only Opt-In on `≤ 3` Seats
+
+Teams with `≤ 3` active seats (`$0` seat cost) who want hosted LLM inference or uncapped metered usage on **`socrates`**, **`gates`** (`gates.decisions`), **`demeter`**, or **`dionysus`** can opt in via Dash billing or `POST /v1/portal/billing/checkout` (and `POST /v1/org/billing/checkout`) with `{"usage": ["socrates", "gates"]}`. A usage-only Checkout attaches only the metered line(s), collects a payment method with no trial, and keeps seats `#1`–`#3` free at `$0`.
+
+## Further Reading
+
+- **[Plans, Trials & Billing](/platform/billing-and-trials)** — Seat `#4` 14-day Team Upgrade Trial mechanics, Free Tier cap enforcement (`402 usage_cap_reached`), `GET /v1/{portal,org}/billing/inference` spend reporting, grace windows (`30d` Gates / `7d` others), lapse behavior, and operational tier limits.
+- **[Formal Gates Pricing & Tiers](/gates/pricing)** — Side-by-side comparison of `$0` Apache-2.0 Composable Gates v2 vs. Hosted Formal Gates, `gates.decisions`, spend caps, and read-only lapse.
+- **[Socrates Policy, Enrolment & Inference](/socrates/settings-and-inference)** — `$0` deterministic baseline vs. optional `1.25×` hosted inference and silent fallback.

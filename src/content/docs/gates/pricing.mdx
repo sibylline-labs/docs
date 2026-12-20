@@ -1,6 +1,6 @@
 ---
 title: Gates Pricing & Tiers
-description: Zero-SaaS Composable Gates v2 ($0 Apache-2.0) vs. hosted Formal Gates per-seat pricing with pooled API calls, overage, optional Mandate line, and read-only lapse.
+description: "Zero-SaaS Composable Gates v2 ($0 Apache-2.0) vs. Hosted Formal Gates Always-On Free Tier (≤ 3 seats), $5/billed seat/month for seats #4+, pooled calls, $1.50/100k overage, 1.25× gates.decisions metering, optional Mandate line, and read-only lapse."
 sidebar:
   order: 9
   label: Pricing & Tiers
@@ -8,27 +8,45 @@ sidebar:
 
 **Composable Gates v2** (`sibylline-labs/gates-action@v2`, `launch-readiness@1`, `gates.yaml`, custom `check-pack@1`, local receipts, and offline `mandate-proof@1` checks) is **Apache-2.0 open source and `$0` forever** — no Sibylline account, no API token, and no seat required.
 
-When your team upgrades to **Hosted Formal Gates** on the [Olympus Platform](/platform/billing-and-trials) (org-wide hosted doctrine, SHA-bound `gate-receipt@v2/v3` store on Linear, Dash portal, Operator Asks, `eris gate linear-review` receipts, and forensic retention), pricing is per active seat with a shared organization call pool.
+When your team upgrades to **Hosted Formal Gates** on the [Olympus Platform](/platform/pricing) (org-wide hosted doctrine, SHA-bound `gate-receipt@v2/v3` store on Linear, Dash portal, Operator Asks, `eris gate linear-review` receipts, metered `POST /v1/decisions`, and forensic retention), your **first `3` active seats are always free** — on both the Always-On Free Tier and paid à la carte subscriptions.
 
 ## What you pay
 
-| | Composable Gates v2 (OSS) | Hosted Formal Gates (Olympus Cloud) |
-|---|---|---|
-| License / Price | **$0 (Apache-2.0)** | **$3.00 per seat per month** |
-| Account or token required | None | Olympus org (`eris login`) |
-| Included usage | Unlimited local & GitHub runner runs | **200,000 Gates API calls per seat per month**, pooled across the organization |
-| Overage | None | **$1.00 per 100,000 calls**, billed at month end |
-| Spend cap | N/A | Optional monthly ceiling on billable writes, set in [Dash Settings](/gates/dash#settings) |
-| Rate limit | Local runner only | 120 requests per 60 seconds |
-| Trial | Free forever | 14-day card-free trial on GA ([Plans, Trials & Billing](/platform/billing-and-trials)) |
+| | Composable Gates v2 (OSS) | Hosted Formal Gates — Always-On Free (`≤ 3` seats) | Hosted Formal Gates — Paid À La Carte (Seats `#4+`) |
+| --- | --- | --- | --- |
+| License / Price | **`$0` (Apache-2.0)** | **`$0` forever** (`1`–`3` active seats) | **`$5.00` per billed seat per month** *(seats `#4+`; first `3` active seats stay free)* |
+| Account or token required | None | Olympus org (`eris login`) | Olympus org (`eris login`) |
+| Included calls | Unlimited local & GitHub runner runs | **`25,000` Gates API calls / month**, `30`-day retention | **`25,000` free base + `200,000` calls per billed seat / month**, pooled across the organization |
+| Calls overage | None | Hard cap at `25,000` calls (`402 usage_cap_reached`; reads stay open) | **`$1.50` per `100,000` calls** (`ceil`), billed at month end |
+| Hosted decisions (`gates.decisions`) | N/A | **`0`** included *(opt into paid usage on `≤ 3` seats to enable)* | **`1.25×` underlying LLM cost** (`cost + 25%`, Stripe meter `gates_decisions`; never mixed with `gates.calls`) |
+| Automatic seat bundles | N/A | N/A | **`15%`** (`2`–`3` paid products), **`25%`** (`4`–`5`), **`35%`** (`6+`) off seat items only *(never discounts overages or `gates.decisions`)* |
+| Spend cap | N/A | Optional monthly ceiling in [Dash Settings](/gates/dash#settings) | Optional monthly ceiling on billable writes (`spend_cap_calls`), set in [Dash Settings](/gates/dash#settings) |
+| Rate limit | Local runner only | 120 requests per 60 seconds | 120 requests per 60 seconds |
+| Upgrade trial | Free forever | Always-On Free (`≤ 3` active seats) | Seat `#4` starts a **14-day Team Upgrade Trial** with no card upfront ([Plans, Trials & Billing](/platform/billing-and-trials)) |
 
-A **seat** is an active organization member holding a live user (CLI) token for the product. Browser-only Dash viewers and service tokens (a CI `gates:read` token) add no seat.
+### First 3 Active Seats Free & Pooled Call Math
 
-The call pool is shared. An organization with 10 seats includes 2,000,000 calls a month across people, CI, and agents. Calls past the pool are billed as overage at month end as one invoice item.
+A **seat** is an active organization member holding a live user (CLI) token scoped to `gates`. Browser-only Dash viewers and Service Tokens within your tier's `3`-token allowance (for example, a CI `gates:read` or `gates:attest` token) add no seat; excess live service tokens scoped to `gates` beyond `3` count toward billable seats.
+
+Because the **first `3` active seats are free on paid à la carte too** (`billableSeats = max(0, activeSeats - 3) + excessServiceTokens`) and paid call capacity adds per **billed** seat on top of the `25,000` Free Tier base (`includedCalls = 25,000 + billedSeats × 200,000`):
+
+| Active Gates Seats | Billed Seats | Monthly Seat Cost *(list)* | Pooled Included Calls / Month |
+| --- | --- | --- | --- |
+| **`1`–`3` seats** | `0` | **`$0.00`** | **`25,000`** calls |
+| **`4` seats** | `1` | **`$5.00`** | **`225,000`** calls (`25,000 + 1 × 200,000`) |
+| **`10` seats** | `7` | **`$35.00`** | **`1,425,000`** calls (`25,000 + 7 × 200,000`) |
+
+Calls past the pooled monthly allowance are billed at **`$1.50` per `100,000` calls** (partial units rounded up) at the end of the UTC calendar month (`YYYY-MM`).
+
+### Metered Decisions (`gates.decisions`)
+
+Calls to `POST /v1/decisions` are metered on their own usage line (`gates.decisions`) and dedicated Stripe Billing Meter (`gates_decisions`) at **`1.25×` underlying LLM cost** (`cost + 25%` markup, integer micro-USD rounded up per meter unit). They never share a quota, price, or meter with `gates.calls`, and are never discounted by seat-only bundle coupons.
+
+Teams with `≤ 3` active seats (`$0` seat cost) can opt into metered `gates.decisions` without paying for seats via `POST /v1/portal/billing/checkout` (or `POST /v1/org/billing/checkout`) with `{"usage": ["gates"]}` (collects a card with no trial). On the Always-On Free Tier without paid usage enabled, `POST /v1/decisions` returns `402 usage_cap_reached`.
 
 ## Tiers and the optional Mandate line
 
-Hosted Formal Gates has a single tier. What changes between organizations is whether they also hold **Mandate** *(Early Access)*, a separate product at $3.00 per seat per month:
+Hosted Formal Gates has a single tier. What changes between organizations is whether they also hold **[Mandate](/mandate)** *(Early Access)*, a separate commercial product at **`$5.00` per billed seat per month** (seats `#4+`, first `3` active seats free forever, `1,000` free verifications/mo or `1,000 + billedSeats × 50,000` pooled verifications/mo + `$0.50 / 50,000` overage; eligible for automatic `15%`–`35%` seat-only bundle discounts when combined with Gates):
 
 | | Gates v2 (OSS) | Hosted Gates only | Hosted Gates with Mandate |
 |---|---|---|---|
@@ -39,15 +57,15 @@ Hosted Formal Gates has a single tier. What changes between organizations is whe
 
 ## Spend cap
 
-Set **Monthly cap** in Dash (`spend_cap_calls`) to stop billable Gates writes at a ceiling you choose. At the cap, writes return `402` with a link to billing; reads keep working. Leave it blank for no cap.
+Set **Monthly cap** in Dash (`spend_cap_calls`) to stop billable Gates writes at a ceiling you choose. At the cap, writes return `402 spend_cap_reached` with a link to billing; reads keep working. Leave it blank for no cap.
 
 ## If a payment fails
 
-1. **Grace (30 days).** A missed payment keeps Hosted Gates fully working for 30 days, with a warning in Dash.
-2. **Read-only.** After 30 days, Hosted Gates becomes read-only: every read stays available (`GET /v1/gates/*`, every Dash page, `eris gate check`, `eris gate ci`, `eris surface digest`), while recording receipts, claiming issues, and editing policy return `402` with a billing link. Zero-SaaS `gates-action@v2` checks continue running locally unaffected.
+1. **Grace (`30` days).** A missed payment keeps Hosted Gates fully working for `30` days (`GRACE_DAYS.gates = 30`), with a warning in Dash.
+2. **Read-only (`READ_ONLY_LAPSE_PRODUCTS`).** After `30` days, Hosted Gates becomes read-only at `4+` active seats: every read stays available (`GET /v1/gates/*`, every Dash page, `eris gate check`, `eris gate ci`, `eris surface digest`), while recording receipts, claiming issues, and editing policy return `402` with a billing link. Dropping back to `≤ 3` active seats returns to the Always-On Free Tier, and zero-SaaS `gates-action@v2` checks continue running locally unaffected.
 
 Your data is never deleted for a billing lapse. Fix the payment in [Dash billing](https://dash.sibylline.group/settings/billing) and writes resume where they stopped.
 
 ## Retention
 
-Receipts live in your Linear workspace as comments and in your organization's Gates store (with optional forensic archive windows of `off`, `1y`, `3y`, or `7y` configured in Dash). Deleting an organization (`eris org delete --confirm <workspace>` or the Danger Zone in Dash) immediately revokes tokens and triggers the purge of your organization's Gates store; comments already posted remain in your Linear workspace.
+Receipts live in your Linear workspace as comments and in your organization's Gates store (30-day retention on the Always-On Free Tier; optional forensic archive windows of `off`, `1y`, `3y`, or `7y` configured in Dash). Deleting an organization (`eris org delete --confirm <workspace>` or the Danger Zone in Dash) immediately revokes tokens and triggers the purge of your organization's Gates store; comments already posted remain in your Linear workspace.

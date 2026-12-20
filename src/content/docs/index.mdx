@@ -129,24 +129,24 @@ Pick the wedge or hosted product that removes your next bottleneck:
 
 ## Complete Product & OSS Matrix
 
-Every availability badge, license, pricing slot, and Linear requirement below matches live Olympus contracts (`packages/contracts/src/product.ts`) and public repository licenses:
+Every availability badge, license, pricing slot, and Linear requirement below matches live Olympus contracts (`packages/contracts/src/product.ts` and `packages/contracts/src/billing-plan.ts`) and public repository licenses. On every priced Olympus Cloud product, the **first `3` active seats are always free** on both the Always-On Free Tier and paid à la carte plans (you only pay for seats `#4+`, with automatic `15%` / `25%` / `35%` seat-only bundle discounts — see **[Pricing](/platform/pricing)**):
 
-| Product / Surface | OSS Package & License | Cloud Status | Pricing | Requires Linear? |
+| Product / Surface | OSS Package & License | Cloud Status | Pricing *(First 3 Active Seats Free)* | Requires Linear? |
 | --- | --- | --- | --- | --- |
-| **[Olympus Platform](/platform)** | — | **GA** (`accounts`, `linear-proxy`) | Platform (included) | Optional (GitHub or Linear sign-in) |
+| **[Olympus Platform](/platform)** | — | **GA** (`accounts`, `linear-proxy`) | Platform (included, `$0`) | Optional (GitHub or Linear sign-in) |
 | **[Olympus MCP](/mcp)** | Public R2 catalog (`sibylline-labs/docs`) | **GA** (`mcp.sibylline.group/mcp`) | Included (public skills free) | No for public skills & Linear-free tools |
-| **[Eris CLI](/eris)** | `@sibylline-labs/eris` (**Apache-2.0**) | Client CLI + ACP Workbench | Open Source | Depends on invoked product |
-| **[Olympus Bus](/bus)** | `@sibylline-labs/agent-bus` (**MIT**) | **GA** (`bus`) | Unpriced (included) | **No** (works with GitHub sign-in alone) |
-| **[OpenCode Teleport](/teleport)** | `@sibylline-labs/opencode-teleport` (**MIT**) | BYO OSS + Demeter Cloud | Open Source | **No** (BYO server needs zero account) |
-| **[Demeter Cloud](/demeter)** | `eris demeter` (**Apache-2.0**) + Teleport (**MIT**) | **Early Access** *(flagged `demeter`)* | Unpriced during Early Access | Leases Linear when acting on issues |
-| **[Mandate & Pay](/mandate)** | `@sibylline-labs/mandate*` (**MIT**, `v0.3.0`) | **Early Access** *(flagged `mandate`)* | Unpriced during Early Access | **No** (works with GitHub sign-in alone) |
-| **[Formal Gates](/gates)** | `sibylline-labs/gates-action@v2` (**Apache-2.0**) | **GA** (`gates`) | **`$3/seat/mo`** (`PRICED_PRODUCTS`) | Yes (hosted receipts); **No** for zero-SaaS `gates-action@v2` |
-| **[Pragma & Graph](/pragma)** | `@sibylline-labs/pragma` (**MIT**, schema `0.8.0`) | **Pre-GA** (`graph`) | Unpriced during Pre-GA | **No** for local/CI `pragma`; leases Linear on hosted orgs |
-| **[Socrates](/socrates)** | `socrates-core` + `eris socrates` (**Apache-2.0**) | **GA** (`socrates`) | **`$3/seat/mo`** + optional metered inference | Yes (living docs & Harmonize Epics live in Linear) |
-| **[Eris Yaks](/yaks)** | `eris yak` + `outbound-scan` (**Apache-2.0**) | **GA** (`yak`) | **`$3/seat/mo`** (`PRICED_PRODUCTS`) | Yes (`[Yak]` clusters file into Linear) |
-| **[Dionysus (Lore)](/lore)** | Early Access CLI (distributed with access) | **Early Access** (`dionysus`, operator override) | Unpriced during Early Access | **No** (works with GitHub sign-in + Slack) |
+| **[Eris CLI](/eris)** | `@sibylline-labs/eris` (**Apache-2.0**) | Client CLI + ACP Workbench | Open Source (`$0`) | Depends on invoked product |
+| **[Olympus Bus](/bus)** | `@sibylline-labs/agent-bus` (**MIT**) | **GA** (`bus`) | **Free `≤ 3` seats** · **`$3`/billed seat/mo** + `$0.50/100k` overage | **No** (works with GitHub sign-in alone) |
+| **[OpenCode Teleport](/teleport)** | `@sibylline-labs/opencode-teleport` (**MIT**) | BYO OSS + Demeter Cloud | Open Source (`$0` BYO) | **No** (BYO server needs zero account) |
+| **[Demeter Cloud](/demeter)** | `eris demeter` (**Apache-2.0**) + Teleport (**MIT**) | **Early Access** *(flagged `demeter`)* | Free in Early Access · **`$9`/billed seat/mo** at GA (`$0.35/hr` + `1.25×` LLM) | Leases Linear when acting on issues |
+| **[Mandate & Pay](/mandate)** | `@sibylline-labs/mandate*` (**MIT**, `v0.3.0`) | **Early Access** *(flagged `mandate`)* | Free in Early Access · **`$5`/billed seat/mo** at GA (`$0.50/50k` overage) | **No** (works with GitHub sign-in alone) |
+| **[Formal Gates](/gates)** | `sibylline-labs/gates-action@v2` (**Apache-2.0**) | **GA** (`gates`) | **Free `≤ 3` seats** · **`$5`/billed seat/mo** + `$1.50/100k` + `1.25×` decisions | Yes (hosted receipts); **No** for zero-SaaS `gates-action@v2` |
+| **[Pragma & Graph](/pragma)** | `@sibylline-labs/pragma` (**MIT**, schema `0.8.0`) | **Pre-GA** (`graph`) | Free in Early Access · **`$3`/billed seat/mo** at GA (`$1.00/10k` overage) | **No** for local/CI `pragma`; leases Linear on hosted orgs |
+| **[Socrates](/socrates)** | `socrates-core` + `eris socrates` (**Apache-2.0**) | **GA** (`socrates`) | **Free `≤ 3` seats** · **`$3`/billed seat/mo** + optional `1.25×` LLM | Yes (living docs & Harmonize Epics live in Linear) |
+| **[Eris Yaks](/yaks)** | `eris yak` + `outbound-scan` (**Apache-2.0**) | **GA** (`yak`) | **Free `≤ 3` seats** · **`$3`/billed seat/mo** (`2,500` yaks/seat fair use) | Yes (`[Yak]` clusters file into Linear) |
+| **[Dionysus (Lore)](/lore)** | Early Access CLI (distributed with access) | **Early Access** (`dionysus`, operator override) | Free in Early Access · **`$5`/billed seat/mo** at GA (`$1/seat`, `$5` min, `1.25×`) | **No** (works with GitHub sign-in + Slack) |
 | **[Plutus](/plutus) & [Horsemen](/horsemen)** | `eris loop` (**Apache-2.0**) · Local notices | Included with Gates / Local pattern | Included | Yes for Linear claims (`Plutus`); **No** (`Horsemen`) |
-| **[Hera Framework](/hera)** | `@sibylline-labs/hera` (**MIT**) | Pure OSS SDK (no SaaS) | Open Source | **No** |
+| **[Hera Framework](/hera)** | `@sibylline-labs/hera` (**MIT**) | Pure OSS SDK (no SaaS) | Open Source (`$0`) | **No** |
 
 <Aside type="tip" title="Read the full system architecture">
   See [How Sibylline Fits Together](/architecture) to trace how standalone OSS wedges, `mcp.sibylline.group/mcp`, GitHub + Linear multi-provider identity, and isolated US-pinned Durable Objects compose into one engineering control plane. Also browse the interactive [Socrates API Reference](/api) and [Mandate API Reference](/mandate-api).
@@ -194,7 +194,7 @@ Start zero-install over MCP, sign in with **GitHub or Linear**, and install `@si
     Open [dash.sibylline.group](https://dash.sibylline.group) and choose **Sign in with GitHub** or **Sign in with Linear**:
 
     - **GitHub sign-in:** Creates a personal organization immediately with local `admin` standing — no Linear workspace required to run GA **Olympus Bus** (or Early Access **Mandate** and **Dionysus**). Invite teammates by GitHub username or link a Linear workspace later.
-    - **Linear sign-in:** Provisions an isolated US-pinned organization anchored 1:1 to your Linear workspace on a **14-day free trial** across GA products (`yak`, `socrates`, `gates`, `bus`, `accounts`, `linear-proxy`) with no credit card required, and installs the shared `eris` Linear app (`actor=app`).
+    - **Linear sign-in:** Provisions an isolated US-pinned organization anchored 1:1 to your Linear workspace on the **Always-On Free Tier** (`≤ 3` active seats free forever, no credit card required; Seat `#4` starts a 14-day Team Upgrade Trial) across GA products (`yak`, `socrates`, `gates`, `bus`, `accounts`, `linear-proxy`), and installs the shared `eris` Linear app (`actor=app`). See [Pricing](/platform/pricing).
   </Step>
   <Step title="Install @sibylline-labs/eris and authenticate (optional CLI workflows)">
     Install `eris` globally on Bun (`>= 1.4.4`) or run it ephemerally with `bunx` / `npx`, then approve the RFC 8628 device code in your browser:

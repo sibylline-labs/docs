@@ -83,12 +83,15 @@ Nothing read during cross-channel recall is ever stored in `DionysusTenant` or w
 
 Hosted Team Lore embeddings, ambient `gemini-decision-1` classifications, and mention drafts are metered per organization in micro-USD per UTC calendar month (`GET /v1/lore/status`), controlled without redeploys via two platform dials (`pricing_lore` and `dials_dionysus`):
 
-### Monthly Fair-Use Allowance (`pricing_lore`)
+### Monthly Inference Allowance & Commercial Plan (`pricing_lore`)
 
-- **Default allowance:** **`$5.00` / org / month** (`5,000,000` micro-USD) in **`warn`** overage mode.
-- **Overage modes:**
+Under Sibylline's commercial schedule (`billing-plan.ts`; see **[Pricing](/platform/pricing)**):
+
+- **Always-On Free Tier (`≤ 3` active seats, `$0` seats):** Local sync plus a **`$0.50` / org / month** (`500,000` micro-USD) hosted inference cap. When capped on the Free Tier without paid usage enabled, hosted inference falls back cleanly while reads and local sync stay available.
+- **Paid À La Carte (seats `#4+`, `$5` / billed seat / month):** First `3` active seats stay free forever; paid subscriptions include **`$1.00` / billed seat / month** of hosted inference with a **`$5.00` / org / month** (`5,000,000` micro-USD) paid org minimum (`max($5.00, $0.50 + billedSeats × $1.00)`). Usage past the included allowance bills at **`1.25×` underlying LLM cost** (`dionysus_inference`, excluded from seat-only bundle discounts) or BYOK. Teams with `≤ 3` active seats can opt into paid inference alone via Checkout (`{"usage": ["dionysus"]}`).
+- **Uncapped / Early Access `pricing_lore` dial (default `$5.00` / org / month in `warn` mode):** For uncapped organizations (such as flagged Early Access orgs prior to GA billing), `pricing_lore` governs overage behavior:
   - `warn` *(default)* — Logs `dionysus.fair_use_exceeded` and displays a banner in Dash `/lore`; usage past the allowance is not billed and sync continues.
-  - `bill_overage` — Continues normal sync and hosted embeddings; overage is tracked for billing.
+  - `bill_overage` — Continues normal sync and hosted embeddings; overage is tracked for billing at `1.25×` cost.
   - `byo_key_fallback` — Pauses hosted embeddings past the monthly allowance while keeping sync writes open.
   - `hard_cap` — Rejects `POST /v1/lore/sync` pushes with `402 fair_use_exceeded` until the next UTC month. Read paths (`GET /v1/lore/sync`, `GET /v1/lore/reflexes`, `GET /v1/lore/status`) remain `200 OK`.
 

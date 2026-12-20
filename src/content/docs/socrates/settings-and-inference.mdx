@@ -133,10 +133,10 @@ Both [`eris socrates settings health`](/socrates/cli-reference#settings-enrolmen
 
 ## Deterministic baseline vs. optional metered agentic inference
 
-Socrates is included in Sibylline's **$3 / user / month** seat (starting with a **14-day free trial**, no card required; see [Billing & Trials](/platform/billing-and-trials)). Every core capability runs deterministically at **$0 inference cost forever** — optional metered agentic inference strictly upgrades convenience chores and never gate whether Socrates works:
+Socrates starts on the **Always-On Free Tier** (your **first `3` active seats are free forever** on both Free Tier and paid à la carte plans — up to `2` enrolled projects at `$0` deterministic LLM cost), and scales at **`$3 / billed seat / month`** for seats `#4+` (with a 14-day Team Upgrade Trial on Seat `#4` and automatic `15%`–`35%` seat-only bundle discounts; see **[Pricing](/platform/pricing)** and **[Plans, Trials & Billing](/platform/billing-and-trials)**). Every core capability runs deterministically at **`$0` inference cost forever** — optional metered agentic inference strictly upgrades convenience chores and never gates whether Socrates works:
 
 <pre class="mermaid">{`flowchart TD
-  subgraph Baseline["$0 Deterministic Baseline (Runs Forever on $3/user/mo Seat)"]
+  subgraph Baseline["$0 Deterministic Baseline (Always-On Free ≤ 3 Seats · $3/Billed Seat #4+)"]
     B1["rubric@v4 Classification<br/>6 hard gates (with appliesWhen) + 6 detectors"]
     B2["Deterministic Coalescing<br/>SHA-256 exact dedupe +<br/>Keyword (0.60) & Levenshtein (0.85)"]
     B3["Canon & House NFR Floor<br/>Catches cited Canon / NFR ID<br/>contradictions at $0"]
@@ -145,7 +145,7 @@ Socrates is included in Sibylline's **$3 / user / month** seat (starting with a 
 
   Gate{"Optional Metered<br/>Inference Enabled &<br/>Credit / Billing Active?"}
 
-  subgraph Managed["Optional Metered Agentic Inference (25% Markup)"]
+  subgraph Managed["Optional Metered Agentic Inference (1.25× Cost · No Bundle Discount)"]
     M1["Semantic Paraphrase Dedupe<br/>Coalesces reworded duplicates"]
     M2["socrates.canon-contradiction@1<br/>Uncited Canon & House NFR scan"]
     M3["--unfit Triage Context<br/>Pre-reads evidence for reviewers"]
@@ -169,6 +169,7 @@ Socrates is included in Sibylline's **$3 / user / month** seat (starting with a 
 
 ### Billing, credits & graceful fallback
 
-- **Metered pricing & discretionary credits**: Optional agentic inference is billed monthly in arrears at a **25% markup over underlying LLM cost** (`cost × 1.25`, metered in micro-USD). Any discretionary credit or coupon granted to your organization draws down before a charge is billed. Monthly inference spend and remaining credit are visible in Dash at [`dash.sibylline.group/settings/billing`](https://dash.sibylline.group/settings/billing).
+- **Metered pricing & usage-only opt-in**: Optional agentic inference is billed monthly in arrears at **`1.25×` underlying LLM cost** (`cost + 25%` markup, metered in integer micro-USD via Stripe's `socrates_inference` meter; excluded from seat-only bundle discounts). Teams on the Always-On Free Tier (`≤ 3` active seats, `$0` seats) can opt into hosted inference alone via Checkout (`{"usage": ["socrates"]}`) without paying for seats.
+- **Discretionary credits & spend reporting**: Any discretionary credit or coupon granted to your organization draws down before a charge is billed. Any member can inspect acknowledged Stripe meter spend and remaining credit via `GET /v1/portal/billing/inference` (or `GET /v1/org/billing/inference`) and in Dash at [`dash.sibylline.group/settings/billing`](https://dash.sibylline.group/settings/billing) — returning `404 billing_disabled` while billing is off (see [Plans, Trials & Billing](/platform/billing-and-trials#deterministic-0-baselines--hosted-llm-inference-reporting)).
 - **Opt-in data scope**: When agentic inference is disabled, **zero bytes** of your candidates, Canon, or Linear comments ever call an LLM endpoint from Socrates. When opted in, `socrates.canon-contradiction@1` receives only the candidate statement and active Canon entries, and `socrates.resolve@1` receives only decided sub-issues (up to 40) and their newest 50 comments — never raw repository source trees.
-- **Silent, non-blocking fallback**: If your organization has no active metered billing method or credit, trips a daily agent run budget, or disables inference, `SocratesTenant` falls back seamlessly to the deterministic Canon floor (`health.stuck.unjudged_entries` tracks any failed agent judgements) and posts the manual `eris socrates resolve <EPIC>` comment on closed Epics. Submissions, consultations, and Linear writes **never fail or block**.
+- **Silent, non-blocking fallback**: If your organization is on the Free Tier without paid usage enabled, has no active metered billing method or credit, trips a daily agent run budget, or disables inference, `SocratesTenant` falls back seamlessly to the deterministic Canon floor (`health.stuck.unjudged_entries` tracks any failed agent judgements) and posts the manual `eris socrates resolve <EPIC>` comment on closed Epics. Submissions, consultations, and Linear writes **never fail or block**.

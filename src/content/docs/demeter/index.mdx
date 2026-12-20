@@ -90,6 +90,15 @@ Demeter Cloud separates **Control Plane orchestration** from **statically stable
 3. **Attach Proxy (`demeter-proxy`):** Serves interactive `opencode --server` sessions at `/v1/demeter/runs/:id/opencode/*` using short-lived 15-minute Basic-auth attach tokens, normalizing client workspace paths to `/workspace/repo` and revoking live SSE and PTY WebSocket streams immediately on cancel, expiry, or member departure.
 4. **Write GitHub App Custodian (`demeter-github`):** Hosts the dedicated write-capable `sibylline-demeter` GitHub App (`contents: write`, `pull_requests: write`, `metadata: read`) separately from read-only webhook ingestion. Mints short-lived single-repo installation tokens exclusively for repositories that are both installed and explicitly allowlisted by an organization admin.
 
+## Pricing
+
+Standalone **[OpenCode Teleport (BYO)](/teleport/byo-server)** (`@sibylline-labs/opencode-teleport`) is **MIT open source and `$0` forever**. **Demeter Cloud** (`demeter`) is currently in **Early Access** (`portal_feature_demeter` flag — free for flagged early-access organizations prior to GA) with the following published commercial schedule (see **[Pricing](/platform/pricing)**):
+
+- **Always-On Free Tier (`≤ 3` active seats):** **`$0` / month forever**, including **`2` compute-hours / month** (**BYOK-only**, `$0` hosted LLM). Crossing the monthly cap returns `402 usage_cap_reached`.
+- **Paid À La Carte (seats `#4+`):** **`$9` / billed seat / month** — your **first `3` active seats stay free forever** (`billableSeats = max(0, activeSeats - 3) + excessServiceTokens`; `4` seats bills `1`, `10` bills `7`), pooling **`2` free base + `10` compute-hours per billed seat / month** (for example, `4` active seats = `12` compute-hours; `10` active seats = `72` compute-hours). Paused `(org, repo)` templates remain **`$0` / hr**.
+- **Overages & hosted LLM:** Running sandbox compute past your pooled allowance bills at **`$0.35` / compute-hour** (2 vCPU / 4 GiB, rounded up at UTC month end). Hosted LLM inference routed through `demeter-egress` meters at **`1.25×` underlying LLM cost** (`demeter_inference`; teams on `≤ 3` seats can opt into metered inference via usage-only Checkout without paying for seats).
+- **Seat-only bundles & safety-preserving lapse:** Eligible for **`15%` / `25%` / `35%`** automatic seat-only bundle discounts (never applied to `$0.35/hr` compute overages or `1.25×` inference), with a **`7`-day** grace window (`GRACE_DAYS.demeter = 7`). On lapse, new runs, attach, and trigger/template writes return `402 entitlement_lapsed` while **run cancellation, trigger deletion, and reads stay open**.
+
 ## Explore Demeter Cloud
 
 <CardGrid>

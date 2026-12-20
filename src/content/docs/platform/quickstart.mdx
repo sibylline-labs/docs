@@ -27,7 +27,7 @@ sequenceDiagram
   participant IdP as GitHub or Linear OAuth
 
   Browser->>IdP: 1a. Sign in with GitHub or Linear
-  IdP-->>Olympus: Provision US Org DO (GA trials) + session cookie
+  IdP-->>Olympus: Provision US Org DO (Always-On Free ≤ 3 seats) + session cookie
   Note over Browser,IdP: 1b. Optional (for Linear-backed products): chained actor=app Linear install
   Term->>Olympus: 2a. eris login (POST /v1/device/code)
   Olympus-->>Term: 8-consonant code (XXXX-XXXX) + verification URL
@@ -83,7 +83,7 @@ sequenceDiagram
         3. Whenever you want Linear-backed products (`yak`, `socrates`, `gates`, `demeter`), link a Linear workspace from **Settings** or `eris org connect-linear`.
       </TabItem>
       <TabItem label="Sign in with Linear (1:1 workspace)">
-        1. Click **Sign in with Linear** (`read` scope). If your Linear workspace has no Olympus organization yet, Olympus creates one automatically and starts a **14-day free trial** on all generally available products (`yak`, `socrates`, `gates`, `bus`, `accounts`, `linear-proxy`) — no credit card required.
+        1. Click **Sign in with Linear** (`read` scope). If your Linear workspace has no Olympus organization yet, Olympus creates one automatically on the **Always-On Free Tier** (`≤ 3` active seats free forever, no credit card required) across all generally available products (`yak`, `socrates`, `gates`, `bus`, `accounts`, `linear-proxy`). Activating a 4th active seat on a priced product starts a 14-day Team Upgrade Trial—see [Pricing](/platform/pricing).
         2. **Chained workspace install (`actor=app`):** If you are an organization `admin` and the workspace has not connected the `eris` Linear app yet, Olympus redirects your browser into the `actor=app` installation grant (`read`, `write`, `issues:create`, `comments:create`, `app:assignable`, `app:mentionable`). Approve it for the **same** Linear workspace you signed in with.
         3. Optional: link your GitHub account inside Dash **Settings** (never matched by email) so you can sign in with either provider and switch across orgs.
       </TabItem>
@@ -190,7 +190,7 @@ sequenceDiagram
             "status": "connected"
           },
           "deletionScheduledAt": null,
-          "trialEndsAt": "2026-12-30T14:30:00.000Z",
+          "trialEndsAt": null,
           "entitlements": {
             "accounts": "trialing",
             "yak": "trialing",

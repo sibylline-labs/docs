@@ -126,10 +126,10 @@ Today's `Harmonize` review Epic for that project has already reached your [verbo
 `eris socrates` exits `1` with `slug: socrates-not-entitled` (HTTP `402`) and prints a `fix:` link (`_links.subscribe`) pointing to `https://dash.sibylline.group/settings`.
 
 **Cause:**
-Your organization's **14-day free trial** has ended without an active subscription, or your seat plan does not currently include Socrates.
+Your organization has `4+` active Socrates seats whose **14-day Team Upgrade Trial** ended without a payment method on file, or its paid subscription lapsed past the `7`-day grace window. *(Organizations with `≤ 3` active seats stay on the Always-On Free Tier at `$0` forever.)*
 
 **Fix:**
-Have a workspace billing admin open [`dash.sibylline.group/settings/billing`](https://dash.sibylline.group/settings/billing) (or the `fix:` URL) to start or resume your **$3 / user / month** subscription (see [Billing & Trials](/platform/billing-and-trials)), then re-run the command. *(Optional metered agentic inference — billed at a 25% markup over LLM cost — never triggers `402`; if disabled or without active metering, Socrates falls back silently to the `$0` deterministic baseline.)*
+Have a workspace billing admin open [`dash.sibylline.group/settings/billing`](https://dash.sibylline.group/settings/billing) (or the `fix:` URL) to start or resume your **`$3` / billed seat / month** subscription (seats `#4+`, first `3` active seats free — see [Pricing](/platform/pricing) and [Plans, Trials & Billing](/platform/billing-and-trials)), then re-run the command. *(Optional metered agentic inference — billed at `1.25×` LLM cost — never triggers `402`; if disabled or without active metering, Socrates falls back silently to the `$0` deterministic baseline.)*
 
 ---
 

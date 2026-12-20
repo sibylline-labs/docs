@@ -75,7 +75,7 @@ Before `eris` opens a socket for any org-bound command, it validates the resolve
 | **Who can mint** | Any active `member` or `admin` *(never minted by another bearer on `/v1/org/tokens`)* | Organization `admin` only |
 | **Attribution** | Bound to `memberId` (member's GitHub/Linear display name) and `device` label | Bound to token `name` (`1–128` chars) |
 | **Scopes** | Automatic: every admitting product on the org (`admin` access for admins, `write` for members, capped dynamically at the member's live role) | Explicit least-privilege `--scope <product:access>` list (`1–16` scopes; excludes `accounts`) |
-| **Consumes seat** | **Yes** — activates 1 seat per scoped priced product (`yak`, `socrates`, `gates`) for that `memberId` | **No** — capped at **`3` live service tokens** on the `free`/`paid` tiers (`409 service_token_limit`) |
+| **Consumes seat** | **Yes** — activates 1 seat per scoped priced product (`yak`, `socrates`, `gates`, `bus`, `graph`, `mandate`, `demeter`, `dionysus`) for that `memberId`; the first `3` active seats per product are always free (`billableSeats = max(0, activeSeats - 3)`) | **No (within allowance)** — includes **`3` live service tokens** at `$0` on `free`/`paid` tiers (`409 service_token_limit` at cap; any excess live service token scoped to a priced product counts toward `billableSeats`) |
 | **Lifecycle** | Invalidated on `eris tokens revoke`, Dash revoke, expiry, member deactivation, or org deletion | Invalidated on `eris tokens revoke`, Dash revoke, optional `expiresAt`, or org deletion |
 
 ### Signing Out vs. Revoking a Token
