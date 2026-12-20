@@ -31,6 +31,7 @@ eris doctrine pull
 ```
 
 - Built-in profiles: `spine` (`premise-gate`, `plan-review`, `final-gates`) and `deep` (`premise-gate`, `define-future`, `sdk-check`, `state-machine-gate`, `plan-review`, `final-gates`).
+- Scoped doctrines & org floors: `~/.eris/doctrine/<orgId>/` also stores optional `overrides.yaml` (`srn:<prefix>:<locator>`, `linear:project:<uuid>`, `linear:team:<uuid>`, `repo:<owner/name>` — lowest override wins, `complete` or `layer` mode) and `mandated.yaml` (org-mandated floor clamped monotonically on top of the platform floor). When either applies, `eris` resolves via `GET /v1/gates/policy/resolve` using `--issue`, else `ERIS_ISSUE`, else the checkout's `origin` repo, and fails closed with `doctrine-scope-unresolved` rather than falling back to the org default.
 - `policy.close.docs-and-skills` (`on | file-only | off`) prevents shipped CLI/contract/skill changes from drifting from public docs and `SKILL.md` files (fast-passing diffs touching no doc/skill surface).
 - The `U2`/`U3` floor cannot be lowered: `U2` owes `revert-path`, `zero-downtime`, `e2e`; `U3` adds `rollback-rehearsal` and is capped at rung `R1`; `final-gates` and `user-impact` can never be `off`.
 - Widening `eris doctrine push` or `eris doctrine settings set` on a Mandate org requires a 5-minute passkey handle from `https://dash.sibylline.group/gates/approve` passed as `ERIS_GATES_APPROVAL=<handle>`.

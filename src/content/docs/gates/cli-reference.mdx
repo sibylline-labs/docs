@@ -132,7 +132,7 @@ Requests a Linear Review (Manual mode) on pull request `<N>` at most once per he
 eris gate ci [--event <pull_request.json>] [--registry <file>]
 ```
 
-The hosted v1 pull request check. Reads the pull request event (`$GITHUB_EVENT_PATH` by default), fetches your org's policy and settings with strictly `GET` requests, and runs the legs your settings route the pull request to (`profile`, `monotone`, `unlock`, or `surfaces` for untracked/bot PRs). It records nothing. Output starts with `@policy  <bundle_sha>  <active posture>` and `@issue  <KEY|->  ...`, then each leg's rows and `@ci  <leg>  <pass|fail|skipped>`. Exit `0` only when every leg passes.
+The hosted v1 pull request check. Reads the pull request event (`$GITHUB_EVENT_PATH` by default), resolves the PR's governing scope via `GET /v1/gates/policy/resolve` (strictly `GET` requests, honoring `overrides.yaml` and `mandated.yaml`), and runs the legs your settings route the pull request to (`profile`, `monotone`, `unlock`, or `surfaces` for untracked/bot PRs). It records nothing. Output starts with `@policy  <bundle_sha>  <active posture>`, `@scope  <scope key|org>  <complete|layer|->  <fields the floor holds|->` (when the gateway reports resolution metadata), and `@issue  <KEY|->  ...`, then each leg's rows and `@ci  <leg>  <pass|fail|skipped>`. Exit `0` only when every leg passes; fails closed with [`doctrine-scope-unresolved`](/eris/errors#doctrine-scope-unresolved) if an applicable scope or floor cannot be resolved.
 
 In GitHub Actions use [`sibylline-labs/gates-action@v2`](/gates/github-action) — run zero-SaaS Composable Gates v2 (`pack:` / `policy:`), hybrid hosted receipts (`policy:` + `token:`), or v1 `eris gate ci` (`token:` alone).
 
@@ -178,7 +178,7 @@ A lock and its lift require a human `--authorized` grant (`doctrine:` grants are
 
 ## `eris doctrine`
 
-The org's policy: postures (each a `## <slug>` section of `doctrine.md` with a `policy:` block), workflow profiles, close stages (`docs-and-skills`, `lift-to-sdk`, `improvement-loop`), and loops.
+The org's policy: postures (each a `## <slug>` section of `doctrine.md` with a `policy:` block), workflow profiles, close stages (`docs-and-skills`, `lift-to-sdk`, `improvement-loop`), optional scoped overrides (`overrides.yaml`) and org policy floor (`mandated.yaml`), and loops.
 
 ```sh
 eris doctrine pull [--output json]
@@ -193,7 +193,7 @@ eris doctrine schema
 eris doctrine path
 ```
 
-Local edits to `~/.eris/doctrine/<orgId>/` are caught before any `eris gate` or `eris loop` command runs (`doctrine-local-modified`). Edit the policy in Dash or save with `eris doctrine push`, never by changing pulled files silently on disk.
+When an org defines `overrides.yaml` or `mandated.yaml`, `eris` resolves the governing scope via `GET /v1/gates/policy/resolve` using `--issue` when supplied, else `ERIS_ISSUE` in a launched session, else the checkout's `origin` repository (failing closed with [`doctrine-scope-unresolved`](/eris/errors#doctrine-scope-unresolved) if resolution fails). Derived scoped files live under `~/.eris/doctrine/.scoped/`. Local edits to `~/.eris/doctrine/<orgId>/` are caught before any `eris gate` or `eris loop` command runs (`doctrine-local-modified`). Edit the policy in Dash or save with `eris doctrine push`, never by changing pulled files silently on disk.
 
 ## `eris loop`
 
