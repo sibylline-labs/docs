@@ -144,7 +144,7 @@ eris gate linear-review --issue <KEY> --pr <N> \
 | `0` | Success (all checked gates and derived rows pass, or receipt/lock recorded) |
 | `1` | Unknown subcommand or missing required CLI flag (`gate-usage`) |
 | `2` | Invalid flag value or malformed argument (e.g. invalid `--verdict`, `--verdict SKIPPED`, `gate-evidence-too-large`) |
-| `3` | Gate check failed, precondition unmet, or store/policy refusal (`gate-check-failed`, `gate-artifact-uncommitted`, `gate-skip-unauthorized`, `gate-receipt-unseen`, `gate-monotone-wider`, `gate-unlock-human`, `gate-linear-review-*`, `surface-lock-unauthorized`, `doctrine-out-of-date`) |
+| `3` | Gate check failed, precondition unmet, or store/policy refusal (`gate-check-failed`, `gate-artifact-uncommitted`, `gate-skip-unauthorized`, `gate-receipt-unseen`, `gate-monotone-wider`, `gate-unlock-human`, `gate-linear-review-*`, `surface-lock-unauthorized`, `gate-unlock-unresolved`, `doctrine-out-of-date`) |
 
 ## Tier-1 Surface Registry (`.claude/surfaces.yml`)
 
@@ -164,6 +164,8 @@ surfaces:
         - posture-check
         - linear-review:clean          # external Linear Review bound to PR headSha
         - adversarial-review:max       # effort qualifier on review-report@1
+    entrypoints:                       # external doors this surface owns, by graph id
+      - srn:entrypoint:api/session
     audit_ttl: 30d                     # <n>d or <n>h (default: 30d)
     change_budget: 10                  # unlocked merges per audit (default: 10)
     ledger: ABC-100                    # distinct Linear issue key per surface
@@ -173,8 +175,28 @@ review_skills:
     checklist: "skills/posture-check/references/classes.md"
 ```
 
+- Every `entrypoints:` id must be `srn:entrypoint:<host>/<door>` and linked by one surface only (see [Doors a surface links](#doors-a-surface-links-entrypoints)).
 - Every `ledger:` key must be unique across `surfaces:`. The ledger issue holds the surface's `audit-surfaces` baseline, `unlocked-merge` receipts, and `surface-lock` kill-switch state.
 - Any `one_way_unlock` action (`merge`, `deploy`, `effect`) omitted from the registry stays human-signed even when `signoff.unlock: on` is active in doctrine.
+
+### Doors a surface links (`entrypoints:`)
+
+A surface can name the external doors it owns by graph id, as declared by [Pragma](/pragma/pragmas) `@pragma:entry` or `defineEntrypoint`. A change that reaches a linked door then owes that surface's bar even when no `paths:` glob matches.
+
+On `eris gate check --unlock merge`, when any surface at the merge-base carries links, `check` reads the build's door reader and prints one row per linked door that reaches a service owning a changed runtime file:
+
+```text
+@reach	<surface>	<door>	<service> (<file>)
+```
+
+The one-way verdict is derived from that reachability, not declared by hand:
+
+- A linked door whose declaration the change removes or alters makes the merge **one-way**, because its callers depend on it: `@door	one-way	entrypoint changed <door>`.
+- A surface crossed only through a door adds, on a one-way merge, its lock and its bar (`one_way_unlock.merge`, the posture's raise and review gates, and `posture-check`). An unlisted action stays human-signed. A bar gate another crossed surface already judged is not judged twice, and a review report for any crossed or reached surface passes it. Its `audit-surfaces` baseline and change budget stay with changes to its own paths, so a door announcement spends no budget.
+- A two-way merge gains nothing: reach never widens the review trigger, and `check` prints `@unlock	not-needed` as before.
+- A build with no door reader, or a link that neither side of the change declares, refuses with `gate-unlock-unresolved` (exit `3`). A link nobody can check is never read as no link.
+
+Linking a door is a monotone-tightening change: adding a link is a tightening, and removing one is a loosening.
 
 ## Surface Kill-Switch & Digest (`eris surface`)
 

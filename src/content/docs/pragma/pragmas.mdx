@@ -8,6 +8,8 @@ sidebar:
 
 Pragma lifts structured architecture declarations from TypeScript (`.ts`, `.tsx`) JSDoc comments (`/** ... */`) and Python (`.py`) function docstrings or `#` comment runs. Every marker authored in source is reconciled against lifted facts—so misplaced comments or malformed blocks fail loudly during `pragma lint` instead of silently disappearing from your graph.
 
+A marker counts only when it opens a comment line: after `*` in a JSDoc block, after `//` or `#`, or as the first line of a Python docstring. A marker mentioned mid-sentence, in backticks, or inside a string literal is prose and is never flagged or lifted.
+
 Pragma reads eight inline families (`@pragma:calls`, `key`, `uses`, `emits`, `queue`, `consumes`, `acts`, `entry`) and three declarative descriptors (`defineEventProducer`, `defineEventConsumer`, `defineEntrypoint`).
 
 Both canonical `@pragma:*` / `pragma:*` markers and backwards-compatible `eris:*` / `@eris:*` markers are supported (likewise, both `pragma.yaml` and `eris.yaml` manifests are accepted, though a single directory cannot contain both).
@@ -87,6 +89,21 @@ Declares a runtime call from the enclosing function or method to another service
 | `contract` | No | SRN | Contract SRN governing the call interface. |
 | `carries` | No | `<object>@<form>` or list | Non-empty list of governed domain objects carried across the boundary (`Order@draft` or `srn:contract:orders/object/Order@draft`). |
 
+A client declares the door it calls the same way. Name the door's graph id in `calls` and each credential the client presents in `gated_by`, once per door a file calls:
+
+```ts
+/**
+ * @pragma:calls
+ *   calls: srn:entrypoint:api-gateway/asks
+ *   gated_by: srn:contract:platform/object/token
+ */
+export async function listAsks(): Promise<Ask[]> {
+  // ...
+}
+```
+
+Leave `gated_by` out only for a call made before any credential exists, such as a device-code login. The service that serves the door checks each declaration against the doors it declares.
+
 <Aside type="caution" title="Keep calls at the code site">
   If the same target `srn` is declared in both an inline `@pragma:calls` pragma and the owning manifest's `seams.calls`, `pragma lint` rejects it with [`seam-declared-twice`](/pragma/cli-and-errors#seam-declared-twice). Prefer inline `@pragma:calls` whenever a function site exists.
 </Aside>
@@ -149,7 +166,7 @@ Declares an environment variable, binding, or secret directly above a TypeScript
 | `srn` | No | SRN | Backing external resource SRN (for example `srn:resource:stripe/service/stripe`). |
 | `category` | No | `database`, `cache`, `queue`, `storage`, `saas`, `log_store`, `analytics`, `tee_security`, `worker`, `external`, `unknown` | Resource classification. |
 | `trust_boundary` | No | `federated_identity`, `workload_identity`, `api_key`, `oauth`, `cf_binding`, `mtls`, `none_public`, `unknown` | Credential or binding trust mechanism. |
-| `consumed_by` | No | SRN or `SRN[]` | Explicit consumer grants. **Valid only on `type: secret`**; authoring `consumed_by` on `plain` or `tf` emits a `key-consumed-by-on-plain` warning. |
+| `consumed_by` | No | SRN, bare service name, or a list of either | Explicit consumer grants (`billing` reads as `srn:service:billing`). **Valid only on `type: secret`**; authoring `consumed_by` on `plain` or `tf` emits a `key-consumed-by-on-plain` warning. |
 | `created_at` | No | `YYYY-MM-DD` | Date the key was introduced. |
 
 ### `discover.paths` vs `discover.reads` and Secret Default-Deny
@@ -420,12 +437,29 @@ Absent `auth` is **never** `none`. `kind: none` needs a non-empty `because:` and
 
 ### Exposure derivation (Wrangler and `cloudflare.config.ts`)
 
-A door with no stated `exposure` takes its host Worker's, which Pragma reads from the Worker's `wrangler.{json,jsonc,toml}`. The standalone `pragma` CLI reads Wrangler files only; a Worker configured in a `cloudflare.config.ts` gets the same derivation when the estate is read through the Sibylline harness, which runs Pragma with that config source. The rules are the same:
+A door with no stated `exposure` takes its host Worker's. Pragma reads a Worker's bindings and exposure from its `cloudflare.config.ts` when it has one, else from its `wrangler.{json,jsonc,toml}`. The rules are the same for both:
 
 - **`public`** when any scope has a `route` or `routes` entry (custom domains included), `workers_dev: true`, `preview_urls: true`, or neither `workers_dev` nor a route (Wrangler then deploys the Worker to its account subdomain).
 - **`binding`** otherwise: reachable only through other Workers' service bindings.
 
-An `env.<name>` scope inherits the top-level keys it does not set. A Worker that is reachable from the internet and declares no door fails `pragma lint` with [`entry-undeclared`](/pragma/cli-and-errors#entry-undeclared).
+An `env.<name>` scope inherits the top-level keys it does not set. In a `cloudflare.config.ts`, `domains` and fetch triggers count as routes, `workersDev` and `previewUrls` are the booleans, and each mode (`case "prod":`, `mode === "prod"`) is a scope of its own that inherits nothing, since each mode's config deploys whole. A Worker that is reachable from the internet and declares no door fails `pragma lint` with [`entry-undeclared`](/pragma/cli-and-errors#entry-undeclared).
+
+#### Reading `cloudflare.config.ts` without running it
+
+Pragma reads the config as text and never executes it. Constants, functions, `switch (ctx.mode)` and `if`, ternaries, template strings and spreads are evaluated. A value only running code could know (an import, `process.env`, a method call) is fine where the facts do not need it, such as a text binding. Where they do (a service binding's `worker`, a queue's `name`, `domains`, `triggers`, `workersDev`), the read fails with [`wrangler-invalid`](/pragma/cli-and-errors#wrangler-invalid) naming the field and mode.
+
+Then pass the evaluated configs yourself with `--wrangler-json <file>` on `pragma lint`, `graph` and `check`, or the Action's `wrangler-json` input. The file is a JSON object keyed by service name, and it replaces those services' config files:
+
+```json title="wrangler.evaluated.json"
+{
+  "edge": { "name": "edge", "routes": [{ "pattern": "api.example.com", "custom_domain": true }] },
+  "ingest": { "name": "ingest", "workers_dev": false }
+}
+```
+
+```bash
+pragma lint --wrangler-json wrangler.evaluated.json
+```
 
 ### Door descriptors (`defineEntrypoint`)
 
@@ -562,7 +596,9 @@ exclude_keys:                  # root plain/tf keys not inherited by this leaf s
   - SHARED_FEATURE_FLAG
 
 ungoverned:                    # env keys explicitly exempted from key-undeclared
-  - DEBUG_LOG_LEVEL
+  - DEBUG_LOG_LEVEL            # a bare key name, or { key, reason } to say why
+  - key: LEGACY_FLAG
+    reason: Read by a vendored library Pragma does not scan
 
 provides:                      # interfaces/contracts provided by this service
   - srn: srn:contract:acme-platform/api/v1
@@ -601,6 +637,7 @@ registry:                      # optional explicit push target (used only by `pr
 | Using `//` line comments in TypeScript | Fails with `*-line-comment` | Use a `/** ... */` JSDoc block directly above the function, method, or `*Env` property. |
 | Misplaced docstring / floating comment | Fails with `*-marker-unlifted` | Place the docstring inside the Python `def`/`async def` body or JSDoc immediately above the TS declaration. |
 | Computed Python `Field(alias=VAR)` | Fails with `key-alias-computed` | Use a plain quoted string literal: `Field(alias="MY_KEY")`. |
+| Writing a marker mid-sentence, in backticks or in a string | Not read: only a marker that opens a comment line counts | Put `@pragma:*` first on its own comment line. |
 | Setting `consumed_by:` on a `plain` or `tf` key | Warns with `key-consumed-by-on-plain` | Omit `consumed_by:` on `plain`/`tf`; consumers derive from inheritance and `discover.reads`. |
 | Writing `via:` inside `@pragma:emits` | Fails with `emits-block-malformed` | Omit `via:`; queue transport is inferred from `queue:`, and CDC otherwise. |
 | Writing `fail: closed` in `@pragma:acts` | Fails with `acts-restates-derived` | Omit `@pragma:acts` when default fail-closed behavior holds; use it only for `fail: open` + `because:` or `implements:`/`form:`. |
