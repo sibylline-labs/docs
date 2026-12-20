@@ -127,10 +127,12 @@ Run `eris doctrine schema` to emit the full runtime JSON Schema (draft 2020-12),
 
 ## Close-Out Hygiene & `docs-and-skills`
 
-The `policy.close` map governs post-merge close-out stages listed in your organization's close profiles (such as `docs-and-skills`, `lift-to-sdk`, and `improvement-loop`), each taking kebab-case stage names with mode `on`, `file-only`, or `off`:
+The `policy.close` map governs close-out stages listed in your organization's profiles (such as `docs-and-skills`, `lift-to-sdk`, and `improvement-loop`), each taking kebab-case stage names with mode `on`, `file-only`, or `off`:
 
-- **`docs-and-skills`** prevents shipped CLI verbs, wire contracts, MCP tools, Dash routes, and skills from drifting away from your public documentation and agent skills:
-  - **`on`:** When a merged diff touches a public-docs- or skill-bearing surface, update the affected docs and `SKILL.md` files, verify them with `launch-readiness@1` (`public-cli-parity`, `zero-internal-leak`), and record a `docs-and-skills` `PASS` receipt. Diffs touching no doc/skill surface fast-pass with zero overhead.
+- **`docs-and-skills`** prevents shipped CLI verbs, wire contracts, MCP tools, Dash routes, and skills from drifting away from your documentation and agent skills:
+  - **`on`:** When a diff touches a docs- or skill-bearing surface, update the affected docs and `SKILL.md` files, verify them with `launch-readiness@1` (`public-cli-parity`, `zero-internal-leak`), and record a `docs-and-skills` `PASS` receipt. Diffs touching no doc/skill surface fast-pass with zero overhead.
+  - **Pre-merge vs. close-out:** Work profiles (`spine` and `deep`) can also run `docs-and-skills` immediately before `final-gates` so in-repo `docs/`, `README.md`, and `skills/<name>/SKILL.md` drift is updated in the same PR and any cross-repo public-docs pages are linked or listed for close-out. Close profiles such as `terminus` leave `docs-and-skills` unconstrained (neither required nor forbidden) so pre-merge receipts do not conflict at close.
+  - **Repo-scoped targeting:** Only platform repositories whose public docs live in a separate docs repository owe that cross-repo target; other repositories (and the docs repository itself) target only their own `docs/`, `README.md`, and `skills/<name>/SKILL.md`, avoiding false-positive public-docs targets.
   - **`file-only`:** File one deduplicated follow-up issue in Linear naming the exact drifted doc/skill targets and record its key in your close ledger.
   - **`off`:** Record a doctrine `SKIPPED` receipt (`doctrine:<posture>`) — useful during incident postures such as `stop-bleeding`.
 - Because `policy.close` keys are evaluated by `eris doctrine gates` and `eris gate check --profile`, tightening `docs-and-skills` from `off` → `file-only` → `on` is non-widening, whereas loosening it requires passkey approval on Mandate-enabled orgs.
