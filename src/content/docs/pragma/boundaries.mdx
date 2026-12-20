@@ -232,6 +232,7 @@ jobs:
 | `working-directory` | `"."` | Repository directory to scan. |
 | `policy` | `""` | Optional explicit path to `pragma.boundaries.{yaml,yml,json,ts}`. |
 | `base-ref` | `""` | Git base ref or SHA for target deltas and architecture diff comparison (falls back to `pull_request.base.sha` or `origin/main`). |
+| `wrangler-json` | `""` | Optional JSON file of evaluated Worker configs by service name, read instead of their `cloudflare.config.ts` or wrangler files. |
 | `run-lint` | `"true"` | Run `pragma lint`. |
 | `run-check` | `"true"` | Run `pragma check` against the boundary policy. |
 | `comment` | `"true"` | Post or update the sticky Mermaid architecture diff PR comment. |

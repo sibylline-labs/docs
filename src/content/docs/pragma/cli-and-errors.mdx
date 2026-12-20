@@ -27,15 +27,16 @@ Options:
 
 ### `pragma lint`
 
-Scans manifests, `wrangler.{json,jsonc,toml}` files, and inline pragmas across `discover.paths` and `discover.reads`, and runs the event-catalogue gates and the external-door gates (**G-Auth**: no public Worker without a door, no door without auth; see [External Door Pragmas & Gates](#external-door-pragmas--gates-pragmaentry-erisentry-defineentrypoint)).
+Scans manifests, `cloudflare.config.ts` and `wrangler.{json,jsonc,toml}` files, and inline pragmas across `discover.paths` and `discover.reads`, and runs the event-catalogue gates and the external-door gates (**G-Auth**: no public Worker without a door, no door without auth; see [External Door Pragmas & Gates](#external-door-pragmas--gates-pragmaentry-erisentry-defineentrypoint)).
 
 ```bash
-pragma lint [--cwd <dir>] [--format text|json] [--github-annotations]
+pragma lint [--cwd <dir>] [--wrangler-json <file>] [--format text|json] [--github-annotations]
 ```
 
 | Flag | Default | Description |
 |---|---|---|
 | `--cwd <dir>` | `.` | Repository directory to scan. |
+| `--wrangler-json <file>` | — | JSON object of evaluated Worker configs keyed by service name, read instead of those services' `cloudflare.config.ts` or wrangler files. See [reading `cloudflare.config.ts`](/pragma/pragmas#reading-cloudflareconfigts-without-running-it). |
 | `--format text\|json` | `text` | Human-readable lines or `{ ok, errors, warnings, findings[] }` JSON. |
 | `--github-annotations` | `false` (`true` when `GITHUB_ACTIONS=true`) | Emit `::error` / `::warning` workflow annotations alongside text output. |
 
@@ -44,12 +45,13 @@ pragma lint [--cwd <dir>] [--format text|json] [--github-annotations]
 Assembles the deterministic `GraphIngest` 0.8.0 architecture graph locally, or renders one read from `--graph`.
 
 ```bash
-pragma graph [--cwd <dir>] [--graph <file>] [--format json|mermaid|html] [--include-keys] [--direction LR|TB] [--out <file>]
+pragma graph [--cwd <dir>] [--wrangler-json <file>] [--graph <file>] [--format json|mermaid|html] [--include-keys] [--direction LR|TB] [--out <file>]
 ```
 
 | Flag | Default | Description |
 |---|---|---|
 | `--cwd <dir>` | `.` | Repository directory to scan. |
+| `--wrangler-json <file>` | — | Evaluated Worker configs by service name, as for `pragma lint`. |
 | `--graph <file>` | — | Render a pre-assembled `GraphIngest` JSON file instead of scanning code. |
 | `--format json\|mermaid\|html` | `json` | Output renderer. `html` is the interactive [Graph Lab explorer](/pragma/graph-and-dash#interactive-explorer-graph-lab); pair it with `--out`. |
 | `--include-keys` | `false` | Include `config_key` nodes in Mermaid output. |
@@ -61,12 +63,13 @@ pragma graph [--cwd <dir>] [--graph <file>] [--format json|mermaid|html] [--incl
 Enforces `pragma.boundaries.{yaml,yml,json,ts}` across the live code graph, `forbiddenImports` directories, and changed `target.delta.json` files (or a single `--graph` / `--delta` file). It also compares the external doors of the `--base` ref's graph with head and fails `auth-weakened`, `principal-widened` and `delegated-dangling` (**G-Posture**, see [Boundaries](/pragma/boundaries#entrypoint-posture-g-posture)).
 
 ```bash
-pragma check [--cwd <dir>] [--policy <file>] [--base <ref>] [--graph <file>] [--delta <file>] [--format text|json|linear-extension] [--sha <40-hex>]
+pragma check [--cwd <dir>] [--wrangler-json <file>] [--policy <file>] [--base <ref>] [--graph <file>] [--delta <file>] [--format text|json|linear-extension] [--sha <40-hex>]
 ```
 
 | Flag | Default | Description |
 |---|---|---|
 | `--cwd <dir>` | `.` | Repository directory. |
+| `--wrangler-json <file>` | — | Evaluated Worker configs by service name, as for `pragma lint`. |
 | `--policy <file>` | auto-discover | Explicit boundary policy path (`pragma.boundaries.{yaml,yml,json,ts}`). |
 | `--base <ref>` | `BASE_SHA` or `origin/main` | Git ref used to discover changed `target.delta.json` files. |
 | `--graph <file>` | — | Check a pre-rendered `GraphIngest` JSON file instead of scanning code. |
@@ -515,7 +518,7 @@ A directory contains both `pragma.yaml` and `eris.yaml`. Keep one manifest per s
 No `pragma.yaml` or `eris.yaml` manifest was found under the target repository root.
 
 #### `wrangler-invalid`
-A referenced `wrangler.{json,jsonc,toml}` file could not be parsed.
+A service's `wrangler.{json,jsonc,toml}` could not be parsed, its `cloudflare.config.ts` could not be read without running it, or a `--wrangler-json` file is not a JSON object keyed by this estate's service names. For a `cloudflare.config.ts`, the message names the field and mode Pragma could not read statically: write that value as a literal, or pass the evaluated config with `--wrangler-json`.
 
 #### `scanner-missing`
 The `ast-grep` binary was not found on `PATH`. Install `ast-grep` so pragma scanning does not silently drop code-declared facts.
