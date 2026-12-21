@@ -1,6 +1,6 @@
 ---
 title: Lazy Auth & OAuth 2.1
-description: Anonymous noauth methods, client-aware 401/403 Lazy Auth challenges, OAuth 2.1 Authorization Server with CIMD, bounded DCR, RFC 8252 loopback, Dash consent, mandate_handle pre-authorization, and per-tool scope requirements.
+description: Anonymous noauth methods, client-aware 401/403 Lazy Auth challenges, OAuth 2.1 Authorization Server with CIMD, bounded DCR, RFC 8252 loopback, Dash consent, grant-attached standing child mandates, mandate_handle pre-authorization, and per-tool scope requirements.
 sidebar:
   order: 2
   label: Lazy Auth & OAuth 2.1
@@ -125,7 +125,43 @@ Olympus supports both **Client ID Metadata Documents (CIMD)** and **bounded Dyna
 | **Access token** | `sib_<orgId>_<secret>` | **1 hour** (`3,600s`) | Opaque user token stored hashed in the org's `Org` Durable Object (no JWT signing key to escrow). Audience-pinned to the exact RFC 8707 `resource` (`<origin>/mcp` or `<origin>/org/mcp`), capped at the consenting member's role (`member` caps `admin` scopes down to `write`), and checked against live member standing on every request. |
 | **Refresh token** | `sor_<orgId>_<secret>` | **30 days** (`2,592,000s`) | Rotated on every `POST /oauth/token` refresh in `OAuthGrants` DO, replacing the previous access token. Presenting a previously rotated refresh token revokes the entire grant and its active access token. If a member leaves the org or is demoted below the consented role, refresh ends the grant with `invalid_grant`. |
 
-Approving a request on `https://dash.sibylline.group/oauth/authorize?request=<id>` binds the grant strictly to the Dash session's verified `orgId`, `memberId`, and `role`. Members can list and revoke active MCP grants from **Dash Settings** (`https://dash.sibylline.group/settings`); revoking a grant deletes it immediately with no tombstone and revokes its active access token.
+Approving a request on `https://dash.sibylline.group/oauth/authorize?request=<id>` binds the grant strictly to the Dash session's verified `orgId`, `memberId`, and `role`. When the requested scopes include `mandate:write`, the consent screen notes that you can attach a bounded standing child mandate after connecting. Members can list and revoke active MCP grants from **Settings → Connected apps** (`https://dash.sibylline.group/settings`); revoking a grant deletes it immediately with no tombstone, revokes its active access token, and atomically deletes any attached standing child mandate and sealed handle.
+
+## Standing Child Mandates on OAuth Grants
+
+Unattended automations (such as Linear Automations) run without a human present to tap a passkey prompt. Members can attach a bounded **standing child mandate** to any live OAuth 2.1 grant carrying `mandate:write` in **Settings → Connected apps** (`https://dash.sibylline.group/settings`) so covered MCP calls execute automatically up to a fixed use cap before falling back to interactive passkey approval.
+
+<Aside type="note" title="Feature flag & billing-lapse safety">
+  Attaching a standing child mandate requires both the `mandate` entitlement and the organization's `portal_feature_mandate` feature flag (`403 feature_disabled` when off). Revoking an attached standing child mandate (or disconnecting the grant) stays open even if the entitlement lapses.
+</Aside>
+
+### Bounds & Monotonic Attenuation
+
+Every attached standing child mandate is validated against the live parent grant and clock both at the gateway and inside `OAuthGrants`:
+
+| Constraint | Rule | Refusal Code |
+|---|---|---|
+| **Use cap (`maxUses`)** | Integer between `1` and `10,000` (`usesSpent <= maxUses`) | `400 invalid_standing_mandate` |
+| **Lifetime (`expiresAt`)** | Strictly in the future, and at most **30 days** (`2,592,000s`) after both `createdAt` and attach time | `400 invalid_standing_mandate` |
+| **Scoped tools (`tools`)** | `1` to `16` unique valid MCP tool names (currently `gates_skip`) | `400 invalid_standing_mandate` |
+| **Scoped grants (`scopes`)** | `1` to `32` unique `<product>:<read\|write\|admin>` scopes; **every** entry must be covered by the parent grant's consented scopes (`scopes ⊆ grant.scopes`, scanning all entries on the grant) | `403 standing_mandate_scope_exceeds_grant` |
+| **Handle org binding** | `mnd_<orgUlid>_<secret>` must decode validly and match the signed-in caller's organization | `400 invalid_standing_mandate` |
+| **Grant ownership** | Grant must exist, be unexpired, and belong to the signed-in member | `404 grant_not_found` |
+
+### Split Custody & Spend Path
+
+- **Zero plaintext handles in `OAuthGrants` or Dash:** `OAuthGrants` stores only public bounds and non-authoritative spend metadata (`mandateId`, `scopes`, `tools`, `maxUses`, `usesSpent`, `createdAt`, `expiresAt`). In Dash, the pasted `mnd_` handle is password-masked (`autoComplete="off"`), held only in local React state while the **Attach standing mandate** dialog is open, and cleared immediately on submit or close.
+- **AES-256-GCM custody behind a narrow entrypoint:** The gateway seals the `mnd_` handle inside `McpCeremonyTenant` under `MCP_CEREMONY_KEK` with per-record AAD `mcp-standing:<orgUlid>:<grantId>:<mandateId>` and SHA-256 verification, exposed solely over the gateway-only `McpStandingEntrypoint`. If sealing fails after metadata is written, the gateway compensates by detaching the metadata from `OAuthGrants`.
+- **Grant-bound session lock & header stripping:** When a Mandate-gated MCP call (`gates_skip`) arrives on an OAuth grant with an active standing child mandate covering the tool and required scopes (`gates:write`, `mandate:write`), `withMandate` unseals the handle and spends one use online under the grant-scoped session claim `session:oauth-grant-<grantId>`. The internal spend-accounting reply header `x-olympus-standing-mandate-spent` is always stripped at the gateway before returning to the MCP client.
+- **Fail-closed fallback to passkey ceremony:** On call `N+1` (exhausted), expiry, revocation, corrupt ciphertext, or an out-of-scope tool/scope, `withMandate` fails closed to the interactive `mandate_required` `sign_url` passkey approval ceremony. Terminal states (`exhausted`, `expired`, `revoked`, `unknown_mandate`, `ceremony_corrupt`) delete the sealed handle row immediately, while out-of-scope refusals (`not_covered`, `mandate_out_of_path`) keep it for other in-scope calls. Transient `5xx` Mandate failures return `503 mandate_unavailable` without deleting custody.
+- **Atomic deletion on lifecycle events:** Detaching the standing mandate, disconnecting the grant (which immediately returns `401` on subsequent calls), removing the member, detecting refresh-token reuse, or hitting TTL expiry (`<= 30` days) deletes both the `OAuthGrants` metadata and the sealed `McpCeremonyTenant` row with no tombstone.
+
+### Portal BFF Routes
+
+| Method & Path | Purpose |
+|---|---|
+| `POST /v1/portal/oauth/grants/standing-mandate` | Attach or replace a grant's bounded standing child mandate (`{ grantId, mandateId, handle, scopes, tools, maxUses, expiresAt }`). Requires a Dash session, matching `Origin`, `mandate` entitlement, and `portal_feature_mandate`. |
+| `POST /v1/portal/oauth/grants/standing-mandate/revoke` | Detach the standing child mandate from `{ grantId }` and purge its sealed handle (`entitlement`-exempt). |
 
 ## Mandate Pre-Authorization (`mandate_handle`) on Widening Refusals
 
@@ -174,7 +210,7 @@ Authenticated discovery and skill methods (`resources/directory/read`, `skills/l
 | `sibylline_guide` | — | `noauth` (`gates:read` for `skill://org/...`) | `"none"` | `true` | `skill://org/...` triggers `401` (`gates:read`). |
 | `gates_check` | `gates` | `read` | `"gates:read"` | `true` | — |
 | `gates_record` | `gates` | `write` | `"gates:read gates:write"` | `false` | Optional `mandate_handle` for widening receipts. |
-| `gates_skip` | `gates` | `write` | `"gates:read gates:write"` | `false` | Forces `receipt.verdict = "SKIPPED"`; optional `mandate_handle`. |
+| `gates_skip` | `gates` | `write` | `"gates:read gates:write"` | `false` | Forces `receipt.verdict = "SKIPPED"`; runs via the Mandate passkey approval ceremony (`mandate_request`) or an attached [standing child mandate](#standing-child-mandates-on-oauth-grants). |
 | `doctrine_get` | `gates` | `read` | `"gates:read"` | `true` | — |
 | `socrates_consult` | `socrates` | `read` | `"socrates:read"` | `true` | — |
 | `socrates_capture` | `socrates` | `write` | `"socrates:read socrates:write"` | `false` | — |

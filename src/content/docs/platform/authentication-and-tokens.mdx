@@ -63,8 +63,8 @@ Before `eris` opens a socket for any org-bound command, it validates the resolve
 | **Client Identity** | **CIMD** (`https://` metadata URL) or **DCR** `sdc_<ulid>` | Unused DCR expires after `24` hours | Public clients only (`token_endpoint_auth_method: "none"`). DCR accepts exact web allowlist redirects (`linear.app`, `claude.ai`, `vscode.dev`, `insiders.vscode.dev`) or RFC 8252 loopback `http://127.0.0.1` / `localhost` / `[::1]` on any port. |
 
 - **Role cap enforced at consent:** A requested scope never exceeds the consenting member's live role (a `member` consenting to an `admin` scope is capped at `write`).
-- **Per-app revocation:** View and revoke any connected MCP app immediately in Dash under **Settings → Connected apps** (`PORTAL_OAUTH_GRANTS_PATH` / `PORTAL_OAUTH_REVOKE_PATH`).
-- **Full MCP auth walkthrough:** See [Lazy Auth & OAuth 2.1](/mcp/lazy-auth-and-oauth).
+- **Per-app revocation & standing child mandates:** View and revoke any connected MCP app immediately in Dash under **Settings → Connected apps**. For grants carrying `mandate:write` (when the `mandate` feature flag is enabled), members can also attach or revoke a bounded standing child mandate (`maxUses` `1`–`10,000`, `expiresAt <= 30` days, `scopes ⊆ grant.scopes`) for unattended automations; revoking the grant, removing the member, or detecting refresh-token reuse atomically deletes both the grant and its standing child mandate.
+- **Full MCP auth walkthrough:** See [Lazy Auth & OAuth 2.1](/mcp/lazy-auth-and-oauth#standing-child-mandates-on-oauth-grants).
 
 ## User Tokens vs. Service Tokens
 
