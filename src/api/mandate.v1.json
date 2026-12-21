@@ -2230,7 +2230,8 @@
                               "pending",
                               "signed",
                               "claimed",
-                              "expired"
+                              "expired",
+                              "rejected"
                             ]
                           },
                           "terms": {
@@ -2814,6 +2815,120 @@
         ]
       }
     },
+    "/v1/mandates/requests/{id}/reject": {
+      "post": {
+        "operationId": "mandate_requests_reject",
+        "summary": "Reject a pending root mandate request without a passkey ceremony",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Ulid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Rejected request receipt.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "_tag": {
+                      "type": "string",
+                      "enum": [
+                        "rejected"
+                      ]
+                    },
+                    "request_id": {
+                      "$ref": "#/components/schemas/Ulid"
+                    }
+                  },
+                  "required": [
+                    "_tag",
+                    "request_id"
+                  ],
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "RFC 7807 problem+json refusal carrying a stable machine-readable `code`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "integer",
+                      "minimum": 400,
+                      "maximum": 599
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "request_id": {
+                      "anyOf": [
+                        {
+                          "$ref": "#/components/schemas/RequestId"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "retry_after": {
+                      "anyOf": [
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "string",
+                          "enum": [
+                            "Infinity",
+                            "-Infinity",
+                            "NaN"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "title",
+                    "status",
+                    "detail",
+                    "code"
+                  ],
+                  "additionalProperties": true
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/v1/mandates/requests/{id}/sign": {
       "post": {
         "operationId": "mandate_requests_sign",
@@ -2949,7 +3064,8 @@
                             "unknown_request",
                             "request_expired",
                             "already_signed",
-                            "already_claimed"
+                            "already_claimed",
+                            "request_rejected"
                           ]
                         }
                       },

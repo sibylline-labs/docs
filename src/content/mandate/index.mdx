@@ -94,7 +94,7 @@ Hosted **Tier 2 Mandate Authority** (`mandate`, currently **Flagged Early Access
 
 - **Always-On Free Tier (`≤ 3` active seats):** **`$0` / month forever**, including **`1,000` online verifications / month** and up to **`50` passkeys** (`402 usage_cap_reached` at cap).
 - **Paid À La Carte (seats `#4+`):** **`$5` / billed seat / month** — your **first `3` active seats stay free forever** (`billableSeats = max(0, activeSeats - 3) + excessServiceTokens`), pooling **`1,000` free base + `50,000` verifications per billed seat / month**.
-- **Overages, bundles & safety-preserving lapse:** Verifications past the monthly pool bill at **`$0.50` / `50,000` verifications** (rounded up at UTC month end). Eligible for **`15%` / `25%` / `35%`** automatic seat-only bundle discounts (metered overages excluded), with a **`7`-day** grace window (`GRACE_DAYS.mandate = 7`). On lapse, new mints, requests, and signs return `402 entitlement_lapsed`, while **revocation, passkey removal, and audit reads always stay open**.
+- **Overages, bundles & safety-preserving lapse:** Verifications past the monthly pool bill at **`$0.50` / `50,000` verifications** (rounded up at UTC month end). Eligible for **`15%` / `25%` / `35%`** automatic seat-only bundle discounts (metered overages excluded), with a **`7`-day** grace window (`GRACE_DAYS.mandate = 7`). On lapse, new mints, requests, and signs return `402 entitlement_lapsed`, while **revocation, pending-request rejection, passkey removal, and audit reads always stay open**.
 
 ## Explore the Guides
 
@@ -146,7 +146,7 @@ Hosted **Tier 2 Mandate Authority** (`mandate`, currently **Flagged Early Access
   />
   <LinkCard
     title="Interactive Mandate API Explorer"
-    description="Browse all 20 paths and 23 operations of the Mandate Authority OpenAPI 3.1 specification with schemas and status codes."
+    description="Browse all 21 paths and 24 operations of the Mandate Authority OpenAPI 3.1 specification with schemas and status codes."
     href="/mandate-api"
   />
   <LinkCard
