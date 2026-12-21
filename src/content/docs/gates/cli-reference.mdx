@@ -181,7 +181,7 @@ A lock and its lift require a human `--authorized` grant (`doctrine:` grants are
 The org's policy: postures (each a `## <slug>` section of `doctrine.md` with a `policy:` block), workflow profiles, close stages (`docs-and-skills`, `lift-to-sdk`, `improvement-loop`), optional scoped overrides (`overrides.yaml`) and org policy floor (`mandated.yaml`), and loops.
 
 ```sh
-eris doctrine pull [--output json]
+eris doctrine pull [--force] [--output json]
 eris doctrine push [--output json]
 eris doctrine settings [show | set <key> <value>] [--output json]
 eris doctrine history [--output json]
@@ -193,7 +193,7 @@ eris doctrine schema
 eris doctrine path
 ```
 
-When an org defines `overrides.yaml` or `mandated.yaml`, `eris` resolves the governing scope via `GET /v1/gates/policy/resolve` using `--issue` when supplied, else `ERIS_ISSUE` in a launched session, else the checkout's `origin` repository (failing closed with [`doctrine-scope-unresolved`](/eris/errors#doctrine-scope-unresolved) if resolution fails). Derived scoped files live under `~/.eris/doctrine/.scoped/`. Local edits to `~/.eris/doctrine/<orgId>/` are caught before any `eris gate` or `eris loop` command runs (`doctrine-local-modified`). Edit the policy in Dash or save with `eris doctrine push`, never by changing pulled files silently on disk.
+When an org defines `overrides.yaml` or `mandated.yaml`, `eris` resolves the governing scope via `GET /v1/gates/policy/resolve` using `--issue` when supplied, else `ERIS_ISSUE` in a launched session, else the checkout's `origin` repository (failing closed with [`doctrine-scope-unresolved`](/eris/errors#doctrine-scope-unresolved) if resolution fails). Derived scoped files live under `~/.eris/doctrine/.scoped/`. Local edits to `~/.eris/doctrine/<orgId>/` are caught before any `eris gate` or `eris loop` command runs (`doctrine-local-modified`). Save them with `eris doctrine push`, or discard them and restore the hosted copy with `eris doctrine pull --force` (plain `eris doctrine pull` refuses with [`doctrine-pull-would-discard`](/eris/errors#doctrine-pull-would-discard)).
 
 ## `eris loop`
 

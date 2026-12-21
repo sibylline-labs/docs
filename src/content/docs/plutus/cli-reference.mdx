@@ -41,7 +41,7 @@ Prints sorted loop slugs carried by the organization's policy tree (`~/.eris/doc
 eris loop list [--output json]
 ```
 
-If no policy tree exists locally, `list` pulls it automatically. If local files in the tree were modified, it refuses with `doctrine-local-modified` (exit `3`) — run `eris doctrine push` to save changes or `eris doctrine pull` to restore the org's copy.
+If no policy tree exists locally, `list` pulls it automatically. If local files in the tree were modified, it refuses with `doctrine-local-modified` (exit `3`) — run `eris doctrine push` to save changes or `eris doctrine pull --force` to discard them and restore the org's copy.
 
 ---
 
