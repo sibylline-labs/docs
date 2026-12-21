@@ -948,7 +948,7 @@ Notice the exit-code split on Yaks: **caller misuse** (`--summary` missing, fiel
 
 - **Exit:** `1` (`ERROR`)
 - **When it happens:** Unknown subcommand passed to `eris socrates` or `eris socrates settings`.
-- **Fix (`fix:`):** Use `submit`, `classify`, `resolve`, `enrol`, `discover`, `consult`, `status`, `policy`, `evidence`, or `settings` (`policy`, `enrolment`, `health`, `usage`, `canon`, `team`).
+- **Fix (`fix:`):** Use `submit`, `classify`, `resolve`, `enrol`, `discover`, `consult`, `dream`, `status`, `policy`, `evidence`, or `settings` (`policy`, `enrolment`, `health`, `usage`, `canon`, `team`).
 
 ### socrates-flag-required {#socrates-flag-required}
 
@@ -1123,6 +1123,18 @@ Notice the exit-code split on Yaks: **caller misuse** (`--summary` missing, fiel
 - **Exit:** `0` (`WARN`)
 - **When it happens:** More unprocessed commits exist than `--limit` allowed, so `discover` returned the oldest window first (`truncated: true` in JSON).
 - **Fix (`fix:`):** Process the listed batch, run `eris socrates discover --advance <last-sha>`, and run `eris socrates discover` again for the next window.
+
+### socrates-dream-failed {#socrates-dream-failed}
+
+- **Exit:** `1` (`ERROR`)
+- **When it happens:** `eris socrates dream` started or read a Canon dream run that failed; the line carries the endpoint's error code and nothing was filed. `agent_budget_tripped` indicates the org reached its daily limit; `agent_disabled` means the org's inference is off.
+- **Fix (`fix:`):** Retry tomorrow on `agent_budget_tripped`, enable inference on `agent_disabled`, or retry and inspect endpoint logs for the run id on other codes.
+
+### socrates-dream-pending {#socrates-dream-pending}
+
+- **Exit:** `1` (`ERROR`)
+- **When it happens:** `eris socrates dream` waited 12 minutes and the run had not finished. The run continues on the endpoint.
+- **Fix (`fix:`):** Run the `eris socrates dream --run <id>` command printed in the block, which reads that run without starting another.
 
 ---
 

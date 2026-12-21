@@ -146,6 +146,17 @@ Have a workspace billing admin open [`dash.sibylline.group/settings/billing`](ht
 | `unjudged_entries > 0` in `settings health` (`health.stuck.unjudged_entries`) or Dash `Stuck work` | Optional agentic Canon judgement (`socrates.canon-contradiction@1`) failed on one or more unresolved candidates (`unjudged_agent_failed`). | The deterministic Canon floor still ran without blocking submissions; check Dash `/settings/billing` if inference credits/billing paused, or review/resolve the open Epic normally. |
 | `install: needs_labels` in `eris socrates settings health` | Linear rejected one or more label-group creations (expected on Linear Free plans). | No action required — Socrates enrols via `eris socrates enrol` / Dash `/socrates/projects` (`source: "stub"`), files review Epics cleanly without missing labels, and retries provisioning every 24 hours. |
 
+## Canon dreaming errors (`eris socrates dream`)
+
+| Symptom / Slug | Cause | Fix |
+|---|---|---|
+| `409 socrates_dream_disabled` | `POST /v1/socrates/dream` was called while Canon dreaming is off for the organization. | Enable `dream_enabled` for the organization before running a dream. |
+| `409 socrates_dream_running` | Another Canon dream is already running for this organization; the error carries its `run_id`. | Wait for it or read it with `eris socrates dream --run <run_id>`. Stale runs that never settle are automatically marked failed after 30 minutes on the next start. |
+| `409 socrates_dream_empty` | The bound Canon docs hold no entry to audit, or every entry already has a change in review. | Wait for open review sub-issues to close or add entries to Canon first. |
+| `404 socrates_dream_not_found` | No dream with that `run_id` exists for this organization, or it aged out of the 20-run history window. | Start a new run with `eris socrates dream` (defaults to `--dry-run`). |
+| `socrates-dream-failed` (CLI exit `1`) | The run failed on the endpoint; nothing was filed. `agent_budget_tripped` means the org hit its daily dream limit; `agent_disabled` means inference is off. | Retry tomorrow on `agent_budget_tripped`, enable inference on `agent_disabled`, or retry and inspect endpoint logs for the `run_id` on other codes. |
+| `socrates-dream-pending` (CLI exit `1`) | `eris socrates dream` waited 12 minutes and the run had not finished yet; it continues on the endpoint. | Run the printed `eris socrates dream --run <id>` command to read the run without starting another one. |
+
 ## Further reference
 
 - **[Eris CLI Error Catalogue](/eris/errors)** — Every `socrates-*`, `yak-*`, `org-*`, `tokens-*`, and `login-*` CLI slug.

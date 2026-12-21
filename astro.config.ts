@@ -25,6 +25,8 @@ const nimbusConfig = defineNimbusConfig({
           socrates_candidate_get: "socrates/candidates/retrieve",
           socrates_classify: "socrates/classify",
           socrates_consult: "socrates/consult",
+          socrates_dream: "socrates/dream",
+          socrates_dream_get: "socrates/dream/retrieve",
           socrates_evidence_create: "socrates/evidence/create",
           socrates_evidence_get: "socrates/evidence/retrieve",
           socrates_policy: "socrates/policy",

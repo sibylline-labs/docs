@@ -23,6 +23,7 @@ All Socrates commands live under `eris socrates <command>` in `@sibylline-labs/e
 | [`eris socrates status`](#eris-socrates-status) | `GET /v1/socrates/status` | [`GET /v1/socrates/status`](/api/socrates/status), [`GET /v1/socrates/candidates/{candidate_id}`](/api/socrates/candidates/retrieve) |
 | [`eris socrates policy`](#eris-socrates-policy) | `GET /v1/socrates/policy` *(or offline with `--cached`)* | [`GET /v1/socrates/policy`](/api/socrates/policy) |
 | [`eris socrates evidence`](#eris-socrates-evidence) | `GET /v1/socrates/evidence/{fragment_id}` | [`GET /v1/socrates/evidence/{fragment_id}`](/api/socrates/evidence/retrieve) |
+| [`eris socrates dream`](#eris-socrates-dream) | `POST /v1/socrates/dream` + `GET /v1/socrates/dream/{run_id}` | [`POST /v1/socrates/dream`](/api/socrates/dream), [`GET /v1/socrates/dream/{run_id}`](/api/socrates/dream/retrieve) |
 | [`eris socrates enrol`](#eris-socrates-enrol) | `PUT /v1/socrates/settings/enrolment` | [`PUT /v1/socrates/settings/enrolment`](/api/socrates/settings/enrolment) |
 | [`eris socrates settings policy`](#settings-policy) | `GET /v1/socrates/settings` / `PUT /v1/socrates/settings/policy` | [`GET /v1/socrates/settings`](/api/socrates/settings/retrieve), [`PUT /v1/socrates/settings/policy`](/api/socrates/settings/policy) |
 | [`eris socrates settings enrolment`](#settings-enrolment-health-and-usage) | `GET /v1/socrates/settings` / `PUT /v1/socrates/settings/enrolment` | [`GET /v1/socrates/settings`](/api/socrates/settings/retrieve), [`GET /v1/socrates/settings/projects`](/api/socrates/settings/projects), [`PUT /v1/socrates/settings/enrolment`](/api/socrates/settings/enrolment) |
@@ -216,6 +217,31 @@ eris socrates evidence <fragment-id>
 
 - `<fragment-id>`: Required `frag_<ULID>` printed by `eris socrates submit --fragment`.
 - **JSON output**: `{ "fragment_id", "candidate_id"?, "kind", "provenance", "content", "created_at", "expires_at", "contract_version": "1.0.0" }`.
+
+---
+
+## `eris socrates dream`
+
+Audit the organization's Canon docs and propose entries to `retire`, `demote`, or `fold` (organization admin only) via [`POST /v1/socrates/dream`](/api/socrates/dream), polling [`GET /v1/socrates/dream/{run_id}`](/api/socrates/dream/retrieve) until the run finishes.
+
+```sh
+eris socrates dream [--team <key|id>] [--dry-run | --apply]
+eris socrates dream --run <id>
+eris socrates dream --reset-tombstones [--hash <8hex>] [--team <key|id>] [--apply]
+```
+
+| Flag | Description |
+|---|---|
+| `--team <key\|id>` | Audit only that Linear team's Canon doc (or scope `--reset-tombstones` to it). |
+| `--dry-run` | Propose changes and file nothing (**default**). Mutually exclusive with `--apply`. |
+| `--apply` | File each proposal as a review sub-issue under today's `Harmonize` Epic, or clear counted rejections with `--reset-tombstones`. |
+| `--run <id>` | Wait for and print a run already started. Cannot be combined with `--apply`, `--dry-run`, `--team`, or `--reset-tombstones`. |
+| `--reset-tombstones` | Count rejected proposals still in cooldown; pass `--apply` to clear them so a later run may propose them again. |
+| `--hash <8hex>` | With `--reset-tombstones`: limit to the entry matching this 8-character lowercase hex hash. |
+
+- **Polling & exit codes**: A run prints `Canon dream <run_id> is running` on `stderr` and polls every 5 seconds for up to 12 minutes. A failed run exits `1` (`socrates-dream-failed`); if still running when the wait ends, it exits `1` (`socrates-dream-pending`) and prints `eris socrates dream --run <id>` to resume reading without starting another run.
+- **No direct Canon edits**: Even with `--apply`, proposals only enter today's `Harmonize` Epic. Canon changes only after a human marks a sub-issue `Done`. Canceled proposals enter a cooldown and appear as `withheld:` lines on subsequent runs.
+- **JSON output**: `{ "run_id", "status": "running" | "done" | "failed" | "reset", "dry_run", "proposals": [{ "action": "retire" | "demote" | "fold", "entry", "entry_hash", "doc", "to"?, "title", "statement", "reason", "evidence", "dormant", "candidate_id"? }], "suppressed": [{ "action", "entry", "entry_hash", "cooldown_until" }], "tombstones_cleared"?, "contract_version" }`.
 
 ---
 
