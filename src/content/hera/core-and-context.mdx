@@ -140,6 +140,8 @@ export const fetchViewer = Hera.fn("Tracker.viewer")(function* (
 
 `HeraHttp.graphql` treats any non-empty (or non-list) `errors` array on a 2xx response as `HeraHttpError` with `reason: "GraphqlError"` and bounded entries on `graphqlErrors` (up to 20 items, 500 chars per message). Non-2xx JSON responses carrying `errors` (such as Linear's `400` with `code: "RATELIMITED"`) populate `graphqlErrors` on `HttpStatusError` as well.
 
+On any HTTP `1xx` (`100`–`199`, including `101 Switching Protocols`) response, `HeraHttp` (`exchange`, shared across `request`, method shorthands, `requestBytes`, `graphql`, `HeraOAuth2.client`, `HeraObjectStore.r2S3`, and telemetry export) skips the `content-length` pre-check and bounded body read, closes any attached runtime `res.webSocket` handle (`accept()` + `close(1000)` best-effort), cancels `res.body` unread, aborts the exchange `AbortController` on cleanup, and fails closed immediately with `HeraHttpError` (`reason: "HttpStatusError"`, `slug: "http-status-error"`, `status: res.status`, `body: ""`). Upgrade probes can match `err.status === 101` directly instead of blocking on the upgraded socket stream until `timeoutMs` fires `http-timeout`.
+
 ### Idempotent Creates & Complete Pagination (`createOnce`, `connectionPages`)
 
 Two GraphQL/HTTP helpers prevent split-brain writes and silent partial reads:
