@@ -43,7 +43,7 @@ Linear webhooks (`POST /v1/webhooks/linear`) stream automatically once your Line
 | --- | --- | --- | --- |
 | `linear.issue` | `create`, `update`, `remove` | `linear:issue:<KEY>`, `linear:team:<TEAM>`, `linear:project:<slug>` | `state_type`, `from_state_type`, `changed[]`, `priority`, `label_ids[]` |
 | `linear.comment` | `create`, `update`, `remove` | `linear:issue:<KEY>`, `linear:team:<TEAM>`, `linear:project:<slug>` | `comment_kind`, `gate_verdict` |
-| `linear.document` | `create`, `update`, `remove` | `linear:document:<slug>` | — |
+| `linear.document` | `create`, `update`, `remove` | `linear:document:<slug>` | `document_id`, `container`, `container_id`, `actor_type` |
 | `linear.agent_session` | `created`, `prompted`, `stopped` | `linear:issue:<KEY>`, `linear:team:<TEAM>`, `linear:project:<slug>` | — |
 
 ### GitHub (`gh.*`)
@@ -148,6 +148,10 @@ All `facts` keys are optional and validated strictly on decode:
 | `label_ids` | `1..64` Linear label UUIDs (never label names) | `linear.issue` |
 | `comment_kind` | `gate_receipt`, `doctrine`, `close_ledger`, `claim_notice`, `deploy_wait`, `review_verdict`, `handback` | `linear.comment` |
 | `gate_verdict` | `pass`, `fail`, `blocking` | `linear.comment` (`gate_receipt`, `review_verdict`) |
+| `document_id` | Lowercase canonical Linear UUID (omitted when non-UUID) | `linear.document` |
+| `container` | `project`, `team`, `initiative`, `issue`, `workspace` (precedence: `projectId > teamId > issueId > initiativeId > workspace`) | `linear.document` |
+| `container_id` | Lowercase canonical Linear UUID (`projectId`, `teamId`, `issueId`, `initiativeId`, or `organizationId`; omitted when absent or non-UUID) | `linear.document` |
+| `actor_type` | `user`, `oauth_client`, `integration`, `external_user`, `unknown` (case-insensitive normalization; defaults to `unknown`) | `linear.document` |
 | `merged`, `draft` | Boolean | `gh.pull_request` |
 | `head_sha` | 40-char lowercase hex commit SHA | `gh.pull_request`, `gh.check_suite`, `gh.workflow_run` |
 | `status` | `queued`, `in_progress`, `completed`, `requested`, `waiting`, `pending` | `gh.check_suite`, `gh.workflow_run` |
