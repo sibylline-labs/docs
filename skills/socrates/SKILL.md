@@ -100,5 +100,6 @@ eris socrates resolve <EPIC-KEY>
 - Enrol or unenrol projects (admin only): `eris socrates enrol <project> [--remove]` or `eris socrates settings enrolment [<project> [--remove]]` (bare `settings enrolment` lists enrolled projects with `source: "label" | "stub"`).
 - Inspect or update policy (admin only for writes): `eris socrates policy [--cached]` and `eris socrates settings policy [... --preview]` (dry-run diff before saving with CAS `expected_version`).
 - Inspect Canon, filing team, health, and no-credit usage: `eris socrates settings canon [--doc <id> | --clear]`, `eris socrates settings team <team> [--project <name>] | --clear`, `eris socrates settings health` (includes Linear OAuth `scopes` and `unjudged_entries`), and `eris socrates settings usage`.
+- Audit Canon (admin only): `eris socrates dream [--team <key|id>] [--dry-run | --apply]` (defaults to `--dry-run`; `--run <id>` polls an existing run; `--reset-tombstones [--hash <8hex>] [--apply]` counts or clears rejected cooldowns).
 
 For error slugs (`socrates-*`), consult `https://docs.sibylline.group/eris/errors/index.md` or `https://docs.sibylline.group/socrates/troubleshooting/index.md`.
