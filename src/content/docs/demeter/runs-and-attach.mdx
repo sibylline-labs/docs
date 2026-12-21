@@ -119,7 +119,11 @@ eris demeter runs --cursor 01J9X8K3M4N5P6Q7R8S9T0V1W2
   <run_id>	<status>	<repo>	$<spent>/$<budget>	<error_code or ->
   ```
   When additional pages exist, `eris` prints `more runs: --cursor <next_cursor>` to **`stderr`** so piped `stdout` stays clean TSV.
-- **JSON output (`--output json`):** Returns `{ "runs": [...], "next_cursor": "<ulid>" | null }`. Each run object contains `run_id`, `org_id`, `repo`, `status`, `member_id`, `budget_micro_usd`, `spent_micro_usd`, `inference_micro_usd`, `compute_micro_usd`, `error_code`, `created_at`, and `updated_at`.
+- **API response (`GET /v1/demeter/runs`, `GET /v1/demeter/runs/:id`):** The list route returns `{ "runs": [...], "next_cursor": "<ulid>" | null }`. Each `DemeterRun` object contains `run_id`, `org_id`, `repo`, `status`, `member_id`, `budget_micro_usd`, `spent_micro_usd`, `inference_micro_usd`, `compute_micro_usd`, `error_code`, `summary`, `pr_url`, `created_at`, and `updated_at`.
+  - **`summary` (`string | null`):** The newest non-blank assistant text from the run, scrubbed of secret-prefixed tokens and bounded to **4,000** UTF-16 code units on a code-point boundary (with an ellipsis when truncated). Extracted before teardown for every prompt run (not only Linear-bridged runs); `null` until read, when the read fails, or when no non-blank assistant text exists.
+  - **`pr_url` (`string | null`):** The first GitHub pull request URL matching `https://github.com/<owner>/<repo>/pull/<number>` (1–9 digits) found in the scrubbed `summary`; `null` otherwise.
+  - **`demeter.run` bus events:** Continue to carry boolean `has_pr` only—never prose or PR URLs—now accurate for all settled prompt runs.
+- **CLI JSON output (`eris demeter runs --output json`):** Returns `{ "runs": [...], "next_cursor": "<ulid>" | null }`. The current `@sibylline-labs/eris` schema parses the 12 core fields (`run_id`, `org_id`, `repo`, `status`, `member_id`, `budget_micro_usd`, `spent_micro_usd`, `inference_micro_usd`, `compute_micro_usd`, `error_code`, `created_at`, and `updated_at`) and omits `summary` and `pr_url`; call `GET /v1/demeter/runs` or `GET /v1/demeter/runs/:id` directly when you need the scrubbed summary or PR URL.
 
 <Aside type="note" title="Filtered pages can return fewer rows than --limit">
   When filtering by `--status`, a page can contain fewer than `--limit` rows—or even zero rows—while `next_cursor` is still non-null. Keep paging until `next_cursor` is `null`.

@@ -23,7 +23,7 @@ Every run executes inside an isolated **Archil Firecracker KVM microVM** pinned 
 
 ## Allowlisted Egress Proxy (`demeter-egress`)
 
-`demeter-egress` is an isolated Data Plane Worker holding one SQLite Durable Object (`EgressGrant`) per organization. Every outbound sandbox request must present a valid `X-Egress-Token` matching both its SHA-256 hash and the calling `archil-sandbox-id` (compared in constant time) against an active, unexpired grant—otherwise the proxy refuses immediately with `401 egress_unauthorized`, `403 grant_revoked`, or `403 grant_expired`.
+`demeter-egress` is an isolated Data Plane Worker holding one SQLite Durable Object (`EgressGrant`) per organization. Every outbound sandbox request must present a valid `X-Egress-Token` matching both its SHA-256 hash and the calling `archil-sandbox-id` (compared in constant time) against an active, unexpired grant—otherwise the proxy refuses immediately with `401 egress_unauthorized`, `403 grant_revoked`, or `403 grant_expired`. Verified leg refusals (other than upstream transport failures, which log `egress.upstream_failed`) emit a metadata-only `egress.refused` `warn` log containing `org_id`, `run_id`, `leg`, `code`, and `op: "leg"`—never tokens, credentials, bodies, or refused ref names.
 
 ### The Six Egress Legs
 
