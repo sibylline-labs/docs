@@ -52,6 +52,7 @@ eris gate record premise-gate \
 ```
 
 - Inline text evidence (`--log`, `--test-run`, `--e2e`, `--review-report`) is capped at `16 KiB`; media (`--screenshot`, `--video`) at `25 MiB`; stored PASS/AMENDED artifact copy at `48 KiB` gzipped.
+- `eris gate record` **posts a `Gate receipt` comment on `<KEY>`** (an external write to Linear whose body renders the receipt, including the artifact path — a local filesystem path for non-git artifacts). No flag skips the comment. When the repository's `AGENTS.md` or `CLAUDE.md` requires confirmation before Linear writes, get confirmation before recording, or hand the receipt to the human instead.
 - Pass `--mandate <handle>` (or set `ERIS_MANDATE`) to stamp `gate-receipt@v3`.
 - Lowering a previously recorded `U2` or `U3` impact class requires a human `--authorized` grant (`'<name> asked: <request>'`).
 - To skip a non-floor gate, use `eris gate skip` with `--reason` (`>= 12` chars) and either `--mandate <handle>` or `--authorized` (`'<name> asked: <request>'`, `doctrine:<posture>`, or `repo:no-eris-yaml` for `define-future`):
