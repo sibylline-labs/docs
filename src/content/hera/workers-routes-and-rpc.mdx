@@ -451,6 +451,10 @@ export const gateway = Hera.prefixRouter(rows, {
 
 `pragma lint` fails a public Worker that declares no door (`entry-undeclared`), a door without `auth` or `principals`, an unjustified `kind: none`, and a `delegated` door whose verifier declares no concrete door. `pragma check` fails `auth-weakened`, `principal-widened` and `delegated-dangling` against the base ref. See [external doors in the syntax reference](/pragma/pragmas#pragmaentry-alias-erisentry) and the [error reference](/pragma/cli-and-errors#external-door-pragmas-and-gates).
 
+<Aside type="note" title="Typed boundary primitives (v1)">
+  For the additive typed boundary primitives (`defineObject`, `defineEnvelope` with `srn:wire:`, `defineTransition`/`verifier`, `defineDoor`/`doorRouter`/`queueDoor`, and `defineClient`/cast-free `bffClient`/`rpcBoundary`/`queueClient`), see [Typed Boundary Primitives (v1)](/hera/v1-boundaries). Existing `Hera.defineEntrypoint`, `Hera.defineEventProducer`, `Hera.defineEventConsumer`, and `Hera.queueProducer` exports remain unchanged.
+</Aside>
+
 ---
 
 ## Token-Bucket Rate Limiting (`HeraRateLimit`)
