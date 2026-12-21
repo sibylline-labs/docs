@@ -140,6 +140,12 @@ export const fetchViewer = Hera.fn("Tracker.viewer")(function* (
 
 `HeraHttp.graphql` treats any non-empty (or non-list) `errors` array on a 2xx response as `HeraHttpError` with `reason: "GraphqlError"` and bounded entries on `graphqlErrors` (up to 20 items, 500 chars per message). Non-2xx JSON responses carrying `errors` (such as Linear's `400` with `code: "RATELIMITED"`) populate `graphqlErrors` on `HttpStatusError` as well.
 
+Redirect handling (`HeraHttpRedirect`: `"follow" | "manual" | "refuse" | "error"`) fails closed by default across Node, Bun, and Cloudflare `workerd`:
+
+- **`redirect: "refuse"`, `"error"`, and `"manual"` (default fail-closed)**: All three pass `redirect: "manual"` to `fetch` so edge runtimes such as `workerd` that reject `fetch(..., { redirect: "error" })` never throw `TypeError`. On any `3xx` (`300`–`399`) or `opaqueredirect` response, Hera cancels the body unread before schema decoding and fails closed with `HeraHttpError` (`reason: "RedirectRefused"`, `slug: "http-redirect-refused"`, `status`) for both schemaless (`HeraHttp.request`, method shorthands, `HeraHttp.requestBytes`) and schema-bearing requests—never echoing `Location` or the response body.
+- **Explicit manual inspection (`redirect: "manual"`, `allowRedirect: true`)**: Only `redirect: "manual"` paired with `allowRedirect: true` on a schemaless request (`schema: undefined`) resolves a `3xx` (or `opaqueredirect`) as an empty-body response with `headers` intact so callers that pin credentials to one host can inspect and validate `headers.get("location")` before following manually. Combining `allowRedirect: true` with `schema` is rejected at compile time (`allowRedirect?: false | undefined` when `schema` is set) and still fails closed with `RedirectRefused` at runtime; `allowRedirect: true` is ignored unless `redirect === "manual"`.
+- **Built-in clients**: `HeraHttp.graphql` never follows redirects and preserves `HttpStatusError` on `3xx` (or `opaqueredirect`). `HeraOAuth2` passes `redirect: "manual"` and surfaces `3xx` as `HeraOAuth2Error` (`reason: "upstream"`, `upstream: "RedirectRefused"`, `status`).
+
 ### Idempotent Creates & Complete Pagination (`createOnce`, `connectionPages`)
 
 Two GraphQL/HTTP helpers prevent split-brain writes and silent partial reads:
