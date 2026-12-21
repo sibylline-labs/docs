@@ -6,7 +6,7 @@ sidebar:
   label: "Tier 2 OpenAPI 3.1"
 ---
 
-The Tier 2 stateful Mandate Authority protocol is published as an **OpenAPI 3.1.0** specification covering all **20 paths (23 operations)** across `/v1/mandates/*` and `/.well-known/jwks.json`.
+The Tier 2 stateful Mandate Authority protocol is published as an **OpenAPI 3.1.0** specification covering all **21 paths (24 operations)** across `/v1/mandates/*` and `/.well-known/jwks.json`.
 
 - **Interactive Explorer**: Browse every endpoint, parameter, request/response JSON Schema, and status code in the **[Mandate API Explorer](/mandate-api)**.
 - **Public YAML Spec**: Download or generate clients from [`docs/openapi/mandate-v1.yaml`](https://github.com/sibylline-labs/mandate/blob/main/docs/openapi/mandate-v1.yaml) in `sibylline-labs/mandate` (contract version `mandate-contract/v1`).
@@ -40,9 +40,10 @@ The Tier 2 stateful Mandate Authority protocol is published as an **OpenAPI 3.1.
 
 ### Async Split-Custody Requests
 - `POST /v1/mandates/requests` — Create an async root mandate request returning `{ request_id, sign_url, claim_token, expires_at }`.
-- `GET /v1/mandates/requests` — List pending and recent requests in the human signer inbox.
+- `GET /v1/mandates/requests` — List pending and recent requests (`pending`, `signed`, `claimed`, `rejected`, or derived `expired`) in the human signer inbox.
 - `POST /v1/mandates/requests/{id}/sign` — Sign a pending request with a human passkey assertion.
-- `GET /v1/mandates/requests/{id}/claim` — Poll or redeem the minted root `mnd_` handle once via the `mandate-claim-token` header.
+- `POST /v1/mandates/requests/{id}/reject` — Reject a pending request without a passkey ceremony (eligible signer within grant ceiling, billing-exempt), returning `{ _tag: "rejected", request_id }`.
+- `GET /v1/mandates/requests/{id}/claim` — Poll or redeem the minted root `mnd_` handle once via the `mandate-claim-token` header; returns `409 request_rejected` immediately if rejected (wrong tokens stay `404 unknown_request`).
 
 ### Organization Governance
 - `GET /v1/mandates/status` — Read organization owner standing, enrolled passkeys, two-owner ratchet state, and active break-glass recovery.

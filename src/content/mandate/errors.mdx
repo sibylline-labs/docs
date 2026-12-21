@@ -75,6 +75,7 @@ Returned in `{ _tag: "refused", code }` or `{ _tag: "request_refused", code }` f
 | `request_expired` | Async request TTL elapsed before signing or claiming. |
 | `already_signed` | Async request was already signed by a human owner. |
 | `already_claimed` | Async request's one-time `mct_` claim token was already redeemed. |
+| `request_rejected` | Pending async request was rejected by an eligible signer (`POST /v1/mandates/requests/{id}/reject`); no root mandate was minted and claim polling should stop immediately. |
 
 ## JWKS Stamp & Middleware Denials
 

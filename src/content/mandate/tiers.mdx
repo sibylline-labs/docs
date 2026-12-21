@@ -20,7 +20,7 @@ You can start any agent or MCP server on Tier 1 with zero infrastructure and upg
 | **Network calls at verify** | **0** — pure WebCrypto (`< 1 ms`) in Browser, Node.js, Bun, or Cloudflare `workerd` | 1 atomic `POST /v1/mandates/use` call returning an ES256 `mandate-use+jws` stamp verifiable offline against `/.well-known/jwks.json` |
 | **Revocation** | Expiry (`exp`) only — keep TTLs short (minutes) | **Instant subtree revocation** (`POST /v1/mandates/{id}/revoke`), no passkey ceremony required; departing members auto-revoked |
 | **Cross-process `max_uses`** | Cannot prevent replay across independent stateless processes | **Atomic single-session spend ledger** (`exhausted` once `uses_spent == max_uses`) |
-| **Async human-in-the-loop** | Human signs locally before invoking the agent | Agent calls `POST /v1/mandates/requests` → receives `sign_url` + one-time `mct_` claim token → human signs in browser → agent redeems once |
+| **Async human-in-the-loop** | Human signs locally before invoking the agent | Agent calls `POST /v1/mandates/requests` → receives `sign_url` + one-time `mct_` claim token → human signs with a passkey (or rejects passkey-free via `POST /v1/mandates/requests/{id}/reject`) → agent redeems once or stops immediately on `409 request_rejected` |
 | **Org governance** | Per-verifier `expectedRpId` and `requiredScope` checks | Policy ceilings, signer grants (`owner` / `admin` / `auditor`), irreversible two-owner floor ratchet, and 72-hour vetoable break-glass |
 
 ## Tier 1 Offline Proof Chain (`mandate-proof@1`)
