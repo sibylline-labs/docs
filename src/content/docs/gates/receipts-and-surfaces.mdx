@@ -36,6 +36,7 @@ Key guarantees and limits:
 - **Scope provenance:** When a receipt is recorded against a resolved policy, its `doctrine` block records `scope` (the winning scope key, or `org` for the org default), `mode` (`complete` or `layer` when overridden), and `clamped_count` (how many dials the org floor held above the scope's choice).
 - **Impact tier & downgrades:** `--impact U0|U1|U2|U3` declares the issue's user-impact class. Once `U2` or `U3` is recorded, a later receipt may only lower the class when accompanied by a human `--authorized` grant.
 - **Idempotent retries:** `eris` generates a deterministic `comment_id` and retries rate-limited `429` writes safely without creating duplicate Linear comments. Stdout emits the `comment_id` for use with `eris gate check --expect`.
+- **Linear comment cannot be skipped:** Every `eris gate record` call posts a `Gate receipt` comment on `<KEY>` rendering the receipt, including the artifact path (a local filesystem path for non-git artifacts). There is no flag to skip the comment. When a repository's `AGENTS.md` or `CLAUDE.md` requires confirmation before Linear writes, obtain confirmation before recording, or hand the receipt to the human instead.
 
 ## Recording Skips (`eris gate skip`)
 

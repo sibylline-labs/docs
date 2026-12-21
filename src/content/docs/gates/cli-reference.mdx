@@ -69,6 +69,10 @@ eris gate record <gate> --issue <KEY> [--verdict PASS|AMENDED|BLOCKING] [--artif
 
 Prints the new comment's id. Secrets in the artifact are scanned; on a match the receipt carries no copy of the file and a warning names the rule.
 
+<Aside type="caution" title="External write to Linear">
+  `eris gate record` always posts a `Gate receipt` comment on `<KEY>` whose body renders the receipt, including the artifact path (a local filesystem path for non-git artifacts). No flag skips the comment. When a repository's `AGENTS.md` or `CLAUDE.md` requires confirmation before Linear writes, get confirmation before running `record`, or hand the receipt to the human instead.
+</Aside>
+
 ## `eris gate skip`
 
 ```sh
