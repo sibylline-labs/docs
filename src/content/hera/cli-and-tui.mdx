@@ -135,9 +135,11 @@ export const cli = HeraCli.program(
 For standalone single-command verbs, `HeraCli.verb` wraps a subcommand in a complete Effect v4 boundary runner:
 
 1. Decodes raw CLI flags/positional arguments through value-stripping `HeraSchema` (`decodeResult`), turning invalid arguments into `ErisError.usage` (exit code `2`) without echoing secret flag values.
-2. Provides ambient `HeraCliCtx` (`cwd`, `env`, `stdout`, `stderr`, `isJson`, `clock`, `logger`, `erisHome`, `docsBase`, `docsPath`) and `Runner.live`.
-3. Optionally runs `HeraAuthorityVerifier` (`authority: { verb, credential, params?, verifier }`) before the handler and passes `HeraAuthorityCtx<V>` as the third parameter to `handler(args, ctx, authority)` (lazy manifest handlers support the same `{ authority, run }` form in `HeraCli.handler(args, { authority, run })`).
+2. Provides ambient `HeraCliCtx` (`cwd`, `env`, `stdout`, `stderr`, `isJson`, `clock`, `logger`, `erisHome`, `docsBase`, `docsPath`), `HeraLoggerService`, and `Runner.live`.
+3. Optionally runs `HeraAuthorityVerifier` (`authority: { verb, credential, params?, verifier }`) before the handler and passes `HeraAuthorityCtx<V>` as the third parameter to `handler(args, ctx, authority)` (lazy manifest handlers support the same `{ authority, layer?, run }` form in `HeraCli.handler(args, { authority, layer?, run })`).
 4. Executes via `Effect.runPromiseExit` and maps the exit into a deterministic POSIX exit code (`0 | 1 | 2 | 3 | 124`).
+
+When a `HeraCli.verb` or `HeraCli.handler` (plain or `authority`-guarded) requires any Effect service beyond `HeraCliCtx | Runner | HeraLoggerService`, `layer` (`Layer.Layer<Exclude<R, HeraCliCtx | Runner | HeraLoggerService>, ErisError, never>`) is required at compile time—omitting `layer`, spreading it conditionally, passing a partial layer, or passing a layer with unprovided requirements fails `tsc` instead of failing at runtime with `cli-internal-error`. Verbs that use only ambient services omit `layer` (or pass an optional ambient override layer). For plain lazy handlers, pass it as the third argument: `HeraCli.handler(args, run, { layer })`.
 
 ```ts
 import type * as Layer from "effect/Layer";
