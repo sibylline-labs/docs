@@ -1,176 +1,118 @@
 ---
 title: Pragma Quickstart
-description: Set up @sibylline-labs/pragma in five minutes with zero accounts—declare a service manifest, annotate seams and secrets, export a Mermaid/HTML graph, and enforce boundaries in CI.
+description: Set up @sibylline-labs/pragma 1.0.0-alpha1 in five minutes with zero accounts — declare an object, a key, a verifier and a door, run the six gates, export a graph, and add the GitHub Action.
 sidebar:
   order: 1
   label: Quickstart
 ---
 
-Go from an unannotated TypeScript or Python repository to a linted, code-derived architecture graph and automated PR boundary checks in under five minutes—**with zero SaaS accounts or network calls**.
+Go from an undeclared TypeScript or Python repository to a gated, code-derived architecture graph and automated PR checks in a few minutes, **with zero accounts or network calls**.
 
 ## Prerequisites
 
-- **[Bun](https://bun.sh)** (`>= 1.2`) on `PATH`.
-- **[ast-grep](https://ast-grep.github.io/guide/quick-start.html#installation)** on `PATH` (for example `brew install ast-grep` on macOS, or `cargo install ast-grep`). Pragma fails closed (`scanner-missing`) if `ast-grep` is unavailable so facts are never silently dropped.
-
-<Aside type="note" title="Zero-install CI">
-  In GitHub Actions, [`sibylline-labs/pragma@v1`](/pragma/boundaries#github-action-sibylline-labspragmav1) automatically downloads and installs `ast-grep` if the runner does not already have it on `PATH`.
-</Aside>
+- **[Bun](https://bun.sh)** (`>= 1.2`) on `PATH`. Pragma needs no `tsc`, `mypy` or other scanner: it parses source itself.
 
 ## Steps
 
 <Steps>
   <Step title="Install @sibylline-labs/pragma">
-    Add `@sibylline-labs/pragma` as a dev dependency (or run commands directly via `bunx @sibylline-labs/pragma` / `npx @sibylline-labs/pragma`):
+    Add the `1.0.0-alpha1` release as a dev dependency. It is published under the `next` dist-tag, so name the version (or `@next`) explicitly:
 
     ```bash
-    bun add -d @sibylline-labs/pragma
-    bunx pragma --version
+    bun add -d @sibylline-labs/pragma@1.0.0-alpha1
+    bunx pragma --version   # 1.0.0-alpha1
     ```
   </Step>
 
-  <Step title="Add a service manifest (pragma.yaml)">
-    Create `pragma.yaml` at your repository root (or inside each service directory in a monorepo) so Pragma knows which directories each service owns:
+  <Step title="Name your services">
+    Pragma maps each source file to a service. A directory with a `pragma.yaml` naming `service:` is that service:
 
-    ```yaml title="pragma.yaml"
-    kind: root
-    service: billing-platform
-    description: Checkout and payments monorepo
-    repo:
-      github: acme/billing-platform
-
-    discover:
-      paths:
-        - src/
+    ```yaml title="apps/accounts/pragma.yaml"
+    service: acme-accounts
     ```
 
-    In a monorepo, keep a root `pragma.yaml` alongside leaf manifests (for example `apps/gateway/pragma.yaml` and `apps/billing/pragma.yaml`). The most specific `discover.paths` match owns each file.
+    Without a manifest, a directory with `cloudflare.config.ts` or `wrangler.{json,jsonc,toml}`, or an `apps/<x>`, `services/<x>` or `packages/<x>` package, is a service too (see [Services and infra config](/pragma/pragmas#services-and-infra-config)).
   </Step>
 
-  <Step title="Annotate seams and config keys in code">
-    Add structured `@pragma:*` declarations directly above the functions, methods, and environment bindings they describe:
+  <Step title="Declare objects, keys, a verifier and a door">
+    Declare the boundaries where they live:
 
     <Tabs syncKey="pragma-lang">
       <TabItem label="TypeScript">
-        ```ts title="src/checkout.ts"
-        export interface BillingEnv {
-          /**
-           * @pragma:key
-           *   type: secret
-           *   owner: finance
-           *   srn: srn:resource:stripe/service/stripe
-           */
-          STRIPE_SECRET_KEY: string;
+        ```ts title="apps/accounts/src/session.ts"
+        /** @pragma:obj srn:obj:acme-accounts/Session#raw@1 (entry) */
+        export type RawSession = string;
+
+        /** @pragma:obj srn:obj:acme-accounts/Session#verified@1 (minted: acme-accounts) */
+        export interface VerifiedSession { readonly userId: string }
+
+        export interface AccountsEnv {
+          /** @pragma:key srn:secret:acme-accounts/SESSION_HMAC_KEY */
+          SESSION_HMAC_KEY: string;
         }
 
-        /**
-         * @pragma:calls
-         *   calls: srn:service:billing
-         *   via: https
-         *   contract: srn:contract:billing/charge
-         */
-        export async function routeCheckout(env: BillingEnv) {
-          // ...
-        }
+        export const verifySession = verifier({
+          name: "verify-session",
+          from: ["srn:obj:acme-accounts/Session#raw@1"],
+          to: "srn:obj:acme-accounts/Session#verified@1",
+          anchor: { srn: "srn:secret:acme-accounts/SESSION_HMAC_KEY" },
+        });
+
+        export const verifyDoor = defineDoor({
+          door: "srn:door:acme-accounts/verify",
+          accepts: ["srn:obj:acme-accounts/Session#raw@1"],
+          returns: ["srn:obj:acme-accounts/Session#verified@1"],
+        });
         ```
       </TabItem>
       <TabItem label="Python">
-        ```python title="src/settings.py"
-        from pydantic import Field
-        from pydantic_settings import BaseSettings
+        ```python title="services/auth/session.py"
+        # @pragma:obj srn:obj:acme-auth/Session#raw@1 (entry)
+        RawSessionToken = NewType("RawSessionToken", str)
 
-        class BillingSettings(BaseSettings):
-            # @pragma:key
-            #   type: secret
-            #   owner: finance
-            #   srn: srn:resource:stripe/service/stripe
-            stripe_secret: str = Field(alias="STRIPE_SECRET_KEY")
+        # @pragma:obj srn:obj:acme-auth/Session#verified@1 (minted: acme-auth)
+        class VerifiedSession(BaseModel):
+            user_id: str
 
-        def route_checkout() -> None:
-            """
-            @pragma:calls
-              calls: srn:service:billing
-              via: https
-              contract: srn:contract:billing/charge
-            """
+        class AuthSettings(BaseSettings):
+            # @pragma:key srn:secret:acme-auth/SESSION_HMAC_KEY
+            session_hmac_key: str = Field(alias="SESSION_HMAC_KEY")
+
+        @verifier(
+            name="verify-session-hmac",
+            from_="srn:obj:acme-auth/Session#raw@1",
+            to="srn:obj:acme-auth/Session#verified@1",
+            anchor={"srn": "srn:secret:acme-auth/SESSION_HMAC_KEY"},
+        )
+        def verify_session(token: RawSessionToken) -> VerifiedSession:
+            return VerifiedSession(user_id="user_one")
         ```
       </TabItem>
     </Tabs>
+
+    Callers reach the door through a typed client (`defineClient` / `@client`), never a raw `fetch` or `httpx` call. The [Authoring Reference](/pragma/pragmas) has every primitive and field.
   </Step>
 
-  <Step title="Declare your external doors">
-    State every way into a service from outside it (an API, a webhook, an OAuth callback, a web app) with its auth and who may call it. A Cloudflare Worker's exposure is derived from its `wrangler.{json,jsonc,toml}` (`routes`, `workers_dev`, `preview_urls`), so a descriptor only states auth and principals:
-
-    ```ts title="src/door.ts"
-    import { defineEntrypoint } from "@sibylline-labs/pragma/static";
-
-    export const webhookGithub = defineEntrypoint({
-      door: "webhook-github",
-      exposure: "webhook",
-      auth: [{ kind: "delegated", verified_by: "ingest-github" }],
-      principals: ["vendor"],
-    });
-    ```
-
-    For a host no descriptor or Wrangler config covers (a web app layout, a FastAPI or Express route), use `@pragma:entry` in a JSDoc block or docstring instead:
-
-    ```ts title="src/routes/_app.tsx"
-    /**
-     * @pragma:entry
-     *   door: app
-     *   exposure: public
-     *   auth:
-     *     - kind: session-cookie
-     *   principals: [user, admin]
-     */
-    export const Route = createFileRoute("/_app")({ component: AppShell });
-    ```
-
-    A Worker reachable from the internet with no door fails `pragma lint` (`entry-undeclared`). In Hera, pass the descriptor as the `door` option of `Hera.router` or `Hera.prefixRouter` ([external doors](/hera/workers-routes-and-rpc#external-doors)).
-  </Step>
-
-  <Step title="Lint pragmas and export your architecture graph">
-    Run `pragma lint` to verify every inline annotation, manifest, env binding, and external door (**G-Auth**), then assemble the graph locally:
-
+  <Step title="Run the gates and export the graph">
     ```bash
-    # Lint inline pragmas, undeclared env keys, wrangler queue bindings, and external doors
-    bunx pragma lint
+    # G-Boundary, G-Mint, G-Trust, G-Contract, G-Coherence
+    bunx pragma lint .
 
-    # Export deterministic GraphIngest 0.8.0 JSON, Mermaid, or interactive HTML
-    bunx pragma graph --format json
-    bunx pragma graph --format mermaid --direction LR
-    bunx pragma graph --format html --out architecture.html
-    ```
+    # Deterministic 1.0.0-alpha1 JSON, Mermaid, or self-contained HTML
+    bunx pragma graph . --format json --out graph.json
+    bunx pragma graph . --format mermaid --direction LR
+    bunx pragma graph . --format html --out architecture.html
 
-    Open `architecture.html` for the interactive [Graph Lab](/pragma/graph-and-dash#interactive-explorer-graph-lab) with its five Ask lenses.
-  </Step>
-
-  <Step title="Add declarative boundary rules and CI">
-    Create `pragma.boundaries.yaml` at your repository root to lock down allowed external vendors, edge keys, isolated planes, and relative imports:
-
-    ```yaml title="pragma.boundaries.yaml"
-    rootService: billing-platform
-    ignoreResourcePrefixes:
-      - cloudflare/
-    services:
-      gateway:
-        context: "public edge router"
-        vendors: []
-      billing:
-        context: "payment worker"
-        vendors: [stripe/service/stripe]
-    edgeKeys:
-      gateway:
-        PUBLIC_ORIGIN: "CORS origin"
-    ```
-
-    Verify boundaries, and door posture (**G-Posture**: `auth-weakened`, `principal-widened`, `delegated-dangling`), locally against `origin/main`:
-
-    ```bash
+    # G-Posture against the base, and the architecture diff
     bunx pragma check --base origin/main
+    bunx pragma diff --base origin/main --format md
     ```
 
-    Then add `.github/workflows/pragma.yml` so every pull request runs `pragma lint`, `pragma check`, and receives a sticky Mermaid architecture diff comment:
+    Each finding carries a slug; the [CLI & Error Reference](/pragma/cli-and-errors) gives its fix.
+  </Step>
+
+  <Step title="Add the GitHub Action">
+    Add `.github/workflows/pragma.yml` so every pull request runs the gates on HEAD, runs `G-Posture` against the base, and gets a sticky Mermaid architecture diff comment:
 
     ```yaml title=".github/workflows/pragma.yml"
     name: architecture
@@ -197,6 +139,7 @@ Go from an unannotated TypeScript or Python repository to a linted, code-derived
 
 ## Next Steps
 
-- Learn every pragma family (`@pragma:calls`, `@pragma:key`, `@pragma:uses`, `@pragma:emits`, `@pragma:queue`, `@pragma:consumes`, `@pragma:acts`, `@pragma:entry`) in the **[Pragma Syntax Reference](/pragma/pragmas)**.
-- Explore `isolatedFrom`, `forbiddenImports`, static `pragma.boundaries.ts`, and pre-code `target.delta.json` gates in **[Boundaries & CI](/pragma/boundaries)**.
-- Teach your coding agents to maintain pragmas automatically with the **[Standalone Agent Skill](/pragma/agent-skill)**.
+- Learn every primitive and the eight SRN schemes in the **[Authoring Reference](/pragma/pragmas)**.
+- See what each gate enforces, plus observations and cross-repo pins, in **[Gates, Posture & Pins](/pragma/boundaries)**.
+- Explore the graph schema, the Olympus Graph API and Dash in **[Graph & Dash](/pragma/graph-and-dash)**.
+- Teach your coding agents to declare primitives automatically with the **[Standalone Agent Skill](/pragma/agent-skill)**.

@@ -1,160 +1,187 @@
 ---
 title: Architecture Graph & Dash
-description: Export GraphIngest 0.8.0 snapshots locally as JSON, Mermaid, or interactive HTML, use open EnvSlug mappings, and push explicitly to Olympus Graph and Dash.
+description: The Pragma 1.0.0-alpha1 graph schema (eight node kinds, calls and reads edges, trust-anchor formulas), local JSON, Mermaid and HTML exports, and the hosted Olympus Graph API and Dash lenses.
 sidebar:
   order: 4
   label: Graph & Dash
 ---
 
-`pragma graph` assembles a deterministic **`GraphIngest` (`schema_version: "0.8.0"`)** snapshot from your manifests, inline AST pragmas, and Wrangler bindings—with local export formats and optional, explicit push to **Olympus Graph** (`/v1/graph` and `dash.sibylline.group`).
+`pragma graph` assembles a deterministic **`1.0.0-alpha1`** graph from your source: `srn:` nodes joined by `calls` and `reads` edges, plus the transitions that mint object states. Every local export runs offline with zero network calls. The hosted **Olympus Graph** (`/v1/graph`) stores the same schema for a whole organization, and **Dash** draws it.
 
 ## Local Export Formats
 
-Every local export runs offline with zero network calls:
-
 ```bash
-# Deterministic GraphIngest 0.8.0 JSON (to stdout or --out file)
-pragma graph --format json --out architecture.graph.json
+# Deterministic JSON graph (to stdout, or --out <file>)
+pragma graph . --format json --out graph.json
 
-# Mermaid flowchart (LR or TB; add --include-keys to render config_key nodes)
-pragma graph --format mermaid --direction LR --include-keys
+# Mermaid flowchart (LR or TB; --include-reads adds reads edges)
+pragma graph . --format mermaid --direction LR --include-reads
 
-# Self-contained interactive HTML explorer
-pragma graph --format html --out architecture.html
+# Self-contained HTML page with no CDN (--with-findings overlays gate findings)
+pragma graph . --format html --out architecture.html --with-findings
+
+# Render a graph saved earlier
+pragma graph --graph graph.json --format mermaid
 ```
 
-| Format | Flag | Best For |
+| Format | Flag | Best for |
 |---|---|---|
-| JSON (`GraphIngest` 0.8.0) | `--format json` | Baseline snapshots for `target.delta.json`, `pragma diff`, `pragma check --graph`, and `pragma push --graph`. |
-| Mermaid | `--format mermaid` | Docs, ADRs, and PR reviews (`--direction LR \| TB`, `--include-keys`). |
-| Interactive HTML | `--format html` | Single-file offline graph browser (`--out architecture.html`) for architecture reviews and onboarding. See [Graph Lab](#interactive-explorer-graph-lab). |
+| JSON | `--format json` | Saved baselines for `pragma check --base <file>` and `pragma diff --base <file>`, and the body of a hosted ingest. |
+| Mermaid | `--format mermaid` | Docs, ADRs and PR reviews (`--direction LR \| TB`, `--include-reads`). |
+| HTML | `--format html` | A single offline file for architecture reviews (`--with-findings` overlays gate findings). |
+
+`pragma diff` renders base-to-head changes as `md` (the PR comment), `text`, `json`, `mermaid` or `html`.
 
 ---
 
-## Interactive Explorer (Graph Lab)
+## Graph Schema `1.0.0-alpha1`
 
-`--format html` writes one self-contained HTML file with zero external CDN requests, so it opens offline and attaches cleanly to a PR or a review:
+`pragma graph --format json` emits one document:
 
-```bash
-# Standalone pragma
-pragma graph --format html --out architecture.html
-
-# Render an already-assembled GraphIngest file
-pragma graph --graph architecture.graph.json --format html --out architecture.html
+```json
+{ "schema_version": "1.0.0-alpha1", "source": "...", "generated_at": "...", "nodes": [], "edges": [], "transitions": [] }
 ```
 
-The explorer lays the graph out in bands, radial or web layouts, folds groups of nodes, and keeps a minimap and an inspector, with the **Ask** lenses below. `event` and `entrypoint` nodes have their own shapes and colours, and an inspector row for a door shows its exposure, auth, principals and `impact_floor`. Estates that run Pragma through the Sibylline harness get the same explorer from the harness's estate graph render (its `--html` option), which writes the HTML before printing the JSON, so a render or write failure prints nothing.
+`source` is the scanned directory's name.
 
-### The five Ask lenses
+### Nodes: eight kinds
 
-Each lens is a question that answers in sentences over the graph and lights the nodes and seams that are its evidence. An answer claims only what the graph states: a seam with no `gated_by` "states no gate", never "ungated". The event lenses are offered only on a graph that holds an `event` node, and the door lenses only on a graph that holds an `entrypoint` node.
+One kind per SRN scheme, written `srn:<kind>:...` (at most 256 characters):
 
-| Lens | Asks | Reads |
+| Kind | SRN | Kind-specific fields |
 |---|---|---|
-| **Q-Trace** | Who produces and consumes an event? | `emits` and `consumes` edges of one `event` node. |
-| **Q-Pipe** | Which events move through a queue or bus? | The `events` an edge carries through a queue or bus. |
-| **G-Liveness** | Which events have no producer, or are only archived? | Catalogued events with no `emits` edge, or whose consumers all have `role: archive`. |
-| **Q-Surface** | What is exposed, and how is each door checked? | Every `entrypoint` with its exposure, auth and principals. |
-| **Q-Reach** | Which external doors reach a service? | The external doors from which a service is reachable along the drawn seams. |
+| `svc` | `srn:svc:<service>` | — |
+| `door` | `srn:door:<service>/<door>` | `exposure`, `via`, `accepts`, `returns`, `envelope`, `guards`, `open`, `impact_floor`, `mints` |
+| `res` | `srn:res:<provider>/<type>[/<id>]` | `probe`, `observed`, `env` |
+| `obj` | `srn:obj:<owner>/<name>[#<state>][@<ver>]` | `states`, `order`, `alias`, `derived_from`, `version` |
+| `wire` | `srn:wire:<owner>/<name>[@<ver>]` | `refusals[]` |
+| `secret` | `srn:secret:<owner>/<name>` | — |
+| `flag` | `srn:flag:<owner>/<name>` | — |
+| `config` | `srn:config:<owner>/<name>` | — |
 
-The same five lenses are the `/graph` page's question switcher in Dash.
+Every node carries `id`, `kind`, `name`, `owner`, `declarations[]` (path, line, symbol, primitive) and `provenance` (`derived` or `authored`).
+
+### Edges: `calls` and `reads`
+
+There are exactly two forward edge types:
+
+| Edge | Id | Fields |
+|---|---|---|
+| `calls` | `calls:<from>-><to>` | `via`, `in[]`, `out[]`, `envelope?`, `guards?`, `open?`, `pin?`, `trust_anchors` (a formula or `null`) |
+| `reads` | `reads:<from>-><to>` | A place reading a `secret`, `flag` or `config`, with optional `required` |
+
+**Vias:** `binding`, `https`, `queue:push`, `queue:pull`, `ws`, `cron`. **Exposures:** `public`, `webhook`, `binding`, `queue`, `cron`.
+
+### Trust anchors on `calls` edges
+
+A `calls` edge's `trust_anchors` is a boolean formula: a leaf `{ srn, probe?, observed?, env? }` with an `srn:secret:` or `srn:res:` SRN, or `{ allOf: [...] }` / `{ anyOf: [...] }` over leaves and formulas. Anchors propagate along `calls` edges from the [minting transitions](/pragma/pragmas#minting-transitions) (`{ name, owner, from[], to, anchor, env? }`). An edge whose formula is `null` carries no anchor; `G-Trust` fails an external door that reaches a non-open internal target that way.
+
+### Open doors and edges
+
+A door or `calls` edge that is reachable without a minted state on purpose carries `open: { because }`, a non-empty static string of at most 512 characters. `open` without a reason is `posture-open-unjustified`.
+
+### Environments
+
+Environment slugs match `/^[a-z0-9][a-z0-9._-]{0,63}$/` (`prod`, `staging`, `eu-west-1`). Anchor leaves, external resources and transitions may carry an `env`.
 
 ---
 
-## `GraphIngest` 0.8.0 Schema
+## Olympus Graph API
 
-`pragma graph --format json` emits deterministic, UTF-16 codepoint-sorted arrays:
+The hosted graph lives under `https://api.sibylline.group/v1/graph`. It needs a token with the `graph` product scope: `graph:read` for `GET` routes and `POST /v1/graph/nodes:batchGet`, and `graph:write` for every other `POST` (see [Authentication & Tokens](/platform/authentication-and-tokens)). Each organization's graph is isolated: the org comes from the token, never from the request.
 
-- **Nodes (`nodes[]`):**
-  `service`, `config_key`, `resource`, `contract`, `flag`, `dynamic_config`, `chain_address`, `pint_scope`, `sri_resource`, `event`, `entrypoint`.
-  Every node carries `{ id, kind, name, status, authority, provenance, declarations[] }` plus optional `description`, `owner`, `tier`, `security_relevant`, `key_type`, and bounded `metadata`.
-- **Edges (`edges[]`):**
-  `calls`, `consumes`, `provides`, `inherits`, `shares_resource`, `maps_to`, `emits`—uniquely keyed as `<type>:<from>-><to>` with `via`, `gated_by`, `contract`, `carries`, `acts`, `events`, `provenance`, `derived_from`, and `declarations[]`.
-- **Compatibility window:**
-  Readers accept `schema_version` `"0.7.0"` and `"0.8.0"`. Every 0.8.0 addition is optional, so a 0.7.0 document still parses.
-- **Open `EnvSlug` & `env_mappings[]`:**
-  Any environment slug matching `/^[a-z0-9][a-z0-9._-]{0,63}$/` (for example `staging`, `production`, `eu-west-1`, `preview.us`) is accepted under `envs:` in `pragma.yaml` and projected into `env_mappings[]`:
+| Route | Scope | Purpose |
+|---|---|---|
+| `GET /v1/graph` | `graph:read` | The organization's graph view (`schema_version`, `generated_at`, `nodes`, `edges`, `transitions`, `anchor_observations`, `service_envs`, …), with an `ETag` and `304` for a matching `If-None-Match`. |
+| `GET /v1/graph/blast-radius` | `graph:read` | Forward blast radius from one SRN. |
+| `GET /v1/graph/drift` | `graph:read` | The organization's drift cases. |
+| `POST /v1/graph/ingest` | `graph:write` | Ingest a `1.0.0-alpha1` graph. |
+| `POST /v1/graph/observations` | `graph:write` | Record environment-tagged external anchor observations. |
 
-```yaml title="apps/billing/pragma.yaml"
-service: billing
-envs:
-  staging:
-    target: staging-us
-    wrangler_env: staging
-    wrangler_config: wrangler.jsonc
-  eu-west-1:
-    target: prod-eu
-    wrangler_env: production_eu
+### `POST /v1/graph/ingest`
+
+The body is a `1.0.0-alpha1` graph envelope: `schema_version` (exactly `"1.0.0-alpha1"`), `source`, `generated_at`, `nodes`, `edges` and `transitions`, so the output of `pragma graph --format json` fits. Any other `schema_version`, `0.8.0` included, fails decoding with `400`. The optional `?mode=` query is `additive` (default), `replace` or `replace_edges`.
+
+- A service token may push only the `source` equal to its own name; a user token may push a `source` registered to the organization. Otherwise the push is `403 source_mismatch`.
+- Free-text fields (`open`, `probe`, `alias`, `refusals`, anchors, transition names and more) are scanned for credential-shaped strings before anything is written.
+- `calls` edges with no `trust_anchors` get them derived from the pushed `transitions`.
+
+### `POST /v1/graph/observations`
+
+Records probe results for external anchors, in the same shape `pragma` reads from `pragma.observations.json`:
+
+```json
+{
+  "schema_version": "1.0.0-alpha1",
+  "anchors": [{ "srn": "srn:res:idp/jwks", "observed": true, "env": "prod", "probe": "http:jwks-fetch" }],
+  "service_envs": { "acme-accounts": "prod" }
+}
 ```
 
-### Event Flows
-
-Queue sends, typed consumers, [event catalogues](/pragma/pragmas#event-catalogues-discoverkinds) and [descriptors](/pragma/pragmas#declarative-descriptors-no-pragma) draw:
-
-| Edge | Meaning |
-|---|---|
-| `service -calls-> queue \| bus` | A producer sends; the edge carries its `events`. |
-| `service -consumes-> queue \| bus` | A consumer reads from the transport. |
-| `service -emits-> event` | One edge per message kind sent (`srn:event:<owner>/<kind>`). |
-| `service -consumes-> event` | One edge per message kind consumed. |
-
-`pragma graph --format mermaid` and `--format html` render `event` and `entrypoint` nodes with their own shapes and colours, and label a hop with its event count. To render a graph that was assembled elsewhere, pass it with `pragma graph --graph <file>`.
-
-### External Doors
-
-[`@pragma:entry`](/pragma/pragmas#pragmaentry-alias-erisentry) and [`defineEntrypoint`](/pragma/pragmas#door-descriptors-defineentrypoint) draw each door as an `entrypoint` node (`srn:entrypoint:<service>/<door>`) with its `exposure`, `auth`, `principals` and `impact_floor`:
-
-| Edge | Meaning |
-|---|---|
-| `service -provides-> entrypoint` | The host service owns the door. |
-| `entrypoint -calls-> service` | The door hands requests to a target, including a `delegated` door's verifier. |
-
-A door's `exposure` defaults to its host Worker's, derived from Wrangler `routes` / `route` / `workers_dev` / `preview_urls`. No new edge types are added. These are governance metadata: nothing authorizes a request from them.
-
-### Bounded Redacted Metadata
-
-To keep graph payloads safe for public/CI inspection, `RedactedRecord` metadata enforces strict structural ceilings (`64`-char keys, `256`-char strings, `64`-item non-nested arrays, max depth `4`, and `8,192` serialized bytes).
-
----
-
-## Pushing to Olympus Graph (`pragma push`)
-
-`pragma lint`, `pragma graph`, `pragma check`, and `pragma diff` **never** read tokens or contact any remote host. Only `pragma push` talks to a registry—and it **fails closed (`push-url-missing`) before reading any environment token** unless you supply an explicit destination URL.
-
-### 1. Choose a destination URL (strictly explicit)
-
-Resolution order for the target endpoint:
-1. `--url <https://...>` CLI flag
-2. `PRAGMA_URL` environment variable
-3. `registry.url` in your root `pragma.yaml`
-
-A base URL like `https://api.sibylline.group` automatically posts to `https://api.sibylline.group/v1/graph/ingest` (if your URL already ends in `/ingest`, it is used verbatim).
-
-### 2. Push with a scoped token
-
-```bash
-# Push directly from the current repository workspace
-PRAGMA_TOKEN="$GRAPH_WRITE_TOKEN" pragma push --url https://api.sibylline.group
-
-# Or push a previously exported GraphIngest JSON artifact using a custom token env var
-GRAPH_TOKEN="$GRAPH_WRITE_TOKEN" pragma push \
-  --url https://api.sibylline.group \
-  --token-env GRAPH_TOKEN \
-  --graph architecture.graph.json
+```json title="Response"
+{
+  "schema_version": "1.0.0-alpha1",
+  "anchors_upserted": 1,
+  "env_mismatches": []
+}
 ```
 
-<Aside type="caution" title="BUN_CONFIG_VERBOSE_FETCH guard">
-  If `BUN_CONFIG_VERBOSE_FETCH` is set in your shell, Bun logs full HTTP headers—including `Authorization: Bearer ...`—to stderr. `pragma push` refuses to run with [`verbose-fetch-set`](/pragma/cli-and-errors#verbose-fetch-set) until you unset it.
-</Aside>
+- Observations are keyed by `(srn, env)`, so recording one environment never overwrites another's.
+- They are **environment-monotonic**: an observation from one environment never satisfies a service bound to another. A `dev` observation of an anchor on a path into a `prod` service leaves that anchor unobserved on the edge, and the response lists it under `env_mismatches` (`edge_id`, `anchor_srn`, `observed_env`, `target_service`, `target_env`). Recording a matching `prod` observation clears the mismatch.
+- Matching observations overlay the anchor leaves on `calls` edges and the `srn:res:` nodes in `GET /v1/graph`.
+- A credential-shaped `probe` is refused with `400 credential_shaped` before anything is written, and a `schema_version` other than `1.0.0-alpha1` with `400 invalid_payload`.
+
+### `GET /v1/graph/blast-radius`
+
+Query: `srn` (required) and `depth` (an integer `1`–`12`, default `6`; otherwise `400 invalid_depth`). An unknown SRN is `404 node_unregistered`.
+
+The traversal walks `calls` edges **forward** (`from` → `to`) only, and the response says so:
+
+```json
+{ "schema_version": "1.0.0-alpha1", "root": "...", "direction": "forward", "nodes": [{ "id": "...", "kind": "svc", "depth": 1 }], "edges": [] }
+```
+
+Where the walk starts depends on the root's kind:
+
+| Root | Seeds |
+|---|---|
+| `srn:secret:` or `srn:res:` (a root of trust) | The places that `reads` it, and the origins of every `calls` edge whose `trust_anchors` formula names it. |
+| `srn:flag:` or `srn:config:` | The places that `reads` it, and the origins of `calls` edges it guards. |
+| `srn:obj:` or `srn:wire:` | The origins of `calls` edges that carry the object (in `in` or `out`) or the envelope. |
+| Any other node | The node itself. |
+
+For a root of trust, the response adds `trust_root`: `anchor`, `custodians` (who reads it), `anchored_edges`, the `doors` and `services` the walk reaches, and `self_forgeable_edges` (anchored edges whose formula estate-held secrets alone could satisfy).
 
 ---
 
-## Live Graph & Drift in Dash
+## Dash
 
-Once pushed to **Olympus Graph** (`POST /v1/graph/ingest`), your multi-repo estate graph is queryable across API and web portal surfaces:
+Dash (`https://dash.sibylline.group`) draws the hosted graph on its `/graph` page. The inspector shows each node's fields, including an object's `alias`, and each `calls` seam's trust posture (its `trust_anchors` formula, or its `open: { because }` reason), wire envelope and refusals, `in[]` / `out[]` objects, guards, declaration sites, and the secrets and config both ends read.
 
-- **Multi-repo composition:** Leaf and root snapshots across multiple repositories merge into one organization-isolated graph (`GET /v1/graph`), projecting cross-repo `calls`, `consumes`, and `provides` edges.
-- **Open environment views & drift:** Inspect environment bindings (`env_mappings[]`), blast radius (`GET /v1/graph/blast-radius`, which does not traverse `emits` edges: an event's emitter is its producer), and environment-vs-graph drift (`GET /v1/graph/drift`) inside **Dash** (`https://dash.sibylline.group`), where the `/graph` page draws `event` and `entrypoint` nodes and `emits` edges, and answers the five [Ask lenses](#the-five-ask-lenses): **Q-Trace**, **Q-Pipe**, **G-Liveness** for events, and **Q-Surface** ("what is exposed?") and **Q-Reach** ("which doors reach this service?") for external doors.
-- **Door posture in review:** Pair the graph with `pragma check` (or the harness's door gate, **G-Impact**) so a change that weakens a door's auth or widens its principals fails before merge, and `exposure-widened` shows in the PR comment.
-- **Pre-code target vs live drift:** Combine `pragma push` on `main` with `target.delta.json` checks on feature branches so reviewers see both the multi-repo blast radius and the local Mermaid diff before merge.
-- **Always-On Free & commercial limits:** Local `pragma` commands are `$0` forever (MIT). Hosted Multi-Tenant Graph (`graph`, Pre-GA Early Access) includes `3` repos and `100` pushes/month on the Always-On Free Tier (`≤ 3` active seats), and scales at **`$3` / billed seat / month** for seats `#4+` (`100 + billedSeats × 5,000` pooled pushes/month, **`$1.00` / `10,000`** overage pushes; first `3` active seats free forever). See **[Pricing](/platform/pricing)**.
+Object states on a seam show as **principal chips**: an object's declared `alias` labels the chip, a state with a common principal name (`admin`, `member`, `anon`, `webhook`, `service`, …) shows as a short label such as *Admin*, *Member*, *Anonymous*, *Webhook* or *Service*, and the raw SRN stays on hover. The SRN itself is never rewritten.
+
+### Ask lenses
+
+Each lens asks one question, answers in rows over the graph, and lights the nodes and seams that are its evidence. Hovering a row highlights its evidence; clicking pins and frames it.
+
+| Lens | Asks |
+|---|---|
+| **Overview** | What's in this estate, or what surrounds the selected node? |
+| **Trust** | How is every call anchored, and what can self-forge? |
+| **Custody** | Who holds each secret, and what is its blast radius? |
+| **Surface** | What is exposed, and who can call each door? |
+| **Reach** | Which external doors reach a service? |
+| **Objects** | Which object states are minted, orphaned, or derived? |
+| **Fix first** | Which trust alarms or gaps need attention first? |
+| **Path** | How does one node reach another? |
+| **Shared** | What do two nodes both rely on? |
+| **SPOF** | Which one node or seam holds up the most? |
+| **Unstated** | What isn't stated or observed yet? |
+| **Drift** | What's drifting? |
+| **Guards** | Which guard flags close seams in this view? |
+
+**Overview**, **Trust**, **Custody**, **Surface** and **Fix first** are the quick lenses at the top of the panel; the rest are in the full question list.
+
+## Pricing
+
+Local `pragma` commands are `$0` forever (MIT). Hosted Multi-Tenant Graph (`graph`, Pre-GA Early Access) includes `3` repos and `100` pushes/month on the Always-On Free Tier (`≤ 3` active seats), and scales at **`$3` / billed seat / month** for seats `#4+` (`100 + billedSeats × 5,000` pooled pushes/month, **`$1.00` / `10,000`** overage pushes; first `3` active seats free forever). See **[Pricing](/platform/pricing)**.

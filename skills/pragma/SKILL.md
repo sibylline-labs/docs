@@ -1,174 +1,70 @@
 ---
 name: pragma
-description: Maintain inline AST pragmas (@pragma:calls, @pragma:key, @pragma:uses, @pragma:emits, @pragma:consumes, @pragma:queue, @pragma:entry, @pragma:acts), static descriptors (defineEventProducer, defineEventConsumer, defineEntrypoint), pragma.yaml manifests, and declarative boundary policies (pragma.boundaries.yaml) in TypeScript and Python repositories using @sibylline-labs/pragma (GraphIngest 0.8.0). Use whenever adding or modifying service calls, environment/config keys, feature-flag reads, CDC events, Cloudflare queues, typed event consumers, external doors (G-Auth and G-Posture), or governed object exceptions, or when running pragma lint/check/graph/diff.
+description: Use when authoring, modifying, or verifying @sibylline-labs/pragma 1.0.0-alpha1 typed state-machine primitives (defineObject/@pragma:obj, defineEnvelope/@pragma:wire, @pragma:key, defineDoor, defineClient, verifier/defineTransition, Python @door/@client/@verifier), resolving the six enforcement gates (G-Boundary, G-Mint, G-Trust, G-Contract, G-Posture, G-Coherence), checking cross-repo pins (--strict), or rendering architecture graphs and diffs with pragma lint/graph/check/diff.
 metadata:
   kind: guide
 ---
 
-# Govern Code Architecture with Pragma (`@sibylline-labs/pragma`)
+# Pragma (`@sibylline-labs/pragma` `1.0.0-alpha1`)
 
-Pragma keeps service architecture, secret ownership, queue bindings, event flows, external doors, and bounded-context policies verified directly from TypeScript (`.ts`, `.tsx`) and Python (`.py`) AST declarations (`GraphIngest` 0.8.0) with zero accounts and zero network calls for local checks.
+Pragma derives a typed state-machine architecture graph directly from TypeScript and Python source by bounded pure-AST scanning: no `tsc`, no `mypy`, no user-code evaluation, no accounts and no network calls.
 
-Full documentation: `https://docs.sibylline.group/pragma/index.md`, `https://docs.sibylline.group/pragma/pragmas/index.md`, `https://docs.sibylline.group/pragma/boundaries/index.md`, and `https://docs.sibylline.group/pragma/cli-and-errors/index.md`.
+Full documentation: `https://docs.sibylline.group/pragma/index.md`, `https://docs.sibylline.group/pragma/pragmas/index.md`, `https://docs.sibylline.group/pragma/boundaries/index.md`, `https://docs.sibylline.group/pragma/graph-and-dash/index.md`, and `https://docs.sibylline.group/pragma/cli-and-errors/index.md`.
 
-## Prerequisites
+## Install
 
-Verify `ast-grep` is on `PATH` and run via `bunx @sibylline-labs/pragma` (or repo-local `bunx pragma`). Pragma fails closed (`scanner-missing`) if `ast-grep` is missing so declarations are never silently skipped.
+`1.0.0-alpha1` is published under the `next` dist-tag, so name the version:
 
-## 1. Annotate at the site of change
-
-Place pragmas in TypeScript `/** ... */` JSDoc blocks directly above the declaration, or in Python function docstrings / contiguous `#` comment runs above `BaseSettings` `Field(alias=...)` bindings. Never use `//` line comments in TypeScript (`*-line-comment`), and never duplicate inline pragmas in `pragma.yaml` `seams:` (`seam-declared-twice`, `uses-declared-twice`).
-
-### Service call (`@pragma:calls`)
-
-```ts
-/**
- * @pragma:calls
- *   calls: srn:service:billing
- *   via: https
- *   gated_by: srn:flag:gateway/checkout_v2
- *   contract: srn:contract:billing/charge
- */
-export function routeCheckout() {}
+```bash
+bun add -d @sibylline-labs/pragma@1.0.0-alpha1
 ```
 
-Fields: `calls` (required SRN), `via`, `gated_by` (SRN or list; absent `!= []`), `contract` (SRN), `carries` (`<object>@<form>`), `events` (message kinds this hop relays).
+## Flat 8-Scheme SRN Grammar
 
-### Config key or secret (`@pragma:key`)
+Every identifier is flat (no nested generics, no environment segments):
 
-```python
-class BillingSettings(BaseSettings):
-    # @pragma:key
-    #   type: secret
-    #   owner: finance
-    #   srn: srn:resource:stripe/service/stripe
-    #   category: saas
-    #   trust_boundary: api_key
-    stripe_secret: str = Field(alias="STRIPE_SECRET_KEY")
+| Scheme | Format | Role |
+|---|---|---|
+| `svc` | `srn:svc:<service>` | Deployable process or Worker |
+| `door` | `srn:door:<service>/<door>` | Inbound boundary (`public`, `webhook`, `binding`, `queue`, `cron`) |
+| `res` | `srn:res:<provider>/<type>[/<id>]` | Infra or external resource (queue, cron, alarm, verifier, `public-web`) |
+| `obj` | `srn:obj:<owner>/<name>[#<state>][@<ver>]` | Typed payload in a lifecycle state |
+| `wire` | `srn:wire:<owner>/<name>[@<ver>]` | Wire envelope (optional `refusals[]`) |
+| `secret` | `srn:secret:<owner>/<name>` | Credential or cryptographic root of trust |
+| `flag` | `srn:flag:<owner>/<name>` | Runtime feature gate |
+| `config` | `srn:config:<owner>/<name>` | Plain runtime configuration |
+
+Two forward edge types only: `calls` (`{ via, in[], out[], envelope?, guards?, open?, pin?, trust_anchors }`) and `reads` (a place reading a `secret`, `flag` or `config`).
+
+## Authoring Primitives
+
+| Primitive | What it declares | Key rules |
+|---|---|---|
+| `defineObject` / `define_object` / `@pragma:obj`, `defineEnvelope` / `define_envelope` / `@pragma:wire` | Object states (`entry` or `minted` with an `owner`; `independent`, `terminal`, `order`, `alias`, `derived_from`) and wire envelopes (`refusals[]`), once at the type definition | Use `srn:wire:` for envelopes; never nest generics inside SRNs |
+| `@pragma:key` | A `reads` edge from a TS `*Env` property or a Python `BaseSettings` `Field(alias=...)` field | `reads` edges decide whether an anchor is estate-held or external |
+| `defineDoor` / `@door` (`doorRouter`, `queueDoor`, `define_door`, `door_router`, `queue_door`) | Every inbound boundary (`exposure`: `public`, `webhook`, `binding`, `queue`, `cron`; `via`: `https`, `binding`, `queue:pull`, `ws`, `cron`) | Omit `exposure` / `via` when `cloudflare.config.ts` or `wrangler.*` derives them; Python unwraps `Annotated[T, Depends(...)]` and needs an explicit `->` return |
+| `defineClient` / `@client` (`bffClient`, `rpcBoundary`, `queueClient`, `define_client`, `bff_client`, `rpc_boundary`, `queue_client`) | Every outbound `calls` boundary (sync RPC/HTTP and queue sends) | Omit `via` when infra config derives `binding` / `queue:push`; typed methods derive `in`, `out` and `envelope`; clients sharing `(from, to)` merge onto one edge |
+
+Use `verifier` / `defineTransition` (or a door's `mints` + `anchor`) with a trust-anchor leaf `{ srn, probe?, observed?, env? }` or an `allOf` / `anyOf` formula to mint `minted` states. Every external `srn:res:` anchor needs a non-empty `probe`. A door or client that is reachable without a minted state on purpose declares `open: { because: "<reason>" }`.
+
+## Six Static Enforcement Gates
+
+| Gate | Enforces | Blocking slugs |
+|---|---|---|
+| `G-Boundary` | No raw `.fetch` / `.send` bypasses; boundary types resolve to `@pragma:obj` / `@pragma:wire`; infra alignment | `boundary-raw-transport`, `boundary-type-missing`, `obj-type-unresolvable`, `via-config-mismatch` |
+| `G-Mint` | Only the owning service mints a `minted` state; non-null anchor; external `srn:res:` anchors declare `probe` | `mint-owner-violation`, `mint-unanchored`, `anchor-unprobed` |
+| `G-Trust` | No unanchored external path to a non-open target or `public-web`; no `observed: false` anchor; no self-forgeable formula on an `independent` state | `trust-unanchored-path`, `trust-anchor-unobserved`, `trust-self-forgeable` |
+| `G-Contract` | Caller `in` / `out` / `@ver` / `envelope` match the door (sync and queue); cross-repo pins verified | `contract-target-missing`, `contract-in-mismatch`, `contract-out-mismatch`, `contract-version-mismatch`, `contract-envelope-mismatch`, `contract-pin-unmeasured` (`--strict`) |
+| `G-Posture` | Base to head: no lost anchors, no `minted` to `entry` or partial-order widening, no removed guards, no new unanchored paths, no unjustified `open` | `posture-trust-lost`, `posture-state-widened`, `posture-guard-removed`, `posture-new-unanchored-path`, `posture-open-unjustified` (`posture-exposure-widened` is an advisory warning) |
+| `G-Coherence` | No orphaned non-terminal minted states; every `derived_from` parameter read via `@pragma:key`; anchor environments match | `obj-state-orphaned`, `derived-param-missing`, `env-anchor-mismatch` |
+
+## Verify Before Opening a PR
+
+```bash
+pragma lint .                                # five single-snapshot gates (add --json, --strict for pins)
+pragma check --base origin/main              # G-Posture against a base ref (or <base.json> <dir>)
+pragma graph . --format json                 # or --format mermaid | --format html --out architecture.html
+pragma diff --base origin/main --format md   # or --format text | json | mermaid | html
 ```
 
-- Required: `type` (`secret | plain | tf`), `owner`. Optional: `required`, `srn`, `category`, `trust_boundary`, `consumed_by` (`secret` keys only; omit on `plain`/`tf`), `created_at` (`YYYY-MM-DD`).
-- Every TypeScript `*Env` property and Python `BaseSettings` `Field(alias=...)` must be declared (`key-undeclared`). Do not add entries to `ungoverned:` without explicit user consent.
-- Secret keys never inherit across services automatically: every consumer in `consumed_by:` must own or `discover.reads` the declaring file (`key-grant-unread`).
-
-### Governed surface consumption (`@pragma:uses`)
-
-```ts
-/**
- * @pragma:uses
- *   uses:
- *     - srn:flag:gateway/checkout_v2
- */
-export function evaluateCheckout() {}
-```
-
-### CDC events and queue sends (`@pragma:emits`)
-
-- **CDC event** (omit `queue:`): `emits:` lists `{domain}.{entity}.{action}` (requires one manifest with `discover.events`) or `srn:contract:<owner>/event/<name>`.
-- **Queue send** (include `queue:`): `queue:` names the queue (or `srn:resource:cloudflare/queue/<name>`) and `emits:` lists `{a}.{b}[.{c}][@<major>]`. Never include `via:` (`emits-block-malformed`).
-
-### Queue handlers (`@pragma:queue`)
-
-```ts
-/**
- * @pragma:queue
- *   queue: billing-jobs
- *   role: consumer
- *   dead_letter_queue: billing-dlq
- */
-export async function handleBillingQueue(batch: MessageBatch) {}
-```
-
-`messages:` names the kinds the handler moves; it is required on a queue an event catalogue governs (`queue-messages-missing`).
-
-Keep `@pragma:emits` / `@pragma:queue` symmetric with `wrangler.{json,jsonc,toml}` producer, consumer, and `dead_letter_queue` bindings.
-
-### Typed event consumers (`@pragma:consumes`)
-
-```ts
-/**
- * @pragma:consumes
- *   from: srn:service:bus
- *   consumes: [order.placed]
- *   role: handle
- */
-export function onOrderEvent() {}
-```
-
-Fields: exactly one of `queue` or `from`; `consumes` (required); `subjects`, `dead_letter_queue`, `role` (`handle`, `archive`, `relay`). Alias: `eris:consumes`.
-
-### Event catalogues and descriptors
-
-- `discover.kinds` names each transport's catalogue (`queue:` or `bus:` plus `catalogue: path.ts#Symbol`; a scalar `kinds:` governs every queue). Every sent or consumed kind must be listed (`event-uncatalogued`).
-- `defineEventProducer({ queue | to, emits })` and `defineEventConsumer({ queue | from, consumes, ... })` with string literals only derive the same edges. Do not also write the pragma (`emits-derived-redundant`, `consumes-derived-redundant`).
-- Boundary rows may allowlist `events: { emits, consumes }`; an unlisted flow fails with `event-edge`.
-
-### External doors (`@pragma:entry` and `defineEntrypoint`)
-
-Declare each external door into a service (`srn:entrypoint:<service>/<door>`), splitting doors only when exposure, auth, principals, or target differ:
-
-```ts
-/**
- * @pragma:entry
- *   door: app
- *   exposure: public
- *   auth:
- *     - kind: session-cookie
- *   principals: [user, admin]
- *   impact_floor: U1
- */
-export const Route = createFileRoute("/_app")({ component: AppShell });
-```
-
-Or use a static descriptor with literals only (exported from `@sibylline-labs/pragma` and zero-I/O `@sibylline-labs/pragma/static`):
-
-```ts
-import { defineEntrypoint } from "@sibylline-labs/pragma/static";
-
-export const webhookGithub = defineEntrypoint({
-  door: "webhook-github",
-  exposure: "webhook",
-  auth: [{ kind: "delegated", verified_by: "ingest-github" }],
-  principals: ["vendor"],
-});
-```
-
-- Fields: `door` (required), `exposure` (`public | webhook | binding`; omit on Workers whose `wrangler.{json,jsonc,toml}` derives it — restating is `entry-derived-redundant`), `auth` (required non-empty list of `{ kind, gate?, verified_by?, because? }`, `kind` in `bearer | session-cookie | webhook-hmac | oauth-callback | delegated | none`), `principals` (required: `anonymous | user | admin | service | vendor | operator`), optional `impact_floor` (`U0`–`U3`), `calls`.
-- **Absent `auth` is never `none`** (`entry-auth-missing`). `kind: none` requires a non-empty `because:` and `anonymous` in `principals` (`entry-auth-none-unjustified`). `kind: delegated` requires `verified_by:` naming a service with a concrete-auth door (`entry-delegated-unverified`).
-- **G-Auth (`pragma lint`)** fails an internet-reachable Worker with no door (`entry-undeclared`) and any `entry-*` error. **G-Posture (`pragma check --base`)** compares base to head and fails `auth-weakened`, `principal-widened`, and `delegated-dangling` (`exposure-widened` is reported as a notice in `pragma diff` and PR comments without failing `pragma check`).
-
-### Governed-object exceptions (`@pragma:acts`)
-
-Anchor objects under `discover.objects` in `pragma.yaml` (`fail_floor: closed` is default). Never author `fail: closed` (`acts-restates-derived`) or derived keys (`act`, `to`, `from`, `admits`, `enforces`, `raises`, `invariant`). Use `@pragma:acts` only for `fail: open` with a non-empty `because:`, or for `implements:` / `form:`:
-
-```ts
-/**
- * @pragma:acts
- *   object: Order
- *   fail: open
- *   because: legacy fallback during dual-write rollout
- */
-export function approveOrder() {}
-```
-
-## 2. Verify before committing or opening a PR
-
-Run both checks in the repository root and fix every reported diagnostic slug before finishing:
-
-```sh
-bunx pragma lint
-bunx pragma check --base origin/main
-```
-
-Optional local graph, pre-code target delta, and `linear:extension` v1 risk-score commands (`pragma diff` renders `emits` thick, `consumes` dotted, and appends event counts in text diffs):
-
-```sh
-bunx pragma graph --format mermaid --direction LR
-bunx pragma graph --graph .pragma-head.json --format html --out architecture.html
-bunx pragma check --delta design/target.delta.json
-bunx pragma check --base origin/main --format linear-extension
-bunx pragma diff design/target.delta.json --rendered .pragma-head.json
-bunx pragma diff left.json right.json --format linear-extension
-```
-
-Only run `pragma push` when the user explicitly requests pushing a snapshot to a configured registry URL (`--url`, `PRAGMA_URL`, or `registry.url` in `pragma.yaml`).
+`pragma-v1` and `pragma v1 <cmd>` are aliases. Exit codes: `0` pass, `1` blocking findings, `2` usage or runtime error (`wrangler-invalid`, `verbose-fetch-set`). In GitHub Actions use `sibylline-labs/pragma@v1` with `base-ref` and `fetch-depth: 0` on checkout.
