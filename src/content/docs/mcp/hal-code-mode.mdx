@@ -200,7 +200,7 @@ Shared wire invariants across all product tools:
 | Tool | Scope | Backend Route | Required & Key Arguments |
 |---|---|---|---|
 | `graph_query` | `graph:read` | `GET /v1/graph` | Optional **`query`**: `Record<string, string>` query-string parameters for the org graph view. |
-| `graph_boundaries` | `graph:read` | `GET /v1/graph/blast-radius` | **`query`**: `{ srn, depth? }`. **`srn`** (required) is the node SRN whose dependents to traverse; `depth` is an integer `1`–`12` as a string (default `"6"`). |
+| `graph_boundaries` | `graph:read` | `GET /v1/graph/blast-radius` | **`query`**: `{ srn, depth? }`. **`srn`** (required) is the root SRN; the blast radius walks `calls` edges forward from it, and for a root of trust (`srn:secret:` or `srn:res:`) it also returns a `trust_root` summary of its custodians, anchored edges, and the doors and services it reaches; `depth` is an integer `1`–`12` as a string (default `"6"`). |
 
 ### Demeter (`demeter`)
 

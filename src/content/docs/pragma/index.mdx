@@ -1,6 +1,6 @@
 ---
 title: "Pragma (@sibylline-labs/pragma)"
-description: "Code-derived architecture graphs, inline AST pragma linting, and declarative bounded-context boundary enforcement for TypeScript and Python monorepos."
+description: "Typed state-machine architecture graphs and six static enforcement gates for TypeScript and Python monorepos."
 sidebar:
   order: 0
   label: Overview
@@ -10,60 +10,55 @@ sidebar:
 
 <Badge text="Open Source (MIT)" variant="success" />
 
-**Architecture diagrams rot the week after they are drawn, and service boundaries erode one convenience import or stray API key at a time.**
+**Architecture diagrams rot the week after they are drawn, and trust boundaries erode one raw `fetch`, one unverified payload or one dropped guard at a time.**
 
-**Pragma** (`@sibylline-labs/pragma`) keeps architecture truth inside the codebase itself. It lifts structured inline AST pragmas (`@pragma:calls`, `@pragma:key`, `@pragma:uses`, `@pragma:emits`, `@pragma:consumes`, `@pragma:queue`, `@pragma:acts`, `@pragma:entry`) and declarative descriptors (`defineEventProducer`, `defineEventConsumer`, `defineEntrypoint`) alongside `pragma.yaml` service manifests and Wrangler bindings, assembles a deterministic `GraphIngest` 0.8.0 architecture graph (including event flows and external doors: `event` and `entrypoint` nodes), enforces declarative bounded-context policies in CI, blocks unauthenticated or weakened external doors, and posts sticky Mermaid architecture diffs on every pull request—with **zero accounts and zero network calls** for local analysis.
+**Pragma** (`@sibylline-labs/pragma`, `1.0.0-alpha1`) reads the boundaries your code already declares — typed objects and their states, wire envelopes, config keys, inbound doors, outbound clients and verifier transitions — with bounded pure-AST scanning. It assembles a deterministic `1.0.0-alpha1` graph (`srn:` nodes joined by `calls` and `reads` edges), runs six gates over it (`G-Boundary`, `G-Mint`, `G-Trust`, `G-Contract`, `G-Posture`, `G-Coherence`), and posts a Mermaid architecture diff on pull requests. Zero accounts, zero network calls, and no `tsc`, `mypy` or user-code execution.
 
-<CopyPrompt text="Install @sibylline-labs/pragma as a dev dependency (`bun add -d @sibylline-labs/pragma`), check that `ast-grep` is on PATH, read https://docs.sibylline.group/pragma/quickstart/index.md, and set up `pragma.yaml`, inline `@pragma:*` annotations, `pragma.boundaries.yaml`, and `.github/workflows/pragma.yml` in this repository." />
+<CopyPrompt text="Install @sibylline-labs/pragma 1.0.0-alpha1 as a dev dependency (`bun add -d @sibylline-labs/pragma@1.0.0-alpha1`), read https://docs.sibylline.group/pragma/quickstart/index.md, declare this repository's objects, keys, doors, clients and verifiers, run `pragma lint .`, and add `.github/workflows/pragma.yml`." />
 
-## Pipeline Architecture
-
-Every local command reads committed and working-tree source files in place using `ast-grep` and pure TypeScript lifters, never executing user code:
+## Pipeline
 
 <pre class="mermaid">{`flowchart LR
   subgraph Repo["Repository Sources"]
-    Manifests["pragma.yaml / eris.yaml<br/>Root & Leaf Manifests"]
-    Code["TypeScript (.ts/.tsx) & Python (.py)<br/>Inline @pragma:* Comments & Docstrings<br/>defineEntrypoint Door Descriptors"]
-    Wrangler["wrangler.{json,jsonc,toml}<br/>R2 · D1 · KV · Services · Queues<br/>Routes → Door Exposure"]
-    Policy["pragma.boundaries.{yaml,yml,json,ts}<br/>Bounded Contexts & Import Rules"]
+    Code["TypeScript (.ts/.tsx/.mts) & Python (.py)<br/>defineObject · defineEnvelope · @pragma:key<br/>defineDoor · defineClient · verifier"]
+    Manifests["pragma.yaml / eris.yaml<br/>Service Names"]
+    Infra["cloudflare.config.ts or wrangler.*<br/>Bindings · Queues · Exposure"]
   end
 
-  subgraph Engine["@sibylline-labs/pragma (Offline · Zero SaaS)"]
-    Scan["Pooled ast-grep Scan<br/>Non-Crossing Marker Reconciliation"]
-    Lint["pragma lint<br/>100% Closed Slug Diagnostics<br/>G-Auth Door Gates"]
-    Assemble["Deterministic Graph Assembler<br/>GraphIngest schema_version 0.8.0"]
-    Check["pragma check & pragma diff<br/>Code + target.delta.json + Imports<br/>G-Posture vs Base"]
+  subgraph Engine["@sibylline-labs/pragma (Offline)"]
+    Parse["Pure TS & Python Lexers<br/>Primitive Extraction"]
+    Assemble["Graph Assembler<br/>calls + reads · Trust-Anchor Propagation"]
+    Gates["Six Gates<br/>Boundary · Mint · Trust · Contract<br/>Posture · Coherence"]
   end
 
-  subgraph Outputs["Outputs & Optional Registry"]
-    Formats["JSON · Mermaid · Interactive HTML<br/>Sticky PR Architecture Diff"]
-    Cloud["Optional: pragma push<br/>Olympus Graph (/v1/graph) & Dash"]
+  subgraph Outputs["Outputs"]
+    Formats["JSON · Mermaid · HTML<br/>Sticky PR Architecture Diff"]
   end
 
-  Manifests --> Scan
-  Code --> Scan
-  Wrangler --> Assemble
-  Scan --> Lint
-  Scan --> Assemble
+  Code --> Parse
+  Manifests --> Parse
+  Infra --> Assemble
+  Parse --> Assemble
+  Assemble --> Gates
   Assemble --> Formats
-  Assemble --> Check
-  Policy --> Check
-  Assemble -.->|"Explicit --url / PRAGMA_URL only"| Cloud`}</pre>
+  Gates --> Formats`}</pre>
 
-## What Pragma Solves
+Everything from parsing onward is pure: no filesystem, network or subprocess access, and no user code is evaluated. `pragma check` and `pragma diff` assemble the base graph from a git ref in a detached worktree inside `.git/`, or read a saved graph file.
 
-1. **Non-crossing marker reconciliation:** Misplaced or malformed `@pragma:*` comments never disappear silently. Every marker found in source is reconciled against lifted declarations, so line-comment mistakes (`//`) or unattached docstrings fail loudly with exact line numbers and fix slugs.
-2. **Enforced config-key governance (`@pragma:key`):** Every TypeScript `*Env` property and Python `BaseSettings` `Field(alias=...)` binding is tracked automatically—catching undeclared keys (`key-undeclared`), leaf-owned secrets leaking onto root manifests, and ungranted cross-service secret reads (`key-grant-unread`).
-3. **Declarative bounded-context guardrails (`pragma check`):** Enforce which services may talk to which external vendors (`vendors`), forbid direct calls between isolated planes (`isolatedFrom`), restrict keys held by public edge gateways (`edgeKeys`), and block relative imports across directories (`forbiddenImports`).
-4. **External door governance (`@pragma:entry`, `defineEntrypoint`):** Every API, webhook, OAuth callback and web app is a door that states its auth and who may call it. A Worker's exposure is derived from its Wrangler config. `pragma lint` fails a public Worker with no door and a door with no auth (**G-Auth**, `entry-*`), and `pragma check` fails a door that lost auth, admitted a new principal, or delegated to a verifier that no longer checks (**G-Posture**: `auth-weakened`, `principal-widened`, `delegated-dangling`); a newly reachable door is reported as `exposure-widened`.
-5. **Pre-code target deltas (`target.delta.json`):** Design architectural changes as signed, SHA-pinned `pragma.graph-target` diffs *before* writing implementation code, preview Mermaid architecture diffs on PRs, and verify that rendered code matches the approved delta (`pragma diff <delta.json> --rendered <graph.json>`).
-6. **Opt-in live Olympus Graph sync (`pragma push`):** Local commands (`lint`, `graph`, `check`, `diff`) never read tokens or open sockets. When you maintain an Olympus Graph registry, `pragma push` publishes `GraphIngest` 0.8.0 snapshots explicitly to `https://api.sibylline.group/v1/graph/ingest`.
+## What Pragma Enforces
+
+1. **Governed transport (`G-Boundary`):** every outbound call or queue send goes through a declared client, and every boundary type resolves to a declared object or envelope. A raw `.fetch` or `httpx` call outside a client fails.
+2. **Ownership of trusted states (`G-Mint`):** only the owning service may mint a `minted` object state, and only through a transition with a trust anchor — a secret, or a probed external resource.
+3. **Anchored paths (`G-Trust`):** no path from a public or webhook door reaches an internal target without a trust anchor, unless the door says why it is `open`. A state marked `independent` cannot rest on secrets the estate holds itself.
+4. **Matching contracts (`G-Contract`):** a caller's inputs, outputs, versions and envelope match the door it calls, across sync and queue hops and across repositories through pins.
+5. **No regressions (`G-Posture`):** between the PR base and head, no anchor is lost, no accepted state weakens, no guard is removed, and no new unanchored path appears.
+6. **A coherent model (`G-Coherence`):** no minted state is orphaned, every derived parameter is read where it is used, and anchors observed in one environment never vouch for another.
 
 ## Pricing
 
-**`@sibylline-labs/pragma`** (`lint`, `graph`, `check`, `diff`, local JSON/Mermaid/HTML exports, and `sibylline-labs/pragma@v1` GitHub Action) is **MIT open source and `$0` forever** with zero account or network calls.
+**`@sibylline-labs/pragma`** (`lint`, `graph`, `check`, `diff`, local JSON/Mermaid/HTML exports, and the `sibylline-labs/pragma@v1` GitHub Action) is **MIT open source and `$0` forever**, with zero accounts or network calls.
 
-Optional hosted **Olympus Multi-Tenant Graph** (`graph`, currently **Pre-GA / Early Access** — free for operator-enabled early-access organizations prior to GA) uses the following published commercial schedule (see **[Pricing](/platform/pricing)**):
+Optional hosted **Olympus Multi-Tenant Graph** (`graph`, currently **Pre-GA / Early Access** — free for operator-enabled early-access organizations before GA) uses the following published commercial schedule (see **[Pricing](/platform/pricing)**):
 
 - **Always-On Free Tier (`≤ 3` active seats):** **`$0` / month forever**, including up to **`3` repositories** and **`100` graph pushes / month** (`402 usage_cap_reached` at cap).
 - **Paid À La Carte (seats `#4+`):** **`$3` / billed seat / month** — your **first `3` active seats stay free forever** (`billableSeats = max(0, activeSeats - 3) + excessServiceTokens`), pooling **`100` free base + `5,000` pushes per billed seat / month**.
@@ -74,32 +69,32 @@ Optional hosted **Olympus Multi-Tenant Graph** (`graph`, currently **Pre-GA / Ea
 <CardGrid>
   <LinkCard
     title="5-Minute Quickstart"
-    description="Install @sibylline-labs/pragma, write your first pragma.yaml and inline annotations, export Mermaid/HTML graphs, and add the GitHub Action."
+    description="Install @sibylline-labs/pragma 1.0.0-alpha1, declare an object, a key, a verifier and a door, run the gates, and add the GitHub Action."
     href="/pragma/quickstart"
   />
   <LinkCard
-    title="Full Pragma Syntax Reference"
-    description="Complete grammar, SRNs, TypeScript & Python examples, manifest fields, object lifecycle derivation, and pitfalls across all eight pragma families, including `@pragma:entry` external doors."
+    title="Authoring Reference"
+    description="The eight SRN schemes, defineObject and defineEnvelope, @pragma:key, defineDoor, defineClient, verifier transitions, Python equivalents, and service mapping."
     href="/pragma/pragmas"
   />
   <LinkCard
-    title="Boundaries & CI Linting"
-    description="Author pragma.boundaries.{yaml,yml,json,ts}, enforce isolatedFrom, vendor-edge, edgeKeys, forbiddenImports, target deltas, and sibylline-labs/pragma@v1."
+    title="Gates, Posture & Pins"
+    description="The six gates, G-Posture against a PR base, anchor observations, cross-repo pins under --strict, and sibylline-labs/pragma@v1."
     href="/pragma/boundaries"
   />
   <LinkCard
     title="Graph & Dash"
-    description="Understand GraphIngest 0.8.0, the interactive Graph Lab and its five Ask lenses, open environment slugs, local JSON/Mermaid/HTML exports, and pushing snapshots to Olympus Graph."
+    description="The 1.0.0-alpha1 schema (eight node kinds, calls and reads edges, trust-anchor formulas), local exports, the Olympus Graph API and Dash lenses."
     href="/pragma/graph-and-dash"
   />
   <LinkCard
     title="Standalone Agent Skill"
-    description="Install the pragma Agent Skill in Claude Code and OpenCode so coding agents annotate seams, keys, and queues in every PR."
+    description="Install the pragma Agent Skill so coding agents declare primitives and resolve gate findings in every PR."
     href="/pragma/agent-skill"
   />
   <LinkCard
     title="CLI & Error Reference"
-    description="Every pragma command, flag, exit code, and 1:1 error slug catalog with exact fixes."
+    description="Every pragma command, flag and exit code, and every gate finding and runtime slug with its fix."
     href="/pragma/cli-and-errors"
   />
 </CardGrid>
