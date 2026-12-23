@@ -90,6 +90,10 @@ A transition or verifier mints a state with a `null` or missing trust anchor.
 An external `srn:res:...` trust anchor leaf (not held via estate `reads`) declares no non-empty `probe` string.
 **Fix:** attach a non-empty `probe` to the external anchor leaf or resource node.
 
+### `anchor-probe-invalid`
+An external `srn:res:...` trust anchor declares a non-empty `probe` that matches none of the four allowed forms, so it can never execute.
+**Fix:** use `deploy:<substrate>/<resource>`, `infra:<check>`, `https://<url>` (loopback `http://127.0.0.1`, `localhost` or `[::1]` for dev and test), or `eth_call:<chain>:<addr>:<calldata>[:<expectedPrefix>]`.
+
 ### `trust-unanchored-path`
 An external (`public` or `webhook`) door reaches a non-open internal door, service, or `srn:res:public-web/...` target with empty derived `trust_anchors`.
 **Fix:** require a minted state from an anchored verifier or transition before this hop, or declare `open: { because }` if the path is intentionally unauthenticated.
