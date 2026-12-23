@@ -111,6 +111,14 @@ eris bus status --output json
 
 # Subscribe a session to subjects/globs (or mute one with !subject)
 eris bus subscribe linear:issue:ABC-123 gh:pr:acme/api#42 '!linear:issue:ABC-999' --from-now
+
+# Filter noise at the daemon with presets or conjunctive clauses
+eris bus subscribe --from-now --preset tpm 'linear:issue:*'
+eris bus subscribe --from-now --preset tpm-intake 'linear:project:payments-api'
+eris bus subscribe --from-now 'gh:pr:acme/api#*' --exclude 'type=gh.pull_request&action=opened&draft=true'
+eris bus subscribe --from-now 'linear:issue:*' --where priority=1,2
+eris bus subscribe --from-now 'gh:pr:acme/api#*' --exclude 'type=gh.issue_comment&actor_kind=bot|unless:review_request=comment,reviewer'
+
 eris bus pending
 eris bus ack 42 43
 eris bus unwatch --all
@@ -119,6 +127,11 @@ eris bus unwatch --all
 eris bus pull linear:issue:ABC-123 --since 1h --limit 25
 eris bus unsubscribe <machine>
 ```
+
+Filter clauses join `<field>=<v>[,<v>…]` predicates with `&` (all predicates must hold), support repeated `|unless:<clause>` exemptions on `--exclude`, and accept `none` to match an absent or empty field (for example `--where priority=1,2,none`). Supported fields include `type`, `action`, `actor_trust`, and `facts.*` (bare names accepted), including `actor_kind` (`human`, `bot`) and `priority` (`0`–`4`); values outside `bus-envelope@1`'s vocabularies are refused with exit `2`. Terms are stored in canonical form (predicates in field order, values in vocabulary order, `none` last), and `eris bus unwatch <term>` removes them as printed by `eris bus status`.
+
+- **`--preset tpm` and `--preset tpm-intake`:** Both presets share one vendored grammar with the hub (so `--preset tpm` / `--preset tpm-intake` and plain `--exclude-type` terms mirror to the hub; excludes carrying `|unless:` or `|unless-subscribed:` stay local). Sessions subscribed under an earlier `tpm` expansion keep their stored terms until they subscribe again and still count as holding `tpm`. See [Events Reference](/bus/events-reference) for the event types and enumerated facts these presets match.
+- **Rendered `actor:` line:** Delivered `<channel source="eris-bus" ...>` events render the actor line as `actor: trust=<actor_trust> actor=<actor> [actor_kind=<human|bot>] · at <occurred_at>`, so consumers can distinguish a bot login (for example `linear-code[bot]`) from a person without an extra lookup.
 
 For cross-harness session binding, agent messaging, Duck broadcasts, live rosters, and `obl_` sandbox leases (`eris bus bind`, `register`, `send`, `duck`, `roster`, `lease`, `channel`), see [Agent Channels & Duck](/bus/channels-and-duck#cli-quick-reference-channels-and-duck).
 
