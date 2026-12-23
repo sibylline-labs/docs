@@ -52,7 +52,7 @@ One kind per SRN scheme, written `srn:<kind>:...` (at most 256 characters):
 |---|---|---|
 | `svc` | `srn:svc:<service>` | — |
 | `door` | `srn:door:<service>/<door>` | `exposure`, `via`, `accepts`, `returns`, `envelope`, `guards`, `open`, `impact_floor`, `mints` |
-| `res` | `srn:res:<provider>/<type>[/<id>]` | `probe`, `observed`, `env` |
+| `res` | `srn:res:<provider>/<type>[/<id>]` | `probe`, `observed`, `env`, `observed_at`, `ttl_seconds`, `stale`, `deploy_sha` |
 | `obj` | `srn:obj:<owner>/<name>[#<state>][@<ver>]` | `states`, `order`, `alias`, `derived_from`, `version` |
 | `wire` | `srn:wire:<owner>/<name>[@<ver>]` | `refusals[]` |
 | `secret` | `srn:secret:<owner>/<name>` | — |
@@ -74,7 +74,7 @@ There are exactly two forward edge types:
 
 ### Trust anchors on `calls` edges
 
-A `calls` edge's `trust_anchors` is a boolean formula: a leaf `{ srn, probe?, observed?, env? }` with an `srn:secret:` or `srn:res:` SRN, or `{ allOf: [...] }` / `{ anyOf: [...] }` over leaves and formulas. Anchors propagate along `calls` edges from the [minting transitions](/pragma/pragmas#minting-transitions) (`{ name, owner, from[], to, anchor, env? }`). An edge whose formula is `null` carries no anchor; `G-Trust` fails an external door that reaches a non-open internal target that way.
+A `calls` edge's `trust_anchors` is a boolean formula: a leaf `{ srn, probe?, observed?, env?, observed_at?, ttl_seconds?, stale?, deploy_sha? }` with an `srn:secret:` or `srn:res:` SRN, or `{ allOf: [...] }` / `{ anyOf: [...] }` over leaves and formulas. External `srn:res:` probes must use one of four forms (`deploy:<substrate>/<resource>`, `infra:<check>`, `https://<url>` [loopback `http://127.0.0.1`, `localhost` or `[::1]` for dev/test], or `eth_call:<chain>:<addr>:<calldata>[:<expectedPrefix>]`), or `G-Mint` reports [`anchor-probe-invalid`](/pragma/cli-and-errors#anchor-probe-invalid). Anchors propagate along `calls` edges from the [minting transitions](/pragma/pragmas#minting-transitions) (`{ name, owner, from[], to, anchor, env? }`). An edge whose formula is `null` carries no anchor; `G-Trust` fails an external door that reaches a non-open internal target that way.
 
 ### Open doors and edges
 
@@ -113,7 +113,7 @@ Records probe results for external anchors, in the same shape `pragma` reads fro
 ```json
 {
   "schema_version": "1.0.0-alpha1",
-  "anchors": [{ "srn": "srn:res:idp/jwks", "observed": true, "env": "prod", "probe": "http:jwks-fetch" }],
+  "anchors": [{ "srn": "srn:res:idp/jwks", "observed": true, "env": "prod", "probe": "https://idp.example.com/.well-known/jwks.json", "observed_at": "2026-12-23T00:00:00Z", "ttl_seconds": 86400 }],
   "service_envs": { "acme-accounts": "prod" }
 }
 ```
@@ -127,6 +127,7 @@ Records probe results for external anchors, in the same shape `pragma` reads fro
 ```
 
 - Observations are keyed by `(srn, env)`, so recording one environment never overwrites another's.
+- Each entry may include optional freshness fields: `observed_at` (ISO-8601 date-time with explicit `Z` or offset), `ttl_seconds` (positive integer; default `86400` on `https:` / `eth_call:`, none on `deploy:` / `infra:`), `stale` (boolean, fail-closed past TTL), and `deploy_sha` (40-hex lowercase commit SHA).
 - They are **environment-monotonic**: an observation from one environment never satisfies a service bound to another. A `dev` observation of an anchor on a path into a `prod` service leaves that anchor unobserved on the edge, and the response lists it under `env_mismatches` (`edge_id`, `anchor_srn`, `observed_env`, `target_service`, `target_env`). Recording a matching `prod` observation clears the mismatch.
 - Matching observations overlay the anchor leaves on `calls` edges and the `srn:res:` nodes in `GET /v1/graph`.
 - A credential-shaped `probe` is refused with `400 credential_shaped` before anything is written, and a `schema_version` other than `1.0.0-alpha1` with `400 invalid_payload`.

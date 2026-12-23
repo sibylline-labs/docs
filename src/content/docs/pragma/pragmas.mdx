@@ -136,11 +136,11 @@ export const verifySession = verifier({
   name: "verify-session",
   from: ["srn:obj:acme-accounts/Session#raw@1"],
   to: "srn:obj:acme-accounts/Session#verified@1",
-  anchor: { allOf: [{ srn: "srn:secret:acme-accounts/SESSION_HMAC_KEY" }, { srn: "srn:res:idp/jwks", probe: "http:jwks-fetch" }] },
+  anchor: { allOf: [{ srn: "srn:secret:acme-accounts/SESSION_HMAC_KEY" }, { srn: "srn:res:idp/jwks", probe: "https://idp.example.com/.well-known/jwks.json" }] },
 });
 ```
 
-`anchor` is a leaf `{ srn, probe?, observed?, env? }` or a boolean formula of `allOf` / `anyOf`. Leaves are `srn:secret:` or `srn:res:` SRNs, and every external `srn:res:` leaf needs a non-empty `probe` (`anchor-unprobed`). A transition with `anchor: null` is `mint-unanchored`. A door may also mint directly with `mints` and `anchor`.
+`anchor` is a leaf `{ srn, probe?, observed?, env?, observed_at?, ttl_seconds?, stale?, deploy_sha? }` or a boolean formula of `allOf` / `anyOf`. Leaves are `srn:secret:` or `srn:res:` SRNs, and every external `srn:res:` leaf needs a non-empty `probe` (`anchor-unprobed`) in one of four forms: `deploy:<substrate>/<resource>`, `infra:<check>`, `https://<url>` (loopback `http://127.0.0.1`, `localhost` or `[::1]` allowed for dev/test) or `eth_call:<chain>:<addr>:<calldata>[:<expectedPrefix>]` (`anchor-probe-invalid`). A leaf may also carry optional freshness metadata: `observed_at` (ISO-8601 date-time with explicit `Z` or offset), `ttl_seconds` (positive integer; default `86400` on `https:` / `eth_call:`, none on `deploy:` / `infra:`), `stale` (boolean, fail-closed past TTL), and `deploy_sha` (40-hex lowercase commit SHA). A transition with `anchor: null` is `mint-unanchored`. A door may also mint directly with `mints` and `anchor`.
 
 Anchors propagate along `calls` edges from the minting transitions, so each `calls` edge in the graph carries a `trust_anchors` formula (or `null`).
 
