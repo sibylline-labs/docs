@@ -167,7 +167,7 @@ surfaces:
         - linear-review:clean          # external Linear Review bound to PR headSha
         - adversarial-review:max       # effort qualifier on review-report@1
     entrypoints:                       # external doors this surface owns, by graph id
-      - srn:entrypoint:api/session
+      - srn:door:api/session
     audit_ttl: 30d                     # <n>d or <n>h (default: 30d)
     change_budget: 10                  # unlocked merges per audit (default: 10)
     ledger: ABC-100                    # distinct Linear issue key per surface
@@ -177,13 +177,13 @@ review_skills:
     checklist: "skills/posture-check/references/classes.md"
 ```
 
-- Every `entrypoints:` id must be `srn:entrypoint:<host>/<door>` and linked by one surface only (see [Doors a surface links](#doors-a-surface-links-entrypoints)).
+- Every `entrypoints:` id must be a door SRN (`srn:door:<service>/<door>`) and linked by one surface only (see [Doors a surface links](#doors-a-surface-links-entrypoints)).
 - Every `ledger:` key must be unique across `surfaces:`. The ledger issue holds the surface's `audit-surfaces` baseline, `unlocked-merge` receipts, and `surface-lock` kill-switch state.
 - Any `one_way_unlock` action (`merge`, `deploy`, `effect`) omitted from the registry stays human-signed even when `signoff.unlock: on` is active in doctrine.
 
 ### Doors a surface links (`entrypoints:`)
 
-A surface can name the external doors it owns by graph id, as declared by [Pragma](/pragma/pragmas) `@pragma:entry` or `defineEntrypoint`. A change that reaches a linked door then owes that surface's bar even when no `paths:` glob matches.
+A surface can name the external doors it owns by graph id, as declared by [Pragma](/pragma/pragmas#inbound-doors) (`defineDoor`, `doorRouter`, or `queueDoor`). A change that reaches a linked door then owes that surface's bar even when no `paths:` glob matches.
 
 On `eris gate check --unlock merge`, when any surface at the merge-base carries links, `check` reads the build's door reader and prints one row per linked door that reaches a service owning a changed runtime file:
 
