@@ -52,12 +52,12 @@ GitHub App webhooks (`POST /v1/webhooks/github`) are repository-permission-gated
 
 | Type | Actions | Emitted Subjects | Enumerated `facts` |
 | --- | --- | --- | --- |
-| `gh.pull_request` | `assigned`, `auto_merge_disabled`, `auto_merge_enabled`, `closed`, `converted_to_draft`, `demilestoned`, `dequeued`, `edited`, `enqueued`, `labeled`, `locked`, `milestoned`, `opened`, `ready_for_review`, `reopened`, `review_request_removed`, `review_requested`, `stacked`, `synchronize`, `unassigned`, `unlabeled`, `unlocked` | `gh:pr:<o>/<r>#<n>`, `gh:repo:<o>/<r>`, `linear:issue:<KEY>` | `merged`, `draft`, `head_sha`, `review_request` |
-| `gh.pull_request_review` | `submitted`, `edited`, `dismissed` | `gh:pr:<o>/<r>#<n>`, `gh:repo:<o>/<r>`, `linear:issue:<KEY>` | `review_state` |
-| `gh.pull_request_review_comment` | `created`, `edited`, `deleted` | `gh:pr:<o>/<r>#<n>`, `gh:repo:<o>/<r>`, `linear:issue:<KEY>` | — |
-| `gh.issue_comment` *(PRs only)* | `created`, `edited`, `deleted`, `pinned`, `unpinned` | `gh:pr:<o>/<r>#<n>`, `gh:repo:<o>/<r>`, `linear:issue:<KEY>` | `review_request` |
-| `gh.check_suite` | `completed`, `requested`, `rerequested` | `gh:check:<o>/<r>@<sha>`, `gh:pr:<o>/<r>#<n>`, `gh:repo:<o>/<r>` | `status`, `conclusion`, `head_sha` |
-| `gh.workflow_run` | `completed`, `in_progress`, `requested` | `gh:check:<o>/<r>@<sha>`, `gh:pr:<o>/<r>#<n>`, `gh:repo:<o>/<r>` | `status`, `conclusion`, `head_sha` |
+| `gh.pull_request` | `assigned`, `auto_merge_disabled`, `auto_merge_enabled`, `closed`, `converted_to_draft`, `demilestoned`, `dequeued`, `edited`, `enqueued`, `labeled`, `locked`, `milestoned`, `opened`, `ready_for_review`, `reopened`, `review_request_removed`, `review_requested`, `stacked`, `synchronize`, `unassigned`, `unlabeled`, `unlocked` | `gh:pr:<o>/<r>#<n>`, `gh:repo:<o>/<r>`, `linear:issue:<KEY>` | `merged`, `draft`, `head_sha`, `review_request`, `actor_kind` |
+| `gh.pull_request_review` | `submitted`, `edited`, `dismissed` | `gh:pr:<o>/<r>#<n>`, `gh:repo:<o>/<r>`, `linear:issue:<KEY>` | `review_state`, `actor_kind` |
+| `gh.pull_request_review_comment` | `created`, `edited`, `deleted` | `gh:pr:<o>/<r>#<n>`, `gh:repo:<o>/<r>`, `linear:issue:<KEY>` | `actor_kind` |
+| `gh.issue_comment` *(PRs only)* | `created`, `edited`, `deleted`, `pinned`, `unpinned` | `gh:pr:<o>/<r>#<n>`, `gh:repo:<o>/<r>`, `linear:issue:<KEY>` | `review_request`, `actor_kind`, `comment_kind` |
+| `gh.check_suite` | `completed`, `requested`, `rerequested` | `gh:check:<o>/<r>@<sha>`, `gh:pr:<o>/<r>#<n>`, `gh:repo:<o>/<r>` | `status`, `conclusion`, `head_sha`, `actor_kind` |
+| `gh.workflow_run` | `completed`, `in_progress`, `requested` | `gh:check:<o>/<r>@<sha>`, `gh:pr:<o>/<r>#<n>`, `gh:repo:<o>/<r>` | `status`, `conclusion`, `head_sha`, `actor_kind` |
 
 ### Cloud Agents (`demeter.*`)
 
@@ -134,6 +134,14 @@ npx @sibylline-labs/agent-bus listen \
   --pattern 'demeter:run:*'
 ```
 
+### Subscription filter presets (`bus-wire@3`)
+
+On `bus-wire@3` `event_subscribe`, sessions may request `preset: "tpm"` or `preset: "tpm-intake"`. Both presets are evaluated deterministically by the shared conjunctive filter grammar against every pattern the session holds (for `unless-subscribed:` exemptions):
+
+- **Filter grammar:** `where:<clause>` and `exclude:<clause>(|unless:<clause>)*[|unless-subscribed:<prefixes>]`, where `<clause>` joins `<field>=<v>[,<v>…]` predicates with `&`. The value `none` matches when an optional fact is absent or empty. Supported fields include top-level `type`, `action`, and `actor_trust`, plus `facts.*` (including `facts.priority` `0`–`4` and `facts.actor_kind` `human` | `bot`).
+- **`tpm`:** Drops machine comments (`gate_receipt`, `doctrine`, `close_ledger`, `claim_notice`, `deploy_wait`, `socrates_bot`, `ask_mirror`, `evidence`) unless `gate_verdict=fail,blocking`; `gh.check_suite` and `gh.workflow_run`; `ci.run` progress (`queued`/`running`) always and settled `passed`/`cancelled` unless subscribed to `gh:pr:` (or `ci:run:` on local daemons); `linear.agent_session` unless `action=stopped`; PR churn (`assigned`, `converted_to_draft`, `edited`, `labeled`, `locked`, `synchronize`, `unassigned`, `unlabeled`, `unlocked`) and draft `opened`; `gh.issue_comment` `edited`/`deleted` and bot PR comments unless `comment_kind=train_hold` or `review_request=comment,reviewer`; `linear.issue` `update` on `assignee`, `cycle`, `delegate`, `description`, `estimate`, `labels`, `title`, `other`, or absent `changed` unless `changed` includes `parent`/`project`/`project_milestone`/`state` or `priority=1,2`; and `linear.issue` `update` in `backlog`/`started`/`canceled` unless `changed=project` or `priority=1,2`.
+- **`tpm-intake`:** Applies everything in `tpm`, narrowed for project intake queues: `linear.issue` `update` delivers only on `changed=project`, `priority=1,2`, or `changed=state` into `triage`/`unstarted`/`completed`; `linear.comment` delivers only on `review_verdict`, `handback`, unlabeled human comments (`comment_kind=none`), or `gate_verdict=fail,blocking`; and `gh.issue_comment` delivers only on `actor_kind=human`, `comment_kind=train_hold`, or `review_request=comment,reviewer`.
+
 ---
 
 ## Enumerated `facts` Reference
@@ -143,11 +151,12 @@ All `facts` keys are optional and validated strictly on decode:
 | Fact Key | Allowed Values / Format | Emitted On |
 | --- | --- | --- |
 | `state_type`, `from_state_type` | `triage`, `backlog`, `unstarted`, `started`, `completed`, `canceled` | `linear.issue` |
-| `changed` | Unique subset of `assignee`, `cycle`, `delegate`, `description`, `due_date`, `estimate`, `labels`, `parent`, `priority`, `project`, `project_milestone`, `state`, `title` | `linear.issue` (`update`) |
+| `changed` | Unique subset of `assignee`, `cycle`, `delegate`, `description`, `due_date`, `estimate`, `labels`, `parent`, `priority`, `project`, `project_milestone`, `state`, `title`, `other` (`other` alone when every `updatedFrom` key is unmapped, such as `sortOrder`) | `linear.issue` (`update`) |
 | `priority` | Integer `0` (none) to `4` (low) | `linear.issue` |
 | `label_ids` | `1..64` Linear label UUIDs (never label names) | `linear.issue` |
-| `comment_kind` | `gate_receipt`, `doctrine`, `close_ledger`, `claim_notice`, `deploy_wait`, `review_verdict`, `handback` | `linear.comment` |
+| `comment_kind` | `gate_receipt`, `doctrine`, `close_ledger`, `claim_notice`, `deploy_wait`, `review_verdict`, `handback`, `socrates_bot`, `ask_mirror`, `evidence`, `train_hold` | `linear.comment` (body-classified; omitted on human comments); `gh.issue_comment` (`train_hold` only, from sender login) |
 | `gate_verdict` | `pass`, `fail`, `blocking` | `linear.comment` (`gate_receipt`, `review_verdict`) |
+| `actor_kind` | `human`, `bot` | `gh.*` (`bot` when `sender.type === "Bot"` or login ends `[bot]`; omitted without a valid sender login) |
 | `merged`, `draft` | Boolean | `gh.pull_request` |
 | `head_sha` | 40-char lowercase hex commit SHA | `gh.pull_request`, `gh.check_suite`, `gh.workflow_run` |
 | `status` | `queued`, `in_progress`, `completed`, `requested`, `waiting`, `pending` | `gh.check_suite`, `gh.workflow_run` |
