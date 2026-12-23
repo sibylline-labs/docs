@@ -77,7 +77,7 @@ Olympus Bus enforces GitHub repository permissions fail-closed (`NFR-AUTHZ-1`):
   `linear:issue:<KEY>` subjects are extracted exclusively from PR titles—or, if absent from the title, from the head branch prefix (for example, `feat/abc-123-description` emits `linear:issue:ABC-123`). Comment bodies and review text are never parsed or stored.
 </Aside>
 
-Repository slugs in `gh:*` subjects are always lowercased (`owner/repo`), `delivery_id` is `gh:<X-GitHub-Delivery>`, and only enumerated facts (`draft`, `merged`, `head_sha`, `status`, `conclusion`, `review_state`) plus canonical GitHub URLs enter `bus-envelope@1`.
+Repository slugs in `gh:*` subjects are always lowercased (`owner/repo`), `delivery_id` is `gh:<X-GitHub-Delivery>`, and only enumerated facts (`draft`, `merged`, `head_sha`, `status`, `conclusion`, `review_state`, `review_request`, `actor_kind`, and `comment_kind` for merge-train `train_hold`) plus canonical GitHub URLs enter `bus-envelope@1`. Comment bodies are never read for `actor_kind` or `train_hold`.
 
 ---
 
