@@ -217,7 +217,7 @@ export const resolveIngestBatch = Hera.fn("Ingest.batch")(function* () {
 Key guarantees:
 - **Fail-closed host pinning**: `base` is required so an API token is only ever sent to the explicit host it was minted for.
 - **Bulk evaluation + `ETag` revalidation**: One bulk POST evaluates all flags for a targeting context (`{ targetingKey: orgId }`, automatically stamped as `attributes.org_id`), holds the snapshot in a reader-owned `HeraCache` (`ttlMs` default 60s, negative-cached on outage so an unreachable flag server costs at most one call per minute per context), and revalidates with `If-None-Match` (`304 Not Modified`) when the TTL expires.
-- **Guaranteed fallback**: `bool`, `value`, and `evaluate` have error type `never`. Any failure returns the code fallback with a closed `HeraFlagReason` (`unconfigured`, `unreachable`, `rejected`, `unparseable`, `absent`, `errored`, or `invalid`) and emits at most one `hera.flags.fallback` warning per TTL window.
+- **Guaranteed fallback**: `bool`, `value`, and `evaluate` have error type `never`. Any failure returns the code fallback with a closed `HeraFlagReason` (`unconfigured`, `unreachable`, `rejected`, `unparseable`, `absent`, `errored`, or `invalid`) and emits at most one `hera.flags.fallback` warning per TTL window with `{ event, flag, reason }` (`event` repeats `"hera.flags.fallback"`, so alerts can select on it).
 
 ```ts
 import * as Redacted from "effect/Redacted";
