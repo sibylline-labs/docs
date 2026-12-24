@@ -16,7 +16,7 @@ Before an organization has synced its first Lore item or invited `@Dionysus` to 
 
 | Tab | Route | Audience & Capabilities |
 |---|---|---|
-| **Overview** | `/lore` | Displays four summary figures (**Lore items**, **Decisions**, **Moments**, and **This month** fair-use spend vs. included allowance), the **Slack channels** table with trust-zone chips and posture controls, and the 7-day **What Dionysus did** shadow digest. |
+| **Overview** | `/lore` | Displays four summary figures (**Lore items**, **Decisions**, **Moments**, and **This month** fair-use spend vs. included allowance), the **Slack channels** table with trust-zone chips and posture controls, the 7-day **What Dionysus did** shadow digest, and **Last dream** with the proposals it left open. |
 | **Team Lore** | `/lore/items` | Read-only searchable table of synced Lore items (up to 4 pull pages of 500 changes; embeddings stripped server-side before reaching the browser), filterable by **Lane**, **Temperature** (`Chatham House` highlighted), and **State**, with expandable verbatim receipts. Curation (`confirm`, `reject`, `chatham_only`, `retire`) stays in the local CLI (`lore swipe`). |
 | **Moments** | `/lore/moments` | Read-only searchable table of hosted moments from the last **90 days**, filterable by **Said by** and **Kind** (`Funny`, `Roast`, `Hot take`, `Rage`, `Quote wall`), showing source (`Slack`, `Claude Code`, `OpenCode`) and date. |
 
@@ -28,6 +28,17 @@ On the **Overview** tab:
 - **Channel settings sliders:** See [below](#channel-settings-sliders).
 - **Admin-only posture selector:** Organization **admins** can change posture on verified internal channels between `Shadow`, `Propose`, and `Autonomous`. Lowering a posture saves immediately; **raising** a posture opens a confirmation dialog describing what Dionysus may do uninvited and reminding the admin that anyone in the channel can revert to shadow with `@Dionysus mute`. External or unverified channels render as **`Shadow` · `Locked`** with no selector for any viewer.
 - **Text-free shadow digest:** The **What Dionysus did** table reads `GET /v1/portal/lore/ambient/shadow-digest?days=7` (supporting up to `30` days and `500` rows on the API). Rows show timestamp, channel, summon (`Unprompted`, `Mention`, `Bookmark`), action taken, counterfactual **`Would have, out of shadow`** action, and decision cost in USD. **No Slack message text, user IDs, or drafted replies ever enter the digest.**
+
+### Last Dream and Dream Proposals
+
+When [hosted collective dreaming](/lore/moments-and-sync#hosted-collective-dreaming-lore-dream---share-excerpts) is on for your organization, the last section of **Overview** is **Last dream**, read from `GET /v1/lore/dreams`:
+
+- **The run:** A status chip (`Finished`, `Failed`, or a quiet chip while it is running), when it started or settled, and its cost once settled. Under it, one line of what came of it (excerpts read, cards added, merged and strengthened, proposals made, cards filed with Socrates) and the dream's own closing summary. Before the first dream the section reads **No dream yet.**
+- **Open proposals:** A searchable table, one row per proposal: the card's slug over the reason, the card it yields to and any repository evidence path beneath, and a chip for the kind (merge, compost or retire). Only open proposals are listed.
+- **Accept and Dismiss (admins only):** An organization **admin** sees **Accept** and **Dismiss** on each row; members read the same rows with no controls. **Accept** retires the card, and **Dismiss** leaves it as it is. A decided row leaves the table when the server's list says so. If another admin got there first, a toast says the proposal was already decided and the list refreshes. A refused decision shows an inline error you can retry.
+- **Stands alone:** If the dream read fails, the section says so and the rest of the page stays.
+
+A dream itself never changes a card's state; accepting is the only thing that retires one.
 
 ### Channel Settings Sliders
 
@@ -94,7 +105,7 @@ Nothing read during cross-channel recall is ever stored in `DionysusTenant` or w
 
 ## Fair-Use Metering & Operational Dials
 
-Hosted Team Lore embeddings, ambient `gemini-decision-1` classifications, and mention drafts are metered per organization in micro-USD per UTC calendar month (`GET /v1/lore/status`), controlled without redeploys via two platform dials (`pricing_lore` and `dials_dionysus`):
+Hosted Team Lore embeddings, ambient `gemini-decision-1` classifications, mention drafts, and collective dreams are metered per organization in micro-USD per UTC calendar month (`GET /v1/lore/status`), controlled without redeploys via two platform dials (`pricing_lore` and `dials_dionysus`):
 
 ### Monthly Inference Allowance & Commercial Plan (`pricing_lore`)
 
@@ -113,7 +124,10 @@ Under Sibylline's commercial schedule (`billing-plan.ts`; see **[Pricing](/platf
 | Dial | Default | Effect |
 |---|---|---|
 | `ambient_enabled` | `true` | Master kill switch for the ambient Slack plane. When `false`, incoming Slack events are dropped (mentions included) and due bursts/watches/sessions are purged without judgment; due rituals wait on 15-minute retries. |
-| `hosted_dream_enabled` | `true` | Enables server-side 768-dim embedding for vectorless items pushed via `/v1/lore/sync`. |
+| `hosted_dream_enabled` | `true` | Enables server-side 768-dim embedding for vectorless items pushed via `/v1/lore/sync`. Despite the name it does not control collective dreaming; see `dream_enabled`. |
+| `dream_enabled` | `false` | Turns [hosted collective dreaming](/lore/moments-and-sync#hosted-collective-dreaming-lore-dream---share-excerpts) on. While `false`, `POST /v1/lore/harvest` answers `409 lore_dream_off` and keeps nothing (seats dream locally), and no dream starts. |
+| `dream_min_inputs` | `5` | New excerpts and changed cards that start a dream at once; fewer wait up to a week. |
+| `dream_interval_ms` | `86,400,000` | Least time from one dream's start to the next (24 hours). |
 | `session_enabled` | `true` | Routes internal full-member questions to `dionysus.session@1`; when `false`, all mentions fall back to the tool-less draft path. |
 | `private_recall` | `asker_member` | Controls cross-channel private recall (`asker_member` vs. `same_channel_only`). |
 | `quiescence_ms` / `max_window_ms` | `35,000` / `120,000` | Burst coalescing quiet period and maximum flush window in milliseconds. |
