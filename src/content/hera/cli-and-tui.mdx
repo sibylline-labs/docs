@@ -208,7 +208,7 @@ docs: https://github.com/sibylline-labs/eris/blob/main/docs/ERRORS.md#missing-de
 | `ErisError.precondition(slug, { what, fix?, docs?, cause? })` | `3` | Missing auth session, held directory lock (`lock-held`), missing/refused authority grant, or unmet repo state |
 | `ErisError.timeout(slug, { what, fix?, docs?, cause? })` | `124` | Subprocess or outbound HTTP exchange exceeded deadline (matches GNU `timeout`) |
 
-Use `ErisError.fromHttpError(err)` to convert any `HeraHttpError` or `RateLimitedError` from `HeraHttp` directly into an `ErisError`: timeouts map to exit code `124`, `429` responses map to exit code `1` with `Retry-After` guidance in `fix`, and other upstream errors map to exit code `1`.
+Use `ErisError.fromHttpError(err)` to convert any `HeraHttpError` or `RateLimitedError` from `HeraHttp` directly into an `ErisError`: timeouts map to exit code `124`, `429` responses map to exit code `1` with `Retry-After` guidance in `fix`, refused redirects (`RedirectRefused`, slug `http-redirect-refused`) map to exit code `1` with a `fix` hint to call the final target URL directly, and other upstream errors map to exit code `1`.
 
 ## Process Supervision & Bounded Pools (`Runner`, `forEachBounded`)
 
