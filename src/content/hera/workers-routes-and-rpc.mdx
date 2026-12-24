@@ -282,10 +282,9 @@ export const CheckSeatRpc = Hera.rpcMethod({
     orgId: OrgId,
     feature: Schema.NonEmptyString,
   }),
-  handler: (input, ctx) =>
-    Hera.fn("EntitlementsRpc.checkSeat")(function* () {
-      return { allowed: true, checkedFeature: input.feature, requestId: ctx.requestId };
-    })(),
+  handler: Hera.fn("EntitlementsRpc.checkSeat")(function* (input, ctx) {
+    return { allowed: true, checkedFeature: input.feature, requestId: ctx.requestId };
+  }),
 });
 
 // 2. Caller Worker wrapping the service binding (or `() => getTenantStub(...)`)
@@ -344,11 +343,12 @@ When calling a plain Durable Object or Worker RPC method that returns a raw valu
   - Handler succeeds → `batch.ackAll()`
   - Handler fails with `HeraError` carrying `fields: { retryable: true }` → `batch.retryAll({ delaySeconds })` (using `error.retryAfter ?? retryDelaySeconds`, clamped `0`–`43200`)
   - Any other typed failure or uncaught defect → `batch.retryAll()` so Cloudflare Queues' `max_retries` advances the batch toward its configured DLQ.
+- **Contextual parameter types**: Both `Hera.fn` generators (`Hera.fn("...")(function* (batch, env: QueueEnv) { ... })`) and plain arrow handlers (`(batch, env) => ...`) receive `batch`'s decoded `HeraQueueBatch` type from `schema` without manual annotation on `batch` (omitting `: QueueEnv` types `env` as `unknown`, or pass `Hera.queueConsumer<QueueEnv>({ ... })`). The same contextual inference applies across `Hera.publicRoute`, `Hera.authedRoute`, `Hera.rpcMethod`, `HeraCli.verb`, `HeraCli.on`, and `HeraCache.make`.
 
 ```ts
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
-import { Hera, HeraError, OrgId, type HeraQueueBatch } from "@sibylline-labs/hera";
+import { Hera, HeraError, OrgId } from "@sibylline-labs/hera";
 
 const InvoiceEventSchema = Schema.Struct({
   eventId: Schema.String,
@@ -365,10 +365,7 @@ export const consumeInvoiceEvents = Hera.queueConsumer({
   service: "billing-worker",
   schema: InvoiceEventSchema,
   retryDelaySeconds: 45,
-  handler: Hera.fn("BillingQueue.archive")(function* (
-    batch: HeraQueueBatch<typeof InvoiceEventSchema.Type>,
-    env: QueueEnv,
-  ) {
+  handler: Hera.fn("BillingQueue.archive")(function* (batch, env: QueueEnv) {
     const ndjson = batch.messages.map((m) => JSON.stringify(m.body)).join("\n");
     yield* Effect.tryPromise({
       try: () => env.LEDGER_BUCKET.put(`batches/${batch.queue}-${Date.now()}.ndjson`, ndjson),
