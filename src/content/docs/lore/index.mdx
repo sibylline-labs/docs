@@ -73,11 +73,12 @@ Every organization's hosted Team Lore, channel posture state, shadow digest, and
 
 ## Two-Speed Local Activation + Hosted Ambient Plane
 
-Dionysus operates across three complementary loops:
+Dionysus operates across four complementary loops:
 
 1. **Push Reflexes (Before You Build):** Local hooks (`lore reflexes`, `lore check <plan.md>`) surface confirmed, surface-scoped product and workflow reflexes before code is written—treated as defaults to adopt or waive in one line (`lore waive`), never silent omissions.
 2. **Pull Clarification (When Shorthand Appears):** Hybrid FTS5 + 768-dim cosine vector search (`lore lookup`) returns structured cards carrying meaning, `anti_misread` guidance, temperature, and dated verbatim receipts.
 3. **Hosted Team Lore & Ambient Slack (`@Dionysus`):** `lore sync` shares curated cards, decisions, and manifest fingerprints across your organization's `DionysusTenant`. In Slack, `@Dionysus` starts strictly in **`shadow`** mode, respects a mechanical **`external_shared`** firewall, answers explicit mentions with receipts, and—only where an admin raises channel posture—offers grounded precedent saves and member-confirmed work proposals. Its personality (humor, sarcasm, chattiness, proactivity, brevity, honesty) is six tunable settings per channel, and a channel can switch on `link_triage` so dropped links become proposed Linear Backlog issues.
+4. **Hosted Collective Dreaming (opt-in):** Instead of each seat extracting cards with its own Gemini key, `lore dream --apply --share-excerpts` (or `lore init --with-schedule --share-excerpts`) hands stripped session excerpts to your organization's hosted dream through `POST /v1/lore/harvest`. The dream reads every seat's excerpts alongside the deck, adds `unreviewed` cards, and proposes merges, composts and retirements that an admin accepts or dismisses under **Last dream** in Dash `/lore`. Unread excerpts expire after 14 days, and when hosted dreaming is off the CLI dreams locally as before.
 
 ## Lore Vocabulary: Lanes, Temperatures & Curation States
 
@@ -108,12 +109,12 @@ Dionysus (Lore) (`dionysus`) is currently in **Pre-GA Early Access** (enabled pe
   />
   <LinkCard
     title="Moments & Sync"
-    description="Three-way lore sync, hosted lore_moments, 90-day retention, HR/legal/health/pay exclusion, opt-in --share-moments, dionysus.session@1 tools, thread anchoring, and the SSRF-safe link_preview."
+    description="Three-way lore sync, hosted lore_moments, 90-day retention, HR/legal/health/pay exclusion, opt-in --share-moments, hosted collective dreaming with --share-excerpts, dionysus.session@1 tools, thread anchoring, and the SSRF-safe link_preview."
     href="/lore/moments-and-sync"
   />
   <LinkCard
     title="Dash & Integrations"
-    description="Dash /lore tabs and channel setting sliders, Slack seat linking, Yaks/Socrates/Linear/Demeter integrations behind active-member thumbs-up confirmation, private recall controls, and fair-use metering."
+    description="Dash /lore tabs, Last dream proposals and channel setting sliders, Slack seat linking, Yaks/Socrates/Linear/Demeter integrations behind active-member thumbs-up confirmation, private recall controls, and fair-use metering."
     href="/lore/dash-and-integrations"
   />
   <LinkCard

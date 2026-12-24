@@ -1,6 +1,6 @@
 ---
 name: lore
-description: Read, check, and sync Team Lore (Dionysus) — unspoken product/UX reflexes, house etymology, collective precedent, 90-day hosted moments, Dash /lore posture controls and personality sliders, link_triage, and @Dionysus Slack workflows. Use before designing or building a surface, when clarifying unfamiliar house shorthand, or when operating hosted Lore in Early Access.
+description: Read, check, and sync Team Lore (Dionysus) — unspoken product/UX reflexes, house etymology, collective precedent, 90-day hosted moments, opt-in hosted collective dreaming (lore dream --share-excerpts), Dash /lore posture controls, Last dream proposals and personality sliders, link_triage, and @Dionysus Slack workflows. Use before designing or building a surface, when clarifying unfamiliar house shorthand, or when operating hosted Lore in Early Access.
 metadata:
   kind: guide
 ---
@@ -64,7 +64,27 @@ Key sync & privacy invariants:
 - Moments are always `chatham_house`, expire after **90 days** (pruned on write, filtered on read), scrub secrets, and drop legal, HR, health, and pay topics deterministically.
 - The host attributes pushed moments to the verified member token (`<memberId>:<uid>`); `chatham_house` cards can never be downgraded (`chatham_locked`), and org-wide `retire` / `compost` decisions require an org admin.
 
-## 3. Operate Ambient Slack (`@Dionysus`) & Dash `/lore`
+## 3. Share Excerpts With Hosted Collective Dreaming (Opt-In)
+
+Hand this machine's stripped, secret-scrubbed session text to your organization's hosted dream instead of extracting cards with your own `GEMINI_API_KEY` (needs `eris login`):
+
+```sh
+# Preview: how many excerpts, in how many pushes. Sends nothing.
+lore dream --share-excerpts
+
+# Send them (`POST /v1/lore/harvest`)
+lore dream --apply --share-excerpts
+
+# Nightly harvest that shares excerpts (needs --with-schedule, not --local-only)
+lore init --yes --with-schedule --share-excerpts
+```
+
+- **Opt-in every run:** plain `lore dream` shares nothing. A push holds at most `100` excerpts of `4,000` characters; the host keeps an unread excerpt for `14` days.
+- **Cursors move only after the host took the text.** If a push is refused or unclear, the documents stay pending and the command exits `1`: run it again.
+- **`409 lore_dream_off`:** hosted dreaming is off for the org, nothing was kept, and the run dreams locally as before. An org admin turns it on; the seat needs no fix.
+- **What it makes:** the hosted dream adds `unreviewed` cards and only *proposes* merges, composts and retirements. Read them with `GET /v1/lore/dreams`; an org admin accepts or dismisses each under **Last dream** in Dash `/lore` (accepting retires the card, which teammates get on their next `lore sync`).
+
+## 4. Operate Ambient Slack (`@Dionysus`) & Dash `/lore`
 
 - **Posture ladder:** Every Slack channel starts in **`shadow`** (observes, logs counterfactuals, never speaks uninvited). Org admins raise internal channels to **`propose`** or **`autonomous_safe`** in `dash.sibylline.group/lore` (Overview tab). Anyone can revert a channel immediately with `@Dionysus mute`.
 - **`external_shared` firewall:** Channels shared outside the workspace, containing guests, or with unreadable/stale metadata are mechanically locked to `shadow` — zero uninvited speech, zero moment capture or recall, zero `dionysus.session@1` tools, and zero Chatham House lore in mention replies.
@@ -73,4 +93,4 @@ Key sync & privacy invariants:
 - **Personality settings:** Six numbers per channel (`humor` 75, `sarcasm` 65, `chattiness` 35, `proactivity` 40, `brevity` 80, `honesty` 90 with a floor of 90) set by sliders in Dash `/lore` or by asking `@Dionysus` (mention or an untagged address) by a linked member; an org admin can set the org-wide default. Chattiness and proactivity set the reply/work floors and daily budgets, sarcasm sets the bait floor, and the room's `:-1:` or silence lowers the stored chattiness/proactivity (praise stops at 40). Non-internal channels read fixed values.
 - **`link_triage` channel mode:** Ask `@Dionysus` to switch it on for an internal channel. Each dropped link (up to 2 per burst) is previewed, a draft picks an open Linear project or a team's Backlog by number, and a thread proposal waits for a linked member's `:+1:` (or a reply naming another project/team, which moves it). The confirmed issue files with a structured body, Backlog state, assignee, priority, estimate, Spike/Feature label and media. `@Dionysus mute` switches every mode off.
 - **Session tools:** `dionysus.session@1` has a fixed 20-tool catalog. `link_preview` opens only public https links posted in the question, thread or channel (SSRF-guarded, redirects re-checked, 64 KiB, 5 s); threads reach the agent with the first message labeled the parent, so "thoughts?" is about it. `yak_file` also works from an untagged message addressed to the bot, `yak_lookup` maps an observation id to its issue, and `yak_expedite` accepts that `observation` to propose a paid, `:+1:`-gated run for a fresh yak.
-- **Dash `/lore` tabs:** **Overview** (summary figures, channel posture controls and settings sliders, 7-day text-free shadow digest), **Team Lore** (`/lore/items`, read-only with verbatim receipts — curate via `lore swipe`), and **Moments** (`/lore/moments`, read-only 90-day quotes).
+- **Dash `/lore` tabs:** **Overview** (summary figures, channel posture controls and settings sliders, 7-day text-free shadow digest, **Last dream** with admin Accept/Dismiss of open dream proposals), **Team Lore** (`/lore/items`, read-only with verbatim receipts — curate via `lore swipe`), and **Moments** (`/lore/moments`, read-only 90-day quotes).

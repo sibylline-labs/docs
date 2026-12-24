@@ -1,6 +1,6 @@
 ---
 title: Moments & Sync
-description: Local-to-hosted three-way lore sync, hosted lore_moments with 90-day retention and strict HR/legal/health/pay exclusion, opt-in lore sync --share-moments, and dionysus.session@1 privacy boundaries.
+description: Local-to-hosted three-way lore sync, hosted lore_moments with 90-day retention and strict HR/legal/health/pay exclusion, opt-in lore sync --share-moments, opt-in lore dream --share-excerpts for hosted collective dreaming, and dionysus.session@1 privacy boundaries.
 sidebar:
   order: 2
   label: Moments & Sync
@@ -41,6 +41,67 @@ lore sync --json
    - Artifact Osmosis manifests travel with repo name, brand, surface, dependency names, file paths, and traits only—source lines (`theme_lines`, `ux_snippets`) never cross the wire.
    - A local SQLite store binds to the first organization it syncs with (`sync_meta`); attempting to sync it to a different org fails closed (`lore_sync_refused`).
 5. **Hosted embeddings & batch bounds:** Each push accepts up to **50 items**, **500 decisions**, and **50 manifests** within a **4 MiB** payload ceiling. Items missing a 768-dim float32 embedding (`3,072` bytes / `4,096` base64 chars) are embedded on the host when `hosted_dream_enabled` is on and fair-use budget permits.
+
+## Hosted Collective Dreaming: `lore dream --share-excerpts`
+
+A local `lore dream` extracts cards from your own session history with your own `GEMINI_API_KEY`. **Hosted collective dreaming** moves that work to your organization's tenant: each seat hands in its stripped session text, and one dream reads every seat's excerpts together with the team's deck, so a pattern three people each hit once can surface as a card. It is off until an operator turns it on for your organization, and every seat opts in per run.
+
+```sh
+# Preview what would be sent, and in how many pushes (nothing leaves the machine)
+lore dream --share-excerpts
+
+# Hand the pending excerpts to the hosted dream (needs `eris login`)
+lore dream --apply --share-excerpts
+
+# Register the nightly harvest so it hands excerpts to the hosted dream
+lore init --yes --with-schedule --share-excerpts
+```
+
+How the flags behave:
+
+- **Dry-run first:** `--share-excerpts` without `--apply` prints `would send N excerpts in M pushes` and exits `0` without a network call.
+- **Opt-in on every run:** Plain `lore dream` never shares anything. The schedule shares only when it was registered with `lore init --with-schedule --share-excerpts`; `--share-excerpts` needs `--with-schedule` and cannot be combined with `--local-only`.
+- **Stripped before it leaves:** Tool calls and results, diffs, file contents, pasted logs, code and agent-written prompts are dropped and secret-shaped tokens redacted on your machine. What remains is the prompts you typed, cut to `500` characters each, plus memory notes.
+- **Cursors move only when the host took the text:** A document's cursor advances once the host accepted every one of its excerpts or already held them (each carries a content hash, so a resend is a duplicate). If the host refuses a push or answers unclearly, those documents stay pending and the command exits `1`; run it again.
+- **Hosted dreaming off falls back to local:** When the host answers `409 lore_dream_off` and keeps nothing, the run prints `Hosted dreaming is off for this org: dreaming locally.` and dreams with your own key exactly as it would without the flag. No cursor moves for an excerpt the host did not take, and nothing needs fixing on the seat: an organization admin turns hosted dreaming on.
+
+### The harvest route
+
+`POST /v1/lore/harvest` takes `{ "excerpts": [...] }` from a human member's own token (a service token is refused with `403 lore_member_required`). Each excerpt carries a 32–64 character lowercase-hex `uid`, a `source_type`, a `scope`, a `date` (`YYYY-MM-DD`) and the `text`.
+
+| Bound | Value |
+|---|---|
+| Excerpts per push | `100` |
+| Characters per excerpt | `4,000` |
+| Request body | `2 MiB` |
+| Excerpts an organization may hold waiting for a dream | `5,000` |
+| How long an unread excerpt waits | **`14` days**, then it is dropped unread |
+
+The answer counts `accepted`, `duplicates` (the same `uid` from the same member) and `refused` (not kept because the organization already holds `5,000` waiting; send them again after the next dream). The host deletes an excerpt once a dream has read it. While hosted dreaming is off, the route answers `409 lore_dream_off` and keeps nothing.
+
+### What a dream does
+
+A dream starts on its own once enough has built up (by default `5` new excerpts or changed cards, otherwise after up to a week) and at most once per day, and it needs no Slack connection. It is metered like other hosted inference: nothing starts past an allowance that stops hosted inference (see [Fair-use metering](/lore/dash-and-integrations#fair-use-metering--operational-dials)). It works through a fixed set of tools and every argument is schema-checked with excess keys refused:
+
+| Tool | What it may do |
+|---|---|
+| `dream_read_cards`, `dream_read_excerpts` | Read the deck and the waiting excerpts a page at a time (`40` each). |
+| `dream_read_repo` | Read one path of one authorized repository (a file's text, or a directory's names). Empty when no repository is connected. |
+| `dream_add_card` | Add a new **`unreviewed`** card from excerpts the run read (`1`–`20`); its receipts are the excerpts' own words, never the model's. |
+| `dream_merge` | Propose folding up to `10` cards into one. |
+| `dream_compost` | Propose composting or retiring a card, superseded by another card or contradicted by a repository path the run read. |
+| `dream_graduate` | File one eligible card with [Socrates](/socrates) as a decision candidate. |
+
+A dream can add cards and file candidates, but it never deletes a card or changes a card's curation state: a merge, compost or retirement is only a **proposal** that an organization admin accepts or dismisses in [Dash `/lore`](/lore/dash-and-integrations#last-dream-and-dream-proposals).
+
+### Reading what a dream did
+
+`GET /v1/lore/dreams` (any member's token) answers the last run and the proposals still open, newest first (up to `100`):
+
+- `run`: `status` (`running`, `succeeded` or `failed`), `started_at`, `settled_at`, the closing `summary`, `counts` (`excerpts`, `added`, `merged`, `boosted`, `proposed`, `graduated`) and `cost_usd_micro`; `null` before the first dream.
+- `proposals`: each with an `id`, `kind` (`merge`, `compost` or `retire`), the card's `slug`, the card it folds into or yields to (`into`), the `reason`, any repository `evidence` (`repo` and `path`), its `state` and `created_at`.
+
+An admin decides one with `POST /v1/lore/dreams/proposals` and `{ "id": "...", "verdict": "accept" | "dismiss" }`, using their own member token. A non-admin gets `403 lore_admin_required`, and an id that is not open (decided already by another admin) is `404 lore_proposal_unknown`. Accepting retires the card; teammates receive the retirement on their next `lore sync`.
 
 ## Hosted Episodic Moments (`lore_moments`)
 
