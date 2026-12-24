@@ -25,7 +25,7 @@ In Gates Studio, org admins manage scoped doctrines and mandated floors directly
 
 - **Scope Switcher (Teams / Projects / Repo or SRN).** Switch between the org default and per-scope overrides keyed by immutable Linear team/project UUID, `repo:<owner/name>`, or `srn:<prefix>:<locator>` (using **lowest-override-wins** resolution and `complete` or `layer` mode).
 - **Org Floor panel.** View the read-only platform floor and configure org-mandated floor dials (`mandated.yaml` — gates, sign-off, review, evidence, after-close stages, ceilings, escalation, and forbidden lifts). Dials held by the floor appear locked wherever a looser posture or scope tries to relax them.
-- **Review Changes.** Before saving, Dash shows **What saving changes** per scope with **Tightens** / **Loosens** badges (powered by `eris doctrine effect`) and flags any loosening that requires Mandate passkey approval.
+- **Review Changes.** Before saving (or rolling back to an earlier version), Dash shows **What saving changes** per scope with **Tightens** / **Loosens** badges (powered by `eris doctrine effect`) and flags any loosening that requires Mandate passkey approval. If the save would raise `bundle_version` above older `eris` releases, Dash warns before you save and names the `min_eris` release required (or notes that no release reads it yet). If a newer version of Gates saved the current policy bundle than the one answering (a rollback), Dash notes that Gates still enforces the parts shown, settings changes cannot be saved until Gates is updated, and saving a policy change replaces it and counts as loosening the policy.
 
 No posture or override can lower the `U2`/`U3` user-impact floor, turn off `final-gates` or `user-impact`, or drop required reviews on one-way doors. Both the editor and the store reject violations.
 
@@ -33,7 +33,7 @@ No posture or override can lower the `U2`/`U3` user-impact floor, turn off `fina
 
 - **Profiles.** A profile lists gates a unit of work requires (`Requires`) and optionally forbids (`Forbids`). Your org starts with `spine` and `deep`, and can define close profiles (such as `tpm-merge`, `next`, `terminus`) that include `docs-and-skills`. `eris gate check --profile <name>`, `eris gate ci`, and hybrid `gates-action@v2` `receipt:<gate>` policies read these receipts.
 - **Loops.** A loop is a Markdown body that `eris loop launch` runs in a Rex 1.0 window (or legacy background session) on a Linear issue. Pick one on the left to edit it, or add a new one.
-- Each save shows **What saving changes** and keeps a **History** of earlier loop versions.
+- Each save shows **What saving changes**, warns if the change raises `bundle_version` above older `eris` releases (or if the stored bundle was saved by a newer Gates build), and keeps a **History** of earlier loop versions.
 
 ## Settings
 

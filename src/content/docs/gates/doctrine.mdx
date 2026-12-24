@@ -281,6 +281,13 @@ eris doctrine push
 
 `eris doctrine push` checks the live `bundle_sha` first (`doctrine-push-stale` if another admin saved in between), skips the network write if decoded values are identical (`unchanged`), and requires an org admin's `eris login` bearer (`doctrine-push-refused` otherwise).
 
+### Bundle & Settings Versions (`bundle_version`, `settings_version`)
+
+`GET /v1/gates/policy` may include optional `bundle_version` and `min_eris` fields (and `GET /v1/gates/policy/history` includes `bundle_version` on each stored version) without changing `gates-contract/v1.5`. The stated version only explains a refusal; `eris` still trusts a bundle exclusively by recomputing `bundle_sha` over strictly decoded values.
+
+- **Older `eris` client:** If an org's policy bundle uses fields newer than your installed `eris` reads, `eris doctrine pull` (and other policy reads) fail closed with [`gate-contract-mismatch`](/eris/errors#gate-contract-mismatch) naming the required `bundle_version` and the `min_eris` release to upgrade to — or noting that no release reads that bundle yet. `settings_version` behaves the same way on `GET /v1/gates/settings`.
+- **Rolled-back Gates server:** If a newer Gates build saved the bundle before a rollback, reads still serve the stored bundle unchanged while enforcing the fields the older build understands. `PUT /v1/gates/settings` refuses with `409 bundle_version_unsupported` (reported by `eris` as [`doctrine-push-refused`](/eris/errors#doctrine-push-refused)), and `PUT /v1/gates/policy` replaces the ahead bundle as a widening (requiring passkey approval on Mandate-enabled orgs). `settings_version_unsupported` applies symmetrically when stored settings are ahead of the answering Gates build. If both are ahead simultaneously, both save routes refuse closed.
+
 ### Passkey Approval on Widening Pushes
 
 When an organization has **Mandate** enabled, any `eris doctrine push` or `eris doctrine settings set` that loosens oversight — such as weakening a gate mode, relaxing `close.docs-and-skills`, raising a ceiling, editing a remediation loop, or relaxing a CI setting — fails with `doctrine-push-needs-approval`.
