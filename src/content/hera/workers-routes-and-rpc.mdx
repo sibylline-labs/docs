@@ -326,6 +326,7 @@ Key RPC invariants:
   - A caller's `orgId` / `actorId` in the trailing meta is used strictly for **log correlation**, never to construct `HeraTenantCtx` (which still requires `meta.tenant`, explicit `meta.orgId`, or `input.orgId`).
   - `baggage` is forwarded opaquely hop-to-hop (dropped if over `MAX_BAGGAGE_LENGTH = 8192` chars or containing line breaks) and is never logged or written to span attributes.
   - Default is `propagate: false` so calls to un-upgraded callees or plain methods do not bind an unexpected trailing meta parameter.
+- **In-fiber `onDefect` correlation**: `onDefect` (`meta?.onDefect ?? spec.onDefect`) runs inside the calling fiber before the `rpc.<service>.<method>` span and context layers exit—including on synchronous handler throws and `spec.layer` construction defects—and fires at most once per call. `.sync` log lines written from `onDefect` carry the call's `request_id`, `org_id`, `actor_id` (when present), `trace_id`, and `span_id` (and export through `HeraTelemetry` when `telemetry` is set). Any throw inside `onDefect` is trapped so the boundary still returns `{ ok: false, status: 503, code: "<service>_unavailable" }` and preserves the handler's span error status.
 
 ### Propagating Traces Over Plain Stubs (`propagatingStub`)
 

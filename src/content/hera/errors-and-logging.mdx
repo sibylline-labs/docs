@@ -158,7 +158,7 @@ Responses carry:
 
 ### Typed Event Registries (`createHeraLogger`)
 
-Pass an `as const` tuple of event names to `createHeraLogger({ service, events })` to obtain a `HeraEventLogger`. Any misspelled or undeclared event name fails to compile, and `log.sync` provides a `void`-returning synchronous twin for `catch` blocks or non-Effect callbacks without reaching for `Effect.runSync`:
+Pass an `as const` tuple of event names to `createHeraLogger({ service, events })` to obtain a `HeraEventLogger`. Any misspelled or undeclared event name fails to compile, and `log.sync` provides a `void`-returning synchronous twin for `catch` blocks or non-Effect callbacks without reaching for `Effect.runSync`. Inside a running fiber—such as `rpcClient`'s `onTransportError` or `rpcMethod`'s `onDefect`—`log.sync` reads the fiber's ambient `request_id`, `org_id`, `actor_id` (when present), `trace_id`, and `span_id` (and exports through `HeraTelemetry` when configured); outside any fiber it carries only its logger's own bound fields:
 
 ```ts
 import { Hera } from "@sibylline-labs/hera";
