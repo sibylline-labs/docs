@@ -203,9 +203,9 @@ docs: https://github.com/sibylline-labs/eris/blob/main/docs/ERRORS.md#missing-de
 | Constructor | Exit Code | Semantics |
 | --- | --- | --- |
 | *(Resolved success)* | `0` | Command completed cleanly |
-| `ErisError.operational(slug, { what, fix?, docs?, cause? })` | `1` | Runtime, subprocess, network, or unexpected internal failure (`cli-internal-error`) |
+| `ErisError.operational(slug, { what, fix?, docs?, cause? })` | `1` | Runtime, subprocess, network, held directory lock (`lock-held`), or unexpected internal failure (`cli-internal-error`) |
 | `ErisError.usage(slug, { what, fix?, docs?, cause? })` | `2` | Invalid CLI flags, missing required arguments, or schema decode failure |
-| `ErisError.precondition(slug, { what, fix?, docs?, cause? })` | `3` | Missing auth session, held directory lock (`lock-held`), missing/refused authority grant, or unmet repo state |
+| `ErisError.precondition(slug, { what, fix?, docs?, cause? })` | `3` | Missing auth session, missing/refused authority grant, or unmet repo state |
 | `ErisError.timeout(slug, { what, fix?, docs?, cause? })` | `124` | Subprocess or outbound HTTP exchange exceeded deadline (matches GNU `timeout`) |
 
 Use `ErisError.fromHttpError(err)` to convert any `HeraHttpError` or `RateLimitedError` from `HeraHttp` directly into an `ErisError`: timeouts map to exit code `124`, `429` responses map to exit code `1` with `Retry-After` guidance in `fix`, and other upstream errors map to exit code `1`.
@@ -230,16 +230,16 @@ When validating dozens of config files or probing multiple services in parallel,
 Writing local `.env`, `.secret.env`, and `.dev.vars` files concurrently from multiple terminals or background agents risks torn writes, mismatched config/secret pairs, or world-readable secret files:
 
 - **`HeraCli.writeFileAtomic(file, data, opts?)`**: Synchronously replaces a single file by writing a crypto-random sibling temp file (`.<name>.<12 hex>.tmp`, opened `wx`), fsyncing, applying `mode` (`"preserve"` by default or an explicit mode like `0o600`), and renaming atomically over the target (`mkdir: true` creates parent directories). Any failure removes the temp file and leaves the target untouched.
-- **`HeraCli.withDirLock(dir, effect, options?)` (`DirLock`)**: Acquires `<dir>/.eris-lock` with a `pid` marker and releases it automatically via Effect scope finalization on success, failure, or fiber interruption. Reclaims stale locks when the holder PID is dead (`isPidAlive`) or older than `maxAgeMs` (default 30s) under a `<lock>.break` mutex that verifies directory inode + PID before removal; active contention fails cleanly with `ErisError` (`slug: "lock-held"`, exit code `3`).
+- **`HeraCli.withDirLock(dir, effect, options?)` / `HeraCli.acquireDirLockSync(dir, options?)` (`DirLock`)**: Acquires `<dir>/.eris-lock` with a `pid` marker and releases it automatically via Effect scope finalization on success, failure, or fiber interruption. Reclaims stale locks when the holder PID is dead (`isPidAlive`), fails an optional `isHolderLive?: (pid: number) => boolean` predicate on `DirLockOptions` (so a crashed daemon whose PID was recycled by the OS to an unrelated live process is treated as stale even under a large `maxAgeMs`; dead PIDs short-circuit without calling `isHolderLive`, and exceptions thrown by `isHolderLive` fail closed without breaking the lock—rethrown directly by `acquireDirLockSync` and wrapped as `lock-acquire-failed` by `withDirLock`), or is older than `maxAgeMs` (default 30s). Removal runs under a `<lock>.break` mutex that checks directory inode and `pid` before renaming aside, then re-verifies both the moved inode and re-read `pid` file (restoring the directory on any mismatch). Active contention fails cleanly with `ErisError.operational` (`slug: "lock-held"`, exit code `1`), naming the active `pid` holder when another contender wins a stale break.
 - **`HeraCli.writePairEffect({ dir, env, secret, devVars?, options? })` / `HeraCli.writePair` / `HeraCli.stagePair` (`AtomicPairWriter`)**: Writes `.env`, `.secret.env`, and optional `.dev.vars` as one atomic set inside `<dir>/.eris-pull.XXXXXX/` (`0700` stage, `0600` for secret files, `prev/` snapshot for rollback). `stagePair(dir, opts?)` creates the stage before fetching secrets and returns `{ commit, discard }` so a failure before commit costs nothing; signal handlers (`SIGINT`, `SIGTERM`, `SIGHUP`) clean up unfinished stages automatically.
 
 <pre class="mermaid">{`flowchart LR
-  Entry["CLI Entrypoint<br/>HeraCli.program / HeraCli.verb"] --> Lock["DirLock Acquire<br/>PID marker + inode-checked reclaim"]
+  Entry["CLI Entrypoint<br/>HeraCli.program / HeraCli.verb"] --> Lock["DirLock Acquire<br/>PID marker + inode/PID-checked reclaim"]
   Lock --> Stage["stagePair: .eris-pull.XXXXXX/<br/>0600 secret files + prev/ snapshot"]
   Stage --> Rename["Atomic POSIX Rename<br/>Commit .env + .secret.env (+ .dev.vars)<br/>(rollback from prev/ on fault)"]
   Rename --> Exit["Structured Exit Code<br/>0 ok / 1 operational / 2 usage /<br/>3 precondition / 124 timeout"]
   Entry -->|"Invalid flags (2)"| Exit
-  Lock -->|"Lock held (3)"| Exit
+  Lock -->|"Lock held (1)"| Exit
   Stage -->|"I/O fault or timeout (1 / 124)"| Exit`}</pre>
 
 ```ts
