@@ -242,13 +242,10 @@
                               ]
                             },
                             "contract_version": {
-                              "anyOf": [
-                                {
-                                  "type": "string",
-                                  "enum": [
-                                    "1.0.0"
-                                  ]
-                                }
+                              "type": "string",
+                              "enum": [
+                                "1.0.0",
+                                "1.1.0"
                               ]
                             }
                           },
@@ -293,13 +290,10 @@
                       }
                     },
                     "contract_version": {
-                      "anyOf": [
-                        {
-                          "type": "string",
-                          "enum": [
-                            "1.0.0"
-                          ]
-                        }
+                      "type": "string",
+                      "enum": [
+                        "1.0.0",
+                        "1.1.0"
                       ]
                     }
                   },
@@ -510,13 +504,10 @@
                 "type": "object",
                 "properties": {
                   "schema_version": {
-                    "anyOf": [
-                      {
-                        "type": "string",
-                        "enum": [
-                          "1.0.0"
-                        ]
-                      }
+                    "type": "string",
+                    "enum": [
+                      "1.0.0",
+                      "1.1.0"
                     ]
                   },
                   "rubric_version": {
@@ -869,6 +860,106 @@
                 }
               ]
             }
+          },
+          {
+            "name": "scope",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "enum": [
+                    "effective",
+                    "team",
+                    "org"
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "name": "team",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/SocratesTeamRef"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "name": "view",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "enum": [
+                    "compact",
+                    "index",
+                    "raw"
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "name": "refs",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/SocratesConsultFilter"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "name": "section",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/SocratesConsultFilter"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          {
+            "name": "query",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/SocratesConsultFilter"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
           }
         ],
         "responses": {
@@ -902,14 +993,55 @@
                     "fetched_at": {
                       "$ref": "#/components/schemas/SocratesIsoDatetime"
                     },
-                    "contract_version": {
+                    "sources": {
                       "anyOf": [
                         {
-                          "type": "string",
-                          "enum": [
-                            "1.0.0"
-                          ]
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "tier": {
+                                "type": "string",
+                                "enum": [
+                                  "team",
+                                  "org"
+                                ]
+                              },
+                              "team_key": {
+                                "anyOf": [
+                                  {
+                                    "$ref": "#/components/schemas/SocratesIdentifier"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "title": {
+                                "$ref": "#/components/schemas/SocratesDocTitle"
+                              },
+                              "url": {
+                                "$ref": "#/components/schemas/SocratesUrl"
+                              }
+                            },
+                            "required": [
+                              "tier",
+                              "title",
+                              "url"
+                            ],
+                            "additionalProperties": true
+                          }
+                        },
+                        {
+                          "type": "null"
                         }
+                      ]
+                    },
+                    "contract_version": {
+                      "type": "string",
+                      "enum": [
+                        "1.0.0",
+                        "1.1.0"
                       ]
                     }
                   },
@@ -1116,13 +1248,10 @@
                 "type": "object",
                 "properties": {
                   "schema_version": {
-                    "anyOf": [
-                      {
-                        "type": "string",
-                        "enum": [
-                          "1.0.0"
-                        ]
-                      }
+                    "type": "string",
+                    "enum": [
+                      "1.0.0",
+                      "1.1.0"
                     ]
                   },
                   "candidate_id": {
@@ -1186,13 +1315,10 @@
                       "$ref": "#/components/schemas/SocratesIsoDatetime"
                     },
                     "contract_version": {
-                      "anyOf": [
-                        {
-                          "type": "string",
-                          "enum": [
-                            "1.0.0"
-                          ]
-                        }
+                      "type": "string",
+                      "enum": [
+                        "1.0.0",
+                        "1.1.0"
                       ]
                     }
                   },
@@ -1440,13 +1566,10 @@
                       "$ref": "#/components/schemas/SocratesIsoDatetime"
                     },
                     "contract_version": {
-                      "anyOf": [
-                        {
-                          "type": "string",
-                          "enum": [
-                            "1.0.0"
-                          ]
-                        }
+                      "type": "string",
+                      "enum": [
+                        "1.0.0",
+                        "1.1.0"
                       ]
                     }
                   },
@@ -1711,13 +1834,10 @@
                       "additionalProperties": true
                     },
                     "contract_version": {
-                      "anyOf": [
-                        {
-                          "type": "string",
-                          "enum": [
-                            "1.0.0"
-                          ]
-                        }
+                      "type": "string",
+                      "enum": [
+                        "1.0.0",
+                        "1.1.0"
                       ]
                     }
                   },
@@ -1922,13 +2042,10 @@
                 "type": "object",
                 "properties": {
                   "schema_version": {
-                    "anyOf": [
-                      {
-                        "type": "string",
-                        "enum": [
-                          "1.0.0"
-                        ]
-                      }
+                    "type": "string",
+                    "enum": [
+                      "1.0.0",
+                      "1.1.0"
                     ]
                   },
                   "epic": {
@@ -2016,13 +2133,10 @@
                       ]
                     },
                     "contract_version": {
-                      "anyOf": [
-                        {
-                          "type": "string",
-                          "enum": [
-                            "1.0.0"
-                          ]
-                        }
+                      "type": "string",
+                      "enum": [
+                        "1.0.0",
+                        "1.1.0"
                       ]
                     }
                   },
@@ -2326,6 +2440,73 @@
                           "anyOf": [
                             {
                               "$ref": "#/components/schemas/SocratesIdentifier"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "pinned": {
+                          "anyOf": [
+                            {
+                              "type": "boolean"
+                            },
+                            {
+                              "type": "null"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "teams": {
+                          "anyOf": [
+                            {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "team": {
+                                    "type": "object",
+                                    "properties": {
+                                      "id": {
+                                        "$ref": "#/components/schemas/SocratesIdentifier"
+                                      },
+                                      "key": {
+                                        "$ref": "#/components/schemas/SocratesIdentifier"
+                                      }
+                                    },
+                                    "required": [
+                                      "id",
+                                      "key"
+                                    ],
+                                    "additionalProperties": true
+                                  },
+                                  "doc_id": {
+                                    "$ref": "#/components/schemas/SocratesIdentifier"
+                                  },
+                                  "pinned": {
+                                    "anyOf": [
+                                      {
+                                        "type": "boolean"
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  },
+                                  "updated_at": {
+                                    "$ref": "#/components/schemas/SocratesIsoDatetime"
+                                  }
+                                },
+                                "required": [
+                                  "team",
+                                  "doc_id",
+                                  "pinned",
+                                  "updated_at"
+                                ],
+                                "additionalProperties": true
+                              }
                             },
                             {
                               "type": "null"
@@ -2660,13 +2841,10 @@
                       "additionalProperties": true
                     },
                     "contract_version": {
-                      "anyOf": [
-                        {
-                          "type": "string",
-                          "enum": [
-                            "1.0.0"
-                          ]
-                        }
+                      "type": "string",
+                      "enum": [
+                        "1.0.0",
+                        "1.1.0"
                       ]
                     }
                   },
@@ -2870,44 +3048,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "type": "object",
-                "properties": {
-                  "schema_version": {
-                    "anyOf": [
-                      {
-                        "type": "string",
-                        "enum": [
-                          "1.0.0"
-                        ]
-                      }
-                    ]
-                  },
-                  "doc": {
-                    "anyOf": [
-                      {
-                        "$ref": "#/components/schemas/SocratesIdentifier"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "expected_version": {
-                    "anyOf": [
-                      {
-                        "$ref": "#/components/schemas/NonNegativeInt"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  }
-                },
-                "required": [
-                  "schema_version",
-                  "doc"
-                ],
-                "additionalProperties": true
+                "$ref": "#/components/schemas/SocratesTeamCanonVersion"
               }
             }
           }
@@ -2989,14 +3130,77 @@
                         }
                       ]
                     },
-                    "contract_version": {
+                    "team_canon": {
                       "anyOf": [
                         {
-                          "type": "string",
-                          "enum": [
-                            "1.0.0"
-                          ]
+                          "type": "object",
+                          "properties": {
+                            "team": {
+                              "type": "object",
+                              "properties": {
+                                "id": {
+                                  "$ref": "#/components/schemas/SocratesIdentifier"
+                                },
+                                "key": {
+                                  "$ref": "#/components/schemas/SocratesIdentifier"
+                                }
+                              },
+                              "required": [
+                                "id",
+                                "key"
+                              ],
+                              "additionalProperties": true
+                            },
+                            "doc_id": {
+                              "anyOf": [
+                                {
+                                  "$ref": "#/components/schemas/SocratesIdentifier"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "url": {
+                              "anyOf": [
+                                {
+                                  "$ref": "#/components/schemas/SocratesUrl"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "pinned": {
+                              "anyOf": [
+                                {
+                                  "type": "boolean"
+                                },
+                                {
+                                  "type": "null"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            }
+                          },
+                          "required": [
+                            "team",
+                            "doc_id"
+                          ],
+                          "additionalProperties": true
+                        },
+                        {
+                          "type": "null"
                         }
+                      ]
+                    },
+                    "contract_version": {
+                      "type": "string",
+                      "enum": [
+                        "1.0.0",
+                        "1.1.0"
                       ]
                     }
                   },
@@ -3203,13 +3407,10 @@
                 "type": "object",
                 "properties": {
                   "schema_version": {
-                    "anyOf": [
-                      {
-                        "type": "string",
-                        "enum": [
-                          "1.0.0"
-                        ]
-                      }
+                    "type": "string",
+                    "enum": [
+                      "1.0.0",
+                      "1.1.0"
                     ]
                   },
                   "project": {
@@ -3258,13 +3459,10 @@
                       ]
                     },
                     "contract_version": {
-                      "anyOf": [
-                        {
-                          "type": "string",
-                          "enum": [
-                            "1.0.0"
-                          ]
-                        }
+                      "type": "string",
+                      "enum": [
+                        "1.0.0",
+                        "1.1.0"
                       ]
                     }
                   },
@@ -3469,13 +3667,10 @@
                 "type": "object",
                 "properties": {
                   "schema_version": {
-                    "anyOf": [
-                      {
-                        "type": "string",
-                        "enum": [
-                          "1.0.0"
-                        ]
-                      }
+                    "type": "string",
+                    "enum": [
+                      "1.0.0",
+                      "1.1.0"
                     ]
                   },
                   "rubric_version": {
@@ -3629,14 +3824,77 @@
                         }
                       ]
                     },
-                    "contract_version": {
+                    "team_canon": {
                       "anyOf": [
                         {
-                          "type": "string",
-                          "enum": [
-                            "1.0.0"
-                          ]
+                          "type": "object",
+                          "properties": {
+                            "team": {
+                              "type": "object",
+                              "properties": {
+                                "id": {
+                                  "$ref": "#/components/schemas/SocratesIdentifier"
+                                },
+                                "key": {
+                                  "$ref": "#/components/schemas/SocratesIdentifier"
+                                }
+                              },
+                              "required": [
+                                "id",
+                                "key"
+                              ],
+                              "additionalProperties": true
+                            },
+                            "doc_id": {
+                              "anyOf": [
+                                {
+                                  "$ref": "#/components/schemas/SocratesIdentifier"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "url": {
+                              "anyOf": [
+                                {
+                                  "$ref": "#/components/schemas/SocratesUrl"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "pinned": {
+                              "anyOf": [
+                                {
+                                  "type": "boolean"
+                                },
+                                {
+                                  "type": "null"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            }
+                          },
+                          "required": [
+                            "team",
+                            "doc_id"
+                          ],
+                          "additionalProperties": true
+                        },
+                        {
+                          "type": "null"
                         }
+                      ]
+                    },
+                    "contract_version": {
+                      "type": "string",
+                      "enum": [
+                        "1.0.0",
+                        "1.1.0"
                       ]
                     }
                   },
@@ -3897,13 +4155,10 @@
                       }
                     },
                     "contract_version": {
-                      "anyOf": [
-                        {
-                          "type": "string",
-                          "enum": [
-                            "1.0.0"
-                          ]
-                        }
+                      "type": "string",
+                      "enum": [
+                        "1.0.0",
+                        "1.1.0"
                       ]
                     }
                   },
@@ -4106,13 +4361,10 @@
                 "type": "object",
                 "properties": {
                   "schema_version": {
-                    "anyOf": [
-                      {
-                        "type": "string",
-                        "enum": [
-                          "1.0.0"
-                        ]
-                      }
+                    "type": "string",
+                    "enum": [
+                      "1.0.0",
+                      "1.1.0"
                     ]
                   },
                   "project": {
@@ -4205,13 +4457,10 @@
                       "additionalProperties": true
                     },
                     "contract_version": {
-                      "anyOf": [
-                        {
-                          "type": "string",
-                          "enum": [
-                            "1.0.0"
-                          ]
-                        }
+                      "type": "string",
+                      "enum": [
+                        "1.0.0",
+                        "1.1.0"
                       ]
                     }
                   },
@@ -4458,6 +4707,26 @@
                           },
                           "open_children": {
                             "$ref": "#/components/schemas/NonNegativeInt"
+                          },
+                          "project_id": {
+                            "anyOf": [
+                              {
+                                "$ref": "#/components/schemas/SocratesIdentifier"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "day": {
+                            "anyOf": [
+                              {
+                                "$ref": "#/components/schemas/SocratesIdentifier"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
                           }
                         },
                         "required": [
@@ -4468,6 +4737,16 @@
                         ],
                         "additionalProperties": true
                       }
+                    },
+                    "oldest_pending_at": {
+                      "anyOf": [
+                        {
+                          "$ref": "#/components/schemas/SocratesIsoDatetime"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
                     },
                     "candidate": {
                       "anyOf": [
@@ -4553,13 +4832,10 @@
                       ]
                     },
                     "contract_version": {
-                      "anyOf": [
-                        {
-                          "type": "string",
-                          "enum": [
-                            "1.0.0"
-                          ]
-                        }
+                      "type": "string",
+                      "enum": [
+                        "1.0.0",
+                        "1.1.0"
                       ]
                     }
                   },
@@ -4920,13 +5196,10 @@
                       ]
                     },
                     "contract_version": {
-                      "anyOf": [
-                        {
-                          "type": "string",
-                          "enum": [
-                            "1.0.0"
-                          ]
-                        }
+                      "type": "string",
+                      "enum": [
+                        "1.0.0",
+                        "1.1.0"
                       ]
                     }
                   },
@@ -5227,13 +5500,10 @@
             "additionalProperties": true
           },
           "contract_version": {
-            "anyOf": [
-              {
-                "type": "string",
-                "enum": [
-                  "1.0.0"
-                ]
-              }
+            "type": "string",
+            "enum": [
+              "1.0.0",
+              "1.1.0"
             ]
           }
         },
@@ -5253,6 +5523,11 @@
         "type": "string",
         "minLength": 1,
         "maxLength": 2048
+      },
+      "SocratesConsultFilter": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 1000
       },
       "SocratesDocMarkdown": {
         "type": "string",
@@ -5588,13 +5863,10 @@
         "type": "object",
         "properties": {
           "schema_version": {
-            "anyOf": [
-              {
-                "type": "string",
-                "enum": [
-                  "1.0.0"
-                ]
-              }
+            "type": "string",
+            "enum": [
+              "1.0.0",
+              "1.1.0"
             ]
           },
           "candidate": {
@@ -5670,6 +5942,16 @@
                       "canon",
                       "practices"
                     ]
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "team": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/SocratesTeamRef"
                   },
                   {
                     "type": "null"
@@ -5779,6 +6061,58 @@
           "candidate"
         ],
         "additionalProperties": true
+      },
+      "SocratesTeamCanonVersion": {
+        "type": "object",
+        "properties": {
+          "schema_version": {
+            "type": "string",
+            "enum": [
+              "1.0.0",
+              "1.1.0"
+            ]
+          },
+          "doc": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SocratesIdentifier"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "expected_version": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NonNegativeInt"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "team": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SocratesTeamRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "schema_version",
+          "doc"
+        ],
+        "additionalProperties": true
+      },
+      "SocratesTeamRef": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 200
       },
       "SocratesTitle": {
         "type": "string",

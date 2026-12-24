@@ -68,7 +68,7 @@ Socrates automatically provisions team-scoped labels (and adopts matching worksp
 | Issue (`enrolled-team`) | `Socrates Type › Conflict` | `#eb5757` | Sub-issues for Canon or cross-doc `--kind conflict` |
 | Issue (`enrolled-team`) | `Socrates Type › Supersession` | `#eb5757` | Provisioned `Socrates Type` slot for authority supersessions |
 | Issue (`enrolled-team`) | `Socrates Type › Practice` | `#eb5757` | Provisioned `Socrates Type` slot for practices |
-| Issue (`enrolled-team`) | `needs-input` | `#F2994A` | Added alongside `Socrates Type` on `--unfit` sub-issues |
+| Issue (`enrolled-team`) | `needs-input` | `#F2994A` | Added alongside `Socrates Type` on `--unfit` and Canon graduation proposal sub-issues |
 
 ## Discussing & reviewing sub-issues in Linear
 
@@ -94,7 +94,7 @@ A human reviewer adjudicates each sub-issue using native Linear issue states:
 | Sub-Issue State in Linear | Reviewer Comment | What `resolve` Does |
 |---|---|---|
 | **Done** (`completed`) | *(none)* | **Accepts as filed** — allocates the next `<KEY>-D<N>` / `<KEY>-A<N>` ID and splices the entry into the target living doc (for `prd`, marks `applied` while keeping the PRD doc itself authoritative). |
-| **Done** (`completed`) | Edit or reroute comment | **Amends before writing** — applied via `eris socrates resolve <epic> --amend <child>=<json-path>` (or automatically by `socrates.resolve@1` when `auto_resolve: on`) to update `title`, `statement`, or `target` (`lbd`, `ka`, `practices`). |
+| **Done** (`completed`) | Edit or reroute comment | **Amends before writing** — applied via `eris socrates resolve <epic> --amend <child>=<json-path>` (or automatically by `socrates.resolve@1` when `auto_resolve: on`) to update `title`, `statement`, or `target` (`lbd`, `ka`, `practices`). On Canon graduation proposals and folds, only `title` or `statement` may be amended — never `target`. |
 | **Done** (`completed`) on a `Conflict` | Settled resolution text *(or none to accept `Proposed resolution:`)* | **Propagates verbatim across every linked site** — updates register rows, patches prose bullets, and posts cross-issue resolution comments. |
 | **Canceled** / **Duplicate** | Optional rejection reason | **Rejects** — records `resolution = "rejected"` (if no comment was left, posts a brief prompt with standard rejection categories for future tuning) and never writes to living docs. |
 | **Todo / In Progress / Backlog** *(still open)* | Any | **Carries over** — moves the sub-issue into a new Epic titled `Socrates review · <Mon>-<DD> · carried over from <EPIC>` linked via a `related` issue relation. |
