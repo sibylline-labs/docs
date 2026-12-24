@@ -125,7 +125,7 @@ Under Sibylline's commercial schedule (`billing-plan.ts`; see **[Pricing](/platf
 |---|---|---|
 | `ambient_enabled` | `true` | Master kill switch for the ambient Slack plane. When `false`, incoming Slack events are dropped (mentions included) and due bursts/watches/sessions are purged without judgment; due rituals wait on 15-minute retries. |
 | `hosted_dream_enabled` | `true` | Enables server-side 768-dim embedding for vectorless items pushed via `/v1/lore/sync`. Despite the name it does not control collective dreaming; see `dream_enabled`. |
-| `dream_enabled` | `false` | Turns [hosted collective dreaming](/lore/moments-and-sync#hosted-collective-dreaming-lore-dream---share-excerpts) on for the organization. While `false`, `POST /v1/lore/harvest` answers `409 lore_dream_off` and keeps nothing (seats dream locally), and no dream starts. |
+| `dream_enabled` | `false` | Turns [hosted collective dreaming](/lore/moments-and-sync#hosted-collective-dreaming-lore-dream---share-excerpts) on. While `false`, `POST /v1/lore/harvest` answers `409 lore_dream_off` and keeps nothing (seats dream locally), and no dream starts. |
 | `dream_min_inputs` | `5` | New excerpts and changed cards that start a dream at once; fewer wait up to a week. |
 | `dream_interval_ms` | `86,400,000` | Least time from one dream's start to the next (24 hours). |
 | `session_enabled` | `true` | Routes internal full-member questions to `dionysus.session@1`; when `false`, all mentions fall back to the tool-less draft path. |

@@ -44,7 +44,7 @@ lore sync --json
 
 ## Hosted Collective Dreaming: `lore dream --share-excerpts`
 
-A local `lore dream` extracts cards from your own session history with your own `GEMINI_API_KEY`. **Hosted collective dreaming** moves that work to your organization's tenant: each seat hands in its stripped session text, and one dream reads every seat's excerpts together with the team's deck, so a pattern three people each hit once can surface as a card. It is off until an operator turns it on for your organization, and every seat opts in per run.
+A local `lore dream` extracts cards from your own session history with your own `GEMINI_API_KEY`. **Hosted collective dreaming** moves that work to your organization's tenant: each seat hands in its stripped session text, and one dream reads every seat's excerpts together with the team's deck, so a pattern three people each hit once can surface as a card. It is off until the platform operator turns it on, and every seat opts in per run.
 
 ```sh
 # Preview what would be sent, and in how many pushes (nothing leaves the machine)
@@ -63,7 +63,7 @@ How the flags behave:
 - **Opt-in on every run:** Plain `lore dream` never shares anything. The schedule shares only when it was registered with `lore init --with-schedule --share-excerpts`; `--share-excerpts` needs `--with-schedule` and cannot be combined with `--local-only`.
 - **Stripped before it leaves:** Tool calls and results, diffs, file contents, pasted logs, code and agent-written prompts are dropped and secret-shaped tokens redacted on your machine. What remains is the prompts you typed, cut to `500` characters each, plus memory notes.
 - **Cursors move only when the host took the text:** A document's cursor advances once the host accepted every one of its excerpts or already held them (each carries a content hash, so a resend is a duplicate). If the host refuses a push or answers unclearly, those documents stay pending and the command exits `1`; run it again.
-- **Hosted dreaming off falls back to local:** When the host answers `409 lore_dream_off` and keeps nothing, the run prints `Hosted dreaming is off for this org: dreaming locally.` and dreams with your own key exactly as it would without the flag. No cursor moves for an excerpt the host did not take, and nothing needs fixing on the seat: an organization admin turns hosted dreaming on.
+- **Hosted dreaming off falls back to local:** When the host answers `409 lore_dream_off` and keeps nothing, the run prints `Hosted dreaming is off for this org: dreaming locally.` and dreams with your own key exactly as it would without the flag. No cursor moves for an excerpt the host did not take, and nothing needs fixing on the seat: only the platform operator can turn hosted dreaming on.
 
 ### The harvest route
 

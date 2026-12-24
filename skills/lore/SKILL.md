@@ -81,7 +81,7 @@ lore init --yes --with-schedule --share-excerpts
 
 - **Opt-in every run:** plain `lore dream` shares nothing. A push holds at most `100` excerpts of `4,000` characters; the host keeps an unread excerpt for `14` days.
 - **Cursors move only after the host took the text.** If a push is refused or unclear, the documents stay pending and the command exits `1`: run it again.
-- **`409 lore_dream_off`:** hosted dreaming is off for the org, nothing was kept, and the run dreams locally as before. An org admin turns it on; the seat needs no fix.
+- **`409 lore_dream_off`:** hosted dreaming is off for the org, nothing was kept, and the run dreams locally as before. Only the platform operator can turn it on; neither the seat nor an org admin has anything to fix.
 - **What it makes:** the hosted dream adds `unreviewed` cards and only *proposes* merges, composts and retirements. Read them with `GET /v1/lore/dreams`; an org admin accepts or dismisses each under **Last dream** in Dash `/lore` (accepting retires the card, which teammates get on their next `lore sync`).
 
 ## 4. Operate Ambient Slack (`@Dionysus`) & Dash `/lore`
