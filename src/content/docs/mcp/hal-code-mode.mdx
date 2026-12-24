@@ -168,7 +168,7 @@ Shared wire invariants across all product tools:
 
 | Tool | Scope | Backend RPC | Required & Key Arguments |
 |---|---|---|---|
-| `socrates_consult` | `socrates:read` | `SocratesRpc.consult` | **`request`**: `{ doc, project? }`. **`doc`** enum: `one_pager`, `lbd`, `ka`, `retro`, `canon`, `practices`. `project` is required when multiple projects are enrolled. |
+| `socrates_consult` | `socrates:read` | `SocratesRpc.consult` | **`request`**: `{ doc, project?, scope?, team?, view?, refs?, section?, query? }`. **`doc`** enum: `one_pager`, `lbd`, `ka`, `retro`, `canon`, `practices`. **`scope`** enum (Canon only): `effective`, `team`, `org`. **`view`** enum: `compact`, `index`, `raw`. MCP defaults `view` to `"compact"` and (for `canon`) `scope` to `"effective"` unless set. `project` is required when multiple projects are enrolled. |
 | `socrates_capture` | `socrates:write` | `SocratesRpc.submit` | **`request`**: `{ schema_version: "1.0.0", candidate: { kind, title, statement, source, project?, scope?, section?, evidence?, target? }, now? }`. **`candidate.kind`** enum: `decision`, `practice`, `prd`, `conflict`. **`target`** enum matches `doc` kinds above. |
 
 ### Eris Yaks (`yak`)
