@@ -147,6 +147,16 @@ While the five living documents belong to a single Linear project, **Canon** hol
 
 When a decision starts in one project (for example `AP-D14`) and proves to be an organization-wide invariant, add it to your Canon Linear document as either a bulleted entry (`` - `NFR-TENANT-1` Title ``) or a Markdown register row (`` | `NFR-TENANT-1` | Statement | ... | ``). From that moment on, every enrolled project sees it at the top of `eris socrates consult --brief`, and any contradicting proposal across any project surfaces a [`Conflict` review item](/socrates/harmonize-and-conflicts).
 
+### Canon dreaming
+
+Canon dreaming audits your organization's Canon docs for entries that should be retired, demoted, or folded into a single rule:
+
+- **Opt-in & schedule**: Off by default (`dream_enabled: false`). When enabled for an entitled org, Socrates runs an applying audit weekly (`7d` cadence) and supports on-demand runs from an org admin via [`eris socrates dream`](/socrates/cli-reference#eris-socrates-dream) or [`POST /v1/socrates/dream`](/api/socrates/dream).
+- **Zero-hardcoded-names dormancy**: Each run checks live Linear issue activity over a 35-day window across enrolled projects and teams. An entry reads as dormant only when every project or team it names has had no updated issues in that window.
+- **Proposal-only agent (`socrates.dream@1`)**: Powered by `gemini-4-neon` (thinking `medium`, up to `20` runs/org/day), the agent holds zero Linear-write tools and only proposes `retire`, `demote`, or `fold` actions. Dry runs (the CLI default) write nothing; applying runs file up to `5` proposals per run as `Harmonize` review sub-issues. Canon changes only when a human marks a sub-issue `Done`.
+- **Single-run lock & history**: One dream runs at a time per org (`409 socrates_dream_running`); the latest `20` runs are retained for reading via [`GET /v1/socrates/dream/{run_id}`](/api/socrates/dream/retrieve).
+- **Rejection cooldowns (tombstones)**: Marking a dream proposal `Canceled` suppresses that entry and action on that doc for `30` days, or until `3` new submissions filed since cite the entry by ID or hash. Clear cooldowns with `eris socrates dream --reset-tombstones [--hash <8hex>] --apply`.
+
 ## Surgical no-shrink write safety
 
 Linear's GraphQL API (`documentUpdate`) accepts only a **complete replacement Markdown string**, with no partial patch endpoint and no native compare-and-swap (CAS) version check. Letting an LLM regenerate a full document body — or writing naively from concurrent Workers — risks silent truncation, hallucinated edits, or lost history.

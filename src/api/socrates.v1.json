@@ -5117,6 +5117,852 @@
           }
         ]
       }
+    },
+    "/v1/socrates/dream": {
+      "post": {
+        "operationId": "socrates_dream",
+        "summary": "Start a Canon dream, or clear its remembered rejections (admin only)",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SocratesDreamHash"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The started run, or what a reset cleared",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "run_id": {
+                      "anyOf": [
+                        {
+                          "$ref": "#/components/schemas/SocratesIdentifier"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "running",
+                        "done",
+                        "failed",
+                        "reset"
+                      ]
+                    },
+                    "dry_run": {
+                      "type": "boolean"
+                    },
+                    "code": {
+                      "anyOf": [
+                        {
+                          "$ref": "#/components/schemas/SocratesKey"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "proposals": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "action": {
+                            "type": "string",
+                            "enum": [
+                              "retire",
+                              "demote",
+                              "fold"
+                            ]
+                          },
+                          "entry": {
+                            "$ref": "#/components/schemas/SocratesIdentifier"
+                          },
+                          "entry_hash": {
+                            "$ref": "#/components/schemas/SocratesEntryHash"
+                          },
+                          "doc": {
+                            "type": "object",
+                            "properties": {
+                              "tier": {
+                                "type": "string",
+                                "enum": [
+                                  "team",
+                                  "org"
+                                ]
+                              },
+                              "team_key": {
+                                "anyOf": [
+                                  {
+                                    "$ref": "#/components/schemas/SocratesIdentifier"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "title": {
+                                "$ref": "#/components/schemas/SocratesDocTitle"
+                              },
+                              "url": {
+                                "$ref": "#/components/schemas/SocratesUrl"
+                              }
+                            },
+                            "required": [
+                              "tier",
+                              "title",
+                              "url"
+                            ],
+                            "additionalProperties": true
+                          },
+                          "to": {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "kind": {
+                                    "type": "string",
+                                    "enum": [
+                                      "canon",
+                                      "lbd"
+                                    ]
+                                  },
+                                  "name": {
+                                    "$ref": "#/components/schemas/SocratesDocTitle"
+                                  }
+                                },
+                                "required": [
+                                  "kind",
+                                  "name"
+                                ],
+                                "additionalProperties": true
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "title": {
+                            "$ref": "#/components/schemas/SocratesTitle"
+                          },
+                          "statement": {
+                            "$ref": "#/components/schemas/SocratesStatement"
+                          },
+                          "reason": {
+                            "$ref": "#/components/schemas/SocratesStatement"
+                          },
+                          "evidence": {
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 500
+                            },
+                            "maxItems": 10
+                          },
+                          "dormant": {
+                            "type": "boolean"
+                          },
+                          "candidate_id": {
+                            "anyOf": [
+                              {
+                                "$ref": "#/components/schemas/SocratesIdentifier"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          }
+                        },
+                        "required": [
+                          "action",
+                          "entry",
+                          "entry_hash",
+                          "doc",
+                          "title",
+                          "statement",
+                          "reason",
+                          "evidence",
+                          "dormant"
+                        ],
+                        "additionalProperties": true
+                      },
+                      "maxItems": 100
+                    },
+                    "suppressed": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "action": {
+                            "type": "string",
+                            "enum": [
+                              "retire",
+                              "demote",
+                              "fold"
+                            ]
+                          },
+                          "entry": {
+                            "$ref": "#/components/schemas/SocratesIdentifier"
+                          },
+                          "entry_hash": {
+                            "$ref": "#/components/schemas/SocratesEntryHash"
+                          },
+                          "cooldown_until": {
+                            "$ref": "#/components/schemas/SocratesIsoDatetime"
+                          }
+                        },
+                        "required": [
+                          "action",
+                          "entry",
+                          "entry_hash",
+                          "cooldown_until"
+                        ],
+                        "additionalProperties": true
+                      },
+                      "maxItems": 500
+                    },
+                    "tombstones_cleared": {
+                      "anyOf": [
+                        {
+                          "$ref": "#/components/schemas/NonNegativeInt"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "contract_version": {
+                      "type": "string",
+                      "enum": [
+                        "1.0.0",
+                        "1.1.0"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "run_id",
+                    "status",
+                    "dry_run",
+                    "proposals",
+                    "suppressed",
+                    "contract_version"
+                  ],
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "A Hera problem+json error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "$ref": "#/components/schemas/HeraProblemType"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "$ref": "#/components/schemas/HttpErrorStatus"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "request_id": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "retry_after": {
+                      "anyOf": [
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "string",
+                          "enum": [
+                            "Infinity",
+                            "-Infinity",
+                            "NaN"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "kind": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "candidates": {
+                      "anyOf": [
+                        {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string"
+                              },
+                              "name": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "name"
+                            ],
+                            "additionalProperties": true
+                          }
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "_links": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "subscribe": {
+                              "anyOf": [
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "href": {
+                                      "$ref": "#/components/schemas/SocratesUrl"
+                                    },
+                                    "title": {
+                                      "anyOf": [
+                                        {
+                                          "type": "string"
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    }
+                                  },
+                                  "required": [
+                                    "href"
+                                  ],
+                                  "additionalProperties": true
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "settings": {
+                              "anyOf": [
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "href": {
+                                      "$ref": "#/components/schemas/SocratesUrl"
+                                    },
+                                    "title": {
+                                      "anyOf": [
+                                        {
+                                          "type": "string"
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    }
+                                  },
+                                  "required": [
+                                    "href"
+                                  ],
+                                  "additionalProperties": true
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            }
+                          },
+                          "additionalProperties": true
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "title",
+                    "status",
+                    "detail",
+                    "code"
+                  ],
+                  "additionalProperties": true
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/v1/socrates/dream/{run_id}": {
+      "get": {
+        "operationId": "socrates_dream_get",
+        "summary": "Read one Canon dream run (admin only)",
+        "parameters": [
+          {
+            "name": "run_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/SocratesIdentifier"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The run and its proposals",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "run_id": {
+                      "anyOf": [
+                        {
+                          "$ref": "#/components/schemas/SocratesIdentifier"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "running",
+                        "done",
+                        "failed",
+                        "reset"
+                      ]
+                    },
+                    "dry_run": {
+                      "type": "boolean"
+                    },
+                    "code": {
+                      "anyOf": [
+                        {
+                          "$ref": "#/components/schemas/SocratesKey"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "proposals": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "action": {
+                            "type": "string",
+                            "enum": [
+                              "retire",
+                              "demote",
+                              "fold"
+                            ]
+                          },
+                          "entry": {
+                            "$ref": "#/components/schemas/SocratesIdentifier"
+                          },
+                          "entry_hash": {
+                            "$ref": "#/components/schemas/SocratesEntryHash"
+                          },
+                          "doc": {
+                            "type": "object",
+                            "properties": {
+                              "tier": {
+                                "type": "string",
+                                "enum": [
+                                  "team",
+                                  "org"
+                                ]
+                              },
+                              "team_key": {
+                                "anyOf": [
+                                  {
+                                    "$ref": "#/components/schemas/SocratesIdentifier"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "title": {
+                                "$ref": "#/components/schemas/SocratesDocTitle"
+                              },
+                              "url": {
+                                "$ref": "#/components/schemas/SocratesUrl"
+                              }
+                            },
+                            "required": [
+                              "tier",
+                              "title",
+                              "url"
+                            ],
+                            "additionalProperties": true
+                          },
+                          "to": {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "kind": {
+                                    "type": "string",
+                                    "enum": [
+                                      "canon",
+                                      "lbd"
+                                    ]
+                                  },
+                                  "name": {
+                                    "$ref": "#/components/schemas/SocratesDocTitle"
+                                  }
+                                },
+                                "required": [
+                                  "kind",
+                                  "name"
+                                ],
+                                "additionalProperties": true
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "title": {
+                            "$ref": "#/components/schemas/SocratesTitle"
+                          },
+                          "statement": {
+                            "$ref": "#/components/schemas/SocratesStatement"
+                          },
+                          "reason": {
+                            "$ref": "#/components/schemas/SocratesStatement"
+                          },
+                          "evidence": {
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 500
+                            },
+                            "maxItems": 10
+                          },
+                          "dormant": {
+                            "type": "boolean"
+                          },
+                          "candidate_id": {
+                            "anyOf": [
+                              {
+                                "$ref": "#/components/schemas/SocratesIdentifier"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          }
+                        },
+                        "required": [
+                          "action",
+                          "entry",
+                          "entry_hash",
+                          "doc",
+                          "title",
+                          "statement",
+                          "reason",
+                          "evidence",
+                          "dormant"
+                        ],
+                        "additionalProperties": true
+                      },
+                      "maxItems": 100
+                    },
+                    "suppressed": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "action": {
+                            "type": "string",
+                            "enum": [
+                              "retire",
+                              "demote",
+                              "fold"
+                            ]
+                          },
+                          "entry": {
+                            "$ref": "#/components/schemas/SocratesIdentifier"
+                          },
+                          "entry_hash": {
+                            "$ref": "#/components/schemas/SocratesEntryHash"
+                          },
+                          "cooldown_until": {
+                            "$ref": "#/components/schemas/SocratesIsoDatetime"
+                          }
+                        },
+                        "required": [
+                          "action",
+                          "entry",
+                          "entry_hash",
+                          "cooldown_until"
+                        ],
+                        "additionalProperties": true
+                      },
+                      "maxItems": 500
+                    },
+                    "tombstones_cleared": {
+                      "anyOf": [
+                        {
+                          "$ref": "#/components/schemas/NonNegativeInt"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "contract_version": {
+                      "type": "string",
+                      "enum": [
+                        "1.0.0",
+                        "1.1.0"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "run_id",
+                    "status",
+                    "dry_run",
+                    "proposals",
+                    "suppressed",
+                    "contract_version"
+                  ],
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "A Hera problem+json error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "$ref": "#/components/schemas/HeraProblemType"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "$ref": "#/components/schemas/HttpErrorStatus"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "request_id": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "retry_after": {
+                      "anyOf": [
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "string",
+                          "enum": [
+                            "Infinity",
+                            "-Infinity",
+                            "NaN"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "kind": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "candidates": {
+                      "anyOf": [
+                        {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string"
+                              },
+                              "name": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "name"
+                            ],
+                            "additionalProperties": true
+                          }
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "_links": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "subscribe": {
+                              "anyOf": [
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "href": {
+                                      "$ref": "#/components/schemas/SocratesUrl"
+                                    },
+                                    "title": {
+                                      "anyOf": [
+                                        {
+                                          "type": "string"
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    }
+                                  },
+                                  "required": [
+                                    "href"
+                                  ],
+                                  "additionalProperties": true
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "settings": {
+                              "anyOf": [
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "href": {
+                                      "$ref": "#/components/schemas/SocratesUrl"
+                                    },
+                                    "title": {
+                                      "anyOf": [
+                                        {
+                                          "type": "string"
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    }
+                                  },
+                                  "required": [
+                                    "href"
+                                  ],
+                                  "additionalProperties": true
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            }
+                          },
+                          "additionalProperties": true
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "title",
+                    "status",
+                    "detail",
+                    "code"
+                  ],
+                  "additionalProperties": true
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
     }
   },
   "components": {
@@ -5817,6 +6663,64 @@
       "SocratesUrl": {
         "type": "string",
         "maxLength": 2048
+      },
+      "SocratesDreamHash": {
+        "type": "object",
+        "properties": {
+          "schema_version": {
+            "type": "string",
+            "enum": [
+              "1.0.0",
+              "1.1.0"
+            ]
+          },
+          "dry_run": {
+            "type": "boolean"
+          },
+          "team": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SocratesTeamRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reset_tombstones": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "hash": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SocratesEntryHash"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "schema_version",
+          "dry_run"
+        ],
+        "additionalProperties": true
+      },
+      "SocratesEntryHash": {
+        "type": "string"
+      },
+      "SocratesTeamRef": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 200
       }
     },
     "securitySchemes": {
