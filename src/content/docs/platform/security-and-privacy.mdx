@@ -86,7 +86,7 @@ flowchart LR
   <TabItem label="Web Portal (Dash)">
     1. Sign in as an `admin` at [dash.sibylline.group/settings](https://dash.sibylline.group/settings).
     2. Scroll to **Delete organisation** to open the two-step deletion dialog.
-    3. **Step 1 — Export your data first:** Download a portable JSON snapshot of organization settings, members, and token metadata, download the Gates receipt archive (when enabled), and optionally run `eris events list` for archived event slices.
+    3. **Step 1 — Export your data first:** Download a portable JSON snapshot of organization settings, members, and token metadata, download the Gates forensic archive (confirmed receipts and stored attestations as a `gates-billing/v1` JSON bundle, when enabled), and optionally run `eris events list` for archived event slices.
     4. **Step 2 — Confirm:** Type your organization's exact display name (`confirm`) and submit (`POST /v1/portal/deletion`).
   </TabItem>
   <TabItem label="Eris CLI">
