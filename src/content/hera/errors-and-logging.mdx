@@ -150,7 +150,7 @@ Responses carry:
 1. **`type` and `code` parity**: `type` is always `urn:hera:error:<code>`, and `code` is included as a top-level extension member so clients can branch cleanly on `problem.code`.
 2. **Sanitized extension `fields`**: Custom `fields` from `HeraError.define` or `HeraError.codes` are scrubbed by `sanitizeErrorFields`—stripping reserved RFC 7807 keys and any secret-like property names (`secret`, `token`, `password`, `authorization`, `cookie`, `api_key`, `private_key`)—before appearing under `fields` and at the top level.
 3. **Retryable `503` semantics**: Setting `retryAfter` or `fields: { retryable: true }` on `HeraError.serviceUnavailable` signals downstream callers (`Hera.rpcClient`, `Hera.queueConsumer`, and HTTP clients) when backoff-and-retry is safe.
-4. **Closed `503` defect boundary**: Any unhandled defect (`Effect.die` or thrown exception) is logged internally with only its safe class name and answered on the wire as a generic `503 internal_unavailable` problem document—never leaking stack traces or SQL text.
+4. **Closed `503` defect boundary**: Any unhandled defect (`Effect.die` or thrown exception) is logged internally with only its safe class name and answered on the wire as a generic `503 internal_unavailable` problem document—never leaking stack traces or SQL text. On `Hera.publicRoute` and `Hera.authedRoute` (including via `Hera.router`), `onDefect` runs inside the calling fiber before the route span and context layers exit, and any throw from `onDefect` is trapped so the boundary still returns `503 internal_unavailable`.
 
 ## Structured Redacted Logging (`./logger`)
 
@@ -158,7 +158,7 @@ Responses carry:
 
 ### Typed Event Registries (`createHeraLogger`)
 
-Pass an `as const` tuple of event names to `createHeraLogger({ service, events })` to obtain a `HeraEventLogger`. Any misspelled or undeclared event name fails to compile, and `log.sync` provides a `void`-returning synchronous twin for `catch` blocks or non-Effect callbacks without reaching for `Effect.runSync`:
+Pass an `as const` tuple of event names to `createHeraLogger({ service, events })` to obtain a `HeraEventLogger`. Any misspelled or undeclared event name fails to compile, and `log.sync` provides a `void`-returning synchronous twin for `catch` blocks or non-Effect callbacks without reaching for `Effect.runSync`. Inside a running fiber—such as `rpcClient`'s `onTransportError`, `publicRoute` / `authedRoute`'s `onDefect`, or `rpcMethod`'s `onDefect`—`log.sync` reads the fiber's ambient `request_id`, `org_id`, `actor_id` (when present), `trace_id`, and `span_id` (and exports through `HeraTelemetry` when configured); outside any fiber it carries only its logger's own bound fields:
 
 ```ts
 import { Hera } from "@sibylline-labs/hera";
