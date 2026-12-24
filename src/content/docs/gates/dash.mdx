@@ -49,7 +49,7 @@ No posture or override can lower the `U2`/`U3` user-impact floor, turn off `fina
 
 Tightening saves (adding a gate, switching to a stricter posture, raising `docs-and-skills` from `off` to `on`, tightening CI settings) need only an admin session. **Loosening** saves (switching to a looser posture, removing or lightening a gate, relaxing staleness or CI settings, editing loop text, or changing `skills_repo`) are guarded:
 
-- An organization **with Mandate** must approve each loosening with a hardware passkey. Dash opens an approval dialog; one approval covers that save and the next five minutes. From the CLI, approve at `/gates/approve`, then pass the one-use handle as `ERIS_GATES_APPROVAL` to `eris doctrine push` or `eris doctrine settings set`.
+- An organization **with Mandate** must approve each loosening with a hardware passkey. Dash opens an approval dialog; one approval covers that save and the next five minutes. From the CLI, `eris doctrine push` and `eris doctrine settings set` automatically open a one-use passkey request, print/open the sign URL (skip browser launch with `--no-open`), and retry once after approval. Pass `--no-wait` (or approve manually at `/gates/approve`) to supply a one-use handle via `ERIS_GATES_APPROVAL`.
 - An organization **without Mandate** needs only the admin session. Every version is still recorded in *Recent policy versions*.
 
 Mandate is a separate product with its own seat price; see [Pricing & Tiers](/gates/pricing#tiers-and-the-optional-mandate-line).

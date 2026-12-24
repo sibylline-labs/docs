@@ -1185,8 +1185,8 @@ Notice the exit-code split on Yaks: **caller misuse** (`--summary` missing, fiel
 ### doctrine-push-needs-approval {#doctrine-push-needs-approval}
 
 - **Exit:** `3` (`ERROR`)
-- **When it happens:** Saving loosens a Mandate-protected org's policy or settings (`403 policy_widening_requires_passkey`), `ERIS_GATES_APPROVAL` does not match `mnd_...`, or the handle was expired, used, revoked, or mismatched.
-- **Fix (`fix:`):** Approve with your passkey at `https://dash.sibylline.group/gates/approve`, then rerun with `ERIS_GATES_APPROVAL=<handle> eris doctrine push` (or `settings set`) within 5 minutes.
+- **When it happens:** Saving loosens a Mandate-protected org's policy or settings (`403 policy_widening_requires_passkey`). Unless `ERIS_GATES_APPROVAL` is set or `--no-wait` is passed, `eris doctrine push` and `eris doctrine settings set` open a one-use passkey request automatically, print the sign URL on `stderr` (opening a browser on a local TTY unless `--no-open`), wait for the signature, and resend once with the claimed handle in memory. This refusal is emitted when `--no-wait` is passed, when the request endpoint is unavailable, when `ERIS_GATES_APPROVAL` does not match `mnd_...`, or when the handle was expired, used, revoked, or mismatched.
+- **Fix (`fix:`):** Approve with your passkey at `https://dash.sibylline.group/gates/approve`, then rerun with `ERIS_GATES_APPROVAL=<handle> eris doctrine push` (or `settings set`) within 5 minutes (or the org's `approval_ttl_seconds`).
 
 ### doctrine-push-stale {#doctrine-push-stale}
 
@@ -1483,3 +1483,11 @@ Notice the exit-code split on Yaks: **caller misuse** (`--summary` missing, fiel
 - **Exit:** `2` (`ERROR`)
 - **When it happens:** Vendored Gitleaks (`packages/outbound-scan`) matched a secret in the `eris loop hand-back` body. Nothing was sent and the claim remains held. **Cannot be overridden.**
 - **Fix (`fix:`):** Remove the secret from the hand-back text and re-run `eris loop hand-back`.
+
+## Mandate (`mandate-*`) slugs
+
+### mandate-request-timeout {#mandate-request-timeout}
+
+- **Exit:** `124` (`ERROR`)
+- **When it happens:** `eris mandate request --wait`, `eris doctrine push`, or `eris doctrine settings set` ended (`--timeout`, or the request's own expiry) before the signer approved. Nothing was minted or saved; the request lapses on its own.
+- **Fix (`fix:`):** Have the signer open the sign URL (printed on `stderr`) and approve it, then run the command again (or pass `ERIS_GATES_APPROVAL=<handle>` for doctrine saves).

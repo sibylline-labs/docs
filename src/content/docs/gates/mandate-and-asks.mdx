@@ -60,7 +60,7 @@ Mandate is gated behind the `mandate` organization feature flag in Olympus Cloud
 ### Verification, Stamping & Doctrine Integration
 
 - **Online DO & public JWKS verification:** `POST /v1/mandates/use` validates the handle under a single-session lock and returns an `ES256`-signed use attestation verifiable against [`https://api.sibylline.group/.well-known/jwks.json`](https://api.sibylline.group/.well-known/jwks.json). Passing `--mandate <handle>` (or `ERIS_MANDATE`) to `eris gate record` or `eris gate skip` spends one RPC use over the `MANDATE` binding and stamps the stored record as `gate-receipt@v3`.
-- **Widening doctrine pushes:** On Mandate-enabled orgs, loosening a posture or setting via `eris doctrine push` or `eris doctrine settings set` requires a 5-minute, single-save handle obtained by signing with your passkey at [`dash.sibylline.group/gates/approve`](https://dash.sibylline.group/gates/approve) and passing `ERIS_GATES_APPROVAL=<handle>`.
+- **Widening doctrine pushes:** On Mandate-enabled orgs, loosening a posture or setting via `eris doctrine push` or `eris doctrine settings set` automatically opens a one-use `sr:us:mandate:org:configure?surface=gates` passkey request, prints the sign URL on `stderr` (opening a browser on a local TTY unless `--no-open`), claims the handle with the redacted `mct_` token in the `mandate-claim-token` header, and resends once (exit `124` / `mandate-request-timeout` on expiry). Pass `--no-wait` to fall back to manual approval at [`dash.sibylline.group/gates/approve`](https://dash.sibylline.group/gates/approve) with `ERIS_GATES_APPROVAL=<handle>`.
 
 ## Operator Asks (`ask@1`)
 

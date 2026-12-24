@@ -142,7 +142,7 @@ Continue below to connect **Hosted Formal Gates** (centralized org doctrine, Lin
     If you edited the policy in Dash instead, refresh your machine's local tree with `eris doctrine pull`.
 
     <Aside type="note" title="Passkey approval for widening changes">
-      If your organization has **Mandate** enabled, any `eris doctrine push` or `eris doctrine settings set` that loosens oversight (such as turning a gate `off`, changing `docs-and-skills` to `off`, or allowing untracked PRs) fails with `doctrine-push-needs-approval`. Open [dash.sibylline.group/gates/approve](https://dash.sibylline.group/gates/approve), approve with your passkey, and re-run with `ERIS_GATES_APPROVAL=<handle> eris doctrine push`.
+      If your organization has **Mandate** enabled, any `eris doctrine push` or `eris doctrine settings set` that loosens oversight (such as turning a gate `off`, changing `docs-and-skills` to `off`, or allowing untracked PRs) automatically opens a one-use passkey request, prints the sign URL on `stderr` (opening a browser on a local TTY unless `--no-open` is passed), waits for approval, and resends the save once (exiting `124` with `mandate-request-timeout` on expiry). Pass `--no-wait` to fall back immediately to `doctrine-push-needs-approval`: approve at [dash.sibylline.group/gates/approve](https://dash.sibylline.group/gates/approve) and re-run with `ERIS_GATES_APPROVAL=<handle> eris doctrine push`.
     </Aside>
   </Step>
 

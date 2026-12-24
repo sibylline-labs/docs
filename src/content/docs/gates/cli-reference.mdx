@@ -186,8 +186,8 @@ The org's policy: postures (each a `## <slug>` section of `doctrine.md` with a `
 
 ```sh
 eris doctrine pull [--output json]
-eris doctrine push [--output json]
-eris doctrine settings [show | set <key> <value>] [--output json]
+eris doctrine push [--no-wait] [--no-open] [--output json]
+eris doctrine settings [show | set <key> <value>] [--no-wait] [--no-open] [--output json]
 eris doctrine history [--output json]
 eris doctrine set <posture> --reason <why> --file <path> [--profiles <file>] [--actor <who>] [--issues <KEY,KEY>]
 eris doctrine gates [--file <path>] [--profiles <file>] [--explain]

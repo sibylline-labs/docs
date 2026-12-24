@@ -248,8 +248,8 @@ Every resolved scope is **monotonically clamped** to the org floor on top of the
 | `eris doctrine gates [--file <path>] [--profiles <file>] [--explain]` | Offline | Print the active posture's effective gate map, `@user-impact`, `@lift`, `@remediate`, and `@ask` rows |
 | `eris doctrine effect [--profiles <file>] [--output json]` | Offline | Read `{"contract": "policy"\|"surfaces", "before": ..., "after": ...}` on stdin; emit one sentence per changed knob (`direction`: `raise \| lower \| change`) |
 | `eris doctrine pull [--output json]` | `GET` | Fetch the org's hosted bundle and write atomically to `~/.eris/doctrine/<orgId>/` |
-| `eris doctrine push [--output json]` | `GET` + `PUT` | Save local edits in `~/.eris/doctrine/<orgId>/` back to `/v1/gates/policy` (org admin only) |
-| `eris doctrine settings [show \| set <key> <value>] [--output json]` | `GET` / `PUT` | View or update org Gates settings (org admin only for `set`) |
+| `eris doctrine push [--no-wait] [--no-open] [--output json]` | `GET` + `PUT` | Save local edits in `~/.eris/doctrine/<orgId>/` back to `/v1/gates/policy` (org admin only) |
+| `eris doctrine settings [show \| set <key> <value>] [--no-wait] [--no-open] [--output json]` | `GET` / `PUT` | View or update org Gates settings (org admin only for `set`) |
 | `eris doctrine history [--output json]` | `GET` | List every stored policy version oldest-first with `auth_mode` and `widened` |
 | `eris doctrine set <posture> --reason <why> --file <path> [--profiles <file>] [--actor <who>] [--issues <KEY,KEY>]` | `GET` + `POST` | Switch `active:` in a local doctrine file, log to `doctrine-history.jsonl`, and post coalesced change comments on impacted open Linear issues |
 | `eris doctrine path` | Offline | Verify `~/.eris/doctrine/<orgId>/` against `manifest.json` and print the path to `doctrine.md` |
@@ -283,13 +283,21 @@ eris doctrine push
 
 ### Passkey Approval on Widening Pushes
 
-When an organization has **Mandate** enabled, any `eris doctrine push` or `eris doctrine settings set` that loosens oversight — such as weakening a gate mode, relaxing `close.docs-and-skills`, raising a ceiling, editing a remediation loop, or relaxing a CI setting — fails with `doctrine-push-needs-approval`.
+When an organization has **Mandate** enabled, any `eris doctrine push` or `eris doctrine settings set` that loosens oversight — such as weakening a gate mode, relaxing `close.docs-and-skills`, raising a ceiling, editing a remediation loop, or relaxing a CI setting — requires passkey approval (`403 policy_widening_requires_passkey`).
 
-1. Open [dash.sibylline.group/gates/approve](https://dash.sibylline.group/gates/approve) and sign in as a **Mandate owner**.
-2. Complete the WebAuthn passkey ceremony to receive a 5-minute, single-save handle.
-3. Re-run the command with `ERIS_GATES_APPROVAL`:
+Unless `ERIS_GATES_APPROVAL` is set or `--no-wait` is passed, `eris` handles this automatically:
+
+1. Opens a one-use, non-delegable `sr:us:mandate:org:configure?surface=gates` root request via `POST /v1/mandates/requests` (valid for 5 minutes by default, or the org's `approval_ttl_seconds`) carrying bearer-free request context (`summary`, `session`, and `rex_target` when available).
+2. Prints the `https://dash.sibylline.group/mandate/requests/<id>` sign URL to `stderr` and opens it in your browser on a local desktop TTY (skip browser launch with `--no-open`).
+3. Polls `GET /v1/mandates/requests/<id>/claim` with the redacted `mct_` claim token in the `mandate-claim-token` header (never in a URL or log) and resends the save once with the claimed `mnd_` handle held in memory only.
+
+If the request expires before signing, `eris` exits `124` with [`mandate-request-timeout`](/eris/errors#mandate-request-timeout) and saves nothing.
+
+Pass `--no-wait` (or hit an unavailable request endpoint) to fall back to manual approval: open [dash.sibylline.group/gates/approve](https://dash.sibylline.group/gates/approve), approve with your passkey as a **Mandate owner**, and re-run with `ERIS_GATES_APPROVAL`:
 
 ```sh
+eris doctrine push --no-open                                   # print sign URL without opening a browser
+eris doctrine push --no-wait                                   # fail immediately with ERIS_GATES_APPROVAL guidance
 ERIS_GATES_APPROVAL=<handle> eris doctrine push
 ERIS_GATES_APPROVAL=<handle> eris doctrine settings set ci.untracked_prs allow
 ```
