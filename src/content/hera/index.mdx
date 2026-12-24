@@ -100,7 +100,7 @@ Import only the plane your runtime needs. Pure libraries and shared packages can
 | `@sibylline-labs/hera/agent/telemetry` | Agents | `@cloudflare/workers-types` | `HeraAgentTelemetry` (`make`), `scrubAttributes`, `redactSpan`, `isContentKey`, `InvokeAgentInput`, `EndedSpan`, `HeraExportReport` (pure-Effect OTLP/JSON over `HeraTelemetry`, zero OTel packages; requires optional agent peers) |
 | `@sibylline-labs/hera/cli` | CLI | `@types/node` or `bun-types` | Full CLI barrel (`HeraCli`, `HeraCliCtx`, `HeraCliAuthority`, `ErisError`, `Runner`, `AtomicPairWriter`, `writeFileAtomic`, `DirLock`, `forEachBounded`) |
 | `@sibylline-labs/hera/cli/manifest` | CLI | None | Zero-`effect` pure CLI declaration, routing, strict argv, `--help`, `eris-help/1` JSON, docs, completion, and `runPure` |
-| `@sibylline-labs/hera/cli/errors` | CLI | `@types/node` or `bun-types` | `ErisError`, `failureLines`, `renderFailureBlock`, `scrubFreeText` |
+| `@sibylline-labs/hera/cli/errors` | CLI | `@types/node` or `bun-types` | `ErisError`, `failureLines`, `renderFailureBlock`, `scrubFreeText`, `registerTokenPrefixes` |
 | `@sibylline-labs/hera/cli/fs` | CLI | `@types/node` or `bun-types` | `DirLock`, `withDirLock`, `AtomicPairWriter`, `stagePair`, `writePair`, `writePairEffect`, `writeFileAtomic` |
 | `@sibylline-labs/hera/cli/process` | CLI | `@types/node` or `bun-types` | `Runner`, `defaultRunner`, `psSnapshot`, `subtree`, `signalTree`, `buildChildEnv` |
 | `@sibylline-labs/hera/cli/runtime` | CLI | `@types/node` or `bun-types` | `verb`, `program`, `runProgram`, `handler`, `extensionHooks`, `on`, `hook`, `forEachBounded` |
