@@ -391,10 +391,14 @@ export class LedgerDO extends Hera.TenantDurableObject.configure({ service: "led
 
 ## Complete Tenant Erasure (`purgeStorage()`)
 
-When offboarding an organization or exercising right-to-erasure, call `await this.purgeStorage()`. Hera executes a strict teardown sequence:
+When offboarding an organization or exercising right-to-erasure, call `await this.purgeStorage()`. `purgeStorage()` is single-flight and idempotent per Durable Object instance: a concurrent call joins the in-flight purge promise, and a later call after completion resolves immediately without touching dropped tables or scheduling a second reset.
+
+On the first call that succeeds, Hera executes a strict teardown sequence:
 
 1. **Clears the `AlarmDriver`** first so no future wake can resurrect state if a later step fails.
-2. **Runs `protected beforePurge()`** (for example, disposing an agent `Lifecycle` and disabling agent alarms). If `beforePurge` fails, existing SQLite data stays intact with alarms disarmed so the caller can safely retry.
-3. **Marks the object purged** before any await so in-flight writes fail closed with `HeraSqlError` instead of re-creating tables.
+2. **Runs `protected beforePurge()`** (for example, disabling agent `Lifecycle` alarms and disposing the Pi harness). `protected isPurging()` is `true` while the purge is in flight. If `driver.clear()` or `beforePurge()` fails, `isPurging()` resets to `false` and the active slot clears with existing SQLite data intact (and alarms already disarmed once `driver.clear()` completes) so a retry runs in full.
+3. **Marks the object purged** (`protected isPurged()`) before any await so in-flight writes fail closed with `HeraSqlError` instead of re-creating tables. Hosts with their own refusal (such as `404` or `409`) check `this.isPurging()` / `this.isPurged()` before touching `this.db`.
 4. **Executes `ctx.storage.deleteAll()`** to erase all domain, migration, job, and outbox SQLite tables.
 5. **Schedules `ctx.abort("hera.purge")` on the next macrotask** so the in-flight RPC call resolves cleanly to the caller while evicting the in-memory isolate immediately afterward.
+
+Direct callers of `purgeDurableObjectStorage` can also pass optional `isPurged?: () => boolean` (and a lazy `driver: AlarmDriver | (() => AlarmDriver)` factory) for the same idempotent short-circuit.
