@@ -2385,6 +2385,54 @@
                             ],
                             "additionalProperties": true
                           }
+                        },
+                        "graduated": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "$ref": "#/components/schemas/SocratesIdentifier"
+                              },
+                              "name": {
+                                "anyOf": [
+                                  {
+                                    "$ref": "#/components/schemas/SocratesProjectHint"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "source": {
+                                "type": "string",
+                                "enum": [
+                                  "label",
+                                  "stub"
+                                ]
+                              },
+                              "url": {
+                                "anyOf": [
+                                  {
+                                    "$ref": "#/components/schemas/SocratesUrl"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "name",
+                              "source",
+                              "url"
+                            ],
+                            "additionalProperties": true
+                          }
+                        },
+                        "graduated_count": {
+                          "$ref": "#/components/schemas/NonNegativeInt"
                         }
                       },
                       "required": [

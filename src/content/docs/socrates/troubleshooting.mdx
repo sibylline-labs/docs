@@ -69,6 +69,20 @@ Your organization has not designated a Linear document as its organization-wide 
 
 ---
 
+## Graduated or closed project (`409 socrates_project_graduated`)
+
+**Symptom:**
+- `POST /v1/socrates/submit` (or `eris socrates submit`) fails with `409 socrates_project_graduated` ("Project ... is graduated (read-only); consult stays available, new submits are refused").
+
+**Cause:**
+The target project carries the **`Socrates › Graduated`** project label, or is marked `Completed` or `Canceled` in Linear (`completedAt` or `canceledAt` set). Graduated projects stay readable via `eris socrates consult --project <name>`, and Socrates does not file new `Harmonize` review Epics into them.
+
+**Fix:**
+- Submit new entries against an active enrolled project instead.
+- If the project should accept new entries again, reopen it in Linear (if `Completed` or `Canceled`) and swap its project label back to **`Socrates › Enrolled`**.
+
+---
+
 ## Candidate stays `pending` in `eris socrates status` (verbosity cap hold)
 
 **Symptom:**

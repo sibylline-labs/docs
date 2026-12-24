@@ -10,7 +10,7 @@ Every Socrates setting can be inspected by any workspace member and updated by o
 
 | Dashboard Surface | What You Can Manage |
 |---|---|
-| [**Overview & Usage**](https://dash.sibylline.group/socrates)<br/>`/socrates` | First-run onboarding checklist, enrolled project count, open review Epics, health summary, and 30-day usage & accept/reject rates. |
+| [**Overview & Usage**](https://dash.sibylline.group/socrates)<br/>`/socrates` | First-run onboarding checklist, enrolled and graduated project counts (`None yet` when zero graduated), open review Epics, health summary, and 30-day usage & accept/reject rates. |
 | [**Projects & Health**](https://dash.sibylline.group/socrates/projects)<br/>`/socrates/projects` | Enrol or unenrol Linear projects, open projects in Linear, and inspect label, webhook, reconcile, and outbox write health. |
 | [**Policy & Replay**](https://dash.sibylline.group/socrates/policy)<br/>`/socrates/policy` | Edit gate toggles, weights, threshold, verbosity, escalation, reporting, and `auto_resolve` — with live diff and 1,000-entry classification replay. |
 | [**Settings**](https://dash.sibylline.group/socrates/settings)<br/>`/socrates/settings` | Select or clear the organization-wide `Canon` document and override per-project Linear filing teams. |
@@ -32,8 +32,18 @@ Socrates follows your Linear workspace while also supporting direct admin enrolm
 3. **In the Dashboard (`/socrates/projects`)** — Organization admins can browse all readable workspace projects ([`GET /v1/socrates/settings/projects`](/api/socrates/settings/projects)) and enrol or unenrol any project with one click (`source: "stub"`).
 
 <Aside type="note" title="Watermark ordering between labels and dashboard/CLI toggles">
-  Explicitly unenrolling a project via `/socrates/projects` or `eris socrates enrol --remove` overrides its current label state right away. If someone later toggles the `Socrates › Enrolled` label on that project in Linear (emitting a newer Linear `updatedAt` timestamp), Socrates respects the fresh label transition.
+  Explicitly unenrolling a project via `/socrates/projects` or `eris socrates enrol --remove` overrides its current label state right away. If someone later toggles the `Socrates › Enrolled` or `Socrates › Graduated` label on that project in Linear (emitting a newer Linear `updatedAt` timestamp), Socrates respects the fresh label transition.
 </Aside>
+
+### Graduating projects (read-only)
+
+When a Linear project ships and should stay readable as historical context without accepting new entries, apply the **`Socrates › Graduated`** project label (`#95a2b3`, child of `Socrates`):
+
+- **State precedence** — Each project resolves to one of three states: `enrolled` (reads and writes), `graduated` (read-only), or `unenrolled`. Explicit unenrolment in Dash or via `eris socrates enrol --remove` wins over labels; otherwise `Socrates › Graduated` overrides both `Socrates › Enrolled` and Dash/CLI enrolment.
+- **Read-only access stays intact** — `eris socrates consult` (and `@Socrates` in Linear threads) continues serving living documents for graduated projects, including organizations where all projects are graduated.
+- **Writes and review Epics stop** — `POST /v1/socrates/submit` refuses any graduated project — and any Linear `Completed` or `Canceled` project (`completedAt` or `canceledAt` set) — with `409 socrates_project_graduated`. Queued candidates targeting a graduated or closed project are refused without creating new `Harmonize` review Epics.
+- **Settings API & Dash overview** — [`GET /v1/socrates/settings`](/api/socrates/settings/retrieve) returns graduated projects in the optional `enrolment.graduated` array and their count in `enrolment.graduated_count` alongside `enrolment.projects`. The Dash overview at `/socrates` displays **Graduated** beside **Enrolled projects** (showing `None yet` at zero).
+- **Re-enabling writes** — To accept new entries again on a reopened project, swap its Linear label back from `Socrates › Graduated` to `Socrates › Enrolled`.
 
 ## Three-layer policy model
 
