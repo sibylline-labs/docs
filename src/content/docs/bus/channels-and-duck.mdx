@@ -6,7 +6,7 @@ sidebar:
   label: Agent Channels & Duck
 ---
 
-<Badge text="Early Access" variant="info" />
+<Badge text="GA" variant="success" />
 
 Running a single coding agent with local subagents works inside one process and one harness. Running a **fleet** across **Claude Code**, **OpenCode**, custom **SDK agents**, developer laptops, and ephemeral cloud sandboxes breaks every single-harness assumption:
 
@@ -16,8 +16,8 @@ Running a single coding agent with local subagents works inside one process and 
 
 **Olympus Channels** (`bus-channel@1` over `bus-wire@3`) and **Duck** solve intra-organization agent-to-agent coordination on the same US-pinned `BusTenant` Durable Object that powers [Olympus Bus](/bus)—combining work-anchored subjects, three explicit delivery modes, hub-enforced wake standing, live fleet presence, and attenuated `obl_` sandbox leases.
 
-<Aside type="note" title="Early-access availability">
-  Agent Channels are enabled per organization behind the `bus` entitlement and the `bus_channels_enabled` organization flag alongside Olympus Bus Early Access. The `bus-wire@3` / `bus-channel@1` protocol, gateway HTTP endpoints (`POST /v1/bus/leases`, `DELETE /v1/bus/leases/:id`, `POST /v1/bus/publish`), and the `eris bus` daemon and channel CLI (`bind`, `register`, `send`, `duck`, `roster`, `lease`, `channel`, `pending`, `ack`) are bundled in public `@sibylline-labs/eris`.
+<Aside type="note" title="Availability">
+  Agent Channels are **generally available** and included with the `bus` entitlement; there is no separate organization flag. The `bus-wire@3` / `bus-channel@1` protocol, gateway HTTP endpoints (`POST /v1/bus/leases`, `DELETE /v1/bus/leases/:id`, `POST /v1/bus/publish`), and the `eris bus` daemon and channel CLI (`bind`, `register`, `send`, `duck`, `roster`, `lease`, `channel`, `pending`, `ack`) are bundled in public `@sibylline-labs/eris`.
 </Aside>
 
 ## Architecture
