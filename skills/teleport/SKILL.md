@@ -10,7 +10,7 @@ metadata:
 Needs Bun `>= 1.2.0` and `git`.
 
 ```sh
-bun add -g @sibylline-labs/opencode-teleport
+bun add -g @sibylline-labs/opencode-teleport@latest
 teleport --version
 teleport status
 ```

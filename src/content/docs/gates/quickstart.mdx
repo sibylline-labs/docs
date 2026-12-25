@@ -18,7 +18,7 @@ Set up Composable Gates v2 for this repository following https://docs.sibylline.
 1. Add `.github/workflows/gates.yml` using `sibylline-labs/gates-action@v2` with `pack: launch-readiness@1` (or `policy: gates.yaml` if I ask for custom checks) and `actions/checkout` with `fetch-depth: 0`.
 
 2. If I want hosted Formal Gates (org doctrine + Linear receipts):
-   - Install `@sibylline-labs/eris` globally (`bun add -g @sibylline-labs/eris`) and run `eris login`. Wait for me to approve the verification URL.
+   - Install `@sibylline-labs/eris` globally (`bun add -g @sibylline-labs/eris@latest`) and run `eris login`. Wait for me to approve the verification URL.
    - Run `eris doctrine pull` and `eris doctrine gates --explain`.
    - Scaffold `.claude/surfaces.yml` and `eris.yaml` with `eris gates init --dry-run` first, then `eris gates init`, and tell me to mint a read-only CI token with `eris tokens create --name gates-ci --scope gates:read` and save it as `GATES_TOKEN`. Never read or print the secret.
    - Remind me to require the `gates` check in repository branch protection / rulesets.
@@ -88,7 +88,7 @@ Continue below to connect **Hosted Formal Gates** (centralized org doctrine, Lin
     Install `@sibylline-labs/eris` globally and authenticate your machine via device code login:
 
     ```sh
-    bun add -g @sibylline-labs/eris
+    bun add -g @sibylline-labs/eris@latest
     eris login
     ```
 
