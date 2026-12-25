@@ -10,8 +10,8 @@ Connect your coding agent or Linear workspace to **Olympus MCP** in under a minu
 
 ## Choose Your Endpoint
 
-- **Most coding agents (`Claude Code`, `OpenCode`, `VS Code`, `Cursor`):** Connect to **`https://mcp.sibylline.group/mcp`**. Discovery and public skills succeed anonymously, and Lazy Auth opens OAuth 2.1 consent only when an authenticated tool is called.
-- **Connect-time-only OAuth clients (`Linear`):** Connect to **`https://mcp.sibylline.group/org/mcp`**. This alias challenges anonymous discovery immediately with every advertised `:read` scope so the client finishes OAuth consent once during setup.
+- **Most coding agents (`Claude Code` in a terminal, `OpenCode`, `VS Code`, `Cursor`):** Connect to **`https://mcp.sibylline.group/mcp`**. Discovery and public skills succeed anonymously, and Lazy Auth opens OAuth 2.1 consent only when an authenticated tool is called.
+- **Clients that sign in when you add the server (`Linear`, `Claude Code` on the web or mobile):** Connect to **`https://mcp.sibylline.group/org/mcp`**. This alias challenges anonymous discovery immediately with every advertised `:read` scope so the client finishes OAuth consent once during setup.
 
 ## Connect Your Client
 
@@ -24,6 +24,17 @@ Connect your coding agent or Linear workspace to **Olympus MCP** in under a minu
     ```
 
     Claude Code connects anonymously for public skills and handles HTTP `401` and `403 insufficient_scope` OAuth 2.1 challenges automatically via RFC 8252 loopback. If you prefer upfront organization sign-in at connect time, use `https://mcp.sibylline.group/org/mcp` instead.
+  </TabItem>
+  <TabItem label="Claude Code (web and mobile)">
+    Claude Code on the web and mobile uses the connectors in your claude.ai settings. Add a custom connector there with this URL:
+
+    ```text
+    https://mcp.sibylline.group/org/mcp
+    ```
+
+    claude.ai detects OAuth and signs you in when you add the connector.
+
+    Don't use `/mcp` here. claude.ai saves that URL as **No sign-in**, and a web or mobile session has no way to sign in when a tool returns `401`. If you already added it, remove that connector and add `/org/mcp`.
   </TabItem>
   <TabItem label="OpenCode">
     Add the server globally and launch OpenCode with the `mcp_skills` flag so native SEP-2640 skills (`skills/list` and `skills/get`) load directly into OpenCode's skill picker:
@@ -136,7 +147,7 @@ Why Olympus MCP replaces forked harness repos:
 - **Zero drift across developer laptops and cloud sandboxes:** Public skills serve directly from immutable, content-addressed R2 releases (`skill://public/<release>/...`), and org skills (`work`, `socrates`, `bus-filter`, plus `repo:<owner>/<name>` override layers) compile automatically whenever your Formal Gates policy bundle changes (`policy.updated@1`).
 - **No per-repo git sync or stale symlinks:** Updating a posture, gate mode, or loop in Dash or via `eris doctrine push` immediately refreshes your organization's `skill://org/<bundle_sha>/...` manifest for every connected agent — local coding sessions and cloud Demeter sandboxes alike.
 - **Clean migration path:**
-  1. Connect your agent clients to `https://mcp.sibylline.group/mcp` (or `/org/mcp` for Linear).
+  1. Connect your agent clients to `https://mcp.sibylline.group/mcp` (or `/org/mcp` for Linear and for Claude Code on the web or mobile).
   2. Push your organization's postures, profiles, loops, and optional `repo:<owner>/<name>` overrides into your hosted Formal Gates bundle (`eris doctrine push` or [dash.sibylline.group/gates](https://dash.sibylline.group/gates)).
   3. Verify `skills/list` (or `sibylline_guide`) returns your compiled `skill://org/<bundle_sha>/work/SKILL.md`, then archive your forked harness skill repository.
 

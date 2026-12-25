@@ -15,7 +15,7 @@ sidebar:
 **Olympus MCP** is Sibylline's hosted Model Context Protocol front door (`olympus-mcp`, version `1.0.0`). Behind one edge origin (`mcp.sibylline.group`), it exposes three tightly integrated capabilities:
 
 - **Zero-install public & org skills (SEP-2640):** Immutable, SHA-256-verified public playbooks from R2 served anonymously with zero Durable Object reads, seamlessly joined by your organization's policy-compiled skills (`work`, `socrates`, `bus-filter`, plus per-repo overrides) once signed in.
-- **Lazy Auth & shared OAuth 2.1:** Connect anonymously on `/mcp` and trigger OAuth 2.1 (with Client ID Metadata Documents, bounded Dynamic Client Registration, PKCE `S256`, RFC 8252 loopback, and Dash browser consent) only when a session first calls an authenticated product tool or reads `skill://org/...`. Connect-time-only clients such as Linear use `/org/mcp` to consent once upfront.
+- **Lazy Auth & shared OAuth 2.1:** Connect anonymously on `/mcp` and trigger OAuth 2.1 (with Client ID Metadata Documents, bounded Dynamic Client Registration, PKCE `S256`, RFC 8252 loopback, and Dash browser consent) only when a session first calls an authenticated product tool or reads `skill://org/...`. Linear and Claude Code on the web or mobile use `/org/mcp` to consent once upfront.
 - **HAL `_links` code-mode steering (`@sibylline-labs/hera/hal`):** Every tool result carries structured `_links` (`self`, `docs`, `support`, `next`, `auth`, and `sibylline:skill`) in both `structuredContent` and mirrored JSON text, with caller-controlled density (`full`, `next`, or `none`) for tight scripted loops across all **21 tools** (`2` anonymous + `19` product tools).
 
 ## Two Endpoints, One Server
@@ -24,8 +24,8 @@ sidebar:
 
 | Endpoint | Auth Posture | Discovery & Public Skills | Intended Clients |
 |---|---|---|---|
-| `https://mcp.sibylline.group/mcp` | **Anonymous-first (Lazy Auth)** | Served immediately with no token; `401` fires only on a protected tool or `skill://org/...` call, naming minimal required scopes. | **Claude Code**, **OpenCode**, **VS Code**, **Cursor**, **ChatGPT** — clients that react to mid-session `401` / `403` OAuth challenges. |
-| `https://mcp.sibylline.group/org/mcp` | **Auth-required alias** | Challenges *every* anonymous request (including `server/discover` and `initialize`) with `401` naming all 7 advertised `:read` scopes. | **Linear** and other connect-time-only OAuth clients that authorize once when adding the server. |
+| `https://mcp.sibylline.group/mcp` | **Anonymous-first (Lazy Auth)** | Served immediately with no token; `401` fires only on a protected tool or `skill://org/...` call, naming minimal required scopes. | **Claude Code** in a terminal, **OpenCode**, **VS Code**, **Cursor**, **ChatGPT** — clients that react to mid-session `401` / `403` OAuth challenges. |
+| `https://mcp.sibylline.group/org/mcp` | **Auth-required alias** | Challenges *every* anonymous request (including `server/discover` and `initialize`) with `401` naming all 7 advertised `:read` scopes. | **Linear**, **Claude Code** on the web or mobile, and other OAuth clients that authorize once when adding the server. |
 
 <Aside type="note" title="Per-endpoint audience pinning (RFC 8707)">
   Every OAuth 2.1 access token is pinned to the exact endpoint URL it was issued for (`https://mcp.sibylline.group/mcp` or `https://mcp.sibylline.group/org/mcp`). A token minted for `/mcp` is refused on `/org/mcp` and on every `api.sibylline.group` route.

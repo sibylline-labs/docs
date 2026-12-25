@@ -24,9 +24,10 @@ Every page on `https://docs.sibylline.group` ships a clean Markdown mirror along
 
 ## 2. Start zero-install over Olympus MCP (recommended)
 
-Point any MCP-capable client at `https://mcp.sibylline.group/mcp` — all 15 public skills load anonymously with nothing to install, and authenticated product tools trigger OAuth 2.1 Lazy Auth automatically (use `https://mcp.sibylline.group/org/mcp` for Linear Custom MCP Connectors):
+Point any MCP-capable client at `https://mcp.sibylline.group/mcp` — all 15 public skills load anonymously with nothing to install, and authenticated product tools trigger OAuth 2.1 Lazy Auth automatically (use `https://mcp.sibylline.group/org/mcp` for Linear Custom MCP Connectors and for Claude Code on the web or mobile):
 
-- Claude Code: `claude mcp add --transport http sibylline https://mcp.sibylline.group/mcp`
+- Claude Code in a terminal: `claude mcp add --transport http sibylline https://mcp.sibylline.group/mcp`
+- Claude Code on the web or mobile: ask the user to add `https://mcp.sibylline.group/org/mcp` as a custom connector in their claude.ai settings. It signs in when it is added.
 - OpenCode: `opencode mcp add sibylline --url https://mcp.sibylline.group/mcp --global` (enable `OPENCODE_FLAGS=mcp_skills`)
 - Full MCP guide: `https://docs.sibylline.group/mcp/quickstart/index.md`
 
