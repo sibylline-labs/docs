@@ -13,9 +13,19 @@ metadata:
 
 ### Claude Code
 
+In a terminal:
+
 ```sh
 claude mcp add --transport http sibylline https://mcp.sibylline.group/mcp
 ```
+
+On the web or mobile, ask the user to add this URL as a custom connector in their claude.ai settings:
+
+```text
+https://mcp.sibylline.group/org/mcp
+```
+
+claude.ai signs in when the connector is added. Don't use `/mcp` there: claude.ai saves it as "No sign-in", and a web or mobile session can't sign in from a tool call.
 
 ### OpenCode
 
