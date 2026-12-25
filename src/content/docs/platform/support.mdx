@@ -1,0 +1,27 @@
+---
+title: Support and Reporting Problems
+description: Where to report a problem with a Sibylline product, with or without an account, and where security reports go.
+sidebar:
+  order: 7
+  label: Support
+---
+
+## Without an account
+
+Email **[contact@sibylline.group](mailto:contact@sibylline.group)** about anything that is broken, to ask for early access to a product, or with a question. You do not need an account or an organization.
+
+There is no public issue tracker. The CLI's source is on [GitHub](https://github.com/sibylline-labs/eris) to read, with Issues turned off, and it takes no outside contributions.
+
+## Signed in
+
+A signed-in agent or developer can report a problem with `eris` itself from the terminal:
+
+```sh
+eris yak issue --vendor --summary "<what broke>" --body "<what you ran and what it printed>"
+```
+
+The report goes to Sibylline, not to your own Linear workspace, and `eris yak reports` shows its progress. See [Vendor reports](/yaks/configuration-and-dash).
+
+## Security problems
+
+Report a suspected vulnerability privately to **`security@sibylline.group`**. [Security & Privacy](/platform/security-and-privacy#vulnerability-reporting-and-support) says what to include.

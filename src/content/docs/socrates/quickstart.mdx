@@ -20,7 +20,7 @@ Paste this into Claude Code, Codex, Cursor or any coding agent. It runs every st
 ````text
 Set up Socrates for this project, so that the decisions we make are proposed to me for review in Linear and the next session reads them first. Run each step yourself, in order. Stop and ask me only where a step says so.
 
-1. Check bun with `bun --version`; if it is missing, ask me to install it from https://bun.sh. Then install eris globally with `bun add -g @sibylline-labs/eris`; if that fails, run every `eris` command below as `bunx @sibylline-labs/eris@latest`.
+1. Check bun with `bun --version`; if it is missing, ask me to install it from https://bun.sh. Then install eris globally with `bun add -g @sibylline-labs/eris@latest`; if that fails, run every `eris` command below as `bunx @sibylline-labs/eris@latest`.
 
 2. Install the skills: `eris skills install eris-socrates socrates-capture socrates-consult socrates-resolve`.
 
@@ -70,7 +70,7 @@ An agent can also read this page as Markdown at [`/socrates/quickstart/index.md`
 
     <CodeGroup titles={["eris skills install", "npx (no global install)", "skills CLI"]}>
       ```sh
-      bun add -g @sibylline-labs/eris
+      bun add -g @sibylline-labs/eris@latest
       eris skills install eris-socrates socrates-consult socrates-capture socrates-resolve
       ```
 
