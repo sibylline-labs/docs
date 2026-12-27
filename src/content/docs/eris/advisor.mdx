@@ -1,0 +1,101 @@
+---
+title: "Advisor (eris advisor)"
+description: "Pair a fast executor model with a stronger advisor model mid-task across Claude Code, OpenCode, Cursor, and Codex — zero Eris login required."
+sidebar:
+  order: 5
+  label: "Advisor (eris advisor)"
+---
+
+`eris advisor` is an open-source, cross-harness, zero-account replacement for Claude Code's deprecated `/advisor` command. Keep your main session model and prompt cache intact, and consult a stronger advisor model at high-leverage decision points:
+
+1. After exploring the codebase and before committing to a multi-file plan.
+2. When the same error or test failure keeps recurring.
+3. Before declaring a complex task complete.
+
+No Eris login or Olympus account is required — `eris advisor` connects directly to your own provider API key or local coding-agent CLI subscription.
+
+## Quick start
+
+```sh
+# Install @sibylline-labs/eris globally (or invoke with bunx / npx)
+bun add -g @sibylline-labs/eris@latest
+
+# Wire the read-only `advisor` MCP server into detected harnesses + install the skill
+eris advisor setup
+
+# Verify active model, detected backends, and wired harnesses
+eris advisor status
+```
+
+Restart your coding harness (Claude Code, OpenCode, Cursor, or Codex) and it gains the read-only `advisor` tool automatically.
+
+## Backends (zero Eris auth)
+
+With `--backend auto` (the default), `eris advisor` picks the best available backend for the requested model without touching Olympus or requiring `eris login`:
+
+| Backend | Authentication | Notes |
+|---|---|---|
+| `anthropic` | `ANTHROPIC_API_KEY` (optional `ANTHROPIC_BASE_URL`) | Direct `/v1/messages` with `cache_control: ephemeral` prefix caching across repeated consultations |
+| `claude` | Local `claude` CLI (Pro / Max subscription or local sign-in) | Runs `claude -p --tools "" --strict-mcp-config --no-session-persistence --output-format json` — zero tools, no session history pollution |
+| `openai` | `OPENAI_API_KEY` (optional `OPENAI_BASE_URL`) | Direct `/chat/completions`; also works with any OpenAI-compatible gateway or local proxy |
+| `openrouter` | `OPENROUTER_API_KEY` | Any `provider/model` on OpenRouter |
+| `gemini` | `GEMINI_API_KEY` or `GOOGLE_API_KEY` | Direct Google Generative Language API (`x-goog-api-key` header) |
+| `opencode` | Local `opencode` CLI (`opencode auth`) | Runs `opencode run --format json --archived` |
+| `codex` | Local `codex` CLI | Runs `codex exec --sandbox read-only` |
+
+Friendly aliases (`fable`, `opus`, `sonnet`, `haiku`) resolve to current flagship models per backend (`claude-fable-5-2`, `claude-opus-5-6`, `claude-sonnet-5-6`, `claude-haiku-5-5` on Anthropic; `gemini-pro-latest` / `gemini-flash-latest` on Gemini; `o3` / `gpt-4.1` on OpenAI). Any explicit model ID is passed through verbatim.
+
+Custom `--base-url` values (and `ANTHROPIC_BASE_URL` / `OPENAI_BASE_URL`) must use `https://` or loopback `http://` (`localhost`, `127.0.0.1`, `[::1]`).
+
+## Harness setup & uninstall
+
+```sh
+# Auto-detect and wire installed harnesses + install the eris-advisor skill
+eris advisor setup [--harness claude|opencode|cursor|codex|all]... [--model <m>] [--backend <b>] [--no-skill] [--dry-run]
+
+# Cleanly remove eris-advisor entries without touching other MCP servers
+eris advisor uninstall [--harness claude|opencode|cursor|codex|all]... [--dry-run]
+```
+
+| Harness | Config file | Entry written |
+|---|---|---|
+| Claude Code (`claude`) | `~/.claude.json` | `mcpServers["eris-advisor"]` (`stdio`: `eris advisor mcp`) |
+| OpenCode (`opencode`) | `~/.config/opencode/opencode.json` | `mcp.servers["eris-advisor"]` (`local`: `["eris", "advisor", "mcp"]`) |
+| Cursor (`cursor`) | `~/.cursor/mcp.json` | `mcpServers["eris-advisor"]` (`eris advisor mcp`) |
+| Codex (`codex`) | `~/.codex/config.toml` | `[mcp_servers."eris-advisor"]` between managed markers |
+
+All writes are atomic and idempotent (re-running reports `unchanged`); malformed existing JSON is refused with [`advisor-setup-failed`](/eris/errors#advisor-setup-failed) rather than overwritten.
+
+## Commands
+
+### `eris advisor set`, `on`, `off`, `status`
+
+Local defaults are stored at `~/.eris/advisor.json` (mode `0600`, zero secrets) and re-read live on every MCP call, so changes take effect mid-session without restarting your harness:
+
+```sh
+eris advisor set opus                     # save default model
+eris advisor set o3 --backend openai      # cross-provider advisor
+eris advisor set --limit 5                # cap calls per MCP session (0 = unlimited)
+eris advisor set --subagents off          # block subagents from calling the advisor (default)
+eris advisor off                          # pause without uninstalling
+eris advisor on                           # re-enable
+eris advisor status --json                # inspect config, detected backends & wired harnesses
+```
+
+### `eris advisor ask`
+
+```sh
+eris advisor ask [<question>] [--model <model>] [--backend <name>]
+  [--context <text>] [--file <path>]... [--transcript <path>] [--session <id>]
+  [--diff] [--stdin] [--max-tokens <n>] [--base-url <url>] [--no-redact] [--json]
+```
+
+Outbound transcripts, attached files, context, and git diffs pass through `eris/outbound-scan` secret redaction by default (`--no-redact` disables it on `ask`). Text mode writes the advice to `stdout` and a compact model/token/cache footer to `stderr`; `--json` writes one `eris.advisor.ask/1` document.
+
+### `eris advisor mcp`
+
+```sh
+eris advisor mcp [--model <model>] [--backend <name>] [--limit <n>] [--max-tokens <n>] [--base-url <url>]
+```
+
+Starts the stdio MCP server exposing the read-only `advisor` tool (`question`, optional `context`, `model`, `session_id`, `transcript_path`, `include_diff`, `is_subagent`) plus proactive server instructions.

@@ -42,16 +42,16 @@ Traditional developer CLIs optimize for interactive terminals at the expense of 
 
 - **Strict stream separation:** Primary payloads and `--json` records go exclusively to `stdout`; `INFO` / `WARN` diagnostics, interactive prompts, and structured failure blocks go exclusively to `stderr`.
 - **Self-describing command grammar:** Agents inspect `eris docs --json` (`eris-docs/1`) or `eris <path> --help --json` (`eris-help/1`) in process with zero network calls instead of carrying stale flag tables in system prompts.
-- **Bundled Agent Skills:** `eris skills install` writes all 8 version-matched `SKILL.md` playbooks (`eris-bus`, `eris-doctor`, `eris-socrates`, `eris-yaks`, `socrates-capture`, `socrates-consult`, `socrates-resolve`, `yak-filing`) directly to `~/.agents/skills/` and links `~/.claude/skills/`, turning Claude Code, OpenCode, Cursor, Codex, and 70+ compatible harnesses into first-class operators.
+- **Bundled Agent Skills:** `eris skills install` writes all 9 version-matched `SKILL.md` playbooks (`eris-advisor`, `eris-bus`, `eris-doctor`, `eris-socrates`, `eris-yaks`, `socrates-capture`, `socrates-consult`, `socrates-resolve`, `yak-filing`) directly to `~/.agents/skills/` and links `~/.claude/skills/`, turning Claude Code, OpenCode, Cursor, Codex, and 70+ compatible harnesses into first-class operators.
 - **Client-side outbound scanning:** Every outbound text payload passes through local Gitleaks secret rules and a 13-class deterministic redaction pipeline before a single byte reaches the network.
 - **Zero-cascade failure blocks:** Every failure prints a single machine-parseable `ERROR` / `slug:` / `fix:` / `docs:` block on `stderr` indexed in the [Error Slug Catalog](/eris/errors).
 
 ## Public command tree
 
-Every public build of `@sibylline-labs/eris` composes core's built-in commands with **15 plugins** at build time (`yak`, `socrates`, `doctor`, `doctrine`, `org-skills`, `gates`, `gate`, `loop`, `ask`, `mandate`, `bus`, `demeter`, `acp`, `workbench`, `tpm`):
+Every public build of `@sibylline-labs/eris` composes core's built-in commands with **16 plugins** at build time (`yak`, `socrates`, `doctor`, `advisor`, `doctrine`, `org-skills`, `gates`, `gate`, `loop`, `ask`, `mandate`, `bus`, `demeter`, `acp`, `workbench`, `tpm`):
 
 <pre class="mermaid">{`flowchart LR
-  Root["@sibylline-labs/eris<br/>eris CLI (Apache-2.0 · 15 Plugins)"]
+  Root["@sibylline-labs/eris<br/>eris CLI (Apache-2.0 · 16 Plugins)"]
 
   Root --> Auth["Platform & Auth (yak)<br/>login · logout · whoami<br/>org · tokens · slack · events"]
   Root --> Yak["Eris Yaks (yak)<br/>yak issue · suggest · fatal · ready<br/>status · reports · clusters · show<br/>retry · checkpoint · discover · config"]
@@ -66,6 +66,7 @@ Every public build of `@sibylline-labs/eris` composes core's built-in commands w
 | `eris login` / `eris logout` | — | Authenticate a machine via RFC-8628 browser device code (`~/.eris/yaks.json`, mode `0600`) and auto-pull the org's hosted doctrine/policy tree (`~/.eris/doctrine/<orgId>/`), or remove the active org's token. |
 | `eris whoami` | — | Inspect which org the current directory acts as (`ERIS_ORG`, `eris.yaml` `repo.org`, or default), token source, role, tier, Linear state, and entitlements. |
 | `eris doctor` | — | Check local AI-agent usage, quota burn, agent setup (`--usage`, `--days`, `--project`), signed-in org health (`--org`), and safe local repairs (`--fix`). |
+| `eris advisor` | `ask`, `mcp`, `status`, `set`, `on`, `off`, `setup`, `uninstall` | Cross-harness, zero-Eris-auth advisor model consultation (CLI + stdio MCP server + one-command harness setup for Claude Code, OpenCode, Cursor, and Codex; [Advisor](/eris/advisor)). |
 | `eris org` | `members [deactivate \| admin grant\|revoke]`, `connect-linear`, `github`, `connect-github`, `disconnect-github`, `billing checkout\|portal`, `webhooks logfire\|executor`, `delete` | Manage members and admin roles, connect Linear or GitHub Apps, open Stripe Checkout/Billing Portal links, read/rotate Logfire and Executor webhooks, or export/delete the org. |
 | `eris tokens` | `ls`, `create`, `revoke` | List tokens, mint `sib_` service tokens with `product:access` scopes for CI/automation, and revoke tokens. |
 | `eris slack` | `link`, `unlink` | Preview and bind your Slack account (via a one-time link URL) so Slack ask and Lore responses authenticate as you, or remove your link. |
@@ -80,7 +81,7 @@ Every public build of `@sibylline-labs/eris` composes core's built-in commands w
 | `eris demeter` | `connect-github`, `templates`, `triggers`, `run`, `runs`, `cancel`, `attach` | Connect GitHub repos, pre-warm templates, automate Yak/Logfire triggers, and launch, list, cancel, or attach OpenCode V2 to zero-secret cloud sandboxes ([Demeter Cloud CLI Reference](/demeter/cli-reference)). |
 | `eris workbench` / `eris acp` | `workbench setup\|status\|uninstall\|doctor`, `acp loop\|tpm\|review` | Register and verify `eris-loop`, `eris-tpm`, and `eris-review` ACP agents with Linear's local coding worker ([Linear Workbench](/eris/workbench), [ACP Agents](/eris/acp), [Two Cockpits](/eris/dual-cockpit)). |
 | `eris tpm` | `audit` | Run read-only TPM hygiene audits over Linear initiatives, projects, and Socrates capture/review setup ([TPM Audit](/eris/tpm-audit)). |
-| `eris skills` | `install [<skill>...]`, `lint [<dir>]` | Install all 8 bundled Agent Skills (`eris-bus`, `eris-doctor`, `eris-socrates`, `eris-yaks`, `socrates-capture`, `socrates-consult`, `socrates-resolve`, `yak-filing`) or lint any skill tree against its `kind:` contract. |
+| `eris skills` | `install [<skill>...]`, `lint [<dir>]` | Install all 9 bundled Agent Skills (`eris-advisor`, `eris-bus`, `eris-doctor`, `eris-socrates`, `eris-yaks`, `socrates-capture`, `socrates-consult`, `socrates-resolve`, `yak-filing`) or lint any skill tree against its `kind:` contract. |
 | `eris docs` / `completion` / `update` | `docs`, `completion bash\|zsh`, `update`, `--version` | Emit the `eris-docs/1` command registry, generate static shell completions, print upgrade commands, and display build identity. |
 
 ## Explore the Eris CLI documentation
@@ -103,8 +104,13 @@ Every public build of `@sibylline-labs/eris` composes core's built-in commands w
   />
   <LinkCard
     title="Core Command Reference"
-    description="Flags, environment variables, and text/JSON output examples for login, logout, whoami, doctor, org, tokens, slack, events, skills, docs, completion, and update."
+    description="Flags, environment variables, and text/JSON output examples for login, logout, whoami, doctor, advisor, org, tokens, slack, events, skills, docs, completion, and update."
     href="/eris/commands"
+  />
+  <LinkCard
+    title="Advisor (eris advisor)"
+    description="Cross-harness, zero-login replacement for /advisor with stdio MCP server, prompt caching, secret redaction, and one-command setup."
+    href="/eris/advisor"
   />
   <LinkCard
     title="Linear Workbench (eris workbench)"

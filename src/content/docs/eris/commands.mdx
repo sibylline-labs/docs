@@ -591,7 +591,7 @@ revoked 01HZX6R2D4F6H8K0M2P4R6T8V0
 
 ## `eris skills install` {#eris-skills-install}
 
-Install the 8 Agent Skills bundled with this `eris` build (`eris-bus`, `eris-doctor`, `eris-socrates`, `eris-yaks`, `socrates-capture`, `socrates-consult`, `socrates-resolve`, `yak-filing`) into `~/.agents/skills/<skill>` and, when `~/.claude` exists, link them under `~/.claude/skills/<skill>`.
+Install the 9 Agent Skills bundled with this `eris` build (`eris-advisor`, `eris-bus`, `eris-doctor`, `eris-socrates`, `eris-yaks`, `socrates-capture`, `socrates-consult`, `socrates-resolve`, `yak-filing`) into `~/.agents/skills/<skill>` and, when `~/.claude` exists, link them under `~/.claude/skills/<skill>`.
 
 ```sh
 eris skills install [<skill>...] [--json]
@@ -760,6 +760,7 @@ eris doctor [--usage] [--days <n>] [--project <name>] [--org <id>] [--fix] [--js
 
 In addition to core and platform commands above, `@sibylline-labs/eris` composes product plugins whose complete verb references live in their dedicated documentation sections:
 
+- **`eris advisor`** (`ask`, `mcp`, `status`, `set`, `on`, `off`, `setup`, `uninstall`) — [Advisor](/eris/advisor)
 - **`eris yak`** (`issue`, `suggest`, `fatal`, `ready`, `status`, `reports`, `clusters`, `show`, `retry`, `checkpoint`, `discover`, `config get|set`) — [Yaks CLI Reference](/yaks/cli-reference)
 - **`eris socrates`** (`submit`, `classify`, `resolve`, `enrol`, `discover`, `consult`, `export-review`, `status`, `evidence`, `policy`, `settings`) — [Socrates CLI Reference](/socrates/cli-reference)
 - **`eris doctrine`** (`check`, `schema`, `gates`, `effect`, `set`, `pull`, `push`, `settings`, `history`, `path`; scoped `overrides.yaml` / `mandated.yaml` resolve via `GET /v1/gates/policy/resolve` from `--issue`, else `ERIS_ISSUE`, else repo `origin`) — [Doctrine Contract](/gates/doctrine)

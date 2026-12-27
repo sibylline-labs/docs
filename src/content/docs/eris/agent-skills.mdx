@@ -10,18 +10,18 @@ sidebar:
 
 ## Installing bundled Agent Skills
 
-Every `@sibylline-labs/eris` release carries 8 version-matched skills inside its `skills/` directory. You can install them either directly with `eris skills install` (zero extra network calls, guaranteed to match your installed `eris` version) or through the open-source [`skills` CLI](https://github.com/vercel-labs/skills).
+Every `@sibylline-labs/eris` release carries 9 version-matched skills inside its `skills/` directory. You can install them either directly with `eris skills install` (zero extra network calls, guaranteed to match your installed `eris` version) or through the open-source [`skills` CLI](https://github.com/vercel-labs/skills).
 
 <Tabs syncKey="skill-install">
   <TabItem label="eris skills install (recommended)">
-    Install all 8 bundled skills at once, or name specific skills:
+    Install all 9 bundled skills at once, or name specific skills:
 
     ```sh
-    # Install all 8 published skills globally
+    # Install all 9 published skills globally
     eris skills install
 
     # Or install specific subsets
-    eris skills install eris-yaks yak-filing eris-bus eris-doctor
+    eris skills install eris-advisor eris-doctor eris-yaks yak-filing eris-bus
     eris skills install eris-socrates socrates-consult socrates-capture socrates-resolve
     ```
   </TabItem>
@@ -29,6 +29,7 @@ Every `@sibylline-labs/eris` release carries 8 version-matched skills inside its
     Install from `sibylline-labs/eris` using the `skills` CLI. Always pass `-g` so skills install into your home directory rather than writing `.agents/`, `.claude/skills/`, and `skills-lock.json` into the current repository:
 
     ```sh
+    npx skills add sibylline-labs/eris -g --skill eris-advisor
     npx skills add sibylline-labs/eris -g --skill eris-yaks
     npx skills add sibylline-labs/eris -g --skill yak-filing
     npx skills add sibylline-labs/eris -g --skill eris-bus
@@ -103,7 +104,8 @@ Each skill has a focused trigger condition so agents load procedural instruction
 | `eris-yaks` | [Eris Yaks](/yaks) | User asks to install, connect, or configure Yaks (`eris yak`) or route agent tooling friction to Linear. | Verifies Bun and `eris`, guides the user through connecting Linear on the dashboard and approving `eris login`, discovers teams (`eris yak discover teams`), sets the destination (`eris yak config set`), sends a test yak, and wires global agent instructions plus a `SessionStart` `eris yak ready` hook. |
 | `yak-filing` | [Eris Yaks](/yaks) | Unprompted, in the same turn an agent hits tooling friction (broken command, false-positive hook, stale doc flag, missing automation). | Selects `issue`, `suggest`, or `fatal`, files a redacted, deduplicated observation via `eris yak issue\|suggest\|fatal --summary ... --body ... [--repro ...]`, and continues the user's task without blocking. |
 | `eris-bus` | [Olympus Bus](/bus) | Session needs to subscribe to `eris bus`, re-arm or quiet a noisy bus, drain unacked events, drop finished watches, inspect `eris bus status`, or message sibling sessions. | Arms narrow `--from-now --preset tpm` (or `--preset tpm-intake` for intake queues) subjects with conjunctive `--where` / `--exclude` daemon filters, handles untrusted event pointers, acks processed events by numeric ID, and coordinates cross-session channel nudges and Duck notices. |
-| `eris-doctor` | [Eris CLI](/eris/commands#doctor) | User asks to run `eris doctor`, audit Claude quota burn and prompt patterns, or cut unnecessary agent spend locally (no account or Linear workspace required). | Runs a local, zero-upload quota and workflow checkup from compact JSON digests (never reading raw `.jsonl` logs into context) and proposes concrete guardrails before editing any file. |
+| `eris-doctor` | [Eris CLI](/eris/commands#eris-doctor) | User asks to run `eris doctor`, audit Claude quota burn and prompt patterns, or cut unnecessary agent spend locally (no account or Linear workspace required). | Runs a local, zero-upload quota and workflow checkup from compact JSON digests (never reading raw `.jsonl` logs into context) and proposes concrete guardrails before editing any file. |
+| `eris-advisor` | [Advisor](/eris/advisor) | Agent is planning a multi-file change, stuck on a recurring error, or running a pre-completion check — or the user asks to replace `/advisor` across harnesses (no Eris login required). | Consults a stronger advisor model via the read-only `advisor` MCP tool (or `eris advisor ask`) while keeping the main model and prompt cache intact, and guides `eris advisor setup\|set\|on\|off`. |
 | `eris-socrates` | [Socrates](/socrates) | User asks to set up, connect, or sign in to Socrates (`eris socrates`), or a Socrates verb fails because `eris` is missing or signed out. | Installs the four Socrates skills globally, verifies Bun and `@sibylline-labs/eris`, walks the user through `eris login`, and introduces the Socrates verb set. |
 | `socrates-consult` | [Socrates](/socrates) | Unprompted before planning, designing, choosing between approaches, changing conventions, or answering architecture questions on an enrolled project. | Runs `eris socrates consult --brief` (and `--canon` when touching house rules), cites entry IDs/titles for recorded decisions, flags pending review entries, and alerts the user before departing from Canon. |
 | `socrates-capture` | [Socrates](/socrates) | When a work session wraps up, whenever a session made or changed a decision/practice/PRD, or when the user asks to log decisions in Socrates. | Checks `eris socrates status`, lists unprocessed commits via `eris socrates discover`, checks candidates against `eris socrates consult --brief`, scores them locally with `eris socrates classify`, submits via `eris socrates submit` (with `--fragment` provenance), and advances the repo cursor. |
