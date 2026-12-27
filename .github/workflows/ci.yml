@@ -1,8 +1,7 @@
 name: ci
 
 # The gate for the docs site: the public-surface scrub, the tests, the Nimbus content check, the type check and a full build.
-# There is no deploy step: a deploy is a `wrangler deploy` run by the release owner, and the gate
-# password is a wrangler secret that CI never holds.
+# There is no deploy step: a deploy is a `cf deploy dist` run by the release owner.
 
 on:
   pull_request:

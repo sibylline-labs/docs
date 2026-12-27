@@ -157,7 +157,7 @@ End with `Summary: N errors, N warnings.`
 ## Sibylline Docs House Contract
 
 - **Canonical domain & collections**: `https://docs.sibylline.group` (`docs` at `/`, `api` OpenAPI at `/api`, `hera` at `/hera`).
-- **Public static Cloudflare Assets**: `wrangler.jsonc` deploys pure static assets from `./dist` (`assets.directory = "./dist"`, `assets.not_found_handling = "404-page"`) with no edge auth worker. `src/pages/robots.txt.ts` serves public indexing directives and sitemap discovery.
+- **Public static Cloudflare Assets**: `cloudflare.config.ts` deploys pure static assets from `./dist` via `cf deploy dist` (`assets.notFoundHandling = "404-page"`) with no edge auth worker. `src/pages/robots.txt.ts` serves public indexing directives and sitemap discovery.
 - **Public-surface scrub gate (`bun run scrub`)**: Zero Linear tracker keys, private repos, internal-only tools, or legacy project names may appear in authored docs, skills, OpenAPI specs, or built `dist/` output. Always run `bun run scrub` before building or deploying.
 - **Verify against source**: Every CLI flag, exit code, JSON response field, and TypeScript signature in docs must be verified against the real public source (`@sibylline-labs/eris`, `@sibylline-labs/hera`, `sibylline-labs/harness`, `sibylline-labs/gates-action`, and `olympus` public gateway/dash contracts). Never invent flags or document internal-only CLI commands as part of public `@sibylline-labs/eris`.
 - **MDX authoring**: Wrap angle-bracket or curly-brace placeholders in prose/tables in backticks (`` `<id>` ``, `` `{slug}` ``) so MDX does not parse them as JSX. Render Mermaid diagrams with `<pre class="mermaid">{`...`}</pre>`.

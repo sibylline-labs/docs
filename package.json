@@ -17,9 +17,9 @@
     "lint:docs": "nimbus-docs lint",
     "lint:docs:fix": "nimbus-docs lint --fix",
     "prepreview:cf": "astro build",
-    "preview:cf": "wrangler dev",
+    "preview:cf": "cf dev",
     "predeploy": "bun scripts/scrub-check.ts && bun scripts/check-public-cli-commands.ts && bun test && astro check && astro build",
-    "deploy": "wrangler deploy"
+    "deploy": "cf deploy dist"
   },
   "dependencies": {
     "@cloudflare/nimbus-docs": "^0.19.3",
@@ -46,7 +46,7 @@
     "pagefind": "^1.5.2",
     "tailwindcss": "^4.1.4",
     "typescript": "^5.8.3",
-    "wrangler": "^4.95.0",
+    "cf": "1.0.0",
     "yaml": "2.9.1"
   }
 }
