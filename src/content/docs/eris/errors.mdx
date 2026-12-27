@@ -1483,3 +1483,41 @@ Notice the exit-code split on Yaks: **caller misuse** (`--summary` missing, fiel
 - **Exit:** `2` (`ERROR`)
 - **When it happens:** Vendored Gitleaks (`packages/outbound-scan`) matched a secret in the `eris loop hand-back` body. Nothing was sent and the claim remains held. **Cannot be overridden.**
 - **Fix (`fix:`):** Remove the secret from the hand-back text and re-run `eris loop hand-back`.
+
+## Advisor (`advisor-*`)
+
+### advisor-usage {#advisor-usage}
+
+- **Exit:** `1` (`ERROR`)
+- **When it happens:** `eris advisor` received an unknown subcommand, invalid flag value (`--backend`, `--harness`, `--limit`, `--max-tokens`), missing question/file, or a non-https, non-loopback `--base-url`.
+- **Fix (`fix:`):** Run `eris advisor --help` for accepted flags and values.
+
+### advisor-disabled {#advisor-disabled}
+
+- **Exit:** `1` (`ERROR`)
+- **When it happens:** `eris advisor ask` was run while the advisor is turned off (`eris advisor off`).
+- **Fix (`fix:`):** Run `eris advisor on`, or pass `--model <model>` for a one-off call.
+
+### advisor-backend-missing {#advisor-backend-missing}
+
+- **Exit:** `1` (`ERROR`)
+- **When it happens:** No provider API key or local CLI backend (`claude`, `opencode`, `codex`) is available, or the requested `--backend` is not configured.
+- **Fix (`fix:`):** Set `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `OPENROUTER_API_KEY`, or `GEMINI_API_KEY`, or install and sign in to `claude`, `opencode`, or `codex` (no Eris login required).
+
+### advisor-call-failed {#advisor-call-failed}
+
+- **Exit:** `1` (`ERROR`)
+- **When it happens:** The upstream model request failed, timed out, could not be reached, or returned an empty or error reply.
+- **Fix (`fix:`):** Verify credentials, credits, network connectivity, and model ID, then retry.
+
+### advisor-config-invalid {#advisor-config-invalid}
+
+- **Exit:** `1` (`ERROR`)
+- **When it happens:** `~/.eris/advisor.json` contains malformed JSON or fails schema validation.
+- **Fix (`fix:`):** Fix or remove `~/.eris/advisor.json` and re-run `eris advisor set`.
+
+### advisor-setup-failed {#advisor-setup-failed}
+
+- **Exit:** `1` (`ERROR`)
+- **When it happens:** `eris advisor setup` or `uninstall` encountered malformed JSON or an unwritable harness config file and refused without overwriting it.
+- **Fix (`fix:`):** Fix the named harness config file and re-run.

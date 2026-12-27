@@ -140,6 +140,7 @@ docs: https://github.com/sibylline-labs/eris/blob/main/docs/ERRORS.md#command-lo
 | `eris events list \| parked` | Experimental | Supported: `{ events, next_cursor }` or `{ lines, next_cursor }` |
 | `eris skills install \| lint` | Experimental | Supported: `{ skills: [{ name, path, state, links }] }` (`install`) or `{ skills, findings: [{ skill, rule, message }] }` (`lint`, empty `stderr`) |
 | `eris doctor` | Experimental | Supported: `eris.doctor` v1 document (`{ orgs, checks, summary, usage? }`) |
+| `eris advisor ask \| status \| set \| on \| off \| setup \| uninstall` | Experimental | Supported: `eris.advisor.ask/1`, `eris.advisor.config/1`, and `eris.advisor.setup/1` records ([Advisor](/eris/advisor)); `eris advisor mcp` is stdio JSON-RPC |
 | `eris docs` | Experimental | Supported: `{ schema: "eris-docs/1", version, commands: [HelpJson, ...] }` |
 | `eris <path> --help --json` | Experimental | Supported on **every** command path (even text-only commands): `{ schema: "eris-help/1", path, usage, summary, commands, flags, output_schema? }` |
 | `eris yak issue \| suggest \| fatal` | Stable | Supported: `{ verb, delivered, id?, idempotency_key?, replay?, contract_version?, key_mismatch?, configured?, redactions, error? }` (`stderr` empty) |
