@@ -1,6 +1,6 @@
 ---
 name: demeter
-description: Launch, inspect, attach to, and automate zero-secret cloud coding agent sandboxes in Demeter Cloud with eris demeter (connect-github, templates, triggers, run, runs, cancel, attach). Use when setting up cloud agent runs, pre-warming repo templates, wiring Yak or Logfire event triggers, or attaching OpenCode V2 to a running sandbox.
+description: Launch, inspect, attach to, and automate zero-secret cloud coding agent sandboxes in Demeter Cloud with eris demeter (connect-github, templates, triggers, connectors update, run, runs, cancel, attach). Use when setting up cloud agent runs, pre-warming repo templates, wiring Yak or Logfire event triggers, or attaching OpenCode V2 to a running sandbox.
 metadata:
   kind: guide
 ---
@@ -71,6 +71,16 @@ eris demeter triggers enable <triggerId>
 eris demeter triggers disable <triggerId>
 eris demeter triggers delete <triggerId> --yes
 ```
+
+## 5. Edit a Connector (Org Admin)
+
+```sh
+# Change only the named fields; the change prints on stderr first, and --dry-run sends nothing
+eris demeter connectors update logs-api --repo acme/app --repo acme/web --dry-run
+eris demeter connectors update logs-api --repo acme/app --repo acme/web
+```
+
+A static connector's sealed secret is kept on an edit that stays static and deleted by one that moves to `gcp-wif` or `oidc-bearer` (needs `--yes`); moving to a static sign-in reads the secret from stdin or the hidden prompt. If someone saved the connector in between, the command exits `3` with `demeter-version-conflict`: run it again.
 
 ## Rules
 

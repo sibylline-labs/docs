@@ -29,6 +29,7 @@ All calls make **one attempt**, never retry automatically, and never follow HTTP
 | `eris demeter triggers enable` | `GET /triggers` + `PUT /triggers/:id` | Human admin |
 | `eris demeter triggers disable` | `GET /triggers` + `PUT /triggers/:id` | Human admin |
 | `eris demeter triggers delete` | `DELETE /triggers/:id` | Human admin |
+| `eris demeter connectors update` | `GET /connectors/:name` + `PUT /connectors/:name` | Human admin |
 | `eris demeter run` | `POST /runs` | Any signed-in principal |
 | `eris demeter runs` | `GET /runs` | Any signed-in principal |
 | `eris demeter cancel` | `POST /runs/:id/cancel` | Run owner or human admin |
@@ -202,6 +203,43 @@ Delete a trigger by its ULID `<triggerId>`. Requires `--yes`; remains open while
 ```sh
 eris demeter triggers delete <triggerId> --yes [--output json]
 ```
+
+---
+
+## `connectors update`
+
+### `eris demeter connectors update`
+
+Edit a connector in place. It reads the connector, changes only the fields your flags name, and sends the whole record back. It takes every flag `eris demeter connectors create` takes, plus `--clear`, `--dry-run` and `--yes`.
+
+```sh
+eris demeter connectors update <name> [any flag of create] \
+  [--clear env|kubeconfig|scopes]... [--dry-run] [--yes] [--output json]
+
+eris demeter connectors update logs-api --repo acme/app --repo acme/web --dry-run
+```
+
+| Flag | Required | Description |
+|---|---|---|
+| `--clear <field>` | No | Empty one field: `env`, `kubeconfig` or `scopes`. Repeat for several. |
+| `--dry-run` | No | Print the change on `stdout` and send nothing. |
+| `--yes` | No | Allow an edit that deletes the connector's sealed secret. |
+
+- The change prints on `stderr` before it is sent, one `<field>: <before> -> <after>` line per field. An edit that changes nothing sends nothing and exits `0`.
+- A flag replaces its field's whole value: `--repo acme/app` leaves `acme/app` as the only repo.
+- `--method`, `--path-prefix` and `--exact-path` apply to every host. With `--host`, a host the connector already has keeps its own methods and paths; a new one copies the others only when they all agree.
+- The request carries the version eris read. If someone else saved the connector in between, the command exits `3` with the `demeter-version-conflict` slug and changes nothing. Run it again to edit the current record.
+- An edit that changes the secret, `--auth`, hosts, methods, paths, repos or trigger kinds saves the connector under a new id. A run already in progress then loses access to it (`connector_revoked`); runs that start after the edit use the new one.
+
+**What happens to a sealed secret.** The service never returns a secret, so the change shows what the edit does to it before anything is sent:
+
+| The edit | `secret:` |
+|---|---|
+| Stays on a static sign-in, or moves between `static-bearer` and `static-header` | `kept`: no secret is sent or asked for. `rotate-secret` replaces it. |
+| Moves to a static sign-in from `gcp-wif` or `oidc-bearer` | `needed`: eris reads it from stdin or the hidden prompt. |
+| Moves from a static sign-in to `gcp-wif` or `oidc-bearer` | `deleted` for good, so the edit is refused without `--yes`. |
+
+There is no `--secret` flag, and no output contains a secret.
 
 ---
 

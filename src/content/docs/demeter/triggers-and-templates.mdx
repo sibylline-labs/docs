@@ -96,6 +96,8 @@ eris demeter triggers delete 01J9X8K3M4N5P6Q7R8S9T0V1W2 --yes
   `eris demeter triggers enable` and `disable` read your trigger list and replace the target trigger via `PUT /v1/demeter/triggers/:id` with only `enabled` changed (no request is sent if the trigger already has that state). If another admin edits the same trigger between the read and the `PUT`, the CLI overwrites that concurrent change. Direct API callers can use `PATCH /v1/demeter/triggers/:id` (`{ "enabled": true }`) or pass `If-Match: "<updated_at>"` on `PUT` (`412 trigger_version_conflict` on mismatch).
 </Aside>
 
+A connector lists the kinds of trigger-started run it applies to (`--trigger <kind>` or `--all-triggers` when it is created). To change that list, or any other field of a connector, use `eris demeter connectors update <name>`; see the [CLI reference](/demeter/cli-reference/#eris-demeter-connectors-update).
+
 ---
 
 ## Template Pre-Warming (`eris demeter templates`)
