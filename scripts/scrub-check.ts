@@ -15,7 +15,7 @@ export interface ScrubFinding {
   match: string;
 }
 
-const SCAN_ROOTS = ["src", "skills", "astro.config.ts", "dist"];
+const SCAN_ROOTS = ["src", "skills", "public", "astro.config.ts", "dist"];
 const SKIP_FILES = new Set<string>([]);
 const TEXT_EXTENSIONS = new Set([".md", ".mdx", ".ts", ".tsx", ".astro", ".json", ".jsonc", ".yaml", ".yml", ".html", ".txt", ".xml", ".css", ".js", ".mjs"]);
 

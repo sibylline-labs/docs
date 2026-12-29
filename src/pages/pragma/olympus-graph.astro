@@ -1,0 +1,35 @@
+---
+import BaseLayout from "@/layouts/BaseLayout.astro";
+import Header from "@/components/Header.astro";
+
+export const prerender = true;
+---
+
+<BaseLayout
+  title="Olympus Pragma Graph"
+  description="An interactive Pragma 2.0 graph of the Olympus estate: every Worker, the doors it exposes, and the calls between them, drawn from the live pragma.ts declarations."
+>
+  <div class="flex flex-col min-h-screen">
+    <Header showSidebar={false} />
+    <main id="main-content" tabindex="-1" class="w-full mx-auto max-w-6xl px-4 py-8">
+      <h1>Olympus Pragma Graph</h1>
+      <p>
+        Olympus is a set of Cloudflare Workers, and each one declares its doors, its object and wire types, and the
+        calls it makes in a <code>pragma.ts</code> file. Pragma reads those declarations and draws the estate. Pan,
+        zoom and select a Worker or door to follow what it accepts and who calls it.
+      </p>
+      <iframe
+        src="/pragma/olympus-graph/graph.html"
+        title="Interactive Pragma graph of the Olympus Workers"
+        class="w-full border rounded-md"
+        style="height: 70vh; min-height: 480px;"
+        loading="lazy"></iframe>
+      <p class="text-sm">
+        The graph shows Workers, doors, object and wire types, and the calls between them. Secret names,
+        configuration keys, infrastructure resources and source paths are removed before export. Open the
+        <a href="/pragma/olympus-graph/graph.html">full-screen graph</a> or download the
+        <a href="/pragma/olympus-graph/graph.json">graph data</a>.
+      </p>
+    </main>
+  </div>
+</BaseLayout>

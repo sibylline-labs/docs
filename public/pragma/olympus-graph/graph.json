@@ -1,0 +1,3677 @@
+{
+  "schema_version": "1.0.0-alpha1",
+  "source": "olympus",
+  "generated_at": "1970-01-01T00:00:00.000Z",
+  "nodes": [
+    {
+      "id": "srn:door:olympus-accounts/ops-secret",
+      "kind": "door",
+      "name": "olympus-accounts/ops-secret",
+      "owner": "olympus-accounts",
+      "provenance": "authored",
+      "exposure": "binding",
+      "via": "binding",
+      "accepts": [
+        "srn:obj:olympus/bearer#presented@1"
+      ],
+      "impact_floor": "U1",
+      "declarations": []
+    },
+    {
+      "id": "srn:door:olympus-accounts/org-admin",
+      "kind": "door",
+      "name": "olympus-accounts/org-admin",
+      "owner": "olympus-accounts",
+      "provenance": "authored",
+      "exposure": "binding",
+      "via": "binding",
+      "accepts": [
+        "srn:obj:olympus/org#ctx-admin@1"
+      ],
+      "impact_floor": "U1",
+      "declarations": []
+    },
+    {
+      "id": "srn:door:olympus-accounts/session-verify",
+      "kind": "door",
+      "name": "olympus-accounts/session-verify",
+      "owner": "olympus-accounts",
+      "provenance": "authored",
+      "exposure": "binding",
+      "via": "binding",
+      "accepts": [
+        "srn:obj:olympus/session#presented@1"
+      ],
+      "impact_floor": "U1",
+      "declarations": []
+    },
+    {
+      "id": "srn:door:olympus-agents/purge",
+      "kind": "door",
+      "name": "olympus-agents/purge",
+      "owner": "olympus-agents",
+      "provenance": "authored",
+      "exposure": "binding",
+      "via": "binding",
+      "accepts": [
+        "srn:obj:olympus/org-purge#ordered@1"
+      ],
+      "impact_floor": "U1",
+      "declarations": []
+    },
+    {
+      "id": "srn:door:olympus-agents/rpc",
+      "kind": "door",
+      "name": "olympus-agents/rpc",
+      "owner": "olympus-agents",
+      "provenance": "authored",
+      "exposure": "binding",
+      "via": "binding",
+      "accepts": [
+        "srn:obj:olympus/org#ctx@1"
+      ],
+      "impact_floor": "U1",
+      "declarations": []
+    },
+    {
+      "id": "srn:door:olympus-asks/rpc",
+      "kind": "door",
+      "name": "olympus-asks/rpc",
+      "owner": "olympus-asks",
+      "provenance": "authored",
+      "exposure": "binding",
+      "via": "binding",
+      "accepts": [
+        "srn:obj:olympus/org#ctx@1"
+      ],
+      "impact_floor": "U1",
+      "declarations": []
+    },
+    {
+      "id": "srn:door:olympus-asks/scheduled",
+      "kind": "door",
+      "name": "olympus-asks/scheduled",
+      "owner": "olympus-asks",
+      "provenance": "authored",
+      "exposure": "cron",
+      "via": "cron",
+      "accepts": [
+        "srn:obj:olympus/cron-tick#platform@1"
+      ],
+      "declarations": []
+    },
+    {
+      "id": "srn:door:olympus-bus/append",
+      "kind": "door",
+      "name": "olympus-bus/append",
+      "owner": "olympus-bus",
+      "provenance": "authored",
+      "exposure": "binding",
+      "via": "binding",
+      "accepts": [
+        "srn:obj:olympus/catalogue-event#emitted@1",
+        "srn:obj:olympus/ci.run#verified@1",
+        "srn:obj:olympus/executor.delivery#verified@1",
+        "srn:obj:olympus/gh.delivery#verified@1",
+        "srn:obj:olympus/linear.delivery#ingested@1",
+        "srn:obj:olympus/linear.delivery#verified@1",
+        "srn:obj:olympus/logfire.delivery#verified@1"
+      ],
+      "impact_floor": "U1",
+      "declarations": []
+    },
+    {
+      "id": "srn:door:olympus-bus/channel",
+      "kind": "door",
+      "name": "olympus-bus/channel",
+      "owner": "olympus-bus",
+      "provenance": "authored",
+      "exposure": "binding",
+      "via": "binding",
+      "accepts": [
+        "srn:obj:olympus/org#ctx@1"
+      ],
+      "impact_floor": "U1",
+      "declarations": []
+    },
+    {
+      "id": "srn:door:olympus-bus/stream",
+      "kind": "door",
+      "name": "olympus-bus/stream",
+      "owner": "olympus-bus",
+      "provenance": "authored",
+      "exposure": "binding",
+      "via": "ws",
+      "accepts": [
+        "srn:obj:olympus/bus-lease#verified@1",
+        "srn:obj:olympus/org#ctx@1"
+      ],
+      "impact_floor": "U1",
+      "declarations": []
+    },
+    {
+      "id": "srn:door:olympus-checks/purge",
+      "kind": "door",
+      "name": "olympus-checks/purge",
+      "owner": "olympus-checks",
+      "provenance": "authored",
+      "exposure": "binding",
+      "via": "binding",
+      "accepts": [
+        "srn:obj:olympus/org-purge#ordered@1"
+      ],
+      "impact_floor": "U1",
+      "declarations": []
+    },
+    {
+      "id": "srn:door:olympus-checks/rpc",
+      "kind": "door",
+      "name": "olympus-checks/rpc",
+      "owner": "olympus-checks",
+      "provenance": "authored",
+      "exposure": "binding",
+      "via": "binding",
+      "accepts": [
+        "srn:obj:olympus/org#ctx@1"
+      ],
+      "impact_floor": "U1",
+      "declarations": []
+    },
+    {
+      "id": "srn:door:olympus-cogs/scheduled",
+      "kind": "door",
+      "name": "olympus-cogs/scheduled",
+      "owner": "olympus-cogs",
+      "provenance": "authored",
+      "exposure": "cron",
+      "via": "cron",
+      "accepts": [
+        "srn:obj:olympus/cron-tick#platform@1"
+      ],
+      "declarations": []
+    },
+    {
+      "id": "srn:door:olympus-dash/app",
+      "kind": "door",
+      "name": "olympus-dash/app",
+      "owner": "olympus-dash",
+      "provenance": "authored",
+      "exposure": "public",
+      "via": "https",
+      "accepts": [
+        "srn:obj:olympus/session#cookie@1"
+      ],
+      "impact_floor": "U1",
+      "declarations": []
+    },
+    {
+      "id": "srn:door:olympus-dash/auth-callback",
+      "kind": "door",
+      "name": "olympus-dash/auth-callback",
+      "owner": "olympus-dash",
+      "provenance": "authored",
+      "exposure": "public",
+      "via": "https",
+      "accepts": [
+        "srn:obj:http/raw@1"
+      ],
+      "impact_floor": "U1",
+      "declarations": []
+    },
+    {
+      "id": "srn:door:olympus-dash/auth-connect",
+      "kind": "door",
+      "name": "olympus-dash/auth-connect",
+      "owner": "olympus-dash",
+      "provenance": "authored",
+      "exposure": "public",
+      "via": "https",
+      "accepts": [
+        "srn:obj:olympus/session#cookie@1"
+      ],
+      "impact_floor": "U1",
+      "declarations": []
+    },
+    {
+      "id": "srn:door:olympus-dash/auth-start",
+      "kind": "door",
+      "name": "olympus-dash/auth-start",
+      "owner": "olympus-dash",
+      "provenance": "authored",
+      "exposure": "public",
+      "via": "https",
+      "accepts": [
+        "srn:obj:http/raw@1"
+      ],
+      "impact_floor": "U1",
+      "declarations": []
+    },
+    {
+      "id": "srn:door:olympus-dash/client-error",
+      "kind": "door",
+      "name": "olympus-dash/client-error",
+      "owner": "olympus-dash",
+      "provenance": "authored",
+      "exposure": "public",
+      "via": "https",
+      "accepts": [
+        "srn:obj:http/raw@1"
+      ],
+      "impact_floor": "U1",
+      "declarations": []
+    },
+    {
+      "id": "srn:door:olympus-dash/public",
+      "kind": "door",
+      "name": "olympus-dash/public",
+      "owner": "olympus-dash",
+      "provenance": "authored",
+      "exposure": "public",
+      "via": "https",
+      "accepts": [
+        "srn:obj:http/raw@1"
+      ],
+      "impact_floor": "U1",
+      "declarations": []
+    },
+    {
+      "id": "srn:door:olympus-dash/site-eris",
+      "kind": "door",
+      "name": "olympus-dash/site-eris",
+      "owner": "olympus-dash",
+      "provenance": "authored",
+      "exposure": "public",
+      "via": "https",
+      "accepts": [
+        "srn:obj:http/raw@1"
+      ],
+      "impact_floor": "U1",
+      "declarations": []
+    },
+    {
+      "id": "srn:door:olympus-dash/site-socrates",
+      "kind": "door",
+      "name": "olympus-dash/site-socrates",
+      "owner": "olympus-dash",
+      "provenance": "authored",
+      "exposure": "public",
+      "via": "https",
+      "accepts": [
+        "srn:obj:olympus/pulse#raw@1"
+      ],
+      "impact_floor": "U1",
+      "declarations": []
+    },
+    {
+      "id": "srn:door:olympus-dash/site-yak",
+      "kind": "door",
+      "name": "olympus-dash/site-yak",
+      "owner": "olympus-dash",
+      "provenance": "authored",
+      "exposure": "public",
+      "via": "https",
+      "accepts": [
+        "srn:obj:olympus/pulse#raw@1"
+      ],
+      "impact_floor": "U1",
+      "declarations": []
+    },
+    {
+      "id": "srn:door:olympus-demeter-egress/egress",
+      "kind": "door",
+      "name": "olympus-demeter-egress/egress",
+      "owner": "olympus-demeter-egress",
+      "provenance": "authored",
+      "exposure": "binding",
+      "via": "binding",
+      "accepts": [
+        "srn:obj:http/raw@1"
+      ],
+      "impact_floor": "U1",
+      "declarations": []
+    },
+    {
+      "id": "srn:door:olympus-demeter-egress/purge",
+      "kind": "door",
+      "name": "olympus-demeter-egress/purge",
+      "owner": "olympus-demeter-egress",
+      "provenance": "authored",
+      "exposure": "binding",
+      "via": "binding",
+      "accepts": [
+        "srn:obj:olympus/org-purge#ordered@1"
+      ],
+      "impact_floor": "U1",
+      "declarations": []
+    },
+    {
+      "id": "srn:door:olympus-demeter-egress/rpc",
+      "kind": "door",
+      "name": "olympus-demeter-egress/rpc",
+      "owner": "olympus-demeter-egress",
+      "provenance": "authored",
+      "exposure": "binding",
+      "via": "binding",
+      "accepts": [
+        "srn:obj:olympus/org#ctx@1"
+      ],
+      "impact_floor": "U1",
+      "declarations": []
+    },
+    {
+      "id": "srn:door:olympus-demeter-github/deliveries",
+      "kind": "door",
+      "name": "olympus-demeter-github/deliveries",
+      "owner": "olympus-demeter-github",
+      "provenance": "authored",
+      "exposure": "binding",
+      "via": "binding",
+      "accepts": [
+        "srn:obj:olympus/demeter-github.delivery#signed@1"
+      ],
+      "impact_floor": "U1",
+      "declarations": []
+    },
+    {
+      "id": "srn:door:olympus-demeter-github/purge",
+      "kind": "door",
+      "name": "olympus-demeter-github/purge",
+      "owner": "olympus-demeter-github",
+      "provenance": "authored",
+      "exposure": "binding",
+      "via": "binding",
+      "accepts": [
+        "srn:obj:olympus/org-purge#ordered@1"
+      ],
+      "impact_floor": "U1",
+      "declarations": []
+    },
+    {
+      "id": "srn:door:olympus-demeter-proxy/attach",
+      "kind": "door",
+      "name": "olympus-demeter-proxy/attach",
+      "owner": "olympus-demeter-proxy",
+      "provenance": "authored",
+      "exposure": "binding",
+      "via": "binding",
+      "accepts": [
+        "srn:obj:http/raw@1"
+      ],
+      "impact_floor": "U1",
+      "declarations": []
+    },
+    {
+      "id": "srn:door:olympus-demeter-proxy/purge",
+      "kind": "door",
+      "name": "olympus-demeter-proxy/purge",
+      "owner": "olympus-demeter-proxy",
+      "provenance": "authored",
+      "exposure": "binding",
+      "via": "binding",
+      "accepts": [
+        "srn:obj:olympus/org-purge#ordered@1"
+      ],
+      "impact_floor": "U1",
+      "declarations": []
+    },
+    {
+      "id": "srn:door:olympus-demeter-proxy/rpc",
+      "kind": "door",
+      "name": "olympus-demeter-proxy/rpc",
+      "owner": "olympus-demeter-proxy",
+      "provenance": "authored",
+      "exposure": "binding",
+      "via": "binding",
+      "accepts": [
+        "srn:obj:olympus/org#ctx@1"
+      ],
+      "impact_floor": "U1",
+      "declarations": []
+    },
+    {
+      "id": "srn:door:olympus-demeter/purge",
+      "kind": "door",
+      "name": "olympus-demeter/purge",
+      "owner": "olympus-demeter",
+      "provenance": "authored",
+      "exposure": "binding",
+      "via": "binding",
+      "accepts": [
+        "srn:obj:olympus/org-purge#ordered@1"
+      ],
+      "impact_floor": "U1",
+      "declarations": []
+    },
+    {
+      "id": "srn:door:olympus-demeter/rpc",
+      "kind": "door",
+      "name": "olympus-demeter/rpc",
+      "owner": "olympus-demeter",
+      "provenance": "authored",
+      "exposure": "binding",
+      "via": "binding",
+      "accepts": [
+        "srn:obj:olympus/org#ctx@1"
+      ],
+      "impact_floor": "U1",
+      "declarations": []
+    },
+    {
+      "id": "srn:door:olympus-dionysus/purge",
+      "kind": "door",
+      "name": "olympus-dionysus/purge",
+      "owner": "olympus-dionysus",
+      "provenance": "authored",
+      "exposure": "binding",
+      "via": "binding",
+      "accepts": [
+        "srn:obj:olympus/org-purge#ordered@1"
+      ],
+      "impact_floor": "U1",
+      "declarations": []
+    },
+    {
+      "id": "srn:door:olympus-dionysus/rpc",
+      "kind": "door",
+      "name": "olympus-dionysus/rpc",
+      "owner": "olympus-dionysus",
+      "provenance": "authored",
+      "exposure": "binding",
+      "via": "binding",
+      "accepts": [
+        "srn:obj:olympus/org#ctx@1"
+      ],
+      "impact_floor": "U1",
+      "declarations": []
+    },
+    {
+      "id": "srn:door:olympus-doorbell/purge",
+      "kind": "door",
+      "name": "olympus-doorbell/purge",
+      "owner": "olympus-doorbell",
+      "provenance": "authored",
+      "exposure": "binding",
+      "via": "binding",
+      "accepts": [
+        "srn:obj:olympus/org-purge#ordered@1"
+      ],
+      "impact_floor": "U1",
+      "declarations": []
+    },
+    {
+      "id": "srn:door:olympus-doorbell/rpc",
+      "kind": "door",
+      "name": "olympus-doorbell/rpc",
+      "owner": "olympus-doorbell",
+      "provenance": "authored",
+      "exposure": "binding",
+      "via": "binding",
+      "accepts": [
+        "srn:obj:olympus/org#ctx@1"
+      ],
+      "impact_floor": "U1",
+      "declarations": []
+    },
+    {
+      "id": "srn:door:olympus-events/ingest",
+      "kind": "door",
+      "name": "olympus-events/ingest",
+      "owner": "olympus-events",
+      "provenance": "authored",
+      "exposure": "queue",
+      "via": "queue:pull",
+      "accepts": [
+        "srn:obj:olympus/catalogue-event#emitted@1",
+        "srn:obj:olympus/ci.run#verified@1",
+        "srn:obj:olympus/executor.delivery#verified@1",
+        "srn:obj:olympus/gh.delivery#verified@1",
+        "srn:obj:olympus/linear.delivery#ingested@1",
+        "srn:obj:olympus/linear.delivery#verified@1",
+        "srn:obj:olympus/logfire.delivery#verified@1"
+      ],
+      "declarations": []
+    },
+    {
+      "id": "srn:door:olympus-flags/rpc",
+      "kind": "door",
+      "name": "olympus-flags/rpc",
+      "owner": "olympus-flags",
+      "provenance": "authored",
+      "exposure": "binding",
+      "via": "binding",
+      "accepts": [
+        "srn:obj:olympus/org#ctx@1"
+      ],
+      "impact_floor": "U1",
+      "declarations": []
+    },
+    {
+      "id": "srn:door:olympus-gates/purge",
+      "kind": "door",
+      "name": "olympus-gates/purge",
+      "owner": "olympus-gates",
+      "provenance": "authored",
+      "exposure": "binding",
+      "via": "binding",
+      "accepts": [
+        "srn:obj:olympus/org-purge#ordered@1"
+      ],
+      "impact_floor": "U1",
+      "declarations": []
+    },
+    {
+      "id": "srn:door:olympus-gates/rpc",
+      "kind": "door",
+      "name": "olympus-gates/rpc",
+      "owner": "olympus-gates",
+      "provenance": "authored",
+      "exposure": "binding",
+      "via": "binding",
+      "accepts": [
+        "srn:obj:olympus/org#ctx@1"
+      ],
+      "impact_floor": "U1",
+      "declarations": []
+    },
+    {
+      "id": "srn:door:olympus-gateway/asks",
+      "kind": "door",
+      "name": "olympus-gateway/asks",
+      "owner": "olympus-gateway",
+      "provenance": "authored",
+      "exposure": "public",
+      "via": "https",
+      "accepts": [
+        "srn:obj:olympus/bearer#presented@1"
+      ],
+      "impact_floor": "U1",
+      "declarations": []
+    },
+    {
+      "id": "srn:door:olympus-gateway/bus-channel",
+      "kind": "door",
+      "name": "olympus-gateway/bus-channel",
+      "owner": "olympus-gateway",
+      "provenance": "authored",
+      "exposure": "public",
+      "via": "https",
+      "accepts": [
+        "srn:obj:olympus/bearer#presented@1"
+      ],
+      "impact_floor": "U1",
+      "declarations": []
+    },
+    {
+      "id": "srn:door:olympus-gateway/bus-ci-events",
+      "kind": "door",
+      "name": "olympus-gateway/bus-ci-events",
+      "owner": "olympus-gateway",
+      "provenance": "authored",
+      "exposure": "public",
+      "via": "https",
+      "accepts": [
+        "srn:obj:olympus/bearer#presented@1"
+      ],
+      "impact_floor": "U1",
+      "declarations": []
+    },
+    {
+      "id": "srn:door:olympus-gateway/bus-connect",
+      "kind": "door",
+      "name": "olympus-gateway/bus-connect",
+      "owner": "olympus-gateway",
+      "provenance": "authored",
+      "exposure": "public",
+      "via": "https",
+      "accepts": [
+        "srn:obj:olympus/bearer#presented@1"
+      ],
+      "impact_floor": "U1",
+      "declarations": []
+    },
+    {
+      "id": "srn:door:olympus-gateway/checks",
+      "kind": "door",
+      "name": "olympus-gateway/checks",
+      "owner": "olympus-gateway",
+      "provenance": "authored",
+      "exposure": "public",
+      "via": "https",
+      "accepts": [
+        "srn:obj:olympus/bearer#presented@1"
+      ],
+      "impact_floor": "U1",
+      "declarations": []
+    },
+    {
+      "id": "srn:door:olympus-gateway/dash-bff",
+      "kind": "door",
+      "name": "olympus-gateway/dash-bff",
+      "owner": "olympus-gateway",
+      "provenance": "authored",
+      "exposure": "public",
+      "via": "https",
+      "accepts": [
+        "srn:obj:olympus/session#cookie@1"
+      ],
+      "impact_floor": "U1",
+      "declarations": []
+    },
+    {
+      "id": "srn:door:olympus-gateway/dash-bff-sign-in",
+      "kind": "door",
+      "name": "olympus-gateway/dash-bff-sign-in",
+      "owner": "olympus-gateway",
+      "provenance": "authored",
+      "exposure": "public",
+      "via": "https",
+      "accepts": [
+        "srn:obj:http/raw@1"
+      ],
+      "impact_floor": "U1",
+      "declarations": []
+    },
+    {
+      "id": "srn:door:olympus-gateway/decisions",
+      "kind": "door",
+      "name": "olympus-gateway/decisions",
+      "owner": "olympus-gateway",
+      "provenance": "authored",
+      "exposure": "public",
+      "via": "https",
+      "accepts": [
+        "srn:obj:olympus/bearer#presented@1"
+      ],
+      "impact_floor": "U1",
+      "declarations": []
+    },
+    {
+      "id": "srn:door:olympus-gateway/demeter",
+      "kind": "door",
+      "name": "olympus-gateway/demeter",
+      "owner": "olympus-gateway",
+      "provenance": "authored",
+      "exposure": "public",
+      "via": "https",
+      "accepts": [
+        "srn:obj:olympus/bearer#presented@1"
+      ],
+      "impact_floor": "U1",
+      "declarations": []
+    },
+    {
+      "id": "srn:door:olympus-gateway/demeter-admin",
+      "kind": "door",
+      "name": "olympus-gateway/demeter-admin",
+      "owner": "olympus-gateway",
+      "provenance": "authored",
+      "exposure": "public",
+      "via": "https",
+      "accepts": [
+        "srn:obj:olympus/bearer#presented@1"
+      ],
+      "impact_floor": "U1",
+      "declarations": []
+    },
+    {
+      "id": "srn:door:olympus-gateway/demeter-github",
+      "kind": "door",
+      "name": "olympus-gateway/demeter-github",
+      "owner": "olympus-gateway",
+      "provenance": "authored",
+      "exposure": "public",
+      "via": "https",
+      "accepts": [
+        "srn:obj:olympus/bearer#presented@1"
+      ],
+      "impact_floor": "U1",
+      "declarations": []
+    },
+    {
+      "id": "srn:door:olympus-gateway/demeter-oidc",
+      "kind": "door",
+      "name": "olympus-gateway/demeter-oidc",
+      "owner": "olympus-gateway",
+      "provenance": "authored",
+      "exposure": "public",
+      "via": "https",
+      "accepts": [
+        "srn:obj:http/raw@1"
+      ],
+      "impact_floor": "U1",
+      "declarations": []
+    },
+    {
+      "id": "srn:door:olympus-gateway/demeter-passthrough",
+      "kind": "door",
+      "name": "olympus-gateway/demeter-passthrough",
+      "owner": "olympus-gateway",
+      "provenance": "authored",
+      "exposure": "public",
+      "via": "https",
+      "accepts": [
+        "srn:obj:http/raw@1"
+      ],
+      "impact_floor": "U1",
+      "declarations": []
+    },
+    {
+      "id": "srn:door:olympus-gateway/device",
+      "kind": "door",
+      "name": "olympus-gateway/device",
+      "owner": "olympus-gateway",
+      "provenance": "authored",
+      "exposure": "public",
+      "via": "https",
+      "accepts": [
+        "srn:obj:http/raw@1"
+      ],
+      "impact_floor": "U1",
+      "declarations": []
+    },
+    {
+      "id": "srn:door:olympus-gateway/doorbell",
+      "kind": "door",
+      "name": "olympus-gateway/doorbell",
+      "owner": "olympus-gateway",
+      "provenance": "authored",
+      "exposure": "public",
+      "via": "https",
+      "accepts": [
+        "srn:obj:olympus/bearer#presented@1"
+      ],
+      "impact_floor": "U1",
+      "declarations": []
+    },
+    {
+      "id": "srn:door:olympus-gateway/events",
+      "kind": "door",
+      "name": "olympus-gateway/events",
+      "owner": "olympus-gateway",
+      "provenance": "authored",
+      "exposure": "public",
+      "via": "https",
+      "accepts": [
+        "srn:obj:olympus/bearer#presented@1"
+      ],
+      "impact_floor": "U1",
+      "declarations": []
+    },
+    {
+      "id": "srn:door:olympus-gateway/gates",
+      "kind": "door",
+      "name": "olympus-gateway/gates",
+      "owner": "olympus-gateway",
+      "provenance": "authored",
+      "exposure": "public",
+      "via": "https",
+      "accepts": [
+        "srn:obj:olympus/bearer#presented@1"
+      ],
+      "impact_floor": "U1",
+      "declarations": []
+    },
+    {
+      "id": "srn:door:olympus-gateway/github",
+      "kind": "door",
+      "name": "olympus-gateway/github",
+      "owner": "olympus-gateway",
+      "provenance": "authored",
+      "exposure": "public",
+      "via": "https",
+      "accepts": [
+        "srn:obj:olympus/bearer#presented@1"
+      ],
+      "impact_floor": "U1",
+      "declarations": []
+    },
+    {
+      "id": "srn:door:olympus-gateway/graph",
+      "kind": "door",
+      "name": "olympus-gateway/graph",
+      "owner": "olympus-gateway",
+      "provenance": "authored",
+      "exposure": "public",
+      "via": "https",
+      "accepts": [
+        "srn:obj:olympus/bearer#presented@1"
+      ],
+      "impact_floor": "U1",
+      "declarations": []
+    },
+    {
+      "id": "srn:door:olympus-gateway/jwks",
+      "kind": "door",
+      "name": "olympus-gateway/jwks",
+      "owner": "olympus-gateway",
+      "provenance": "authored",
+      "exposure": "public",
+      "via": "https",
+      "accepts": [
+        "srn:obj:http/raw@1"
+      ],
+      "impact_floor": "U1",
+      "declarations": []
+    },
+    {
+      "id": "srn:door:olympus-gateway/linear",
+      "kind": "door",
+      "name": "olympus-gateway/linear",
+      "owner": "olympus-gateway",
+      "provenance": "authored",
+      "exposure": "public",
+      "via": "https",
+      "accepts": [
+        "srn:obj:olympus/bearer#presented@1"
+      ],
+      "impact_floor": "U1",
+      "declarations": []
+    },
+    {
+      "id": "srn:door:olympus-gateway/lore",
+      "kind": "door",
+      "name": "olympus-gateway/lore",
+      "owner": "olympus-gateway",
+      "provenance": "authored",
+      "exposure": "public",
+      "via": "https",
+      "accepts": [
+        "srn:obj:olympus/bearer#presented@1"
+      ],
+      "impact_floor": "U1",
+      "declarations": []
+    },
+    {
+      "id": "srn:door:olympus-gateway/mandate",
+      "kind": "door",
+      "name": "olympus-gateway/mandate",
+      "owner": "olympus-gateway",
+      "provenance": "authored",
+      "exposure": "public",
+      "via": "https",
+      "accepts": [
+        "srn:obj:olympus/bearer#presented@1"
+      ],
+      "impact_floor": "U1",
+      "declarations": []
+    },
+    {
+      "id": "srn:door:olympus-gateway/mcp",
+      "kind": "door",
+      "name": "olympus-gateway/mcp",
+      "owner": "olympus-gateway",
+      "provenance": "authored",
+      "exposure": "public",
+      "via": "https",
+      "accepts": [
+        "srn:obj:olympus/bearer#presented@1"
+      ],
+      "impact_floor": "U1",
+      "declarations": []
+    },
+    {
+      "id": "srn:door:olympus-gateway/mcp-anonymous",
+      "kind": "door",
+      "name": "olympus-gateway/mcp-anonymous",
+      "owner": "olympus-gateway",
+      "provenance": "authored",
+      "exposure": "public",
+      "via": "https",
+      "accepts": [
+        "srn:obj:http/raw@1"
+      ],
+      "impact_floor": "U1",
+      "declarations": []
+    },
+    {
+      "id": "srn:door:olympus-gateway/oauth",
+      "kind": "door",
+      "name": "olympus-gateway/oauth",
+      "owner": "olympus-gateway",
+      "provenance": "authored",
+      "exposure": "public",
+      "via": "https",
+      "accepts": [
+        "srn:obj:http/raw@1"
+      ],
+      "impact_floor": "U1",
+      "declarations": []
+    },
+    {
+      "id": "srn:door:olympus-gateway/ops",
+      "kind": "door",
+      "name": "olympus-gateway/ops",
+      "owner": "olympus-gateway",
+      "provenance": "authored",
+      "exposure": "public",
+      "via": "https",
+      "accepts": [
+        "srn:obj:olympus/bearer#presented@1"
+      ],
+      "impact_floor": "U1",
+      "declarations": []
+    },
+    {
+      "id": "srn:door:olympus-gateway/org",
+      "kind": "door",
+      "name": "olympus-gateway/org",
+      "owner": "olympus-gateway",
+      "provenance": "authored",
+      "exposure": "public",
+      "via": "https",
+      "accepts": [
+        "srn:obj:olympus/bearer#presented@1"
+      ],
+      "impact_floor": "U1",
+      "declarations": []
+    },
+    {
+      "id": "srn:door:olympus-gateway/portal",
+      "kind": "door",
+      "name": "olympus-gateway/portal",
+      "owner": "olympus-gateway",
+      "provenance": "authored",
+      "exposure": "public",
+      "via": "https",
+      "accepts": [
+        "srn:obj:olympus/session#cookie@1"
+      ],
+      "impact_floor": "U1",
+      "declarations": []
+    },
+    {
+      "id": "srn:door:olympus-gateway/portal-session",
+      "kind": "door",
+      "name": "olympus-gateway/portal-session",
+      "owner": "olympus-gateway",
+      "provenance": "authored",
+      "exposure": "public",
+      "via": "https",
+      "accepts": [
+        "srn:obj:olympus/session#cookie@1"
+      ],
+      "impact_floor": "U1",
+      "declarations": []
+    },
+    {
+      "id": "srn:door:olympus-gateway/portal-sign-in",
+      "kind": "door",
+      "name": "olympus-gateway/portal-sign-in",
+      "owner": "olympus-gateway",
+      "provenance": "authored",
+      "exposure": "public",
+      "via": "https",
+      "accepts": [
+        "srn:obj:http/raw@1"
+      ],
+      "impact_floor": "U1",
+      "declarations": []
+    },
+    {
+      "id": "srn:door:olympus-gateway/pulse",
+      "kind": "door",
+      "name": "olympus-gateway/pulse",
+      "owner": "olympus-gateway",
+      "provenance": "authored",
+      "exposure": "public",
+      "via": "https",
+      "accepts": [
+        "srn:obj:olympus/pulse#raw@1"
+      ],
+      "impact_floor": "U1",
+      "declarations": []
+    },
+    {
+      "id": "srn:door:olympus-gateway/sandbox",
+      "kind": "door",
+      "name": "olympus-gateway/sandbox",
+      "owner": "olympus-gateway",
+      "provenance": "authored",
+      "exposure": "public",
+      "via": "https",
+      "accepts": [
+        "srn:obj:olympus/bearer#presented@1"
+      ],
+      "impact_floor": "U1",
+      "declarations": []
+    },
+    {
+      "id": "srn:door:olympus-gateway/skills-publish",
+      "kind": "door",
+      "name": "olympus-gateway/skills-publish",
+      "owner": "olympus-gateway",
+      "provenance": "authored",
+      "exposure": "public",
+      "via": "https",
+      "accepts": [
+        "srn:obj:olympus/bearer#presented@1"
+      ],
+      "impact_floor": "U1",
+      "declarations": []
+    },
+    {
+      "id": "srn:door:olympus-gateway/slack-link",
+      "kind": "door",
+      "name": "olympus-gateway/slack-link",
+      "owner": "olympus-gateway",
+      "provenance": "authored",
+      "exposure": "public",
+      "via": "https",
+      "accepts": [
+        "srn:obj:olympus/session#cookie@1"
+      ],
+      "impact_floor": "U1",
+      "declarations": []
+    },
+    {
+      "id": "srn:door:olympus-gateway/socrates",
+      "kind": "door",
+      "name": "olympus-gateway/socrates",
+      "owner": "olympus-gateway",
+      "provenance": "authored",
+      "exposure": "public",
+      "via": "https",
+      "accepts": [
+        "srn:obj:olympus/bearer#presented@1"
+      ],
+      "impact_floor": "U1",
+      "declarations": []
+    },
+    {
+      "id": "srn:door:olympus-gateway/webhook-demeter-github",
+      "kind": "door",
+      "name": "olympus-gateway/webhook-demeter-github",
+      "owner": "olympus-gateway",
+      "provenance": "authored",
+      "exposure": "public",
+      "via": "https",
+      "accepts": [
+        "srn:obj:olympus/demeter-github.delivery#signed@1"
+      ],
+      "impact_floor": "U1",
+      "declarations": []
+    },
+    {
+      "id": "srn:door:olympus-gateway/webhook-executor",
+      "kind": "door",
+      "name": "olympus-gateway/webhook-executor",
+      "owner": "olympus-gateway",
+      "provenance": "authored",
+      "exposure": "public",
+      "via": "https",
+      "accepts": [
+        "srn:obj:olympus/executor.delivery#signed@1"
+      ],
+      "impact_floor": "U1",
+      "declarations": []
+    },
+    {
+      "id": "srn:door:olympus-gateway/webhook-github",
+      "kind": "door",
+      "name": "olympus-gateway/webhook-github",
+      "owner": "olympus-gateway",
+      "provenance": "authored",
+      "exposure": "public",
+      "via": "https",
+      "accepts": [
+        "srn:obj:olympus/gh.delivery#signed@1"
+      ],
+      "impact_floor": "U1",
+      "declarations": []
+    },
+    {
+      "id": "srn:door:olympus-gateway/webhook-linear",
+      "kind": "door",
+      "name": "olympus-gateway/webhook-linear",
+      "owner": "olympus-gateway",
+      "provenance": "authored",
+      "exposure": "public",
+      "via": "https",
+      "accepts": [
+        "srn:obj:olympus/linear.delivery#signed@1"
+      ],
+      "impact_floor": "U1",
+      "declarations": []
+    },
+    {
+      "id": "srn:door:olympus-gateway/webhook-logfire",
+      "kind": "door",
+      "name": "olympus-gateway/webhook-logfire",
+      "owner": "olympus-gateway",
+      "provenance": "authored",
+      "exposure": "public",
+      "via": "https",
+      "accepts": [
+        "srn:obj:olympus/logfire.delivery#signed@1"
+      ],
+      "impact_floor": "U1",
+      "declarations": []
+    },
+    {
+      "id": "srn:door:olympus-gateway/webhook-slack",
+      "kind": "door",
+      "name": "olympus-gateway/webhook-slack",
+      "owner": "olympus-gateway",
+      "provenance": "authored",
+      "exposure": "public",
+      "via": "https",
+      "accepts": [
+        "srn:obj:olympus/slack.interaction#signed@1"
+      ],
+      "impact_floor": "U1",
+      "declarations": []
+    },
+    {
+      "id": "srn:door:olympus-gateway/webhook-slack-events",
+      "kind": "door",
+      "name": "olympus-gateway/webhook-slack-events",
+      "owner": "olympus-gateway",
+      "provenance": "authored",
+      "exposure": "public",
+      "via": "https",
+      "accepts": [
+        "srn:obj:olympus/slack.delivery#signed@1"
+      ],
+      "impact_floor": "U1",
+      "declarations": []
+    },
+    {
+      "id": "srn:door:olympus-gateway/webhook-stripe",
+      "kind": "door",
+      "name": "olympus-gateway/webhook-stripe",
+      "owner": "olympus-gateway",
+      "provenance": "authored",
+      "exposure": "public",
+      "via": "https",
+      "accepts": [
+        "srn:obj:olympus/stripe.delivery#signed@1"
+      ],
+      "impact_floor": "U1",
+      "declarations": []
+    },
+    {
+      "id": "srn:door:olympus-gateway/webhook-url-executor",
+      "kind": "door",
+      "name": "olympus-gateway/webhook-url-executor",
+      "owner": "olympus-gateway",
+      "provenance": "authored",
+      "exposure": "public",
+      "via": "https",
+      "accepts": [
+        "srn:obj:olympus/bearer#presented@1"
+      ],
+      "impact_floor": "U1",
+      "declarations": []
+    },
+    {
+      "id": "srn:door:olympus-gateway/webhook-url-logfire",
+      "kind": "door",
+      "name": "olympus-gateway/webhook-url-logfire",
+      "owner": "olympus-gateway",
+      "provenance": "authored",
+      "exposure": "public",
+      "via": "https",
+      "accepts": [
+        "srn:obj:olympus/bearer#presented@1"
+      ],
+      "impact_floor": "U1",
+      "declarations": []
+    },
+    {
+      "id": "srn:door:olympus-gateway/yak",
+      "kind": "door",
+      "name": "olympus-gateway/yak",
+      "owner": "olympus-gateway",
+      "provenance": "authored",
+      "exposure": "public",
+      "via": "https",
+      "accepts": [
+        "srn:obj:olympus/bearer#presented@1"
+      ],
+      "impact_floor": "U1",
+      "declarations": []
+    },
+    {
+      "id": "srn:door:olympus-graph-v1/ledger-export",
+      "kind": "door",
+      "name": "olympus-graph-v1/ledger-export",
+      "owner": "olympus-graph-v1",
+      "provenance": "authored",
+      "exposure": "queue",
+      "via": "queue:pull",
+      "accepts": [
+        "srn:obj:olympus/ledger-export#staged@1"
+      ],
+      "declarations": []
+    },
+    {
+      "id": "srn:door:olympus-graph-v1/purge",
+      "kind": "door",
+      "name": "olympus-graph-v1/purge",
+      "owner": "olympus-graph-v1",
+      "provenance": "authored",
+      "exposure": "binding",
+      "via": "binding",
+      "accepts": [
+        "srn:obj:olympus/org-purge#ordered@1"
+      ],
+      "impact_floor": "U1",
+      "declarations": []
+    },
+    {
+      "id": "srn:door:olympus-graph-v1/rpc",
+      "kind": "door",
+      "name": "olympus-graph-v1/rpc",
+      "owner": "olympus-graph-v1",
+      "provenance": "authored",
+      "exposure": "binding",
+      "via": "binding",
+      "accepts": [
+        "srn:obj:olympus/org#ctx@1"
+      ],
+      "impact_floor": "U1",
+      "declarations": []
+    },
+    {
+      "id": "srn:door:olympus-ingest-executor/deliveries",
+      "kind": "door",
+      "name": "olympus-ingest-executor/deliveries",
+      "owner": "olympus-ingest-executor",
+      "provenance": "authored",
+      "exposure": "binding",
+      "via": "binding",
+      "accepts": [
+        "srn:obj:olympus/executor.delivery#signed@1"
+      ],
+      "impact_floor": "U1",
+      "declarations": []
+    },
+    {
+      "id": "srn:door:olympus-ingest-github/deliveries",
+      "kind": "door",
+      "name": "olympus-ingest-github/deliveries",
+      "owner": "olympus-ingest-github",
+      "provenance": "authored",
+      "exposure": "binding",
+      "via": "binding",
+      "accepts": [
+        "srn:obj:olympus/gh.delivery#signed@1"
+      ],
+      "impact_floor": "U1",
+      "declarations": []
+    },
+    {
+      "id": "srn:door:olympus-ingest-linear/deliveries",
+      "kind": "door",
+      "name": "olympus-ingest-linear/deliveries",
+      "owner": "olympus-ingest-linear",
+      "provenance": "authored",
+      "exposure": "binding",
+      "via": "binding",
+      "accepts": [
+        "srn:obj:olympus/linear.delivery#signed@1"
+      ],
+      "impact_floor": "U1",
+      "declarations": []
+    },
+    {
+      "id": "srn:door:olympus-ingest-logfire/deliveries",
+      "kind": "door",
+      "name": "olympus-ingest-logfire/deliveries",
+      "owner": "olympus-ingest-logfire",
+      "provenance": "authored",
+      "exposure": "binding",
+      "via": "binding",
+      "accepts": [
+        "srn:obj:olympus/logfire.delivery#signed@1"
+      ],
+      "impact_floor": "U1",
+      "declarations": []
+    },
+    {
+      "id": "srn:door:olympus-ingest-slack/deliveries",
+      "kind": "door",
+      "name": "olympus-ingest-slack/deliveries",
+      "owner": "olympus-ingest-slack",
+      "provenance": "authored",
+      "exposure": "binding",
+      "via": "binding",
+      "accepts": [
+        "srn:obj:olympus/slack.delivery#signed@1"
+      ],
+      "impact_floor": "U1",
+      "declarations": []
+    },
+    {
+      "id": "srn:door:olympus-ingest-slack/presses",
+      "kind": "door",
+      "name": "olympus-ingest-slack/presses",
+      "owner": "olympus-ingest-slack",
+      "provenance": "authored",
+      "exposure": "binding",
+      "via": "binding",
+      "accepts": [
+        "srn:obj:olympus/slack.interaction#signed@1"
+      ],
+      "impact_floor": "U1",
+      "declarations": []
+    },
+    {
+      "id": "srn:door:olympus-ingest-stripe/deliveries",
+      "kind": "door",
+      "name": "olympus-ingest-stripe/deliveries",
+      "owner": "olympus-ingest-stripe",
+      "provenance": "authored",
+      "exposure": "binding",
+      "via": "binding",
+      "accepts": [
+        "srn:obj:olympus/stripe.delivery#signed@1"
+      ],
+      "impact_floor": "U1",
+      "declarations": []
+    },
+    {
+      "id": "srn:door:olympus-linear-agent/purge",
+      "kind": "door",
+      "name": "olympus-linear-agent/purge",
+      "owner": "olympus-linear-agent",
+      "provenance": "authored",
+      "exposure": "binding",
+      "via": "binding",
+      "accepts": [
+        "srn:obj:olympus/org-purge#ordered@1"
+      ],
+      "impact_floor": "U1",
+      "declarations": []
+    },
+    {
+      "id": "srn:door:olympus-linear-agent/rpc",
+      "kind": "door",
+      "name": "olympus-linear-agent/rpc",
+      "owner": "olympus-linear-agent",
+      "provenance": "authored",
+      "exposure": "binding",
+      "via": "binding",
+      "accepts": [
+        "srn:obj:olympus/org#ctx@1"
+      ],
+      "impact_floor": "U1",
+      "declarations": []
+    },
+    {
+      "id": "srn:door:olympus-mandate/purge",
+      "kind": "door",
+      "name": "olympus-mandate/purge",
+      "owner": "olympus-mandate",
+      "provenance": "authored",
+      "exposure": "binding",
+      "via": "binding",
+      "accepts": [
+        "srn:obj:olympus/org-purge#ordered@1"
+      ],
+      "impact_floor": "U1",
+      "declarations": []
+    },
+    {
+      "id": "srn:door:olympus-mandate/rpc",
+      "kind": "door",
+      "name": "olympus-mandate/rpc",
+      "owner": "olympus-mandate",
+      "provenance": "authored",
+      "exposure": "binding",
+      "via": "binding",
+      "accepts": [
+        "srn:obj:olympus/org#ctx@1"
+      ],
+      "impact_floor": "U1",
+      "declarations": []
+    },
+    {
+      "id": "srn:door:olympus-mcp/rpc",
+      "kind": "door",
+      "name": "olympus-mcp/rpc",
+      "owner": "olympus-mcp",
+      "provenance": "authored",
+      "exposure": "binding",
+      "via": "binding",
+      "accepts": [
+        "srn:obj:olympus/org#ctx@1"
+      ],
+      "impact_floor": "U1",
+      "declarations": []
+    },
+    {
+      "id": "srn:door:olympus-skills/publish",
+      "kind": "door",
+      "name": "olympus-skills/publish",
+      "owner": "olympus-skills",
+      "provenance": "authored",
+      "exposure": "binding",
+      "via": "binding",
+      "accepts": [
+        "srn:obj:olympus/bearer#presented@1"
+      ],
+      "impact_floor": "U1",
+      "declarations": []
+    },
+    {
+      "id": "srn:door:olympus-skills/purge",
+      "kind": "door",
+      "name": "olympus-skills/purge",
+      "owner": "olympus-skills",
+      "provenance": "authored",
+      "exposure": "binding",
+      "via": "binding",
+      "accepts": [
+        "srn:obj:olympus/org-purge#ordered@1"
+      ],
+      "impact_floor": "U1",
+      "declarations": []
+    },
+    {
+      "id": "srn:door:olympus-skills/rpc",
+      "kind": "door",
+      "name": "olympus-skills/rpc",
+      "owner": "olympus-skills",
+      "provenance": "authored",
+      "exposure": "binding",
+      "via": "binding",
+      "accepts": [
+        "srn:obj:olympus/org#ctx@1"
+      ],
+      "impact_floor": "U1",
+      "declarations": []
+    },
+    {
+      "id": "srn:door:olympus-skills/scheduled",
+      "kind": "door",
+      "name": "olympus-skills/scheduled",
+      "owner": "olympus-skills",
+      "provenance": "authored",
+      "exposure": "cron",
+      "via": "cron",
+      "accepts": [
+        "srn:obj:olympus/cron-tick#platform@1"
+      ],
+      "declarations": []
+    },
+    {
+      "id": "srn:door:olympus-socrates/purge",
+      "kind": "door",
+      "name": "olympus-socrates/purge",
+      "owner": "olympus-socrates",
+      "provenance": "authored",
+      "exposure": "binding",
+      "via": "binding",
+      "accepts": [
+        "srn:obj:olympus/org-purge#ordered@1"
+      ],
+      "impact_floor": "U1",
+      "declarations": []
+    },
+    {
+      "id": "srn:door:olympus-socrates/rpc",
+      "kind": "door",
+      "name": "olympus-socrates/rpc",
+      "owner": "olympus-socrates",
+      "provenance": "authored",
+      "exposure": "binding",
+      "via": "binding",
+      "accepts": [
+        "srn:obj:olympus/org#ctx@1"
+      ],
+      "impact_floor": "U1",
+      "declarations": []
+    },
+    {
+      "id": "srn:door:olympus-yak/purge",
+      "kind": "door",
+      "name": "olympus-yak/purge",
+      "owner": "olympus-yak",
+      "provenance": "authored",
+      "exposure": "binding",
+      "via": "binding",
+      "accepts": [
+        "srn:obj:olympus/org-purge#ordered@1"
+      ],
+      "impact_floor": "U1",
+      "declarations": []
+    },
+    {
+      "id": "srn:door:olympus-yak/rpc",
+      "kind": "door",
+      "name": "olympus-yak/rpc",
+      "owner": "olympus-yak",
+      "provenance": "authored",
+      "exposure": "binding",
+      "via": "binding",
+      "accepts": [
+        "srn:obj:olympus/org#ctx@1"
+      ],
+      "impact_floor": "U1",
+      "declarations": []
+    },
+    {
+      "id": "srn:obj:http/raw",
+      "kind": "obj",
+      "name": "raw",
+      "owner": "http",
+      "provenance": "authored",
+      "declarations": []
+    },
+    {
+      "id": "srn:obj:olympus/bearer",
+      "kind": "obj",
+      "name": "bearer",
+      "owner": "olympus",
+      "provenance": "authored",
+      "declarations": []
+    },
+    {
+      "id": "srn:obj:olympus/bus-lease",
+      "kind": "obj",
+      "name": "bus-lease",
+      "owner": "olympus",
+      "provenance": "authored",
+      "declarations": []
+    },
+    {
+      "id": "srn:obj:olympus/catalogue-event",
+      "kind": "obj",
+      "name": "catalogue-event",
+      "owner": "olympus",
+      "provenance": "authored",
+      "declarations": []
+    },
+    {
+      "id": "srn:obj:olympus/ci.run",
+      "kind": "obj",
+      "name": "ci.run",
+      "owner": "olympus",
+      "provenance": "authored",
+      "declarations": []
+    },
+    {
+      "id": "srn:obj:olympus/cron-tick",
+      "kind": "obj",
+      "name": "cron-tick",
+      "owner": "olympus",
+      "provenance": "authored",
+      "declarations": []
+    },
+    {
+      "id": "srn:obj:olympus/demeter-github.delivery",
+      "kind": "obj",
+      "name": "demeter-github.delivery",
+      "owner": "olympus",
+      "provenance": "authored",
+      "declarations": []
+    },
+    {
+      "id": "srn:obj:olympus/executor.delivery",
+      "kind": "obj",
+      "name": "executor.delivery",
+      "owner": "olympus",
+      "provenance": "authored",
+      "declarations": []
+    },
+    {
+      "id": "srn:obj:olympus/gh.delivery",
+      "kind": "obj",
+      "name": "gh.delivery",
+      "owner": "olympus",
+      "provenance": "authored",
+      "declarations": []
+    },
+    {
+      "id": "srn:obj:olympus/ledger-export",
+      "kind": "obj",
+      "name": "ledger-export",
+      "owner": "olympus",
+      "provenance": "authored",
+      "declarations": []
+    },
+    {
+      "id": "srn:obj:olympus/linear.delivery",
+      "kind": "obj",
+      "name": "linear.delivery",
+      "owner": "olympus",
+      "provenance": "authored",
+      "declarations": []
+    },
+    {
+      "id": "srn:obj:olympus/logfire.delivery",
+      "kind": "obj",
+      "name": "logfire.delivery",
+      "owner": "olympus",
+      "provenance": "authored",
+      "declarations": []
+    },
+    {
+      "id": "srn:obj:olympus/org",
+      "kind": "obj",
+      "name": "org",
+      "owner": "olympus",
+      "provenance": "authored",
+      "declarations": []
+    },
+    {
+      "id": "srn:obj:olympus/org-purge",
+      "kind": "obj",
+      "name": "org-purge",
+      "owner": "olympus",
+      "provenance": "authored",
+      "declarations": []
+    },
+    {
+      "id": "srn:obj:olympus/portal-me",
+      "kind": "obj",
+      "name": "portal-me",
+      "owner": "olympus",
+      "provenance": "authored",
+      "declarations": []
+    },
+    {
+      "id": "srn:obj:olympus/pulse",
+      "kind": "obj",
+      "name": "pulse",
+      "owner": "olympus",
+      "provenance": "authored",
+      "declarations": []
+    },
+    {
+      "id": "srn:obj:olympus/session",
+      "kind": "obj",
+      "name": "session",
+      "owner": "olympus",
+      "provenance": "authored",
+      "declarations": []
+    },
+    {
+      "id": "srn:obj:olympus/slack.delivery",
+      "kind": "obj",
+      "name": "slack.delivery",
+      "owner": "olympus",
+      "provenance": "authored",
+      "declarations": []
+    },
+    {
+      "id": "srn:obj:olympus/slack.interaction",
+      "kind": "obj",
+      "name": "slack.interaction",
+      "owner": "olympus",
+      "provenance": "authored",
+      "declarations": []
+    },
+    {
+      "id": "srn:obj:olympus/stripe.delivery",
+      "kind": "obj",
+      "name": "stripe.delivery",
+      "owner": "olympus",
+      "provenance": "authored",
+      "declarations": []
+    },
+    {
+      "id": "srn:svc:olympus-accounts",
+      "kind": "svc",
+      "name": "olympus-accounts",
+      "owner": "olympus-accounts",
+      "provenance": "derived",
+      "declarations": []
+    },
+    {
+      "id": "srn:svc:olympus-agents",
+      "kind": "svc",
+      "name": "olympus-agents",
+      "owner": "olympus-agents",
+      "provenance": "derived",
+      "declarations": []
+    },
+    {
+      "id": "srn:svc:olympus-asks",
+      "kind": "svc",
+      "name": "olympus-asks",
+      "owner": "olympus-asks",
+      "provenance": "derived",
+      "declarations": []
+    },
+    {
+      "id": "srn:svc:olympus-bus",
+      "kind": "svc",
+      "name": "olympus-bus",
+      "owner": "olympus-bus",
+      "provenance": "derived",
+      "declarations": []
+    },
+    {
+      "id": "srn:svc:olympus-checks",
+      "kind": "svc",
+      "name": "olympus-checks",
+      "owner": "olympus-checks",
+      "provenance": "derived",
+      "declarations": []
+    },
+    {
+      "id": "srn:svc:olympus-cogs",
+      "kind": "svc",
+      "name": "olympus-cogs",
+      "owner": "olympus-cogs",
+      "provenance": "derived",
+      "declarations": []
+    },
+    {
+      "id": "srn:svc:olympus-dash",
+      "kind": "svc",
+      "name": "olympus-dash",
+      "owner": "olympus-dash",
+      "provenance": "derived",
+      "declarations": []
+    },
+    {
+      "id": "srn:svc:olympus-demeter",
+      "kind": "svc",
+      "name": "olympus-demeter",
+      "owner": "olympus-demeter",
+      "provenance": "derived",
+      "declarations": []
+    },
+    {
+      "id": "srn:svc:olympus-demeter-egress",
+      "kind": "svc",
+      "name": "olympus-demeter-egress",
+      "owner": "olympus-demeter-egress",
+      "provenance": "derived",
+      "declarations": []
+    },
+    {
+      "id": "srn:svc:olympus-demeter-github",
+      "kind": "svc",
+      "name": "olympus-demeter-github",
+      "owner": "olympus-demeter-github",
+      "provenance": "derived",
+      "declarations": []
+    },
+    {
+      "id": "srn:svc:olympus-demeter-proxy",
+      "kind": "svc",
+      "name": "olympus-demeter-proxy",
+      "owner": "olympus-demeter-proxy",
+      "provenance": "derived",
+      "declarations": []
+    },
+    {
+      "id": "srn:svc:olympus-dionysus",
+      "kind": "svc",
+      "name": "olympus-dionysus",
+      "owner": "olympus-dionysus",
+      "provenance": "derived",
+      "declarations": []
+    },
+    {
+      "id": "srn:svc:olympus-doorbell",
+      "kind": "svc",
+      "name": "olympus-doorbell",
+      "owner": "olympus-doorbell",
+      "provenance": "derived",
+      "declarations": []
+    },
+    {
+      "id": "srn:svc:olympus-events",
+      "kind": "svc",
+      "name": "olympus-events",
+      "owner": "olympus-events",
+      "provenance": "derived",
+      "declarations": []
+    },
+    {
+      "id": "srn:svc:olympus-flags",
+      "kind": "svc",
+      "name": "olympus-flags",
+      "owner": "olympus-flags",
+      "provenance": "derived",
+      "declarations": []
+    },
+    {
+      "id": "srn:svc:olympus-gates",
+      "kind": "svc",
+      "name": "olympus-gates",
+      "owner": "olympus-gates",
+      "provenance": "derived",
+      "declarations": []
+    },
+    {
+      "id": "srn:svc:olympus-gateway",
+      "kind": "svc",
+      "name": "olympus-gateway",
+      "owner": "olympus-gateway",
+      "provenance": "derived",
+      "declarations": []
+    },
+    {
+      "id": "srn:svc:olympus-graph-v1",
+      "kind": "svc",
+      "name": "olympus-graph-v1",
+      "owner": "olympus-graph-v1",
+      "provenance": "derived",
+      "declarations": []
+    },
+    {
+      "id": "srn:svc:olympus-ingest-executor",
+      "kind": "svc",
+      "name": "olympus-ingest-executor",
+      "owner": "olympus-ingest-executor",
+      "provenance": "derived",
+      "declarations": []
+    },
+    {
+      "id": "srn:svc:olympus-ingest-github",
+      "kind": "svc",
+      "name": "olympus-ingest-github",
+      "owner": "olympus-ingest-github",
+      "provenance": "derived",
+      "declarations": []
+    },
+    {
+      "id": "srn:svc:olympus-ingest-linear",
+      "kind": "svc",
+      "name": "olympus-ingest-linear",
+      "owner": "olympus-ingest-linear",
+      "provenance": "derived",
+      "declarations": []
+    },
+    {
+      "id": "srn:svc:olympus-ingest-logfire",
+      "kind": "svc",
+      "name": "olympus-ingest-logfire",
+      "owner": "olympus-ingest-logfire",
+      "provenance": "derived",
+      "declarations": []
+    },
+    {
+      "id": "srn:svc:olympus-ingest-slack",
+      "kind": "svc",
+      "name": "olympus-ingest-slack",
+      "owner": "olympus-ingest-slack",
+      "provenance": "derived",
+      "declarations": []
+    },
+    {
+      "id": "srn:svc:olympus-ingest-stripe",
+      "kind": "svc",
+      "name": "olympus-ingest-stripe",
+      "owner": "olympus-ingest-stripe",
+      "provenance": "derived",
+      "declarations": []
+    },
+    {
+      "id": "srn:svc:olympus-linear-agent",
+      "kind": "svc",
+      "name": "olympus-linear-agent",
+      "owner": "olympus-linear-agent",
+      "provenance": "derived",
+      "declarations": []
+    },
+    {
+      "id": "srn:svc:olympus-mandate",
+      "kind": "svc",
+      "name": "olympus-mandate",
+      "owner": "olympus-mandate",
+      "provenance": "derived",
+      "declarations": []
+    },
+    {
+      "id": "srn:svc:olympus-mcp",
+      "kind": "svc",
+      "name": "olympus-mcp",
+      "owner": "olympus-mcp",
+      "provenance": "derived",
+      "declarations": []
+    },
+    {
+      "id": "srn:svc:olympus-skills",
+      "kind": "svc",
+      "name": "olympus-skills",
+      "owner": "olympus-skills",
+      "provenance": "derived",
+      "declarations": []
+    },
+    {
+      "id": "srn:svc:olympus-socrates",
+      "kind": "svc",
+      "name": "olympus-socrates",
+      "owner": "olympus-socrates",
+      "provenance": "derived",
+      "declarations": []
+    },
+    {
+      "id": "srn:svc:olympus-yak",
+      "kind": "svc",
+      "name": "olympus-yak",
+      "owner": "olympus-yak",
+      "provenance": "derived",
+      "declarations": []
+    },
+    {
+      "id": "srn:wire:olympus-accounts/result@1",
+      "kind": "wire",
+      "name": "result@1",
+      "owner": "olympus-accounts",
+      "provenance": "authored",
+      "declarations": []
+    },
+    {
+      "id": "srn:wire:olympus-asks/press-ack@1",
+      "kind": "wire",
+      "name": "press-ack@1",
+      "owner": "olympus-asks",
+      "provenance": "authored",
+      "declarations": []
+    },
+    {
+      "id": "srn:wire:olympus-bus/frame@1",
+      "kind": "wire",
+      "name": "frame@1",
+      "owner": "olympus-bus",
+      "provenance": "authored",
+      "declarations": []
+    },
+    {
+      "id": "srn:wire:olympus-dionysus/ambient-delivered@1",
+      "kind": "wire",
+      "name": "ambient-delivered@1",
+      "owner": "olympus-dionysus",
+      "provenance": "authored",
+      "declarations": []
+    },
+    {
+      "id": "srn:wire:olympus-gateway/portal-result@1",
+      "kind": "wire",
+      "name": "portal-result@1",
+      "owner": "olympus-gateway",
+      "provenance": "authored",
+      "declarations": []
+    },
+    {
+      "id": "srn:wire:olympus-graph-v1/ledger-export@1",
+      "kind": "wire",
+      "name": "ledger-export@1",
+      "owner": "olympus-graph-v1",
+      "provenance": "authored",
+      "declarations": []
+    },
+    {
+      "id": "srn:wire:olympus/events-queue@1",
+      "kind": "wire",
+      "name": "events-queue@1",
+      "owner": "olympus",
+      "provenance": "authored",
+      "declarations": []
+    },
+    {
+      "id": "srn:wire:olympus/ingest-reply@1",
+      "kind": "wire",
+      "name": "ingest-reply@1",
+      "owner": "olympus",
+      "provenance": "authored",
+      "declarations": []
+    },
+    {
+      "id": "srn:wire:olympus/passthrough-reply@1",
+      "kind": "wire",
+      "name": "passthrough-reply@1",
+      "owner": "olympus",
+      "provenance": "authored",
+      "declarations": []
+    }
+  ],
+  "edges": [
+    {
+      "id": "calls:srn:door:olympus-agents/rpc->srn:door:olympus-dionysus/rpc",
+      "type": "calls",
+      "from": "srn:door:olympus-agents/rpc",
+      "to": "srn:door:olympus-dionysus/rpc",
+      "via": "binding",
+      "in": [
+        "srn:obj:olympus/org#ctx@1"
+      ],
+      "out": [],
+      "provenance": "derived",
+      "trust_anchors": null
+    },
+    {
+      "id": "calls:srn:door:olympus-agents/rpc->srn:door:olympus-linear-agent/rpc",
+      "type": "calls",
+      "from": "srn:door:olympus-agents/rpc",
+      "to": "srn:door:olympus-linear-agent/rpc",
+      "via": "binding",
+      "in": [
+        "srn:obj:olympus/org#ctx@1"
+      ],
+      "out": [],
+      "provenance": "derived",
+      "trust_anchors": null
+    },
+    {
+      "id": "calls:srn:door:olympus-agents/rpc->srn:door:olympus-socrates/rpc",
+      "type": "calls",
+      "from": "srn:door:olympus-agents/rpc",
+      "to": "srn:door:olympus-socrates/rpc",
+      "via": "binding",
+      "in": [
+        "srn:obj:olympus/org#ctx@1"
+      ],
+      "out": [],
+      "provenance": "derived",
+      "trust_anchors": null
+    },
+    {
+      "id": "calls:srn:door:olympus-agents/rpc->srn:svc:olympus-accounts",
+      "type": "calls",
+      "from": "srn:door:olympus-agents/rpc",
+      "to": "srn:svc:olympus-accounts",
+      "via": "binding",
+      "in": [
+        "srn:obj:olympus/org#ctx@1"
+      ],
+      "out": [],
+      "provenance": "derived",
+      "trust_anchors": null
+    },
+    {
+      "id": "calls:srn:door:olympus-asks/rpc->srn:svc:olympus-accounts",
+      "type": "calls",
+      "from": "srn:door:olympus-asks/rpc",
+      "to": "srn:svc:olympus-accounts",
+      "via": "binding",
+      "in": [
+        "srn:obj:olympus/org#ctx@1"
+      ],
+      "out": [],
+      "provenance": "derived",
+      "trust_anchors": null
+    },
+    {
+      "id": "calls:srn:door:olympus-dash/app->srn:door:olympus-gateway/dash-bff",
+      "type": "calls",
+      "from": "srn:door:olympus-dash/app",
+      "to": "srn:door:olympus-gateway/dash-bff",
+      "via": "binding",
+      "in": [
+        "srn:obj:olympus/session#cookie@1"
+      ],
+      "out": [],
+      "provenance": "derived",
+      "trust_anchors": null
+    },
+    {
+      "id": "calls:srn:door:olympus-dash/site-socrates->srn:door:olympus-gateway/pulse",
+      "type": "calls",
+      "from": "srn:door:olympus-dash/site-socrates",
+      "to": "srn:door:olympus-gateway/pulse",
+      "via": "binding",
+      "in": [
+        "srn:obj:olympus/pulse#raw@1"
+      ],
+      "out": [],
+      "provenance": "derived",
+      "trust_anchors": null
+    },
+    {
+      "id": "calls:srn:door:olympus-dash/site-yak->srn:door:olympus-gateway/pulse",
+      "type": "calls",
+      "from": "srn:door:olympus-dash/site-yak",
+      "to": "srn:door:olympus-gateway/pulse",
+      "via": "binding",
+      "in": [
+        "srn:obj:olympus/pulse#raw@1"
+      ],
+      "out": [],
+      "provenance": "derived",
+      "trust_anchors": null
+    },
+    {
+      "id": "calls:srn:door:olympus-demeter-egress/rpc->srn:door:olympus-mcp/rpc",
+      "type": "calls",
+      "from": "srn:door:olympus-demeter-egress/rpc",
+      "to": "srn:door:olympus-mcp/rpc",
+      "via": "binding",
+      "in": [
+        "srn:obj:olympus/org#ctx@1"
+      ],
+      "out": [],
+      "provenance": "derived",
+      "trust_anchors": null
+    },
+    {
+      "id": "calls:srn:door:olympus-demeter-egress/rpc->srn:svc:olympus-demeter-github",
+      "type": "calls",
+      "from": "srn:door:olympus-demeter-egress/rpc",
+      "to": "srn:svc:olympus-demeter-github",
+      "via": "binding",
+      "in": [
+        "srn:obj:olympus/org#ctx@1"
+      ],
+      "out": [],
+      "provenance": "derived",
+      "trust_anchors": null
+    },
+    {
+      "id": "calls:srn:door:olympus-demeter-egress/rpc->srn:svc:olympus-gateway",
+      "type": "calls",
+      "from": "srn:door:olympus-demeter-egress/rpc",
+      "to": "srn:svc:olympus-gateway",
+      "via": "binding",
+      "in": [
+        "srn:obj:olympus/org#ctx@1"
+      ],
+      "out": [],
+      "provenance": "derived",
+      "trust_anchors": null
+    },
+    {
+      "id": "calls:srn:door:olympus-demeter/rpc->srn:door:olympus-demeter-egress/rpc",
+      "type": "calls",
+      "from": "srn:door:olympus-demeter/rpc",
+      "to": "srn:door:olympus-demeter-egress/rpc",
+      "via": "binding",
+      "in": [
+        "srn:obj:olympus/org#ctx@1"
+      ],
+      "out": [],
+      "provenance": "derived",
+      "trust_anchors": null
+    },
+    {
+      "id": "calls:srn:door:olympus-demeter/rpc->srn:door:olympus-demeter-proxy/rpc",
+      "type": "calls",
+      "from": "srn:door:olympus-demeter/rpc",
+      "to": "srn:door:olympus-demeter-proxy/rpc",
+      "via": "binding",
+      "in": [
+        "srn:obj:olympus/org#ctx@1"
+      ],
+      "out": [],
+      "provenance": "derived",
+      "trust_anchors": null
+    },
+    {
+      "id": "calls:srn:door:olympus-demeter/rpc->srn:door:olympus-linear-agent/rpc",
+      "type": "calls",
+      "from": "srn:door:olympus-demeter/rpc",
+      "to": "srn:door:olympus-linear-agent/rpc",
+      "via": "binding",
+      "in": [
+        "srn:obj:olympus/org#ctx@1"
+      ],
+      "out": [],
+      "provenance": "derived",
+      "trust_anchors": null
+    },
+    {
+      "id": "calls:srn:door:olympus-demeter/rpc->srn:svc:olympus-accounts",
+      "type": "calls",
+      "from": "srn:door:olympus-demeter/rpc",
+      "to": "srn:svc:olympus-accounts",
+      "via": "binding",
+      "in": [
+        "srn:obj:olympus/org#ctx@1"
+      ],
+      "out": [],
+      "provenance": "derived",
+      "trust_anchors": null
+    },
+    {
+      "id": "calls:srn:door:olympus-demeter/rpc->srn:svc:olympus-bus",
+      "type": "calls",
+      "from": "srn:door:olympus-demeter/rpc",
+      "to": "srn:svc:olympus-bus",
+      "via": "binding",
+      "in": [
+        "srn:obj:olympus/org#ctx@1"
+      ],
+      "out": [],
+      "provenance": "derived",
+      "trust_anchors": null
+    },
+    {
+      "id": "calls:srn:door:olympus-demeter/rpc->srn:svc:olympus-demeter-github",
+      "type": "calls",
+      "from": "srn:door:olympus-demeter/rpc",
+      "to": "srn:svc:olympus-demeter-github",
+      "via": "binding",
+      "in": [
+        "srn:obj:olympus/org#ctx@1"
+      ],
+      "out": [],
+      "provenance": "derived",
+      "trust_anchors": null
+    },
+    {
+      "id": "calls:srn:door:olympus-dionysus/rpc->srn:door:olympus-agents/rpc",
+      "type": "calls",
+      "from": "srn:door:olympus-dionysus/rpc",
+      "to": "srn:door:olympus-agents/rpc",
+      "via": "binding",
+      "in": [
+        "srn:obj:olympus/org#ctx@1"
+      ],
+      "out": [],
+      "provenance": "derived",
+      "trust_anchors": null
+    },
+    {
+      "id": "calls:srn:door:olympus-dionysus/rpc->srn:door:olympus-asks/rpc",
+      "type": "calls",
+      "from": "srn:door:olympus-dionysus/rpc",
+      "to": "srn:door:olympus-asks/rpc",
+      "via": "binding",
+      "in": [
+        "srn:obj:olympus/org#ctx@1"
+      ],
+      "out": [],
+      "provenance": "derived",
+      "trust_anchors": null
+    },
+    {
+      "id": "calls:srn:door:olympus-dionysus/rpc->srn:door:olympus-demeter/rpc",
+      "type": "calls",
+      "from": "srn:door:olympus-dionysus/rpc",
+      "to": "srn:door:olympus-demeter/rpc",
+      "via": "binding",
+      "in": [
+        "srn:obj:olympus/org#ctx@1"
+      ],
+      "out": [],
+      "provenance": "derived",
+      "trust_anchors": null
+    },
+    {
+      "id": "calls:srn:door:olympus-dionysus/rpc->srn:door:olympus-gates/rpc",
+      "type": "calls",
+      "from": "srn:door:olympus-dionysus/rpc",
+      "to": "srn:door:olympus-gates/rpc",
+      "via": "binding",
+      "in": [
+        "srn:obj:olympus/org#ctx@1"
+      ],
+      "out": [],
+      "provenance": "derived",
+      "trust_anchors": null
+    },
+    {
+      "id": "calls:srn:door:olympus-dionysus/rpc->srn:door:olympus-socrates/rpc",
+      "type": "calls",
+      "from": "srn:door:olympus-dionysus/rpc",
+      "to": "srn:door:olympus-socrates/rpc",
+      "via": "binding",
+      "in": [
+        "srn:obj:olympus/org#ctx@1"
+      ],
+      "out": [],
+      "provenance": "derived",
+      "trust_anchors": null
+    },
+    {
+      "id": "calls:srn:door:olympus-dionysus/rpc->srn:door:olympus-yak/rpc",
+      "type": "calls",
+      "from": "srn:door:olympus-dionysus/rpc",
+      "to": "srn:door:olympus-yak/rpc",
+      "via": "binding",
+      "in": [
+        "srn:obj:olympus/org#ctx@1"
+      ],
+      "out": [],
+      "provenance": "derived",
+      "trust_anchors": null
+    },
+    {
+      "id": "calls:srn:door:olympus-dionysus/rpc->srn:svc:olympus-accounts",
+      "type": "calls",
+      "from": "srn:door:olympus-dionysus/rpc",
+      "to": "srn:svc:olympus-accounts",
+      "via": "binding",
+      "in": [
+        "srn:obj:olympus/org#ctx@1"
+      ],
+      "out": [],
+      "provenance": "derived",
+      "trust_anchors": null
+    },
+    {
+      "id": "calls:srn:door:olympus-dionysus/rpc->srn:svc:olympus-ingest-github",
+      "type": "calls",
+      "from": "srn:door:olympus-dionysus/rpc",
+      "to": "srn:svc:olympus-ingest-github",
+      "via": "binding",
+      "in": [
+        "srn:obj:olympus/org#ctx@1"
+      ],
+      "out": [],
+      "provenance": "derived",
+      "trust_anchors": null
+    },
+    {
+      "id": "calls:srn:door:olympus-doorbell/rpc->srn:door:olympus-asks/rpc",
+      "type": "calls",
+      "from": "srn:door:olympus-doorbell/rpc",
+      "to": "srn:door:olympus-asks/rpc",
+      "via": "binding",
+      "in": [
+        "srn:obj:olympus/org#ctx@1"
+      ],
+      "out": [],
+      "provenance": "derived",
+      "trust_anchors": null
+    },
+    {
+      "id": "calls:srn:door:olympus-doorbell/rpc->srn:svc:olympus-accounts",
+      "type": "calls",
+      "from": "srn:door:olympus-doorbell/rpc",
+      "to": "srn:svc:olympus-accounts",
+      "via": "binding",
+      "in": [
+        "srn:obj:olympus/org#ctx@1"
+      ],
+      "out": [],
+      "provenance": "derived",
+      "trust_anchors": null
+    },
+    {
+      "id": "calls:srn:door:olympus-events/ingest->srn:door:olympus-bus/append",
+      "type": "calls",
+      "from": "srn:door:olympus-events/ingest",
+      "to": "srn:door:olympus-bus/append",
+      "via": "binding",
+      "in": [
+        "srn:obj:olympus/catalogue-event#emitted@1",
+        "srn:obj:olympus/ci.run#verified@1",
+        "srn:obj:olympus/executor.delivery#verified@1",
+        "srn:obj:olympus/gh.delivery#verified@1",
+        "srn:obj:olympus/linear.delivery#ingested@1",
+        "srn:obj:olympus/linear.delivery#verified@1",
+        "srn:obj:olympus/logfire.delivery#verified@1"
+      ],
+      "out": [],
+      "provenance": "derived",
+      "trust_anchors": null
+    },
+    {
+      "id": "calls:srn:door:olympus-gates/rpc->srn:door:olympus-mandate/rpc",
+      "type": "calls",
+      "from": "srn:door:olympus-gates/rpc",
+      "to": "srn:door:olympus-mandate/rpc",
+      "via": "binding",
+      "in": [
+        "srn:obj:olympus/org#ctx@1"
+      ],
+      "out": [],
+      "provenance": "derived",
+      "trust_anchors": null
+    },
+    {
+      "id": "calls:srn:door:olympus-gates/rpc->srn:svc:olympus-accounts",
+      "type": "calls",
+      "from": "srn:door:olympus-gates/rpc",
+      "to": "srn:svc:olympus-accounts",
+      "via": "binding",
+      "in": [
+        "srn:obj:olympus/org#ctx@1"
+      ],
+      "out": [],
+      "provenance": "derived",
+      "trust_anchors": null
+    },
+    {
+      "id": "calls:srn:door:olympus-gateway/bus-connect->srn:door:olympus-bus/channel",
+      "type": "calls",
+      "from": "srn:door:olympus-gateway/bus-connect",
+      "to": "srn:door:olympus-bus/channel",
+      "via": "binding",
+      "in": [
+        "srn:obj:olympus/org#ctx@1"
+      ],
+      "out": [],
+      "provenance": "derived",
+      "trust_anchors": null
+    },
+    {
+      "id": "calls:srn:door:olympus-gateway/bus-connect->srn:door:olympus-bus/stream",
+      "type": "calls",
+      "from": "srn:door:olympus-gateway/bus-connect",
+      "to": "srn:door:olympus-bus/stream",
+      "via": "binding",
+      "in": [
+        "srn:obj:olympus/org#ctx@1"
+      ],
+      "out": [],
+      "provenance": "derived",
+      "trust_anchors": null
+    },
+    {
+      "id": "calls:srn:door:olympus-gateway/checks->srn:door:olympus-checks/rpc",
+      "type": "calls",
+      "from": "srn:door:olympus-gateway/checks",
+      "to": "srn:door:olympus-checks/rpc",
+      "via": "binding",
+      "in": [
+        "srn:obj:olympus/org#ctx@1"
+      ],
+      "out": [],
+      "provenance": "derived",
+      "trust_anchors": null
+    },
+    {
+      "id": "calls:srn:door:olympus-gateway/dash-bff->srn:door:olympus-accounts/org-admin",
+      "type": "calls",
+      "from": "srn:door:olympus-gateway/dash-bff",
+      "to": "srn:door:olympus-accounts/org-admin",
+      "via": "binding",
+      "in": [
+        "srn:obj:olympus/org#ctx-admin@1"
+      ],
+      "out": [],
+      "provenance": "derived",
+      "trust_anchors": null
+    },
+    {
+      "id": "calls:srn:door:olympus-gateway/dash-bff->srn:door:olympus-accounts/session-verify",
+      "type": "calls",
+      "from": "srn:door:olympus-gateway/dash-bff",
+      "to": "srn:door:olympus-accounts/session-verify",
+      "via": "binding",
+      "in": [
+        "srn:obj:olympus/session#presented@1"
+      ],
+      "out": [
+        "srn:obj:olympus/org#ctx-admin@1",
+        "srn:obj:olympus/org#ctx@1"
+      ],
+      "provenance": "derived",
+      "trust_anchors": null
+    },
+    {
+      "id": "calls:srn:door:olympus-gateway/dash-bff->srn:door:olympus-asks/rpc",
+      "type": "calls",
+      "from": "srn:door:olympus-gateway/dash-bff",
+      "to": "srn:door:olympus-asks/rpc",
+      "via": "binding",
+      "in": [
+        "srn:obj:olympus/org#ctx@1"
+      ],
+      "out": [],
+      "provenance": "derived",
+      "trust_anchors": null
+    },
+    {
+      "id": "calls:srn:door:olympus-gateway/dash-bff->srn:door:olympus-demeter/rpc",
+      "type": "calls",
+      "from": "srn:door:olympus-gateway/dash-bff",
+      "to": "srn:door:olympus-demeter/rpc",
+      "via": "binding",
+      "in": [
+        "srn:obj:olympus/org#ctx@1"
+      ],
+      "out": [],
+      "provenance": "derived",
+      "trust_anchors": null
+    },
+    {
+      "id": "calls:srn:door:olympus-gateway/dash-bff->srn:door:olympus-dionysus/rpc",
+      "type": "calls",
+      "from": "srn:door:olympus-gateway/dash-bff",
+      "to": "srn:door:olympus-dionysus/rpc",
+      "via": "binding",
+      "in": [
+        "srn:obj:olympus/org#ctx@1"
+      ],
+      "out": [],
+      "provenance": "derived",
+      "trust_anchors": null
+    },
+    {
+      "id": "calls:srn:door:olympus-gateway/dash-bff->srn:door:olympus-doorbell/rpc",
+      "type": "calls",
+      "from": "srn:door:olympus-gateway/dash-bff",
+      "to": "srn:door:olympus-doorbell/rpc",
+      "via": "binding",
+      "in": [
+        "srn:obj:olympus/org#ctx@1"
+      ],
+      "out": [],
+      "provenance": "derived",
+      "trust_anchors": null
+    },
+    {
+      "id": "calls:srn:door:olympus-gateway/dash-bff->srn:door:olympus-flags/rpc",
+      "type": "calls",
+      "from": "srn:door:olympus-gateway/dash-bff",
+      "to": "srn:door:olympus-flags/rpc",
+      "via": "binding",
+      "in": [
+        "srn:obj:olympus/org#ctx@1"
+      ],
+      "out": [],
+      "provenance": "derived",
+      "trust_anchors": null
+    },
+    {
+      "id": "calls:srn:door:olympus-gateway/dash-bff->srn:door:olympus-gates/rpc",
+      "type": "calls",
+      "from": "srn:door:olympus-gateway/dash-bff",
+      "to": "srn:door:olympus-gates/rpc",
+      "via": "binding",
+      "in": [
+        "srn:obj:olympus/org#ctx@1"
+      ],
+      "out": [],
+      "provenance": "derived",
+      "trust_anchors": null
+    },
+    {
+      "id": "calls:srn:door:olympus-gateway/dash-bff->srn:door:olympus-graph-v1/rpc",
+      "type": "calls",
+      "from": "srn:door:olympus-gateway/dash-bff",
+      "to": "srn:door:olympus-graph-v1/rpc",
+      "via": "https",
+      "in": [
+        "srn:obj:olympus/org#ctx@1"
+      ],
+      "out": [],
+      "provenance": "derived",
+      "trust_anchors": null
+    },
+    {
+      "id": "calls:srn:door:olympus-gateway/dash-bff->srn:door:olympus-linear-agent/rpc",
+      "type": "calls",
+      "from": "srn:door:olympus-gateway/dash-bff",
+      "to": "srn:door:olympus-linear-agent/rpc",
+      "via": "binding",
+      "in": [
+        "srn:obj:olympus/org#ctx@1"
+      ],
+      "out": [],
+      "provenance": "derived",
+      "trust_anchors": null
+    },
+    {
+      "id": "calls:srn:door:olympus-gateway/dash-bff->srn:door:olympus-mandate/rpc",
+      "type": "calls",
+      "from": "srn:door:olympus-gateway/dash-bff",
+      "to": "srn:door:olympus-mandate/rpc",
+      "via": "binding",
+      "in": [
+        "srn:obj:olympus/org#ctx@1"
+      ],
+      "out": [],
+      "provenance": "derived",
+      "trust_anchors": null
+    },
+    {
+      "id": "calls:srn:door:olympus-gateway/dash-bff->srn:door:olympus-yak/rpc",
+      "type": "calls",
+      "from": "srn:door:olympus-gateway/dash-bff",
+      "to": "srn:door:olympus-yak/rpc",
+      "via": "binding",
+      "in": [
+        "srn:obj:olympus/org#ctx@1"
+      ],
+      "out": [],
+      "provenance": "derived",
+      "trust_anchors": null
+    },
+    {
+      "id": "calls:srn:door:olympus-gateway/dash-bff->srn:svc:olympus-demeter-github",
+      "type": "calls",
+      "from": "srn:door:olympus-gateway/dash-bff",
+      "to": "srn:svc:olympus-demeter-github",
+      "via": "binding",
+      "in": [
+        "srn:obj:olympus/org#ctx@1"
+      ],
+      "out": [],
+      "provenance": "derived",
+      "trust_anchors": null
+    },
+    {
+      "id": "calls:srn:door:olympus-gateway/dash-bff->srn:svc:olympus-ingest-executor",
+      "type": "calls",
+      "from": "srn:door:olympus-gateway/dash-bff",
+      "to": "srn:svc:olympus-ingest-executor",
+      "via": "binding",
+      "in": [
+        "srn:obj:olympus/org#ctx@1"
+      ],
+      "out": [],
+      "provenance": "derived",
+      "trust_anchors": null
+    },
+    {
+      "id": "calls:srn:door:olympus-gateway/dash-bff->srn:svc:olympus-ingest-github",
+      "type": "calls",
+      "from": "srn:door:olympus-gateway/dash-bff",
+      "to": "srn:svc:olympus-ingest-github",
+      "via": "binding",
+      "in": [
+        "srn:obj:olympus/org#ctx@1"
+      ],
+      "out": [],
+      "provenance": "derived",
+      "trust_anchors": null
+    },
+    {
+      "id": "calls:srn:door:olympus-gateway/dash-bff->srn:svc:olympus-ingest-logfire",
+      "type": "calls",
+      "from": "srn:door:olympus-gateway/dash-bff",
+      "to": "srn:svc:olympus-ingest-logfire",
+      "via": "binding",
+      "in": [
+        "srn:obj:olympus/org#ctx@1"
+      ],
+      "out": [],
+      "provenance": "derived",
+      "trust_anchors": null
+    },
+    {
+      "id": "calls:srn:door:olympus-gateway/demeter-passthrough->srn:door:olympus-demeter-egress/egress",
+      "type": "calls",
+      "from": "srn:door:olympus-gateway/demeter-passthrough",
+      "to": "srn:door:olympus-demeter-egress/egress",
+      "via": "binding",
+      "in": [
+        "srn:obj:http/raw@1"
+      ],
+      "out": [],
+      "provenance": "derived",
+      "trust_anchors": null
+    },
+    {
+      "id": "calls:srn:door:olympus-gateway/demeter-passthrough->srn:door:olympus-demeter-proxy/attach",
+      "type": "calls",
+      "from": "srn:door:olympus-gateway/demeter-passthrough",
+      "to": "srn:door:olympus-demeter-proxy/attach",
+      "via": "binding",
+      "in": [
+        "srn:obj:http/raw@1"
+      ],
+      "out": [],
+      "provenance": "derived",
+      "trust_anchors": null
+    },
+    {
+      "id": "calls:srn:door:olympus-gateway/webhook-demeter-github->srn:door:olympus-demeter-github/deliveries",
+      "type": "calls",
+      "from": "srn:door:olympus-gateway/webhook-demeter-github",
+      "to": "srn:door:olympus-demeter-github/deliveries",
+      "via": "binding",
+      "in": [
+        "srn:obj:olympus/demeter-github.delivery#signed@1"
+      ],
+      "out": [],
+      "provenance": "derived",
+      "trust_anchors": null
+    },
+    {
+      "id": "calls:srn:door:olympus-gateway/webhook-executor->srn:door:olympus-ingest-executor/deliveries",
+      "type": "calls",
+      "from": "srn:door:olympus-gateway/webhook-executor",
+      "to": "srn:door:olympus-ingest-executor/deliveries",
+      "via": "binding",
+      "in": [
+        "srn:obj:olympus/executor.delivery#signed@1"
+      ],
+      "out": [],
+      "provenance": "derived",
+      "trust_anchors": null
+    },
+    {
+      "id": "calls:srn:door:olympus-gateway/webhook-github->srn:door:olympus-ingest-github/deliveries",
+      "type": "calls",
+      "from": "srn:door:olympus-gateway/webhook-github",
+      "to": "srn:door:olympus-ingest-github/deliveries",
+      "via": "binding",
+      "in": [
+        "srn:obj:olympus/gh.delivery#signed@1"
+      ],
+      "out": [],
+      "provenance": "derived",
+      "trust_anchors": null
+    },
+    {
+      "id": "calls:srn:door:olympus-gateway/webhook-logfire->srn:door:olympus-ingest-logfire/deliveries",
+      "type": "calls",
+      "from": "srn:door:olympus-gateway/webhook-logfire",
+      "to": "srn:door:olympus-ingest-logfire/deliveries",
+      "via": "binding",
+      "in": [
+        "srn:obj:olympus/logfire.delivery#signed@1"
+      ],
+      "out": [],
+      "provenance": "derived",
+      "trust_anchors": null
+    },
+    {
+      "id": "calls:srn:door:olympus-gateway/webhook-slack-events->srn:door:olympus-ingest-slack/deliveries",
+      "type": "calls",
+      "from": "srn:door:olympus-gateway/webhook-slack-events",
+      "to": "srn:door:olympus-ingest-slack/deliveries",
+      "via": "binding",
+      "in": [
+        "srn:obj:olympus/slack.delivery#signed@1"
+      ],
+      "out": [],
+      "provenance": "derived",
+      "trust_anchors": null
+    },
+    {
+      "id": "calls:srn:door:olympus-graph-v1/rpc->srn:door:olympus-gates/rpc",
+      "type": "calls",
+      "from": "srn:door:olympus-graph-v1/rpc",
+      "to": "srn:door:olympus-gates/rpc",
+      "via": "binding",
+      "in": [
+        "srn:obj:olympus/org#ctx@1"
+      ],
+      "out": [],
+      "provenance": "derived",
+      "trust_anchors": null
+    },
+    {
+      "id": "calls:srn:door:olympus-graph-v1/rpc->srn:svc:olympus-accounts",
+      "type": "calls",
+      "from": "srn:door:olympus-graph-v1/rpc",
+      "to": "srn:svc:olympus-accounts",
+      "via": "binding",
+      "in": [
+        "srn:obj:olympus/org#ctx@1"
+      ],
+      "out": [],
+      "provenance": "derived",
+      "trust_anchors": null
+    },
+    {
+      "id": "calls:srn:door:olympus-ingest-slack/deliveries->srn:svc:olympus-dionysus",
+      "type": "calls",
+      "from": "srn:door:olympus-ingest-slack/deliveries",
+      "to": "srn:svc:olympus-dionysus",
+      "via": "binding",
+      "in": [
+        "srn:obj:olympus/slack.delivery#verified@1"
+      ],
+      "out": [],
+      "provenance": "derived",
+      "trust_anchors": null
+    },
+    {
+      "id": "calls:srn:door:olympus-ingest-slack/presses->srn:svc:olympus-asks",
+      "type": "calls",
+      "from": "srn:door:olympus-ingest-slack/presses",
+      "to": "srn:svc:olympus-asks",
+      "via": "binding",
+      "in": [
+        "srn:obj:olympus/slack.interaction#ingested@1"
+      ],
+      "out": [],
+      "provenance": "derived",
+      "trust_anchors": null
+    },
+    {
+      "id": "calls:srn:door:olympus-linear-agent/rpc->srn:door:olympus-agents/rpc",
+      "type": "calls",
+      "from": "srn:door:olympus-linear-agent/rpc",
+      "to": "srn:door:olympus-agents/rpc",
+      "via": "binding",
+      "in": [
+        "srn:obj:olympus/org#ctx@1"
+      ],
+      "out": [],
+      "provenance": "derived",
+      "trust_anchors": null
+    },
+    {
+      "id": "calls:srn:door:olympus-linear-agent/rpc->srn:door:olympus-demeter/rpc",
+      "type": "calls",
+      "from": "srn:door:olympus-linear-agent/rpc",
+      "to": "srn:door:olympus-demeter/rpc",
+      "via": "binding",
+      "in": [
+        "srn:obj:olympus/org#ctx@1"
+      ],
+      "out": [],
+      "provenance": "derived",
+      "trust_anchors": null
+    },
+    {
+      "id": "calls:srn:door:olympus-linear-agent/rpc->srn:door:olympus-gates/rpc",
+      "type": "calls",
+      "from": "srn:door:olympus-linear-agent/rpc",
+      "to": "srn:door:olympus-gates/rpc",
+      "via": "binding",
+      "in": [
+        "srn:obj:olympus/org#ctx@1"
+      ],
+      "out": [],
+      "provenance": "derived",
+      "trust_anchors": null
+    },
+    {
+      "id": "calls:srn:door:olympus-linear-agent/rpc->srn:door:olympus-mandate/rpc",
+      "type": "calls",
+      "from": "srn:door:olympus-linear-agent/rpc",
+      "to": "srn:door:olympus-mandate/rpc",
+      "via": "binding",
+      "in": [
+        "srn:obj:olympus/org#ctx@1"
+      ],
+      "out": [],
+      "provenance": "derived",
+      "trust_anchors": null
+    },
+    {
+      "id": "calls:srn:door:olympus-linear-agent/rpc->srn:door:olympus-socrates/rpc",
+      "type": "calls",
+      "from": "srn:door:olympus-linear-agent/rpc",
+      "to": "srn:door:olympus-socrates/rpc",
+      "via": "binding",
+      "in": [
+        "srn:obj:olympus/org#ctx@1"
+      ],
+      "out": [],
+      "provenance": "derived",
+      "trust_anchors": null
+    },
+    {
+      "id": "calls:srn:door:olympus-linear-agent/rpc->srn:svc:olympus-accounts",
+      "type": "calls",
+      "from": "srn:door:olympus-linear-agent/rpc",
+      "to": "srn:svc:olympus-accounts",
+      "via": "binding",
+      "in": [
+        "srn:obj:olympus/org#ctx@1"
+      ],
+      "out": [],
+      "provenance": "derived",
+      "trust_anchors": null
+    },
+    {
+      "id": "calls:srn:door:olympus-mandate/rpc->srn:door:olympus-doorbell/rpc",
+      "type": "calls",
+      "from": "srn:door:olympus-mandate/rpc",
+      "to": "srn:door:olympus-doorbell/rpc",
+      "via": "binding",
+      "in": [
+        "srn:obj:olympus/org#ctx@1"
+      ],
+      "out": [],
+      "provenance": "derived",
+      "trust_anchors": null
+    },
+    {
+      "id": "calls:srn:door:olympus-mandate/rpc->srn:door:olympus-gates/rpc",
+      "type": "calls",
+      "from": "srn:door:olympus-mandate/rpc",
+      "to": "srn:door:olympus-gates/rpc",
+      "via": "binding",
+      "in": [
+        "srn:obj:olympus/org#ctx@1"
+      ],
+      "out": [],
+      "provenance": "derived",
+      "trust_anchors": null
+    },
+    {
+      "id": "calls:srn:door:olympus-mandate/rpc->srn:svc:olympus-accounts",
+      "type": "calls",
+      "from": "srn:door:olympus-mandate/rpc",
+      "to": "srn:svc:olympus-accounts",
+      "via": "binding",
+      "in": [
+        "srn:obj:olympus/org#ctx@1"
+      ],
+      "out": [],
+      "provenance": "derived",
+      "trust_anchors": null
+    },
+    {
+      "id": "calls:srn:door:olympus-mcp/rpc->srn:door:olympus-demeter/rpc",
+      "type": "calls",
+      "from": "srn:door:olympus-mcp/rpc",
+      "to": "srn:door:olympus-demeter/rpc",
+      "via": "binding",
+      "in": [
+        "srn:obj:olympus/org#ctx@1"
+      ],
+      "out": [],
+      "provenance": "derived",
+      "trust_anchors": null
+    },
+    {
+      "id": "calls:srn:door:olympus-mcp/rpc->srn:door:olympus-gates/rpc",
+      "type": "calls",
+      "from": "srn:door:olympus-mcp/rpc",
+      "to": "srn:door:olympus-gates/rpc",
+      "via": "binding",
+      "in": [
+        "srn:obj:olympus/org#ctx@1"
+      ],
+      "out": [],
+      "provenance": "derived",
+      "trust_anchors": null
+    },
+    {
+      "id": "calls:srn:door:olympus-mcp/rpc->srn:door:olympus-graph-v1/rpc",
+      "type": "calls",
+      "from": "srn:door:olympus-mcp/rpc",
+      "to": "srn:door:olympus-graph-v1/rpc",
+      "via": "https",
+      "in": [
+        "srn:obj:olympus/org#ctx@1"
+      ],
+      "out": [],
+      "provenance": "derived",
+      "trust_anchors": null
+    },
+    {
+      "id": "calls:srn:door:olympus-mcp/rpc->srn:door:olympus-mandate/rpc",
+      "type": "calls",
+      "from": "srn:door:olympus-mcp/rpc",
+      "to": "srn:door:olympus-mandate/rpc",
+      "via": "binding",
+      "in": [
+        "srn:obj:olympus/org#ctx@1"
+      ],
+      "out": [],
+      "provenance": "derived",
+      "trust_anchors": null
+    },
+    {
+      "id": "calls:srn:door:olympus-mcp/rpc->srn:door:olympus-skills/rpc",
+      "type": "calls",
+      "from": "srn:door:olympus-mcp/rpc",
+      "to": "srn:door:olympus-skills/rpc",
+      "via": "binding",
+      "in": [
+        "srn:obj:olympus/org#ctx@1"
+      ],
+      "out": [],
+      "provenance": "derived",
+      "trust_anchors": null
+    },
+    {
+      "id": "calls:srn:door:olympus-mcp/rpc->srn:door:olympus-socrates/rpc",
+      "type": "calls",
+      "from": "srn:door:olympus-mcp/rpc",
+      "to": "srn:door:olympus-socrates/rpc",
+      "via": "binding",
+      "in": [
+        "srn:obj:olympus/org#ctx@1"
+      ],
+      "out": [],
+      "provenance": "derived",
+      "trust_anchors": null
+    },
+    {
+      "id": "calls:srn:door:olympus-mcp/rpc->srn:door:olympus-yak/rpc",
+      "type": "calls",
+      "from": "srn:door:olympus-mcp/rpc",
+      "to": "srn:door:olympus-yak/rpc",
+      "via": "binding",
+      "in": [
+        "srn:obj:olympus/org#ctx@1"
+      ],
+      "out": [],
+      "provenance": "derived",
+      "trust_anchors": null
+    },
+    {
+      "id": "calls:srn:door:olympus-mcp/rpc->srn:svc:olympus-bus",
+      "type": "calls",
+      "from": "srn:door:olympus-mcp/rpc",
+      "to": "srn:svc:olympus-bus",
+      "via": "binding",
+      "in": [
+        "srn:obj:olympus/org#ctx@1"
+      ],
+      "out": [],
+      "provenance": "derived",
+      "trust_anchors": null
+    },
+    {
+      "id": "calls:srn:door:olympus-skills/rpc->srn:door:olympus-gates/rpc",
+      "type": "calls",
+      "from": "srn:door:olympus-skills/rpc",
+      "to": "srn:door:olympus-gates/rpc",
+      "via": "binding",
+      "in": [
+        "srn:obj:olympus/org#ctx@1"
+      ],
+      "out": [],
+      "provenance": "derived",
+      "trust_anchors": null
+    },
+    {
+      "id": "calls:srn:door:olympus-socrates/rpc->srn:door:olympus-agents/rpc",
+      "type": "calls",
+      "from": "srn:door:olympus-socrates/rpc",
+      "to": "srn:door:olympus-agents/rpc",
+      "via": "binding",
+      "in": [
+        "srn:obj:olympus/org#ctx@1"
+      ],
+      "out": [],
+      "provenance": "derived",
+      "trust_anchors": null
+    },
+    {
+      "id": "calls:srn:door:olympus-socrates/rpc->srn:door:olympus-gates/rpc",
+      "type": "calls",
+      "from": "srn:door:olympus-socrates/rpc",
+      "to": "srn:door:olympus-gates/rpc",
+      "via": "binding",
+      "in": [
+        "srn:obj:olympus/org#ctx@1"
+      ],
+      "out": [],
+      "provenance": "derived",
+      "trust_anchors": null
+    },
+    {
+      "id": "calls:srn:door:olympus-socrates/rpc->srn:svc:olympus-accounts",
+      "type": "calls",
+      "from": "srn:door:olympus-socrates/rpc",
+      "to": "srn:svc:olympus-accounts",
+      "via": "binding",
+      "in": [
+        "srn:obj:olympus/org#ctx@1"
+      ],
+      "out": [],
+      "provenance": "derived",
+      "trust_anchors": null
+    },
+    {
+      "id": "calls:srn:door:olympus-yak/rpc->srn:door:olympus-agents/rpc",
+      "type": "calls",
+      "from": "srn:door:olympus-yak/rpc",
+      "to": "srn:door:olympus-agents/rpc",
+      "via": "binding",
+      "in": [
+        "srn:obj:olympus/org#ctx@1"
+      ],
+      "out": [],
+      "provenance": "derived",
+      "trust_anchors": null
+    },
+    {
+      "id": "calls:srn:door:olympus-yak/rpc->srn:svc:olympus-accounts",
+      "type": "calls",
+      "from": "srn:door:olympus-yak/rpc",
+      "to": "srn:svc:olympus-accounts",
+      "via": "binding",
+      "in": [
+        "srn:obj:olympus/org#ctx@1"
+      ],
+      "out": [],
+      "provenance": "derived",
+      "trust_anchors": null
+    },
+    {
+      "id": "calls:srn:svc:olympus-accounts->srn:door:olympus-agents/purge",
+      "type": "calls",
+      "from": "srn:svc:olympus-accounts",
+      "to": "srn:door:olympus-agents/purge",
+      "via": "binding",
+      "in": [
+        "srn:obj:olympus/org-purge#ordered@1"
+      ],
+      "out": [],
+      "provenance": "derived",
+      "trust_anchors": null
+    },
+    {
+      "id": "calls:srn:svc:olympus-accounts->srn:door:olympus-asks/rpc",
+      "type": "calls",
+      "from": "srn:svc:olympus-accounts",
+      "to": "srn:door:olympus-asks/rpc",
+      "via": "binding",
+      "in": [
+        "srn:obj:olympus/org#ctx@1"
+      ],
+      "out": [],
+      "provenance": "derived",
+      "trust_anchors": null
+    },
+    {
+      "id": "calls:srn:svc:olympus-accounts->srn:door:olympus-checks/purge",
+      "type": "calls",
+      "from": "srn:svc:olympus-accounts",
+      "to": "srn:door:olympus-checks/purge",
+      "via": "binding",
+      "in": [
+        "srn:obj:olympus/org-purge#ordered@1"
+      ],
+      "out": [],
+      "provenance": "derived",
+      "trust_anchors": null
+    },
+    {
+      "id": "calls:srn:svc:olympus-accounts->srn:door:olympus-demeter-egress/purge",
+      "type": "calls",
+      "from": "srn:svc:olympus-accounts",
+      "to": "srn:door:olympus-demeter-egress/purge",
+      "via": "binding",
+      "in": [
+        "srn:obj:olympus/org-purge#ordered@1"
+      ],
+      "out": [],
+      "provenance": "derived",
+      "trust_anchors": null
+    },
+    {
+      "id": "calls:srn:svc:olympus-accounts->srn:door:olympus-demeter-github/purge",
+      "type": "calls",
+      "from": "srn:svc:olympus-accounts",
+      "to": "srn:door:olympus-demeter-github/purge",
+      "via": "binding",
+      "in": [
+        "srn:obj:olympus/org-purge#ordered@1"
+      ],
+      "out": [],
+      "provenance": "derived",
+      "trust_anchors": null
+    },
+    {
+      "id": "calls:srn:svc:olympus-accounts->srn:door:olympus-demeter-proxy/purge",
+      "type": "calls",
+      "from": "srn:svc:olympus-accounts",
+      "to": "srn:door:olympus-demeter-proxy/purge",
+      "via": "binding",
+      "in": [
+        "srn:obj:olympus/org-purge#ordered@1"
+      ],
+      "out": [],
+      "provenance": "derived",
+      "trust_anchors": null
+    },
+    {
+      "id": "calls:srn:svc:olympus-accounts->srn:door:olympus-demeter/purge",
+      "type": "calls",
+      "from": "srn:svc:olympus-accounts",
+      "to": "srn:door:olympus-demeter/purge",
+      "via": "binding",
+      "in": [
+        "srn:obj:olympus/org-purge#ordered@1"
+      ],
+      "out": [],
+      "provenance": "derived",
+      "trust_anchors": null
+    },
+    {
+      "id": "calls:srn:svc:olympus-accounts->srn:door:olympus-dionysus/purge",
+      "type": "calls",
+      "from": "srn:svc:olympus-accounts",
+      "to": "srn:door:olympus-dionysus/purge",
+      "via": "binding",
+      "in": [
+        "srn:obj:olympus/org-purge#ordered@1"
+      ],
+      "out": [],
+      "provenance": "derived",
+      "trust_anchors": null
+    },
+    {
+      "id": "calls:srn:svc:olympus-accounts->srn:door:olympus-doorbell/purge",
+      "type": "calls",
+      "from": "srn:svc:olympus-accounts",
+      "to": "srn:door:olympus-doorbell/purge",
+      "via": "binding",
+      "in": [
+        "srn:obj:olympus/org-purge#ordered@1"
+      ],
+      "out": [],
+      "provenance": "derived",
+      "trust_anchors": null
+    },
+    {
+      "id": "calls:srn:svc:olympus-accounts->srn:door:olympus-gates/purge",
+      "type": "calls",
+      "from": "srn:svc:olympus-accounts",
+      "to": "srn:door:olympus-gates/purge",
+      "via": "binding",
+      "in": [
+        "srn:obj:olympus/org-purge#ordered@1"
+      ],
+      "out": [],
+      "provenance": "derived",
+      "trust_anchors": null
+    },
+    {
+      "id": "calls:srn:svc:olympus-accounts->srn:door:olympus-graph-v1/purge",
+      "type": "calls",
+      "from": "srn:svc:olympus-accounts",
+      "to": "srn:door:olympus-graph-v1/purge",
+      "via": "https",
+      "in": [
+        "srn:obj:olympus/org-purge#ordered@1"
+      ],
+      "out": [],
+      "provenance": "derived",
+      "trust_anchors": null
+    },
+    {
+      "id": "calls:srn:svc:olympus-accounts->srn:door:olympus-linear-agent/purge",
+      "type": "calls",
+      "from": "srn:svc:olympus-accounts",
+      "to": "srn:door:olympus-linear-agent/purge",
+      "via": "binding",
+      "in": [
+        "srn:obj:olympus/org-purge#ordered@1"
+      ],
+      "out": [],
+      "provenance": "derived",
+      "trust_anchors": null
+    },
+    {
+      "id": "calls:srn:svc:olympus-accounts->srn:door:olympus-mandate/purge",
+      "type": "calls",
+      "from": "srn:svc:olympus-accounts",
+      "to": "srn:door:olympus-mandate/purge",
+      "via": "binding",
+      "in": [
+        "srn:obj:olympus/org-purge#ordered@1"
+      ],
+      "out": [],
+      "provenance": "derived",
+      "trust_anchors": null
+    },
+    {
+      "id": "calls:srn:svc:olympus-accounts->srn:door:olympus-skills/purge",
+      "type": "calls",
+      "from": "srn:svc:olympus-accounts",
+      "to": "srn:door:olympus-skills/purge",
+      "via": "binding",
+      "in": [
+        "srn:obj:olympus/org-purge#ordered@1"
+      ],
+      "out": [],
+      "provenance": "derived",
+      "trust_anchors": null
+    },
+    {
+      "id": "calls:srn:svc:olympus-accounts->srn:door:olympus-socrates/purge",
+      "type": "calls",
+      "from": "srn:svc:olympus-accounts",
+      "to": "srn:door:olympus-socrates/purge",
+      "via": "binding",
+      "in": [
+        "srn:obj:olympus/org-purge#ordered@1"
+      ],
+      "out": [],
+      "provenance": "derived",
+      "trust_anchors": null
+    },
+    {
+      "id": "calls:srn:svc:olympus-accounts->srn:door:olympus-yak/purge",
+      "type": "calls",
+      "from": "srn:svc:olympus-accounts",
+      "to": "srn:door:olympus-yak/purge",
+      "via": "binding",
+      "in": [
+        "srn:obj:olympus/org-purge#ordered@1"
+      ],
+      "out": [],
+      "provenance": "derived",
+      "trust_anchors": null
+    },
+    {
+      "id": "calls:srn:svc:olympus-accounts->srn:svc:olympus-bus",
+      "type": "calls",
+      "from": "srn:svc:olympus-accounts",
+      "to": "srn:svc:olympus-bus",
+      "via": "binding",
+      "in": [
+        "srn:obj:olympus/org#ctx@1"
+      ],
+      "out": [],
+      "provenance": "derived",
+      "trust_anchors": null
+    },
+    {
+      "id": "calls:srn:svc:olympus-accounts->srn:svc:olympus-events",
+      "type": "calls",
+      "from": "srn:svc:olympus-accounts",
+      "to": "srn:svc:olympus-events",
+      "via": "binding",
+      "in": [
+        "srn:obj:olympus/org#ctx@1"
+      ],
+      "out": [],
+      "provenance": "derived",
+      "trust_anchors": null
+    },
+    {
+      "id": "calls:srn:svc:olympus-accounts->srn:svc:olympus-ingest-executor",
+      "type": "calls",
+      "from": "srn:svc:olympus-accounts",
+      "to": "srn:svc:olympus-ingest-executor",
+      "via": "binding",
+      "in": [
+        "srn:obj:olympus/org#ctx@1"
+      ],
+      "out": [],
+      "provenance": "derived",
+      "trust_anchors": null
+    },
+    {
+      "id": "calls:srn:svc:olympus-accounts->srn:svc:olympus-ingest-github",
+      "type": "calls",
+      "from": "srn:svc:olympus-accounts",
+      "to": "srn:svc:olympus-ingest-github",
+      "via": "binding",
+      "in": [
+        "srn:obj:olympus/org#ctx@1"
+      ],
+      "out": [],
+      "provenance": "derived",
+      "trust_anchors": null
+    },
+    {
+      "id": "calls:srn:svc:olympus-accounts->srn:svc:olympus-ingest-logfire",
+      "type": "calls",
+      "from": "srn:svc:olympus-accounts",
+      "to": "srn:svc:olympus-ingest-logfire",
+      "via": "binding",
+      "in": [
+        "srn:obj:olympus/org#ctx@1"
+      ],
+      "out": [],
+      "provenance": "derived",
+      "trust_anchors": null
+    },
+    {
+      "id": "calls:srn:svc:olympus-bus->srn:svc:olympus-accounts",
+      "type": "calls",
+      "from": "srn:svc:olympus-bus",
+      "to": "srn:svc:olympus-accounts",
+      "via": "binding",
+      "in": [
+        "srn:obj:olympus/org#ctx@1"
+      ],
+      "out": [],
+      "provenance": "derived",
+      "trust_anchors": null
+    },
+    {
+      "id": "calls:srn:svc:olympus-demeter-github->srn:svc:olympus-accounts",
+      "type": "calls",
+      "from": "srn:svc:olympus-demeter-github",
+      "to": "srn:svc:olympus-accounts",
+      "via": "binding",
+      "in": [
+        "srn:obj:olympus/org#ctx@1"
+      ],
+      "out": [],
+      "provenance": "derived",
+      "trust_anchors": null
+    },
+    {
+      "id": "calls:srn:svc:olympus-events->srn:door:olympus-asks/rpc",
+      "type": "calls",
+      "from": "srn:svc:olympus-events",
+      "to": "srn:door:olympus-asks/rpc",
+      "via": "binding",
+      "in": [
+        "srn:obj:olympus/org#ctx@1"
+      ],
+      "out": [],
+      "provenance": "derived",
+      "trust_anchors": null
+    },
+    {
+      "id": "calls:srn:svc:olympus-events->srn:door:olympus-demeter/rpc",
+      "type": "calls",
+      "from": "srn:svc:olympus-events",
+      "to": "srn:door:olympus-demeter/rpc",
+      "via": "binding",
+      "in": [
+        "srn:obj:olympus/org#ctx@1"
+      ],
+      "out": [],
+      "provenance": "derived",
+      "trust_anchors": null
+    },
+    {
+      "id": "calls:srn:svc:olympus-events->srn:door:olympus-mandate/rpc",
+      "type": "calls",
+      "from": "srn:svc:olympus-events",
+      "to": "srn:door:olympus-mandate/rpc",
+      "via": "binding",
+      "in": [
+        "srn:obj:olympus/org#ctx@1"
+      ],
+      "out": [],
+      "provenance": "derived",
+      "trust_anchors": null
+    },
+    {
+      "id": "calls:srn:svc:olympus-events->srn:door:olympus-skills/rpc",
+      "type": "calls",
+      "from": "srn:svc:olympus-events",
+      "to": "srn:door:olympus-skills/rpc",
+      "via": "binding",
+      "in": [
+        "srn:obj:olympus/org#ctx@1"
+      ],
+      "out": [],
+      "provenance": "derived",
+      "trust_anchors": null
+    },
+    {
+      "id": "calls:srn:svc:olympus-gateway->srn:door:olympus-agents/rpc",
+      "type": "calls",
+      "from": "srn:svc:olympus-gateway",
+      "to": "srn:door:olympus-agents/rpc",
+      "via": "binding",
+      "in": [
+        "srn:obj:olympus/org#ctx@1"
+      ],
+      "out": [],
+      "provenance": "derived",
+      "trust_anchors": null
+    },
+    {
+      "id": "calls:srn:svc:olympus-gateway->srn:door:olympus-mcp/rpc",
+      "type": "calls",
+      "from": "srn:svc:olympus-gateway",
+      "to": "srn:door:olympus-mcp/rpc",
+      "via": "binding",
+      "in": [
+        "srn:obj:olympus/org#ctx@1"
+      ],
+      "out": [],
+      "provenance": "derived",
+      "trust_anchors": null
+    },
+    {
+      "id": "calls:srn:svc:olympus-gateway->srn:door:olympus-skills/rpc",
+      "type": "calls",
+      "from": "srn:svc:olympus-gateway",
+      "to": "srn:door:olympus-skills/rpc",
+      "via": "binding",
+      "in": [
+        "srn:obj:olympus/org#ctx@1"
+      ],
+      "out": [],
+      "provenance": "derived",
+      "trust_anchors": null
+    },
+    {
+      "id": "calls:srn:svc:olympus-gateway->srn:door:olympus-socrates/rpc",
+      "type": "calls",
+      "from": "srn:svc:olympus-gateway",
+      "to": "srn:door:olympus-socrates/rpc",
+      "via": "binding",
+      "in": [
+        "srn:obj:olympus/org#ctx@1"
+      ],
+      "out": [],
+      "provenance": "derived",
+      "trust_anchors": null
+    },
+    {
+      "id": "calls:srn:svc:olympus-gateway->srn:svc:olympus-events",
+      "type": "calls",
+      "from": "srn:svc:olympus-gateway",
+      "to": "srn:svc:olympus-events",
+      "via": "binding",
+      "in": [
+        "srn:obj:olympus/org#ctx@1"
+      ],
+      "out": [],
+      "provenance": "derived",
+      "trust_anchors": null
+    },
+    {
+      "id": "calls:srn:svc:olympus-ingest-executor->srn:svc:olympus-accounts",
+      "type": "calls",
+      "from": "srn:svc:olympus-ingest-executor",
+      "to": "srn:svc:olympus-accounts",
+      "via": "binding",
+      "in": [
+        "srn:obj:olympus/org#ctx@1"
+      ],
+      "out": [],
+      "provenance": "derived",
+      "trust_anchors": null
+    },
+    {
+      "id": "calls:srn:svc:olympus-ingest-github->srn:svc:olympus-accounts",
+      "type": "calls",
+      "from": "srn:svc:olympus-ingest-github",
+      "to": "srn:svc:olympus-accounts",
+      "via": "binding",
+      "in": [
+        "srn:obj:olympus/org#ctx@1"
+      ],
+      "out": [],
+      "provenance": "derived",
+      "trust_anchors": null
+    },
+    {
+      "id": "calls:srn:svc:olympus-ingest-github->srn:svc:olympus-bus",
+      "type": "calls",
+      "from": "srn:svc:olympus-ingest-github",
+      "to": "srn:svc:olympus-bus",
+      "via": "binding",
+      "in": [
+        "srn:obj:olympus/org#ctx@1"
+      ],
+      "out": [],
+      "provenance": "derived",
+      "trust_anchors": null
+    },
+    {
+      "id": "calls:srn:svc:olympus-ingest-linear->srn:door:olympus-gates/rpc",
+      "type": "calls",
+      "from": "srn:svc:olympus-ingest-linear",
+      "to": "srn:door:olympus-gates/rpc",
+      "via": "binding",
+      "in": [
+        "srn:obj:olympus/org#ctx@1"
+      ],
+      "out": [],
+      "provenance": "derived",
+      "trust_anchors": null
+    },
+    {
+      "id": "calls:srn:svc:olympus-ingest-linear->srn:door:olympus-linear-agent/rpc",
+      "type": "calls",
+      "from": "srn:svc:olympus-ingest-linear",
+      "to": "srn:door:olympus-linear-agent/rpc",
+      "via": "binding",
+      "in": [
+        "srn:obj:olympus/org#ctx@1"
+      ],
+      "out": [],
+      "provenance": "derived",
+      "trust_anchors": null
+    },
+    {
+      "id": "calls:srn:svc:olympus-ingest-linear->srn:door:olympus-socrates/rpc",
+      "type": "calls",
+      "from": "srn:svc:olympus-ingest-linear",
+      "to": "srn:door:olympus-socrates/rpc",
+      "via": "binding",
+      "in": [
+        "srn:obj:olympus/org#ctx@1"
+      ],
+      "out": [],
+      "provenance": "derived",
+      "trust_anchors": null
+    },
+    {
+      "id": "calls:srn:svc:olympus-ingest-linear->srn:door:olympus-yak/rpc",
+      "type": "calls",
+      "from": "srn:svc:olympus-ingest-linear",
+      "to": "srn:door:olympus-yak/rpc",
+      "via": "binding",
+      "in": [
+        "srn:obj:olympus/org#ctx@1"
+      ],
+      "out": [],
+      "provenance": "derived",
+      "trust_anchors": null
+    },
+    {
+      "id": "calls:srn:svc:olympus-ingest-linear->srn:svc:olympus-accounts",
+      "type": "calls",
+      "from": "srn:svc:olympus-ingest-linear",
+      "to": "srn:svc:olympus-accounts",
+      "via": "binding",
+      "in": [
+        "srn:obj:olympus/org#ctx@1"
+      ],
+      "out": [],
+      "provenance": "derived",
+      "trust_anchors": null
+    },
+    {
+      "id": "calls:srn:svc:olympus-ingest-logfire->srn:svc:olympus-accounts",
+      "type": "calls",
+      "from": "srn:svc:olympus-ingest-logfire",
+      "to": "srn:svc:olympus-accounts",
+      "via": "binding",
+      "in": [
+        "srn:obj:olympus/org#ctx@1"
+      ],
+      "out": [],
+      "provenance": "derived",
+      "trust_anchors": null
+    },
+    {
+      "id": "calls:srn:svc:olympus-ingest-slack->srn:svc:olympus-accounts",
+      "type": "calls",
+      "from": "srn:svc:olympus-ingest-slack",
+      "to": "srn:svc:olympus-accounts",
+      "via": "binding",
+      "in": [
+        "srn:obj:olympus/org#ctx@1"
+      ],
+      "out": [],
+      "provenance": "derived",
+      "trust_anchors": null
+    },
+    {
+      "id": "calls:srn:svc:olympus-ingest-stripe->srn:svc:olympus-accounts",
+      "type": "calls",
+      "from": "srn:svc:olympus-ingest-stripe",
+      "to": "srn:svc:olympus-accounts",
+      "via": "binding",
+      "in": [
+        "srn:obj:olympus/org#ctx@1"
+      ],
+      "out": [],
+      "provenance": "derived",
+      "trust_anchors": null
+    }
+  ],
+  "transitions": []
+}
