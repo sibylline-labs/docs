@@ -68,7 +68,7 @@ Returned in `{ _tag: "refused", code }` or `{ _tag: "request_refused", code }` f
 | `mandate_out_of_path` | Presenting `session` does not match the mandate's bound holder session. |
 | `revoked` | The mandate or one of its ancestors (or its signer grant) has been revoked. |
 | `expired` | The mandate's `exp` timestamp has passed. |
-| `not_covered` | Requested action `scope` is not covered by the mandate's leaf scopes. |
+| `not_covered` | Requested action `scope` is not covered by the mandate's leaf scopes. `payments:spend` is never covered by `POST /v1/mandates/use` — reserve a hold at `POST /v1/mandates/spend/holds`. |
 | `exhausted` | All `max_uses` on the mandate have already been spent. |
 | `unknown_mandate` | Handle hash or mandate ID does not exist in this organization. |
 | `unknown_request` | Async request ID does not exist in this organization. |
@@ -76,6 +76,18 @@ Returned in `{ _tag: "refused", code }` or `{ _tag: "request_refused", code }` f
 | `already_signed` | Async request was already signed by a human owner. |
 | `already_claimed` | Async request's one-time `mct_` claim token was already redeemed. |
 | `request_rejected` | Pending async request was rejected by an eligible signer (`POST /v1/mandates/requests/{id}/reject`); no root mandate was minted and claim polling should stop immediately. |
+
+### Spend Holds (`/v1/mandates/spend/holds/*`)
+
+| Code | HTTP | Meaning |
+| --- | --- | --- |
+| `cap_exceeded` | `403` | Requested amount does not fit under the `max` of the presented mandate or any ancestor, counting captured and currently held money. Nothing is held and no use is spent. |
+| `invalid_spend` | `422` | Spend amount, lifetime, or `idempotency_key` cannot be held (whole amount `>= 1` minor unit, `ttl_seconds` `1`–`2678400`, key `1`–`255` characters of `[A-Za-z0-9._:/-]`). |
+| `unknown_hold` | `404` | The presented mandate made no hold with this ID. A hold belongs to the mandate that reserved it, not its parent or a sibling. |
+| `hold_not_active` | `409` | The hold was already captured or released, and this call asks for a different transition. |
+| `hold_expired` | `409` | The hold passed its `expires_at` before capture, so its amount returned to the cap. Do not move money. |
+| `capture_exceeds_hold` | `422` | Capture requests more than the hold reserved; the hold stays active. |
+| `idempotency_conflict` | `409` | The `idempotency_key` already names a hold for a different spend. |
 
 ## JWKS Stamp & Middleware Denials
 

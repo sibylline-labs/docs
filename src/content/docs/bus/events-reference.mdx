@@ -21,7 +21,7 @@ Every event delivered on `GET /v1/bus/connect` or returned by `eris bus pull` co
 | Field | Type / Constraint | Notes |
 | --- | --- | --- |
 | `envelope` | `"bus-envelope@1"` | Wire contract version |
-| `type` | One of the 17 event types below | Strict closed vocabulary |
+| `type` | One of the 19 event types below | Strict closed vocabulary |
 | `action` | Closed action literal for `type` | Validated per `type` |
 | `subjects` | `1..16` unique typed subjects (max `255` chars each) | Used for exact and prefix-glob subscriptions |
 | `actor` | Bounded identifier (`1..128` chars) | Linear user/app ID, GitHub login (`name[bot]`), or system actor |
@@ -76,6 +76,15 @@ Cloud agent run and workspace template lifecycle events emitted directly by the 
 | `ask` | `created`, `answered`, `withdrawn` | `linear:issue:<KEY>`, `linear:team:<TEAM>`, `gh:pr:<o>/<r>#<n>` | `ask_id`, `option`, `door`, `blocking`, `via` |
 | `yak.checkpoint` | `triaged`, `fix-started`, `pr-open`, `merged`, `released`, `fixed`, `wont-fix` | `yak:observation:<ulid>` | — |
 
+### Mandate (`mandate.*`)
+
+Mandate wake events (canonical URLs point to `https://dash.sibylline.group/mandate` or `https://dash.sibylline.group/mandate/requests/<id>`). They carry IDs only — never handles, claim tokens, scopes, amounts, or the acting member — and grant no authority. Always claim the request or re-present the mandate before acting, and keep a slow poll as the fallback.
+
+| Type | Actions | Emitted Subjects | Enumerated `facts` |
+| --- | --- | --- | --- |
+| `mandate.request` | `signed` | `mandate:request:<ulid>`, `mandate:node:<ulid>` | `request_id`, `mandate_id` |
+| `mandate.node` | `revoked` | `mandate:node:<ulid>` | `mandate_id`, `root_id` |
+
 ### Observability & External MCP Events
 
 | Type | Actions | Emitted Subjects | Enumerated `facts` |
@@ -87,7 +96,7 @@ Cloud agent run and workspace template lifecycle events emitted directly by the 
 
 ## Subject Grammar & Subscription Patterns
 
-Every `bus-envelope@1` subject matches one of **15 canonical forms** across **7 root prefixes**. A subscription pattern is either an exact subject or a raw string prefix ending in a single trailing `*` rooted at `gh:`, `linear:`, `logfire:`, `yak:`, `executor:`, `demeter:`, or `gates:` (bare `*` and partial root globs like `g*` are refused).
+Every `bus-envelope@1` subject matches one of **17 canonical forms** across **8 root prefixes**. A subscription pattern is either an exact subject or a raw string prefix ending in a single trailing `*` rooted at `gh:`, `linear:`, `logfire:`, `yak:`, `executor:`, `demeter:`, `gates:`, or `mandate:` (bare `*` and partial root globs like `g*` are refused).
 
 | Root | Exact Subject Form | Example |
 | --- | --- | --- |
@@ -101,6 +110,8 @@ Every `bus-envelope@1` subject matches one of **15 canonical forms** across **7 
 | `demeter:` | `demeter:run:<ulid>` | `demeter:run:01J9RUN...` |
 | `demeter:` | `demeter:template:<ulid>` | `demeter:template:01J9TPL...` |
 | `gates:` | `gates:policy:<slug>` | `gates:policy:org` |
+| `mandate:` | `mandate:request:<ulid>` | `mandate:request:01J9REQ...` |
+| `mandate:` | `mandate:node:<ulid>` | `mandate:node:01J9MND...` |
 | `logfire:` | `logfire:alert:<uuid>` | `logfire:alert:7a9f...` |
 | `logfire:` | `logfire:project:<slug>` | `logfire:project:api-prod` |
 | `executor:` | `executor:event:<app>.<event>` | `executor:event:stripe.invoice.paid` |
@@ -170,6 +181,9 @@ All `facts` keys are optional and validated strictly on decode:
 | `exported`, `has_pr` | Boolean | `demeter.run` |
 | `error_code` | Stable lowercase snake_case code (`1..64` chars) | `demeter.run`, `demeter.template` |
 | `bundle_sha` | 12-char lowercase hex Doctrine bundle SHA | `gates.policy` |
+| `request_id` | 26-char ULID | `mandate.request` |
+| `mandate_id` | 26-char ULID (signed root or revoked node) | `mandate.request`, `mandate.node` |
+| `root_id` | 26-char ULID | `mandate.node` |
 
 ---
 
