@@ -6,7 +6,7 @@ const base = { schema_version: "1", generated_at: "x", transitions: [{ name: "n"
 const node = (id: string, kind: string, name: string, extra = {}) => ({ id, kind, name, owner: name, declarations: [{ path: "apps/x/src/y.ts" }], ...extra });
 
 describe("Olympus graph export", () => {
-  // admits: a leak of secret names, infra resources or source paths into a public page is irreversible once cached; no cheaper rung sees it
+  // admits: algorithmic — a leak of secret names, infra resources or source paths into a public page is irreversible once cached; no cheaper rung sees it
   test("scrubGraph keeps only Worker, door and type nodes and drops declarations and trust anchors", () => {
     const graph = {
       ...base,
@@ -35,7 +35,7 @@ describe("Olympus graph export", () => {
     expect(text).not.toContain("apps/x/src");
   });
 
-  // admits: each deny rule is the only guard on a public page; an untested regex silently stops matching
+  // admits: algorithmic — each deny rule is the only guard on a public page; an untested regex silently stops matching
   test("scanForLeaks flags every leak class", () => {
     const samples: Record<string, string> = {
       "tracker-key": "ENG-123",
@@ -53,7 +53,7 @@ describe("Olympus graph export", () => {
     }
   });
 
-  // admits: the committed page is what ships; it must stay clean and cover every Worker even if the export is re-run by hand
+  // admits: integration — the committed page is what ships; it must stay clean and cover every Worker even if the export is re-run by hand
   test("committed graph is clean and lists the Workers", () => {
     const dir = "public/pragma/olympus-graph";
     const json = readFileSync(`${dir}/graph.json`, "utf8");
