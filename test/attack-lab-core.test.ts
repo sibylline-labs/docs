@@ -1,7 +1,9 @@
 import { describe, expect, test } from "bun:test";
-// @ts-expect-error plain browser module, no type declarations
-import * as core from "../public/mandate/attack-lab/core.js";
+import * as coreModule from "../public/mandate/attack-lab/core.js";
 import scenarios from "../public/mandate/attack-lab/scenarios.json";
+
+// The module is plain browser JS; loosen its inferred types for assertions.
+const core: any = coreModule;
 
 const cfg = { seeds: 1000, racers: 5, capPence: 10000, amountPence: 4000 };
 
