@@ -1,7 +1,7 @@
 name: ci
 
 # The gate for the docs site: the public-surface scrub, the CLI contract check, the tests, the type check,
-# a full build, the Nimbus content check, and a scrub over built output.
+# the architecture lint, a full build, the Nimbus content check, and a scrub over built output.
 # There is no deploy step: a deploy is a `cf deploy dist` run by the release owner.
 
 on:

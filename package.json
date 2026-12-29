@@ -11,6 +11,7 @@
     "test": "bun test",
     "ci": "bun scripts/ci.ts",
     "scrub": "bun scripts/scrub-check.ts",
+    "lint:pragma": "pragma lint --strict",
     "check:cli": "bun scripts/check-public-cli-commands.ts",
     "publish:skills": "bun scripts/publish-skills.ts",
     "check:nimbus": "astro sync && nimbus-docs check",
