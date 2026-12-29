@@ -81,3 +81,41 @@ describe("shared concurrency-replay contract", () => {
     expect(good.shrunkCounterexample).toBeUndefined();
   });
 });
+
+describe("fault model and pinned citations", () => {
+  // admits: the schedule must exercise every fault FLUID-6 names, and the baseline must trip each invariant, or the faults are decoration.
+  test("all faults appear and the baseline breaks every invariant; the hold ledger passes", () => {
+    const seen = new Set<string>();
+    const broken = new Set<string>();
+    for (let s = 1; s <= 1000; s++) {
+      const events = core.makeSchedule(s, cfg);
+      for (const e of events) if (e.fault) seen.add(e.fault);
+      const v = core.replay(core.naiveAdapter, cfg, events);
+      if (!v.ok) broken.add(v.invariant);
+    }
+    expect([...seen].sort()).toEqual([...scenarios.dst.faults].sort());
+    expect([...broken].sort()).toEqual([...scenarios.dst.invariants].sort());
+  });
+
+  // admits: a shrunk trace must still break the invariant it started with, or the counterexample explains a different bug.
+  test("shrinking preserves the violated invariant and names faults", () => {
+    const r = core.runMandateConcurrencyDst({ seed: 1, count: 1000, mode: "vulnerable-ap2" });
+    const cx = r.shrunkCounterexample;
+    expect(cx.invariantViolated).toBe(scenarios.dst.invariants[0]);
+    expect(core.runMandateConcurrencyDst({ seed: cx.seed, count: 1, mode: "vulnerable-ap2" }).shrunkCounterexample.invariantViolated).toBe(cx.invariantViolated);
+  });
+
+  // admits: the three spec contradictions found in review must not return; each is a claim about a pinned line.
+  test("scenario claims match the pinned specs", () => {
+    const by: any = Object.fromEntries(scenarios.scenarios.map((s: any) => [s.id, s]));
+    const quotes = (id: string) => by[id].citations.map((c: any) => c.quote).join(" ");
+    expect(by["unknown-constraint"].target).toContain("AP2 v0.2 is not affected");
+    expect(quotes("unknown-constraint")).toContain("Any unknown Constraints MUST be treated as failing evaluation.");
+    expect(by["multihop-cnf"].baselineClaim).not.toMatch(/bearer/i);
+    expect(by["multihop-cnf"].concessions.join(" ")).toContain("ERC-7710");
+    expect(by["llm-policed-spend"].target).toContain("not the protocol");
+    for (const s of scenarios.scenarios) {
+      for (const c of s.citations) expect(c.url).toContain(scenarios.pins[c.source.startsWith("AP2") ? "ap2" : "vi"].commit);
+    }
+  });
+});

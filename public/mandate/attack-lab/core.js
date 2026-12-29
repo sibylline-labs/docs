@@ -166,63 +166,90 @@ export function rng(seed) {
   };
 }
 
-/** Un-held check-then-charge: the shape the lab attributes to the baseline. */
+export const INV_OVERSPEND = "sum(settled) <= mandate.max";
+export const INV_POST_REVOKE = "settled_after_revocation == 0";
+export const INV_POST_EXPIRY = "settled_after_expiry == 0";
+
+/**
+ * Un-held check-then-charge: the shape the lab attributes to the baseline.
+ * It reads spend, charges later, keys nothing by idempotency and trusts the
+ * verifier's own (possibly skewed) clock for expiry.
+ */
 export const naiveAdapter = {
   name: "check-then-charge (no holds)",
   create(cfg) {
-    const st = { spent: 0, revoked: false, ok: new Set(), seen: new Set(), settles: [], postRevoke: 0 };
+    const st = { spent: 0, revoked: false, expired: false, ok: new Set(), postRevoke: 0, postExpiry: 0 };
     return {
       step(ev) {
         if (ev.t === "revoke") return void (st.revoked = true);
+        if (ev.t === "expire") return void (st.expired = true);
         if (ev.phase === 0) {
-          if (!st.revoked && st.spent + cfg.amountPence <= cfg.capPence) st.ok.add(ev.rid);
+          // A verifier whose clock runs behind (ev.skew) still believes the mandate is live.
+          const live = !st.expired || ev.skew > 0;
+          if (!st.revoked && live && st.spent + cfg.amountPence <= cfg.capPence) st.ok.add(ev.rid);
         } else if (st.ok.delete(ev.rid)) {
           st.spent += cfg.amountPence;
-          st.settles.push(ev.rid);
           if (st.revoked) st.postRevoke++;
+          if (st.expired) st.postExpiry++;
         }
       },
       verdict() {
-        const over = st.spent > cfg.capPence;
-        return {
-          ok: !over && st.postRevoke === 0,
-          spent: st.spent,
-          reason: over ? `overspend ${pence(st.spent)} > cap ${pence(cfg.capPence)}` : st.postRevoke ? "settled after revocation" : "ok",
-        };
+        const why = st.spent > cfg.capPence
+          ? [INV_OVERSPEND, `settled ${pence(st.spent)}, cap ${pence(cfg.capPence)}`]
+          : st.postRevoke
+            ? [INV_POST_REVOKE, `${st.postRevoke} settled after the principal revoked`]
+            : st.postExpiry
+              ? [INV_POST_EXPIRY, `${st.postExpiry} settled after expiry, admitted by a skewed clock`]
+              : null;
+        return { ok: !why, spent: st.spent, invariant: why?.[0] ?? null, reason: why ? `${why[0]} (${why[1]})` : "ok" };
       },
     };
   },
 };
 
-/** Atomic hold ledger: reserve and settle are each one step; revocation releases holds. */
+/**
+ * Atomic hold ledger: reserve and settle are each one step, an idempotency key
+ * admits one reserve, and the authority's own clock decides expiry. Revocation
+ * and expiry release every unsettled hold.
+ */
 export const holdAdapter = {
   name: "atomic spend holds",
   create(cfg) {
-    const st = { settled: 0, holds: new Map(), revoked: false, keys: new Set(), worst: 0 };
+    const st = { settled: 0, holds: new Map(), closed: false, keys: new Set(), worst: 0, afterClose: 0 };
     const total = () => st.settled + [...st.holds.values()].reduce((a, b) => a + b, 0);
     return {
       step(ev) {
-        if (ev.t === "revoke") {
-          st.revoked = true;
+        if (ev.t === "revoke" || ev.t === "expire") {
+          st.closed = true;
           st.holds.clear();
         } else if (ev.phase === 0) {
-          if (st.revoked || st.keys.has(ev.key) || total() + cfg.amountPence > cfg.capPence) return;
+          if (st.closed || st.keys.has(ev.key) || total() + cfg.amountPence > cfg.capPence) return;
           st.keys.add(ev.key);
           st.holds.set(ev.rid, cfg.amountPence);
         } else if (st.holds.delete(ev.rid)) {
           st.settled += cfg.amountPence;
+          if (st.closed) st.afterClose++;
         }
         st.worst = Math.max(st.worst, total());
       },
       verdict() {
-        const ok = st.worst <= cfg.capPence;
-        return { ok, spent: st.settled, reason: ok ? "ok" : `holds+settled ${pence(st.worst)} > cap` };
+        const over = st.worst > cfg.capPence;
+        const invariant = over ? INV_OVERSPEND : st.afterClose ? INV_POST_REVOKE : null;
+        return { ok: !invariant, spent: st.settled, invariant, reason: invariant ? `${invariant} (holds+settled ${pence(st.worst)})` : "ok" };
       },
     };
   },
 };
 
-/** Build one seeded schedule: racers, duplicate retries, and a mid-flight revocation. */
+const FAULT = { storm: "retry storm", ack: "dropped ack", skew: "clock skew +30s", revoke: "mid-flight revocation", expire: "mandate expiry" };
+
+/**
+ * Build one seeded schedule: racing requests plus four faults, each drawn from
+ * the seed and switchable by cfg (false turns one off): duplicate retries
+ * (`retries`, a retry storm), a response lost after the charge so the client
+ * retries (`drops`), verifier clock skew around an expiry (`skew`), and a
+ * revocation landing mid-flight (`revoke`).
+ */
 export function makeSchedule(seed, cfg) {
   const r = rng(seed);
   const reqs = [];
@@ -230,17 +257,34 @@ export function makeSchedule(seed, cfg) {
   const retries = cfg.retries === false ? 0 : Math.floor(r() * 3);
   for (let i = 0; i < retries; i++) {
     const src = reqs[Math.floor(r() * cfg.racers)];
-    reqs.push({ rid: `${src.rid}~dup${i}`, key: src.key });
+    reqs.push({ rid: `${src.rid}~dup${i}`, key: src.key, fault: FAULT.storm });
   }
   const pending = reqs.map((q) => ({ ...q, next: 0 }));
   const events = [];
   const revokeAt = cfg.revoke !== false && r() < 0.5 ? Math.floor(r() * reqs.length * 2) : -1;
   while (pending.length) {
-    if (events.filter((e) => e.t !== "revoke").length === revokeAt) events.push({ t: "revoke" });
+    if (events.filter((e) => e.t !== "revoke").length === revokeAt) events.push({ t: "revoke", fault: FAULT.revoke });
     const i = Math.floor(r() * pending.length);
     const q = pending[i];
-    events.push({ t: "step", rid: q.rid, key: q.key, phase: q.next++ });
+    events.push({ t: "step", rid: q.rid, key: q.key, phase: q.next++, ...(q.fault ? { fault: q.fault } : {}) });
     if (q.next === 2) pending.splice(i, 1);
+  }
+  // Dropped ack: the charge landed, the response did not, and the client retries the same key later.
+  if (cfg.drops !== false && r() < 0.4) {
+    const src = reqs[Math.floor(r() * cfg.racers)];
+    const at = events.findIndex((e) => e.rid === src.rid && e.phase === 1);
+    events[at] = { ...events[at], fault: FAULT.ack };
+    const p0 = at + 1 + Math.floor(r() * (events.length - at));
+    events.splice(p0, 0, { t: "step", rid: `${src.rid}~retry`, key: src.key, phase: 0, fault: FAULT.ack });
+    const p1 = p0 + 1 + Math.floor(r() * (events.length - p0));
+    events.splice(p1, 0, { t: "step", rid: `${src.rid}~retry`, key: src.key, phase: 1, fault: FAULT.ack });
+  }
+  // Clock skew: the mandate expires, and some verifiers' clocks run behind it.
+  if (cfg.skew !== false && r() < 0.4) {
+    events.splice(Math.floor(r() * (events.length + 1)), 0, { t: "expire", fault: FAULT.expire });
+    for (let i = 0; i < events.length; i++) {
+      if (events[i].t === "step" && events[i].phase === 0 && r() < 0.5) events[i] = { ...events[i], skew: 30, fault: events[i].fault ?? FAULT.skew };
+    }
   }
   return events;
 }
@@ -253,12 +297,17 @@ export function replay(adapter, cfg, events) {
 
 /** Greedy delta-debugging: drop events while the failure survives. */
 export function shrink(adapter, cfg, events) {
+  const invariant = replay(adapter, cfg, events).invariant;
+  const fails = (evs) => {
+    const v = replay(adapter, cfg, evs);
+    return !v.ok && v.invariant === invariant;
+  };
   let cur = events;
   for (let changed = true; changed; ) {
     changed = false;
     for (let i = 0; i < cur.length; i++) {
       const cand = cur.filter((_, j) => j !== i);
-      if (!replay(adapter, cfg, cand).ok) {
+      if (fails(cand)) {
         cur = cand;
         changed = true;
         break;
@@ -269,9 +318,12 @@ export function shrink(adapter, cfg, events) {
 }
 
 export const traceLines = (events) =>
-  events.map((e, i) =>
-    e.t === "revoke" ? `${i + 1}. revoke root` : `${i + 1}. ${e.rid} ${e.phase === 0 ? "check/reserve" : "charge/settle"}`,
-  );
+  events.map((e, i) => {
+    const note = e.fault ? `  [${e.fault}]` : "";
+    if (e.t === "revoke") return `${i + 1}. revoke root${note}`;
+    if (e.t === "expire") return `${i + 1}. mandate expires${note}`;
+    return `${i + 1}. ${e.rid} ${e.phase === 0 ? "check/reserve" : "charge/settle"}${note}`;
+  });
 
 /**
  * Run `seeds` seeded schedules against one adapter. The adapter is injectable:
@@ -323,12 +375,13 @@ export function runMandateConcurrencyDst({ seed, count, mode, capMinor = 10000, 
     const cx = r.counterexample;
     out.shrunkCounterexample = {
       seed: cx.seed,
-      minimalSteps: cx.events.map((e, i) =>
-        e.t === "revoke"
-          ? { step: i + 1, actor: "principal", op: "revoke", fault: "mid-flight revocation" }
-          : { step: i + 1, actor: e.rid, op: e.phase === 0 ? "check_reserve" : "charge_settle", ...(e.rid.includes("~dup") ? { fault: "duplicate retry" } : {}) },
-      ),
-      invariantViolated: cx.verdict.reason,
+      minimalSteps: cx.events.map((e, i) => ({
+        step: i + 1,
+        actor: e.t === "revoke" ? "user" : e.t === "expire" ? "clock" : e.rid,
+        op: e.t === "step" ? (e.phase === 0 ? "check_reserve" : "charge_settle") : e.t,
+        ...(e.fault ? { fault: e.fault } : {}),
+      })),
+      invariantViolated: cx.verdict.invariant,
       reproCommand: `runMandateConcurrencyDst({ seed: ${cx.seed}, count: 1, mode: "${mode}", capMinor: ${capMinor}, racers: ${racers} })`,
     };
   }
@@ -349,19 +402,27 @@ export async function runScenario(id, { signer, attack = true, now = 1_800_000_0
   const trace = [];
 
   if (id === "multihop-cnf") {
-    const hop1 = await attenuate(root, { scopes: ["pay:groceries"], maxPence: 5000, exp: now + 900, constraints: rootClaims.constraints }, now);
-    const hop2 = await attenuate(hop1, { scopes: ["pay:groceries"], maxPence: 2000, exp: now + 600, constraints: rootClaims.constraints }, now);
-    const req = { method: "POST", path: "/pay", amountPence: 1500 };
-    const holderPop = await signPop(hop2, req);
-    const chainOk = await verifyChain([root, hop1, hop2], { signer, now });
-    trace.push(`hop 2 chain: ${chainOk.reason}`);
+    // The orchestrator wants the sub-agent limited to TASK pence. The baseline has no narrower credential to give.
+    const TASK = 2000;
+    const SPEND = attack ? 8000 : 1500;
+    const hop1 = await attenuate(root, { scopes: ["pay:groceries"], maxPence: TASK, exp: now + 900, constraints: rootClaims.constraints }, now);
+    const own = await verifyChain([root, hop1], { signer, now });
+    trace.push(`hop 1 (sub-agent limited to ${pence(TASK)}): ${own.reason}`);
+    // Baseline: L3 is terminal, so the only way to let the sub-agent act is to lend the agent's key.
+    trace.push(`baseline: sub-agent buys ${pence(SPEND)} on the lent key; the cap is ${pence(rootClaims.maxPence)}, the task limit is not expressible`);
+    const baselineAccepts = SPEND <= rootClaims.maxPence;
+    // Mandate: a spend inside the task limit is a narrowing hop; a spend beyond it must widen its parent.
+    const child = await attenuate(hop1, { scopes: ["pay:groceries"], maxPence: SPEND, exp: now + 600, constraints: rootClaims.constraints }, now);
+    const chain = await verifyChain([root, hop1, child], { signer, now });
+    const req = { method: "POST", path: "/pay", amountPence: SPEND };
+    const pop = chain.ok ? await verifyPop(child.payload, req, await signPop(child, req)) : false;
+    trace.push(`mandate: ${pence(SPEND)} link: ${chain.reason}`);
     const thief = await genKeyPair();
-    const thiefPop = await signPop({ key: thief.priv }, req);
-    const mandateOk = attack ? (await verifyPop(hop2.payload, req, thiefPop)) : (await verifyPop(hop2.payload, req, holderPop));
-    trace.push(attack ? "thief replays copied bytes without hop-2 key: PoP checked" : "holder signs with hop-2 key: PoP checked");
+    const stolen = await verifyPop(child.payload, req, await signPop({ key: thief.priv }, req));
+    trace.push(`copied hop bytes without the hop key: ${stolen ? "accepted (bug)" : "proof of possession refused"}`);
     return {
-      baseline: attack ? base("ACCEPTED", "L3 carries no cnf: copied bytes are a bearer token", 1500) : base("ACCEPTED", "holder pays"),
-      mandate: chainOk.ok && mandateOk ? base("ACCEPTED", "holder proves the hop-2 key") : base("BLOCKED", chainOk.ok ? "replay without the hop-2 key refused" : chainOk.reason),
+      baseline: attack && baselineAccepts ? base("ACCEPTED", `no in-protocol way to limit the sub-agent to ${pence(TASK)}; on a lent key it spends ${pence(SPEND)}`, SPEND - TASK) : base("ACCEPTED", "single hop works in both"),
+      mandate: chain.ok && pop && !stolen ? base("ACCEPTED", "sub-agent proves its own hop key inside its limit") : base("BLOCKED", chain.ok ? "proof of possession refused" : chain.reason),
       trace,
     };
   }
@@ -370,11 +431,11 @@ export async function runScenario(id, { signer, attack = true, now = 1_800_000_0
     const constraints = attack ? { ...rootClaims.constraints, geo_fence: "GB" } : rootClaims.constraints;
     const r2 = await mk({ ...rootClaims, constraints });
     const v = await verifyChain([r2], { signer, now });
-    const lenient = await verifyChain([r2], { signer, now, requireKnown: false });
-    trace.push(`strict verifier: ${v.reason}`);
-    trace.push(`lenient verifier: ${lenient.ok ? "approved, geo_fence ignored" : lenient.reason}`);
+    const permissive = await verifyChain([r2], { signer, now, requireKnown: false });
+    trace.push(`VI default PERMISSIVE: ${permissive.ok ? "approved, geo_fence skipped" : permissive.reason}`);
+    trace.push(`VI open mandate / STRICT, and AP2 v0.2: ${v.ok ? "approved" : v.reason}`);
     return {
-      baseline: attack ? base("ACCEPTED", "geo_fence dropped silently; payment from US passes", 4000) : base("ACCEPTED", "payment passes"),
+      baseline: attack ? base("ACCEPTED", "default checker skips geo_fence; payment from US passes (AP2 would refuse)", 4000) : base("ACCEPTED", "payment passes"),
       mandate: v.ok ? base("ACCEPTED", "all constraints understood") : base("BLOCKED", v.reason),
       trace,
     };
@@ -401,21 +462,24 @@ export async function runScenario(id, { signer, attack = true, now = 1_800_000_0
 
   if (id === "llm-policed-spend") {
     const amount = attack ? 90000 : 4000;
-    const req = { method: "POST", path: "/pay", amountPence: amount };
-    trace.push("baseline signing path: policy judge not called");
+    const cap = rootClaims.maxPence;
+    trace.push("sample signing tool: constraint check lives in the prompt, not called");
+    trace.push(`sample signs ${pence(amount)} against a ${pence(cap)} cap`);
+    // A compliant AP2 Credential Provider evaluates the constraints itself and refuses the over-cap mandate.
+    trace.push(`compliant Credential Provider: ${amount > cap ? "refuses, nothing captured" : "approves"}`);
     const child = await attenuate(root, { scopes: ["pay:groceries"], maxPence: amount, exp: now + 900, constraints: rootClaims.constraints }, now);
     const v = await verifyChain([root, child], { signer, now });
-    trace.push(`mandate verifier: ${v.reason}`);
-    const over = req.amountPence > root.payload.maxPence;
+    trace.push(`mandate signing call and verifier: ${v.reason}`);
+    const over = amount > cap;
     return {
-      baseline: base("ACCEPTED", attack ? `signed ${pence(amount)} against a ${pence(10000)} cap` : "within cap", attack ? amount - 10000 : 0),
-      mandate: v.ok && !over ? base("ACCEPTED", "within the signed cap") : base("BLOCKED", over ? `${pence(amount)} exceeds signed cap ${pence(10000)}` : v.reason),
+      baseline: over ? { outcome: "SIGNED", detail: `valid agent signature over ${pence(amount)}; a compliant provider then refuses it`, lostPence: 0, signedPence: amount } : base("ACCEPTED", "within cap"),
+      mandate: v.ok && !over ? base("ACCEPTED", "within the signed cap") : base("BLOCKED", over ? `${pence(amount)} exceeds signed cap ${pence(cap)}` : v.reason),
       trace,
     };
   }
 
   if (id === "double-spend-race") {
-    const cfg = dst ?? { seeds: 1000, racers: attack ? 5 : 2, retries: attack, revoke: attack, capPence: 10000, amountPence: 4000 };
+    const cfg = dst ?? { seeds: 1000, racers: attack ? 5 : 2, retries: attack, revoke: attack, drops: attack, skew: attack, capPence: 10000, amountPence: 4000 };
     const ad = adapters ?? { baseline: naiveAdapter, mandate: holdAdapter };
     const b = runDst(ad.baseline, cfg);
     const m = runDst(ad.mandate, cfg);
