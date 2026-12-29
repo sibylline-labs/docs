@@ -92,7 +92,7 @@ export async function signRoot(signer, claims, now) {
   return { payload, sig: await signer.sign(payloadBytes(payload)), key: cnf.priv };
 }
 
-/** Delegate a narrower child link, signed by the parent's cnf key. */
+/** Sign a child link with the parent's cnf key. Narrowing is not checked here; verifyChain enforces it. */
 export async function attenuate(parent, narrower, now) {
   const cnf = await genKeyPair();
   const payload = { ...narrower, v: 1, depth: parent.payload.depth + 1, cnf: cnf.jwk, iat: now };
@@ -469,7 +469,7 @@ export async function runScenario(id, { signer, attack = true, now = 1_800_000_0
     trace.push(`compliant Credential Provider: ${amount > cap ? "refuses, nothing captured" : "approves"}`);
     const child = await attenuate(root, { scopes: ["pay:groceries"], maxPence: amount, exp: now + 900, constraints: rootClaims.constraints }, now);
     const v = await verifyChain([root, child], { signer, now });
-    trace.push(`mandate signing call and verifier: ${v.reason}`);
+    trace.push(`verifier on the signed child link: ${v.reason}`);
     const over = amount > cap;
     return {
       baseline: over ? { outcome: "SIGNED", detail: `valid agent signature over ${pence(amount)}; a compliant provider then refuses it`, lostPence: 0, signedPence: amount } : base("ACCEPTED", "within cap"),
@@ -487,7 +487,7 @@ export async function runScenario(id, { signer, attack = true, now = 1_800_000_0
     trace.push(`mandate: ${m.passed}/${m.seeds} seeds hold the cap`);
     if (b.counterexample) trace.push(`shrunk counterexample (seed ${b.counterexample.seed}): ${b.counterexample.shrunk.join(" | ")}`);
     return {
-      baseline: b.failed ? base("OVERSPENT", `${b.failed}/${b.seeds} seeds overspend`, b.counterexample ? b.counterexample.verdict.spent - cfg.capPence : 0) : base("ACCEPTED", "no overspend with this load"),
+      baseline: b.failed ? base("OVERSPENT", `${b.failed}/${b.seeds} seeds overspend`, b.counterexample ? Math.max(0, b.counterexample.verdict.spent - cfg.capPence) : 0) : base("ACCEPTED", "no overspend with this load"),
       mandate: m.failed ? base("OVERSPENT", `${m.failed} seeds failed`) : base(attack ? "BLOCKED" : "ACCEPTED", `${m.passed}/${m.seeds} seeds hold the cap`),
       trace,
       dst: { baseline: b, mandate: m, cfg },

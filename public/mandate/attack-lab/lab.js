@@ -180,7 +180,8 @@ for (const s of scenarios.scenarios) {
     const li = el("li");
     const a = el("a", "", `${c.source} ${c.section}`);
     a.href = c.url;
-    a.rel = "noopener";
+    a.target = "_blank";
+    a.rel = "noopener noreferrer";
     li.append(a, el("q", "", c.quote));
     ql.append(li);
   }

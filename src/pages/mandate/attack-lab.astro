@@ -6,7 +6,7 @@ import { withBase } from "@cloudflare/nimbus-docs/runtime";
 // Sibling of playground.astro. Everything runs in the visitor's browser:
 // WebCrypto for signatures, a pure-JS seeded scheduler for the race.
 // Scenario definitions live in /mandate/attack-lab/scenarios.json, plain data
-// the command-line lab can vendor unchanged.
+// the browser lab loads at runtime.
 export const prerender = true;
 const base = import.meta.env.BASE_URL;
 const playgroundCss = withBase("/mandate/playground/style.css", base);
@@ -111,7 +111,7 @@ const bundle = withBase("/mandate/attack-lab/lab.js", base);
       </div>
 
       <footer class="footer small muted">
-        Pairs with the <code>@sibylline-labs/mandate</code> command-line lab, which reads the same scenario file.
+        Pairs with the <code>@sibylline-labs/mandate-lab</code> command-line lab, which replays the same scenarios from its own pinned citations.
         Concessions and the pinned specification quotes are part of the data: where the baseline is fine, the lab says so.
       </footer>
     </main>
