@@ -12,28 +12,48 @@ Both subpaths are intentionally isolated from the root `@sibylline-labs/hera` ba
 
 <Aside type="note" title="Optional peer dependencies">
   `effect` (`^4.0.0`) is Hera's only hard runtime dependency. Consumers importing `@sibylline-labs/hera/agent`, `@sibylline-labs/hera/agent/telemetry`, or `@sibylline-labs/hera/testing/agent` install the optional agent peers themselves:
-  `agents@0.30.1` and `@earendil-works/chord`, `@earendil-works/pi-ai`, `@earendil-works/pi-durable`, `@earendil-works/pi-telemetry` at `1.4.0`.
+  `agents@0.38.1` and `@earendil-works/chord`, `@earendil-works/pi-ai`, `@earendil-works/pi-durable`, `@earendil-works/pi-schema`, `@earendil-works/pi-telemetry` at `1.12.0`.
+
+  Because `agents@0.38.1` declares Pi `~1.11.0`, npm requires `overrides` for the `1.12.0` set (Bun installs it as declared):
+
+  ```json
+  "overrides": {
+    "agents": {
+      "@earendil-works/chord": "1.12.0",
+      "@earendil-works/pi-ai": "1.12.0",
+      "@earendil-works/pi-durable": "1.12.0",
+      "@earendil-works/pi-schema": "1.12.0",
+      "@earendil-works/pi-telemetry": "1.12.0"
+    }
+  }
+  ```
+</Aside>
+
+<Aside type="caution" title="One-way storage migration from Pi 1.4.0">
+  Opening an existing agent Durable Object on Pi `1.12.0` migrates its `pi_*` tables forward. Finished runs stay readable and in-flight runs resume, but a build on Pi `1.4.0` then refuses the object (`SQLite schema version 3 is newer than supported version 2`). After deploying, fix forward or purge the object.
 </Aside>
 
 ## Architecture of a Durable Agent
 
 <pre class="mermaid">{`flowchart LR
-  Caller["Worker / RPC Caller"] -->|"submit(operationId, prompt)"| Host["Hera.agent<br/>(TenantDurableObject)"]
+  Caller["Worker / RPC Caller"] -->|"submit / cancel /<br/>waitingTools / decideTool"| Host["Hera.agent<br/>(TenantDurableObject)"]
   Host -->|"SQLite transcript +<br/>Lifecycle alarm"| Pi["Pi Durable Harness"]
-  Pi -->|"prepareArguments:<br/>strict Effect Schema"| Tool["Hera.agentTool<br/>(callId, session, operationId)"]
+  Host -->|"context slots +<br/>tool plans"| Caps["HeraAgentCapability<br/>(_hera_agent_prompt_chunks /<br/>_hera_agent_tool_plans)"]
+  Pi -->|"prepareArguments:<br/>strict Effect Schema"| Tool["Hera.agentTool<br/>(execute / recover)"]
   Pi -->|"HTTPS allowlist +<br/>cf-aig-metadata"| Egress["HeraAgentEgress<br/>(Cloudflare AI Gateway)"]
-  Egress -->|"cf-aig-log-id + operationId"| Meter["_hera_agent_meter<br/>(SQLite usage rows)"]
+  Egress -->|"cf-aig-log-id + operationId<br/>+ response metadata"| Meter["_hera_agent_meter<br/>(SQLite usage rows)"]
   Host -->|"Pure-Effect scrub + filter +<br/>HeraTelemetry OTLP/JSON"| Telemetry["HeraAgentTelemetry"]`}</pre>
 
-Five primitives compose the agent plane:
+Six primitives compose the agent plane:
 
 | Export | Subpath | Purpose |
 | --- | --- | --- |
-| `Hera.agent(def)` | `@sibylline-labs/hera/agent` | Builds an abstract `TenantDurableObject` subclass (per-org or `durableObject: { runKeyed: true }`) with `submit`, `cancel`, `dispose`, and `purgeStorage` doors |
-| `Hera.agentTool(def)` | `@sibylline-labs/hera/agent` | Declares a tool whose `input` is validated strictly with `effect/Schema` before any coercion; receives `{ callId, session, operationId }`, `replay: "safe"` by default |
-| `HeraAgentEgress` | `@sibylline-labs/hera/agent` | Routes model requests exclusively through Cloudflare AI Gateway (`HERA_AGENT_EGRESS_HOSTS`) and records token usage per call in `_hera_agent_meter` |
+| `Hera.agent(def)` | `@sibylline-labs/hera/agent` | Builds an abstract `TenantDurableObject` subclass (per-org or `durableObject: { runKeyed: true }`) with `submit`, `cancel`, `waitingTools`, `decideTool`, `dispose`, and `purgeStorage` doors |
+| `Hera.agentTool(def)` | `@sibylline-labs/hera/agent` | Declares a tool whose `input` is validated strictly with `effect/Schema` before any coercion; receives `{ callId, session, operationId }`, `replay: "safe"` by default, with optional `recover` for interrupted non-idempotent side effects |
+| `HeraAgentCapability` | `@sibylline-labs/hera/agent` | Bundles `tools`, `context` prompt slots (text or an Effect stored once per operation; `null` clears), and `plan` tool plans (`waiting` / `blocked` / `ready`, `counted`) composed in order |
+| `HeraAgentEgress` | `@sibylline-labs/hera/agent` | Routes model requests exclusively through Cloudflare AI Gateway (`HERA_AGENT_EGRESS_HOSTS`) and records token usage and response metadata per call in `_hera_agent_meter` |
 | `HeraAgentModels` | `@sibylline-labs/hera/agent` | Closed `HeraAgentModelId` catalog: `HeraAgentModels.default` (`gemma-4-26b-a4b-it`, thinking off), `HeraAgentModels.fallback` (`gemini-4-argon`, thinking `low`), and `"gemini-4-hydrogen"` (selectable by name, thinking `low`–`high`) |
-| `HeraAgentTelemetry` | `@sibylline-labs/hera/agent/telemetry` | Exports Gitleaks-scrubbed GenAI spans (`invoke_agent`, `chat`, `execute_tool`) over OTLP/JSON via `HeraTelemetry`'s pure-Effect exporter (zero OpenTelemetry packages) |
+| `HeraAgentTelemetry` | `@sibylline-labs/hera/agent/telemetry` | Exports Gitleaks-scrubbed GenAI spans (`invoke_agent`, `chat`, `execute_tool`) over OTLP/JSON via `HeraTelemetry`'s pure-Effect exporter (zero OpenTelemetry modules bundled) |
 
 ## Hosting a Durable Agent (`Hera.agent` & `Hera.agentTool`)
 
@@ -127,9 +147,120 @@ export class ComplianceAuditAgent extends Hera.agent<AgentEnv>({
 - **Idempotent durable submission**: `await stub.submit({ operationId, prompt, session? })` writes the turn to SQLite before model generation starts and returns `{ operationId, session, accepted }`. Re-submitting the same `operationId` returns `accepted: false` without duplicating work.
 - **Per-run agent objects (`durableObject: { runKeyed: true }`)**: Hosts each run in its own SQLite database named `org:<OrgId>:run:<runKey>` (addressed via `getTenantRunStub`). `this.orgId` still drives egress metadata, telemetry `tenant`, and logs; `purgeStorage()` erases that single run without touching other runs of the org.
 - **Cancellation**: `await stub.cancel({ operationId, session? })` aborts an in-flight generation cleanly.
-- **Eviction recovery, `callId`, and `operationId`**: If `workerd` evicts the Durable Object mid-turn, the platform alarm wakes the `Lifecycle`, reloads the SQLite transcript, and resumes the agent. Tools default to `replay: "safe"` (re-executing with the exact same `callId`), and `Hera.agentTool` passes `{ callId, session, operationId }` to `execute` so multi-conversation hosts can attribute work to the owning run. (Set `replay: "unsafe"` on tools calling non-idempotent external APIs.)
+- **Eviction recovery, `callId`, and `operationId`**: If `workerd` evicts the Durable Object mid-turn, the platform alarm wakes the `Lifecycle`, reloads the SQLite transcript, and resumes the agent. Tools default to `replay: "safe"` (re-executing with the exact same `callId`), and `Hera.agentTool` passes `{ callId, session, operationId }` to `execute` so multi-conversation hosts can attribute work to the owning run. (Set `replay: "unsafe"` on tools calling non-idempotent external APIs, or provide a `recover` handler.)
 - **Strict Effect Schema tool validation**: `Hera.agentTool` intercepts raw arguments inside Pi's `prepareArguments` and validates them strictly against your `effect/Schema` before coercion. Invalid tool arguments fail with `400 agent_tool_input_invalid`, returning a structured schema error back to the model for self-correction without invoking `execute` or leaking raw argument values into logs.
-- **Idempotent purge and Pi/Lifecycle seal (`purgeStorage()`, `dispose()`)**: `purgeStorage()` is single-flight and idempotent per instance: `LifecycleAlarmDriver` checks `sqlite_master` for `cf_agents_jobs` before `get()` or `clear()` and skips `set()` once sealed, so empty reads or failed purges materialize no table and a second purge never queries a dropped `cf_agents_jobs` table. In `beforePurge()`, Hera disables `Lifecycle` alarms and awaits `dispose()`, which marks the wrapped harness disposed, drains any in-flight open or call, and closes Pi again before `deleteAll()` and the deferred `ctx.abort("hera.purge")`. Once `purgeStorage()` has begun (`isPurging()` / `isPurged()`) or `dispose()` has been called, `pi()`, `protected get lifecycle`, model-pin writes (including after an async `resolveModel()` resumption), `onStart`, and every `PiHarness` / `PiSession` / `PiSessions` operation (`pending`, `sessions.create`, `submit`, `prompt`, `abort`, `retry`, `wait`, `messages`, `conversation`, `storage`, `enqueue`, `retryParked`, `withdraw`, `settled`, and `pi`) fail closed with `HeraSqlError` instead of reopening `pi_*` or `cf_agents_jobs` tables. `alarm()` and `onJob()` skip work when sealed, and `alarm()` swallows only that seal `HeraSqlError` if a purge finishes during an async `JobDriver.runAlarm` startup alarm arm, disabling `Lifecycle` alarms so no `pi_*`, `cf_agents_*`, or `_hera_*` table or armed alarm survives. (Non-seal errors on unpurged objects still rethrow.)
+- **Idempotent purge and Pi/Lifecycle seal (`purgeStorage()`, `dispose()`)**: `purgeStorage()` is single-flight and idempotent per instance: `LifecycleAlarmDriver` checks `sqlite_master` for `cf_agents_jobs` before `get()` or `clear()` and skips `set()` once sealed, so empty reads or failed purges materialize no table and a second purge never queries a dropped `cf_agents_jobs` table. In `beforePurge()`, Hera disables `Lifecycle` alarms and awaits `dispose()`, which marks the wrapped harness disposed, drains any in-flight open or call, and closes Pi again before `deleteAll()` and the deferred `ctx.abort("hera.purge")`. Once `purgeStorage()` has begun (`isPurging()` / `isPurged()`) or `dispose()` has been called, `pi()`, `protected get lifecycle`, model-pin writes (including after an async `resolveModel()` resumption), `onStart`, and every `PiHarness` / `PiSession` / `PiSessions` operation (`pending`, `sessions.create`, `submit`, `prompt`, `abort`, `continue`, `root`, `signal`, `wait`, `messages`, `conversation`, `storage`, `enqueue`, `enqueueContinue`, `abortConversation`, `resetConversation`, `withdraw`, `settled`, and `pi`) fail closed with `HeraSqlError` instead of reopening `pi_*` or `cf_agents_jobs` tables. (`agents@0.38.1` removed `retry` and `retryParked`; `continue()` runs an idle session again.) `alarm()` and `onJob()` skip work when sealed, and `alarm()` swallows only that seal `HeraSqlError` if a purge finishes during an async `JobDriver.runAlarm` startup alarm arm, disabling `Lifecycle` alarms so no `pi_*`, `cf_agents_*`, or `_hera_*` table or armed alarm survives. (Non-seal errors on unpurged objects still rethrow.)
+
+### Crash Recovery for Non-Idempotent Tools (`recover`)
+
+An interrupted `replay: "unsafe"` call ends as an error without reporting whether the external side effect succeeded. Provide a `recover` handler on `Hera.agentTool` to reconcile state by `callId` instead of re-executing:
+
+```ts
+import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
+import { Hera } from "@sibylline-labs/hera/agent";
+
+declare const payments: {
+  readonly create: (order: string, key: string) => Effect.Effect<string>;
+  readonly find: (key: string) => Effect.Effect<string | undefined>;
+};
+
+export const pay = Hera.agentTool({
+  name: "pay",
+  description: "Pay an order.",
+  input: Schema.Struct({ order: Schema.String }),
+  execute: ({ order }, { callId }) => payments.create(order, callId),
+  recover: (_input, { callId }) =>
+    Effect.map(payments.find(callId), (id) =>
+      id === undefined
+        ? { text: "The payment did not go through. Nothing was charged.", isError: true }
+        : `Paid: ${id}`,
+    ),
+});
+```
+
+- `recover` runs when an eviction cuts `execute` off. It receives the same input, `callId`, `session`, and `operationId`, and its return value becomes the tool result. `execute` never reruns for that call.
+- An eviction during `recover` runs `recover` again, so keep it idempotent. After five interruptions in a row without progress, Pi ends the call with an error.
+- An eviction before `execute` began is not an interruption; the call starts normally.
+- `recover` implies `replay: "unsafe"`. Declaring `replay: "safe"` alongside `recover` fails to typecheck (`HeraAgentToolReplay`). Cancelled runs do not invoke `recover`, and `contentExport` does not record its input or answer.
+
+### Capabilities: Tools, Prompt Slots & Tool Plans
+
+`capabilities` composes an agent from reusable `HeraAgentCapability` bundles, each contributing `tools`, `context` prompt slots, and a `plan` that gates tool calls:
+
+```ts
+import * as Effect from "effect/Effect";
+import {
+  Hera,
+  type HeraAgentCapability,
+  type HeraAgentEgressConfig,
+} from "@sibylline-labs/hera/agent";
+
+interface Env {
+  readonly MODEL_EGRESS: HeraAgentEgressConfig;
+}
+declare const refundLimit: (session: string) => Effect.Effect<number>;
+declare const openIncident: () => Effect.Effect<string | null>;
+
+const base: HeraAgentCapability = {
+  name: "base",
+  context: { policy: "Refund only unopened orders.", tone: "Be brief." },
+};
+
+const incidents: HeraAgentCapability = {
+  name: "incidents",
+  context: {
+    tone: null, // Clears the slot filled by `base`
+    incident: () => openIncident(), // Evaluated once per operation; `null` omits the slot
+  },
+};
+
+const budget: HeraAgentCapability = {
+  name: "budget",
+  plan: ({ session, counted }) =>
+    Effect.map(refundLimit(session), (limit) =>
+      counted < limit
+        ? { position: "ready", counted: true }
+        : { position: "blocked", reason: `All ${limit} calls are spent.` },
+    ),
+};
+
+const approval: HeraAgentCapability = {
+  name: "approval",
+  plan: ({ tool }) =>
+    Effect.succeed(
+      tool === "refund"
+        ? { position: "waiting", reason: "A refund needs a person." }
+        : { position: "ready", counted: false },
+    ),
+};
+
+export class SupportAgent extends Hera.agent<Env>({
+  service: "support-agents",
+  agent: "support",
+  instructions: "Help the customer.",
+  tools: () => [],
+  capabilities: () => [base, incidents, budget, approval],
+  egress: (env) => env.MODEL_EGRESS,
+}) {}
+```
+
+- **Prompt slots (`context`, `_hera_agent_prompt_chunks`)**: Each slot is rendered as `<name>…</name>` after `instructions`. A later capability replaces an earlier slot, and `null` clears it. Effect-valued slots are evaluated once per operation and stored in `_hera_agent_prompt_chunks` before the model request leaves, so prompts remain stable through evictions. The next operation re-evaluates and sends only changed slots. Slot Effects have no error channel (`Effect.Effect<string | null, never, never>`); if one dies, the model keeps the previous text, Hera logs `hera.agent.prompt_chunk_failed`, and the next request retries. Slot names match `[a-z][a-z0-9_-]*`; `preamble` and `instructions` are reserved.
+
+**Tool plans (`plan`, `_hera_agent_tool_plans`)** decide every tool call of the agent before `execute` runs:
+
+| Plan answer | Behavior |
+| --- | --- |
+| `{ position: "ready", counted }` | Allows the call to run; `counted: true` increments the operation's `counted` tally |
+| `{ position: "blocked", reason }` | Returns an error result containing `reason` to the model without running the tool |
+| `{ position: "waiting", reason }` | Holds the call across evictions until `decideTool` resolves it |
+
+- **Evaluation order**: Plans run in capability order and stop at the first `blocked`; otherwise any `waiting` holds the call. Place budget checks before approval checks so nobody is asked to approve a call that cannot run.
+- **Insert-only final answers**: Decisions are stored in `_hera_agent_tool_plans` keyed by `(task_id, step)` and never updated. Raising a limit admits the next call, never one already refused, including across evictions.
+- **Atomic counting**: `counted` is the number of counted calls admitted for the operation so far. Parallel calls in a single round re-read the count before settling, so they cannot both spend the last unit. An approved call counts, and its budget is re-checked at admission rather than when approval was requested.
+- **Approvals (`waitingTools()`, `decideTool()`)**: `waitingTools()` lists held calls oldest-first as `{ session, operationId, callId, tool, reason, atMs }`. `decideTool({ session, callId, allowed, reason? })` answers a held call and wakes the run, returning `{ accepted: boolean }` (the first decision stands; later calls receive `accepted: false`). Neither method checks its caller—enforce authorization in the Worker route that exposes them.
+- **Deploys & failures**: A held call remains held if a new deploy drops the plan that held it; if a new deploy drops the tool, the call ends with an error and stops being listed. Because a plan may run more than once before its answer is stored, key any notification on `callId`. A plan that dies or an answer that cannot be stored blocks the call and logs `hera.agent.tool_plan_failed`.
+- **Retention & purge**: Both `_hera_agent_prompt_chunks` and `_hera_agent_tool_plans` keep only the session's current operation (plus any still-held calls in `_hera_agent_tool_plans`). `purgeStorage()` removes both tables.
 
 ## Models, AI Gateway Egress & Token Metering
 
@@ -144,7 +275,7 @@ export class ComplianceAuditAgent extends Hera.agent<AgentEnv>({
 
 1. **Fail-closed host allowlist (`HERA_AGENT_EGRESS_HOSTS`)**: Model traffic must use `https:` targeting `gateway.ai.cloudflare.com` (`/v1/<accountId>/<gateway>/google-ai-studio/v1beta`) with no custom port or URL credentials. Any off-allowlist URL is refused with `403 agent_egress_host_denied`. Missing `accountId`, `gateway`, or `apiKey` fails closed with `503 agent_egress_unconfigured`.
 2. **Automatic tenant attribution**: Every gateway request carries `cf-aig-metadata` stamped with `{ tenant: this.orgId, agent, service }` derived from the Durable Object's verified identity. When `gatewayToken` is set, Hera attaches `cf-aig-authorization: Bearer <token>`.
-3. **Per-request SQLite metering (`_hera_agent_meter`)**: Each completed model call writes one usage row (`input`, `candidates`, `thoughts`, `cached`, `total` tokens, and `operation_id` for per-run attribution) to `_hera_agent_meter`, deduplicated on `cf-aig-log-id` (or upstream `responseId`). Inspect rows anytime via `this.agentMeter.rows()`.
+3. **Per-request SQLite metering (`_hera_agent_meter`)**: Each completed model call writes one usage row (`input`, `candidates`, `thoughts`, `cached`, `total` tokens, and `operation_id` for per-run attribution) to `_hera_agent_meter`, deduplicated on `cf-aig-log-id` (or upstream `responseId`). Rows also carry response metadata: `responseId` (`response_id`), `responseModel` (`response_model`, the model the provider reports answered), `finishReason` (`finish_reason`, such as `STOP` or `MAX_TOKENS`), and `respondedAtMs` (`responded_at_ms`, when the first chunk arrived; `atMs` is when the request settled). Existing tables gain any missing nullable columns on their next write; older rows are not backfilled. Inspect rows anytime via `this.agentMeter.rows()`.
 
 <Aside type="caution" title="Bundle Durable Agent Workers with esbuild / Wrangler">
   Always bundle Workers using `@sibylline-labs/hera/agent` through Wrangler (esbuild with `platform: "neutral"` and `nodejs_compat`), not `bun build`, because Bun's bundler wraps `pi-ai`'s cyclic modules in lazy initializers whose evaluation order breaks `pi-ai` telemetry.
@@ -152,7 +283,7 @@ export class ComplianceAuditAgent extends Hera.agent<AgentEnv>({
 
 ## Pure-Effect GenAI Telemetry (`./agent/telemetry`)
 
-`@sibylline-labs/hera/agent/telemetry` exports GenAI spans (`invoke_agent`, `chat`, `execute_tool`) as OTLP/JSON (`POST ${baseUrl}/v1/traces`) built directly on `HeraTelemetry`'s pure-Effect exporter—**zero `@opentelemetry/*` packages and zero global tracer state**. It exists because external DO instrumentors cannot wrap subclasses of `cloudflare:workers`' `DurableObject`.
+`@sibylline-labs/hera/agent/telemetry` exports GenAI spans (`invoke_agent`, `chat`, `execute_tool`) as OTLP/JSON (`POST ${baseUrl}/v1/traces`) built directly on `HeraTelemetry`'s pure-Effect exporter—**zero `@opentelemetry/*` modules bundled and zero global tracer state**. (`agents@0.38.1` installs `@opentelemetry/api` as an unbundled dependency; the OpenTelemetry SDK is never installed or bundled.) It exists because external DO instrumentors cannot wrap subclasses of `cloudflare:workers`' `DurableObject`.
 
 ### Pure-Effect Span Pipeline (`HeraAgentTelemetry.make`)
 
