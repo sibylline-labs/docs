@@ -1170,35 +1170,41 @@ Notice the exit-code split on Yaks: **caller misuse** (`--summary` missing, fiel
 - **When it happens:** `eris doctrine pull` could not write or symlink the verified tree under `~/.eris/doctrine/` (previous tree remains untouched).
 - **Fix (`fix:`):** Ensure `~/.eris/doctrine` is writable (`0700`), then run `eris doctrine pull` again.
 
+### doctrine-pull-would-discard {#doctrine-pull-would-discard}
+
+- **Exit:** `3` (`ERROR`)
+- **When it happens:** `eris doctrine pull` found edits in the org's pulled tree under `~/.eris/doctrine/<orgId>/` (a file differs from `manifest.json`), and replacing the tree would discard them. Nothing was fetched or swapped.
+- **Fix (`fix:`):** Run `eris doctrine push` to save the edits as the org's policy, or `eris doctrine pull --force` to discard them and restore the hosted bundle.
+
 ### doctrine-local-modified {#doctrine-local-modified}
 
 - **Exit:** `3` (`ERROR`)
 - **When it happens:** The pulled tree under `~/.eris/doctrine/<orgId>/` was edited, added to, or removed, or its files no longer hash to `manifest.json`'s `bundle_sha`.
-- **Fix (`fix:`):** Run `eris doctrine pull` to restore the hosted bundle, or `eris doctrine push` to save your local edits as the org's policy.
+- **Fix (`fix:`):** Run `eris doctrine push` to save your local edits as the org's policy, or `eris doctrine pull --force` to discard them and restore the hosted bundle (plain `eris doctrine pull` refuses with `doctrine-pull-would-discard`).
 
 ### doctrine-push-refused {#doctrine-push-refused}
 
 - **Exit:** `3` (`ERROR`)
 - **When it happens:** `PUT /v1/gates/policy` (from `eris doctrine push`) or `PUT /v1/gates/settings` (from `eris doctrine settings set`) returned `403` or `405` because the bearer is a service token or non-admin member.
-- **Fix (`fix:`):** Sign in as an org admin with `eris login` and push again, or pull the latest changes with `eris doctrine pull`.
+- **Fix (`fix:`):** Sign in as an org admin with `eris login` and push again, or discard local edits and pull the latest changes with `eris doctrine pull --force`.
 
 ### doctrine-push-needs-approval {#doctrine-push-needs-approval}
 
 - **Exit:** `3` (`ERROR`)
-- **When it happens:** Saving loosens a Mandate-protected org's policy or settings (`403 policy_widening_requires_passkey`), `ERIS_GATES_APPROVAL` does not match `mnd_...`, or the handle was expired, used, revoked, or mismatched.
-- **Fix (`fix:`):** Approve with your passkey at `https://dash.sibylline.group/gates/approve`, then rerun with `ERIS_GATES_APPROVAL=<handle> eris doctrine push` (or `settings set`) within 5 minutes.
+- **When it happens:** Saving loosens a Mandate-protected org's policy or settings (`403 policy_widening_requires_passkey`), `ERIS_GATES_APPROVAL` does not match `mnd_...`, or the handle was expired, used, revoked, or mismatched. Nothing was saved; the machine-shared tree stays edited, so `eris doctrine path` and `eris doctrine check` fail `doctrine-local-modified` until the edits are pushed or discarded.
+- **Fix (`fix:`):** Approve with your passkey at `https://dash.sibylline.group/gates/approve`, then rerun with `ERIS_GATES_APPROVAL=<handle> eris doctrine push` (or `settings set`) within 5 minutes. To discard local edits and restore the shared tree, run `eris doctrine pull --force`.
 
 ### doctrine-push-stale {#doctrine-push-stale}
 
 - **Exit:** `3` (`ERROR`)
 - **When it happens:** The org's live `bundle_sha` or settings version moved since your tree was pulled or read (`409`). Nothing was saved and local files are left untouched.
-- **Fix (`fix:`):** Back up edits from `~/.eris/doctrine/<orgId>/`, run `eris doctrine pull`, re-apply your edits, and push again (re-approving passkey handles if needed).
+- **Fix (`fix:`):** Back up edits from `~/.eris/doctrine/<orgId>/`, run `eris doctrine pull --force`, re-apply your edits, and push again (re-approving passkey handles if needed).
 
 ### doctrine-push-invalid {#doctrine-push-invalid}
 
 - **Exit:** `3` (`ERROR`)
 - **When it happens:** `~/.eris/doctrine/<orgId>/` holds an unsupported file, fails local decoding, or the gateway rejected the bundle (`400`, `413`, or `422` — invalid bundle, over 256 KiB, or credential detected).
-- **Fix (`fix:`):** Fix or remove the named file (`eris doctrine check --file <doctrine.md>` checks doctrine syntax) and push again.
+- **Fix (`fix:`):** Fix or remove the named file (`eris doctrine check --file <doctrine.md>` checks doctrine syntax) and push again (or run `eris doctrine pull --force` to discard local edits).
 
 ### doctrine-org-managed {#doctrine-org-managed}
 

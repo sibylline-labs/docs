@@ -247,7 +247,7 @@ Every resolved scope is **monotonically clamped** to the org floor on top of the
 | `eris doctrine schema` | Offline | Print the `policy:` contract as JSON Schema (draft 2020-12) |
 | `eris doctrine gates [--file <path>] [--profiles <file>] [--explain]` | Offline | Print the active posture's effective gate map, `@user-impact`, `@lift`, `@remediate`, and `@ask` rows |
 | `eris doctrine effect [--profiles <file>] [--output json]` | Offline | Read `{"contract": "policy"\|"surfaces", "before": ..., "after": ...}` on stdin; emit one sentence per changed knob (`direction`: `raise \| lower \| change`) |
-| `eris doctrine pull [--output json]` | `GET` | Fetch the org's hosted bundle and write atomically to `~/.eris/doctrine/<orgId>/` |
+| `eris doctrine pull [--force] [--output json]` | `GET` | Fetch the org's hosted bundle and write atomically to `~/.eris/doctrine/<orgId>/` (`--force` discards local edits instead of refusing with `doctrine-pull-would-discard`) |
 | `eris doctrine push [--output json]` | `GET` + `PUT` | Save local edits in `~/.eris/doctrine/<orgId>/` back to `/v1/gates/policy` (org admin only) |
 | `eris doctrine settings [show \| set <key> <value>] [--output json]` | `GET` / `PUT` | View or update org Gates settings (org admin only for `set`) |
 | `eris doctrine history [--output json]` | `GET` | List every stored policy version oldest-first with `auth_mode` and `widened` |
@@ -268,7 +268,7 @@ Every resolved scope is **monotonically clamped** to the org floor on top of the
 └── loops/<slug>.md
 ```
 
-`overrides.yaml` and `mandated.yaml` are written only when the organization configures scoped overrides or an org floor, respectively. Every pull recomputes `bundle_sha` locally (`gate-contract-mismatch` on mismatch) and swaps the directory atomically. Subsequent `eris gate` and `eris doctrine` commands verify all files against `manifest.json`; manual edits are caught with `doctrine-local-modified` until you either restore with `eris doctrine pull` or save them with `eris doctrine push` (which also reports `override <scope> added|removed|changed` and `mandated` changes).
+`overrides.yaml` and `mandated.yaml` are written only when the organization configures scoped overrides or an org floor, respectively. Every pull recomputes `bundle_sha` locally (`gate-contract-mismatch` on mismatch) and swaps the directory atomically. Subsequent `eris gate` and `eris doctrine` commands verify all files against `manifest.json`; manual edits are caught with `doctrine-local-modified` until you either save them with `eris doctrine push` (which also reports `override <scope> added|removed|changed` and `mandated` changes) or discard them with `eris doctrine pull --force` (plain `eris doctrine pull` refuses with `doctrine-pull-would-discard`).
 
 ```sh
 # Pull the org's live bundle
@@ -279,7 +279,7 @@ eris doctrine check --file "$(eris doctrine path)"
 eris doctrine push
 ```
 
-`eris doctrine push` checks the live `bundle_sha` first (`doctrine-push-stale` if another admin saved in between), skips the network write if decoded values are identical (`unchanged`), and requires an org admin's `eris login` bearer (`doctrine-push-refused` otherwise).
+`eris doctrine push` checks the live `bundle_sha` first (`doctrine-push-stale` if another admin saved in between), skips the network write if decoded values are identical (`unchanged`), and requires an org admin's `eris login` bearer (`doctrine-push-refused` otherwise). On any refusal the machine-shared tree stays edited (`doctrine-local-modified` until pushed or discarded); run `eris doctrine pull --force` to discard local edits and restore the hosted bundle.
 
 ### Passkey Approval on Widening Pushes
 
