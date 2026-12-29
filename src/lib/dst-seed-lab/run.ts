@@ -22,9 +22,12 @@ export function normalizeCount(value: unknown): number {
 
 /** Runs `count` seeds from `start` against the unfixed or fixed handler, in this page. */
 export function runLab(kind: LabKind, fixed: boolean, start: number, count: number): LabRun {
-  const suite = SUITES[kind].build(fixed);
+  const opts = { seeds: { start, count }, reproCommand: defaultDstReproCommand };
   const t0 = performance.now();
-  const report = HeraDst.run(suite, { seeds: { start, count }, reproCommand: defaultDstReproCommand });
+  const report: LabRun["report"] =
+    kind === "mandate"
+      ? HeraDst.run(SUITES.mandate.build(fixed), opts)
+      : HeraDst.run(SUITES.pragma.build(fixed), opts);
   return { report, wallMs: performance.now() - t0 };
 }
 
