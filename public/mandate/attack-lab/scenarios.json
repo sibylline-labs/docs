@@ -1,7 +1,7 @@
 {
   "schema": "mandate-attack-scenarios@1",
   "baselineLabel": "AP2 v0.2 / Verifiable Intent v0.1 (as modelled here)",
-  "note": "Scenario definitions are plain data shared by the browser lab and the CLI lab. Each citation quotes the specification text verbatim at the commit its release tag points to. The lab models the behaviours described; it does not call any vendor system.",
+  "note": "Scenario definitions are plain data for the browser lab, aligned with the @sibylline-labs/mandate-lab command-line lab. Each citation quotes the specification text verbatim at the commit its release tag points to. The lab models the behaviours described; it does not call any vendor system.",
   "pins": {
     "ap2": {
       "tag": "v0.2.0",
@@ -111,7 +111,7 @@
           "source": "AP2 v0.2.0 docs/ap2/implementation_considerations.md",
           "section": "Mandate Management",
           "quote": "In the case of external Trusted Surfaces it could make sense to allow for management of delegated Mandates but that is outside the scope of this specification.",
-          "url": "https://github.com/google-agentic-commerce/AP2/blob/b4587ac1d055888a73b4b21750973cffba961793/docs/ap2/implementation_considerations.md#L136-L139"
+          "url": "https://github.com/google-agentic-commerce/AP2/blob/b4587ac1d055888a73b4b21750973cffba961793/docs/ap2/implementation_considerations.md#L137-L139"
         }
       ],
       "concessions": [
