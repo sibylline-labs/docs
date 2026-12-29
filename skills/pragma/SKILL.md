@@ -65,6 +65,11 @@ pragma lint .                                # five single-snapshot gates (add -
 pragma check --base origin/main              # G-Posture against a base ref (or <base.json> <dir>)
 pragma graph . --format json                 # or --format mermaid | --format html --out architecture.html
 pragma diff --base origin/main --format md   # or --format text | json | mermaid | html
+pragma inspect <service|door|object>         # <= 10-line slice of one declaration (2.0.0-alpha2+)
+pragma add door|client <service> --key <k> ...   # verified before kept; refusal rolls back with a 1-line redirect
+pragma scaffold service <name> --archetype DomainWorker|IngestWorker
 ```
 
-`pragma-v1` and `pragma v1 <cmd>` are aliases. Exit codes: `0` pass, `1` blocking findings, `2` usage or runtime error (`wrangler-invalid`, `verbose-fetch-set`). In GitHub Actions use `sibylline-labs/pragma@v1` with `base-ref` and `fetch-depth: 0` on checkout.
+Prefer `add` and `scaffold` over hand-editing when changing a service's `pragma.ts` doors or clients (available in `@sibylline-labs/pragma@2.0.0-alpha2`+ and `@sibylline-labs/pragma/io`): they refuse bad placement before it reaches disk. Hand-editing `pragma.ts` stays valid.
+
+`pragma-v1` and `pragma v1 <cmd>` are aliases. Exit codes: `0` pass, `1` blocking findings or refused authoring command (`inspect` not found, `add`/`scaffold` rolled back), `2` usage or runtime error (`wrangler-invalid`, `verbose-fetch-set`). In GitHub Actions use `sibylline-labs/pragma@v1` with `base-ref` and `fetch-depth: 0` on checkout.
