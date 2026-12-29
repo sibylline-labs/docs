@@ -93,7 +93,7 @@ const bundle = withBase("/mandate/attack-lab/lab.js", base);
             <div class="card-head-body">
               <h2>Seeded concurrency replay</h2>
               <p class="muted small">
-                Racing spends, retry storms and a mid-flight revocation, generated from a seed. Both ledgers see the same schedule.
+                Racing spends, retry storms, dropped acknowledgements, verifier clock skew around an expiry and a mid-flight revocation, all generated from a seed. Both ledgers see the same schedule, and the report is a dst-attestation@1.
               </p>
             </div>
           </div>
@@ -112,7 +112,7 @@ const bundle = withBase("/mandate/attack-lab/lab.js", base);
 
       <footer class="footer small muted">
         Pairs with the <code>@sibylline-labs/mandate</code> command-line lab, which reads the same scenario file.
-        Concessions are part of the data: where the baseline is fine, the lab says so.
+        Concessions and the pinned specification quotes are part of the data: where the baseline is fine, the lab says so.
       </footer>
     </main>
   </div>

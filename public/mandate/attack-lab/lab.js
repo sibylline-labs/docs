@@ -120,6 +120,7 @@ const outcomeCell = (title, r, good) => {
   box.append(el("span", `pill ${r.outcome === "ACCEPTED" ? (good ? "pill-ok" : "pill-err") : r.outcome === "BLOCKED" ? "pill-ok" : "pill-err"}`, r.outcome));
   box.append(el("p", "small", r.detail));
   if (r.lostPence > 0) box.append(el("p", "small txt-err", `Lost: ${core.pence(r.lostPence)}`));
+  if (r.signedPence > 0) box.append(el("p", "small txt-err", `Signed, not captured: ${core.pence(r.signedPence)}`));
   return box;
 };
 
@@ -128,7 +129,7 @@ function renderRow(s, res) {
   row.querySelectorAll(".outcomes, .trace").forEach((n) => n.remove());
   const attack = state.enabled.has(s.id);
   const outs = el("div", "outcomes");
-  outs.append(outcomeCell(scenarios.baselineLabel, res.baseline, !attack));
+  outs.append(outcomeCell(s.target ?? scenarios.baselineLabel, res.baseline, !attack));
   outs.append(outcomeCell(`Mandate (${state.signer.kind})`, res.mandate, true));
   row.append(outs, el("pre", "trace", res.trace.join("\n")));
 }
@@ -161,7 +162,7 @@ for (const s of scenarios.scenarios) {
   cb.setAttribute("aria-label", `Enable attack: ${s.title}`);
   cb.addEventListener("change", () => (cb.checked ? state.enabled.add(s.id) : state.enabled.delete(s.id)));
   const head = el("div");
-  head.append(el("h3", "", s.title), el("p", "small attack-text", s.attack), el("p", "small muted", `Baseline: ${s.baselineClaim}`), el("p", "small muted", `Mandate: ${s.mandateClaim}`));
+  head.append(el("h3", "", s.title), el("p", "small muted", `Target: ${s.target}`), el("p", "small attack-text", s.attack), el("p", "small muted", `Baseline: ${s.baselineClaim}`), el("p", "small muted", `Mandate: ${s.mandateClaim}`));
   const run = el("button", "btn btn-ghost", "Run");
   run.type = "button";
   run.id = `run-${s.id}`;
@@ -169,7 +170,21 @@ for (const s of scenarios.scenarios) {
   row.append(cb, head);
   const foot = el("div", "actions compact");
   foot.append(run);
-  const con = el("p", "concession", `Concession: ${s.concession}`);
+  const con = el("div", "concession");
+  con.append(el("p", "small", "Concessions"));
+  const cl = el("ul", "small");
+  for (const c of s.concessions) cl.append(el("li", "", c));
+  con.append(cl, el("p", "small", "Pinned specification text"));
+  const ql = el("ul", "small");
+  for (const c of s.citations) {
+    const li = el("li");
+    const a = el("a", "", `${c.source} ${c.section}`);
+    a.href = c.url;
+    a.rel = "noopener";
+    li.append(a, el("q", "", c.quote));
+    ql.append(li);
+  }
+  con.append(ql);
   row.append(el("span"), foot, el("span"), con);
   list.append(row);
 }
@@ -183,7 +198,7 @@ $("btn-run-all").addEventListener("click", async () => {
 function renderDst({ baseline: b, mandate: m, cfg }) {
   const budget = scenarios.dst.budgetMs;
   const total = b.ms + m.ms;
-  $("dst-summary").textContent = `${cfg.seeds} seeds x 2 ledgers in ${total.toFixed(1)} ms (${total < budget ? "under" : "over"} ${budget} ms). Baseline: ${b.failed} failing. Mandate: ${m.passed}/${m.seeds} pass.`;
+  $("dst-summary").textContent = `${cfg.seeds} seeds x 2 ledgers in ${total.toFixed(1)} ms (${total < budget ? "under" : "over"} ${budget} ms). Baseline: ${b.failed} failing. Mandate: ${m.passed}/${m.seeds} pass. Faults: ${scenarios.dst.faults.join(", ")}.`;
   $("dst-trace").textContent = b.counterexample
     ? `Shrunk counterexample, seed ${b.counterexample.seed} (${b.counterexample.fullLength} events down to ${b.counterexample.shrunk.length}):\n${b.counterexample.shrunk.join("\n")}\n=> ${b.counterexample.verdict.reason}`
     : "No counterexample at this load.";

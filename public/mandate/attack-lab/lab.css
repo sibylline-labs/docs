@@ -30,3 +30,5 @@
 .mp .toggle { display: flex; align-items: center; gap: 0.5rem; }
 .mp .scoreboard { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; margin-top: 1rem; }
 .mp .shrunk { font-family: var(--nb-font-mono); font-size: 0.8rem; white-space: pre-wrap; }
+.mp .concession ul { margin: 0.25rem 0 0.5rem 1.1rem; padding: 0; }
+.mp .concession q { display: block; font-style: italic; margin: 0.1rem 0 0.4rem; }
