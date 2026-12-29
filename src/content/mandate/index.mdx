@@ -67,6 +67,10 @@ You can also install the hosted Executor app **`@sibylline-labs.executor.communi
 - **`GOVERNANCE_MANDATE_REGISTRY`** (21 workflow/governance verbs): `gate:skip`, `door:signoff`, `review:endorse`, `org:configure`, `role:tpm@1..3`, and related CI/governance primitives.
 - **`MANDATE_REGISTRY`**: Backwards-compatible default combining `{ ...CORE_MANDATE_REGISTRY, ...GOVERNANCE_MANDATE_REGISTRY }`.
 
+## Attack Lab
+
+The hosted **[Mandate Attack Lab](https://docs.sibylline.group/mandate/attack-lab/)** runs five attacks on delegated agent payments in your browser, each against a model of an unprotected baseline and against a real Mandate chain verified with WebCrypto. Seeded concurrent schedules replay in a few milliseconds and shrink any failure to a short trace. The scenario definitions are plain JSON at `/mandate/attack-lab/scenarios.json`.
+
 ## Live Zero-Backend Touch ID Passkey Playground
 
 Launch the hosted **[Touch ID Passkey Playground](https://docs.sibylline.group/mandate/playground/)** directly in your browser (zero backend calls, zero `localStorage` persistence, and automatic Relying Party ID detection for Touch ID / YubiKey):

@@ -1,0 +1,32 @@
+/* Attack lab additions on top of the shared playground stylesheet. */
+.mp .lab-stack { display: grid; gap: 1.5rem; }
+.mp .scenario {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 0.5rem 1rem;
+  padding: 1rem 0;
+  border-top: 1px solid var(--nb-border);
+}
+.mp .scenario:first-of-type { border-top: 0; }
+.mp .scenario h3 { margin: 0; font-size: 1rem; }
+.mp .scenario .attack-text { margin: 0.15rem 0 0; }
+.mp .scenario .outcomes {
+  grid-column: 2;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 0.75rem;
+}
+.mp .outcome { border: 1px solid var(--nb-border); border-radius: var(--mp-radius-sm); padding: 0.6rem 0.75rem; }
+.mp .outcome .label-cap { margin-bottom: 0.25rem; }
+.mp .trace {
+  grid-column: 2;
+  margin: 0;
+  font-family: var(--nb-font-mono);
+  font-size: 0.8rem;
+  white-space: pre-wrap;
+  color: var(--nb-muted-foreground);
+}
+.mp .concession { grid-column: 2; font-size: 0.85rem; color: var(--nb-muted-foreground); }
+.mp .toggle { display: flex; align-items: center; gap: 0.5rem; }
+.mp .scoreboard { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; margin-top: 1rem; }
+.mp .shrunk { font-family: var(--nb-font-mono); font-size: 0.8rem; white-space: pre-wrap; }
