@@ -136,7 +136,7 @@ Admins can also query `GET /v1/org/webhooks/logfire/delivery` with a Bearer toke
 Linear event streaming requires **zero additional webhook setup**. As soon as your Linear workspace is connected (`eris org connect-linear` or via Dash sign-in) and your organization holds an active `bus` entitlement, `POST /v1/webhooks/linear` automatically forks `Issue`, `Comment`, and `Document` webhooks onto your organization's `BusTenant` log.
 
 - **Verification & deduplication:** The gateway validates `linear-signature` (HMAC-SHA256) and `webhookTimestamp` (within ±60s) on payloads up to `1 MiB`, and deduplicates on the `Linear-Delivery` header.
-- **Content-free mapping:** Titles, descriptions, and comment bodies are never read. Only structural facts (`state_type`, `priority`, and `changed` field names on `update`) plus slug-free Linear links (`https://linear.app/<workspace>/issue/<KEY>`) are emitted.
+- **Content-free mapping:** Titles, descriptions, document bodies, comment bodies, and actor names or emails are never read. Only structural facts (`state_type`, `priority`, and `changed` field names on `linear.issue` `update`; `document_id`, `container`, `container_id`, and `actor_type` on `linear.document`) plus slug-free Linear links (`https://linear.app/<workspace>/issue/<KEY>`) are emitted.
 
 | Linear Payload | Bus `type` & `action` | Emitted Subjects |
 | --- | --- | --- |
