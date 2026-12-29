@@ -41,6 +41,7 @@ Because `@sibylline-labs/hera` powers V8 edge isolates, stateful Durable Objects
 <pre class="mermaid">{`flowchart TD
   subgraph Entrypoints["Package Subpath Entrypoints"]
     Root["@sibylline-labs/hera<br/>(Server + Core)"]
+    WorkflowEntry["@sibylline-labs/hera/workflow"]
     AgentEntry["@sibylline-labs/hera/agent<br/>(+ /telemetry)"]
     CliEntry["@sibylline-labs/hera/cli<br/>(+ /cli/*, /tui)"]
     TestEntry["@sibylline-labs/hera/testing<br/>(+ /durable-object, /dst, /agent)"]
@@ -48,7 +49,7 @@ Because `@sibylline-labs/hera` powers V8 edge isolates, stateful Durable Objects
 
   subgraph Planes["Isolated Source Planes"]
     Core["Core Plane<br/>(./core, ./schema, ./config, ./flags, ./authority,<br/>./ctx, ./errors, ./fn, ./logger, ./telemetry,<br/>./http, ./object-store, ./openapi, ./v1/descriptors)"]
-    Server["Server Plane<br/>(./server, ./routes, ./rpc, ./durable-object, ./v1)"]
+    Server["Server Plane<br/>(./server, ./routes, ./rpc, ./durable-object, ./v1, ./workflow)"]
     Agents["Durable Agents Plane<br/>(./agent, ./agent/telemetry)"]
     Cli["CLI + TUI Plane<br/>(./cli, ./cli/*, ./tui)"]
     Testing["Testing Plane<br/>(./testing/*)"]
@@ -56,6 +57,7 @@ Because `@sibylline-labs/hera` powers V8 edge isolates, stateful Durable Objects
 
   Root --> Server
   Root --> Core
+  WorkflowEntry --> Server
   AgentEntry --> Agents
   Agents --> Server
   Agents --> Core
@@ -98,6 +100,7 @@ Import only the plane your runtime needs. Pure libraries and shared packages can
 | `@sibylline-labs/hera/routes` | Server | None | `publicRoute`, `authedRoute`, `tenantRoute`, `router`, `prefixRouter`, `matchRoutePath`, `matchPrefixRoute`, `resolveRequestId`, `HeraWebhook`, `HeraAuthorityRouteSpec`, `HeraAuthorityVerifierDefect` |
 | `@sibylline-labs/hera/rpc` | Server | None | `rpcMethod`, `rpcClient`, `isHeraRpcResult`, `extractTrailingRpcMeta`, `parseTraceparent`, `formatTraceparent`, `propagatingStub`, `HeraFilledStub`, `givenOptional` |
 | `@sibylline-labs/hera/durable-object` | Server | `@cloudflare/workers-types` | `TenantDurableObject`, `KeyedDurableObject`, `SyncTx`, `HeraOutbox`, `HeraJobScheduler`, `AlarmDriver`, `StorageAlarmDriver`, `HeraStateMachine`, `hasSqlTable`, `hasSqlTableTx`, `runDoor`, `runDoorSync`, `getTenantStub`, `orgDoName`, `getTenantRunStub`, `orgRunDoName` (aliased at `./worker`) |
+| `@sibylline-labs/hera/workflow` | Server | `@cloudflare/workers-types` | `Hera` (`fn`, `workflow`, `nonRetryable`), `HeraWorkflowStepError`, `isWorkflowEventType`, `WORKFLOW_EVENT_TYPE_PATTERN`, `WORKFLOW_MAX_BYTES` (imports `cloudflare:workflows`, excluded from root barrel) |
 | `@sibylline-labs/hera/agent` | Agents | `@cloudflare/workers-types` | `Hera` (`fn`, `agent`, `agentTool`), `HeraAgentModels`, `HeraAgentEgress`, `HeraAgentMeter`, `HERA_AGENT_EGRESS_HOSTS` (requires optional agent peers) |
 | `@sibylline-labs/hera/agent/telemetry` | Agents | `@cloudflare/workers-types` | `HeraAgentTelemetry` (`make`), `scrubAttributes`, `redactSpan`, `isContentKey`, `InvokeAgentInput`, `EndedSpan`, `HeraExportReport` (pure-Effect OTLP/JSON over `HeraTelemetry`, zero OTel packages; requires optional agent peers) |
 | `@sibylline-labs/hera/cli` | CLI | `@types/node` or `bun-types` | Full CLI barrel (`HeraCli`, `HeraCliCtx`, `HeraCliAuthority`, `ErisError`, `Runner`, `AtomicPairWriter`, `writeFileAtomic`, `DirLock`, `forEachBounded`) |
@@ -112,7 +115,8 @@ Import only the plane your runtime needs. Pure libraries and shared packages can
 | `@sibylline-labs/hera/dst` | Runtime | None | The deterministic simulation kernel under a specifier a deployed page may import (same exports as `testing/dst`, plus `shrinkDstPlan`, `simulateDst`, `describeDstFault`, `defaultDstReproCommand`) |
 | `@sibylline-labs/hera/testing/dst` | Testing | None | `HeraDst`, `runDst`, `runDstAsync`, `replayDstPlan`, `assertDstPassed`, `dstAwait`, `DstArb`, `makeMemoryDoStorage`, `makeSqlDoStorage`, `DstSuite`, `DoStorage` (browser-safe deterministic simulation kernel) |
 | `@sibylline-labs/hera/testing/agent` | Testing | None | `HeraAgentTest` (`script`, `toolCall`, `toolCalls`, `text`, `fail`, `meterRows`; requires optional agent peers) |
-| `@sibylline-labs/hera/testing/cloudflare-workers` | Testing | None | `cloudflare:workers` module stub for Vitest (`resolve.alias`) and Bun (`@sibylline-labs/hera/testing/bun-preload`) |
+| `@sibylline-labs/hera/testing/cloudflare-workers` | Testing | None | `cloudflare:workers` module stub (`DurableObject`, `WorkerEntrypoint`, `WorkflowEntrypoint`, `RpcTarget`, `env`) for Vitest (`resolve.alias`) and Bun (`@sibylline-labs/hera/testing/bun-preload`) |
+| `@sibylline-labs/hera/testing/cloudflare-workflows` | Testing | None | `cloudflare:workflows` module stub (`NonRetryableError`) for Vitest (`resolve.alias`) and Bun (`@sibylline-labs/hera/testing/bun-preload`) |
 
 ## Explore the Guides
 
@@ -156,6 +160,11 @@ Import only the plane your runtime needs. Pure libraries and shared packages can
     title="SQLite Durable Objects & Outbox"
     description="Run lazy SQLite migrations, SyncTx transactions, ordered outboxes with dead-lettering, HeraStateMachine transitions, plain-stub doors, and per-run DOs."
     href="/hera/durable-objects-and-outbox"
+  />
+  <LinkCard
+    title="Durable Workflows"
+    description="Write Cloudflare Workflows as Effects with Hera.workflow and Hera.nonRetryable, replay-safe error codes, and local 1 MiB and event-type guards."
+    href="/hera/workflows"
   />
   <LinkCard
     title="Durable Agents & GenAI Telemetry"

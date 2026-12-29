@@ -34,12 +34,13 @@ Flaky `setTimeout` sleeps, hand-rolled `Context` mocks, and live network depende
 | `@sibylline-labs/hera/dst` | None | The same kernel under a specifier with no `testing` segment, for a deployed page such as a docs-site demo. It also exports `shrinkDstPlan`, `simulateDst`, `describeDstFault` and `defaultDstReproCommand`. It reaches no `node:*`, `cloudflare:*` or private file |
 | `@sibylline-labs/hera/testing/dst` | None | Browser-safe deterministic simulation kernel: `HeraDst`, `runDst`, `runDstAsync`, `replayDstPlan`, `replayDstPlanAsync`, `assertDstPassed`, `dstAwait`, `DstArb`, `makeMemoryDoStorage`, `makeSqlDoStorage`, `DstSuite`, `DoStorage` |
 | `@sibylline-labs/hera/testing/agent` | None | `HeraAgentTest` (`script`, `toolCall`, `toolCalls`, `text`, `fail`, `meterRows`) for deterministic LLM turn scripting at the AI Gateway egress seam (requires optional agent peers) |
-| `@sibylline-labs/hera/testing/cloudflare-workers` | None | Drop-in `cloudflare:workers` module stub (`DurableObject`, `WorkerEntrypoint`, `RpcTarget`, `env`) for Vitest `resolve.alias` |
-| `@sibylline-labs/hera/testing/bun-preload` | None | Preload script registering the `cloudflare:workers` stub for `bun test` (`bunfig.toml`) |
+| `@sibylline-labs/hera/testing/cloudflare-workers` | None | Drop-in `cloudflare:workers` module stub (`DurableObject`, `WorkerEntrypoint`, `WorkflowEntrypoint`, `RpcTarget`, `env`) for Vitest `resolve.alias` |
+| `@sibylline-labs/hera/testing/cloudflare-workflows` | None | Drop-in `cloudflare:workflows` module stub (`NonRetryableError`) for Vitest `resolve.alias` (no workflow engine) |
+| `@sibylline-labs/hera/testing/bun-preload` | None | Preload script registering the `cloudflare:workers` and `cloudflare:workflows` stubs for `bun test` (`bunfig.toml`) |
 
 ## Configuring Vitest or `bun test`
 
-Classes extending `TenantDurableObject`, `KeyedDurableObject`, or `WorkerEntrypoint` import `cloudflare:workers` at module load. Alias that specifier to Hera's stub so your Worker and Durable Object classes run directly inside Node/Bun test processes without launching a full Miniflare/workerd cluster for unit tests:
+Classes extending `TenantDurableObject`, `KeyedDurableObject`, or `WorkerEntrypoint` import `cloudflare:workers` at module load, and `@sibylline-labs/hera/workflow` also imports `cloudflare:workflows`. Alias those specifiers to Hera's stubs so your Worker, Durable Object, and Workflow modules load directly inside Node/Bun test processes without launching a full Miniflare/workerd cluster for unit tests:
 
 <Tabs syncKey="test-runner">
   <TabItem label="Vitest (vitest.config.ts)">
@@ -50,6 +51,7 @@ Classes extending `TenantDurableObject`, `KeyedDurableObject`, or `WorkerEntrypo
       resolve: {
         alias: {
           "cloudflare:workers": "@sibylline-labs/hera/testing/cloudflare-workers",
+          "cloudflare:workflows": "@sibylline-labs/hera/testing/cloudflare-workflows",
         },
       },
     });
