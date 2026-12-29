@@ -29,7 +29,7 @@ Flaky `setTimeout` sleeps, hand-rolled `Context` mocks, and live network depende
 
 | Subpath | Ambient Types | What It Provides |
 | --- | --- | --- |
-| `@sibylline-labs/hera/testing` | None | `HeraTest` (`runTest`, `runTestExit`, `layer`, `advanceClock`, `setClock`, `makeTestRouteRequest`, `parseProblemDetailsResponse`, `rpcDouble`, `objectStore`, `flags`, `authority` / `makeTestAuthority`, `telemetry` / `makeTestTelemetry`, `SAMPLE_IDS` where `linearIdentifier` is `"ABC-123"`, `makeTestHexKey`, `makeTestKeyring`) |
+| `@sibylline-labs/hera/testing` | None | `HeraTest` (`runTest`, `runTestExit`, `layer`, `advanceClock`, `setClock`, `makeTestRouteRequest`, `parseProblemDetailsResponse`, `rpcDouble`, `objectStore`, `flags`, `spy`, `authority` / `makeTestAuthority`, `telemetry` / `makeTestTelemetry`, `SAMPLE_IDS` where `linearIdentifier` is `"ABC-123"`, `makeTestHexKey`, `makeTestKeyring`) |
 | `@sibylline-labs/hera/testing/durable-object` | `@cloudflare/workers-types` + `@types/node` | Superset `HeraTest` backed by in-memory `node:sqlite`: `makeTestTenantDoHarness`, `makeTestDurableObjectState`, `inspectOutbox`, `triggerAlarm`, and SQLite-backed `HeraTest.layer` |
 | `@sibylline-labs/hera/dst` | None | The same kernel under a specifier with no `testing` segment, for a deployed page such as a docs-site demo. It also exports `shrinkDstPlan`, `simulateDst`, `describeDstFault` and `defaultDstReproCommand`. It reaches no `node:*`, `cloudflare:*` or private file |
 | `@sibylline-labs/hera/testing/dst` | None | Browser-safe deterministic simulation kernel: `HeraDst`, `runDst`, `runDstAsync`, `replayDstPlan`, `replayDstPlanAsync`, `assertDstPassed`, `dstAwait`, `DstArb`, `makeMemoryDoStorage`, `makeSqlDoStorage`, `DstSuite`, `DoStorage` |
@@ -124,6 +124,21 @@ describe("Controllable Clock testing", () => {
 
 - **`HeraTest.flags(spec)`**: Evaluates per-org rules in memory, supports live mutation (`flags.set(name, rule)`), and simulates OFREP outages via `flags.setUnreachable(true)` while exercising the real schema decoder and `hera.flags.fallback` warning path.
 - **`HeraTest.objectStore()`**: Implements `get`, `put`, `head`, and `list` with atomic `ifMatch` / `ifNoneMatch: "*"` preconditions (`412 precondition_failed`), metadata validation, and `store.snapshot()` inspection.
+
+### Spies (`HeraTest.spy`)
+
+`HeraTest.spy` re-exports `effect/testing/Spy` (Effect `4.2.2+`, stability `unstable`). `HeraTest.spy.make(fn?)` records a function's calls (forwarding receiver, arguments, return value, and thrown errors; returning `undefined` when given no implementation), and `HeraTest.spy.effect(fnOrEffect)` also records every run and `Exit` of an Effect or of the Effects a function returns.
+
+- Inspect history with `calls`, `args`, and `runs`, or wait on counts and matches with `awaitCalls`, `awaitRuns`, `awaitCall`, and `awaitExit` (add `Effect.timeout` if you need a deadline).
+- Create spies inside the test, or inside `Layer.sync`, so tests never share a history (`clear` only isolates sequential runs).
+
+```ts
+import { HeraTest } from "@sibylline-labs/hera/testing";
+
+const double = HeraTest.spy.make((n: number) => n * 2);
+double(2);
+HeraTest.spy.args(double); // [[2]]
+```
 
 ## HTTP Route Helpers & RPC Fault-Injection Doubles
 

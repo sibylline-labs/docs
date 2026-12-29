@@ -110,7 +110,7 @@ Import only the plane your runtime needs. Pure libraries and shared packages can
 | `@sibylline-labs/hera/cli/process` | CLI | `@types/node` or `bun-types` | `Runner`, `defaultRunner`, `psSnapshot`, `subtree`, `signalTree`, `buildChildEnv` |
 | `@sibylline-labs/hera/cli/runtime` | CLI | `@types/node` or `bun-types` | `verb`, `program`, `runProgram`, `handler`, `extensionHooks`, `on`, `hook`, `forEachBounded` |
 | `@sibylline-labs/hera/tui` | CLI | None | `HeraTui` (`run`, `prompt`, `select`, `confirm`, `terminalIo`, `scriptedIo`), `TuiIo` |
-| `@sibylline-labs/hera/testing` | Testing | None | `HeraTest` (`runTest`, `layer`, `advanceClock`, `rpcDouble`, `objectStore`, `flags`, `authority`, `telemetry`, `SAMPLE_IDS`) |
+| `@sibylline-labs/hera/testing` | Testing | None | `HeraTest` (`runTest`, `layer`, `advanceClock`, `rpcDouble`, `objectStore`, `flags`, `spy`, `authority`, `telemetry`, `SAMPLE_IDS`) |
 | `@sibylline-labs/hera/testing/durable-object` | Testing | `@cloudflare/workers-types` + `@types/node` | SQLite-backed `HeraTest` superset (`makeTestTenantDoHarness`, `inspectOutbox`, `triggerAlarm`) |
 | `@sibylline-labs/hera/dst` | Runtime | None | The deterministic simulation kernel under a specifier a deployed page may import (same exports as `testing/dst`, plus `shrinkDstPlan`, `simulateDst`, `describeDstFault`, `defaultDstReproCommand`) |
 | `@sibylline-labs/hera/testing/dst` | Testing | None | `HeraDst`, `runDst`, `runDstAsync`, `replayDstPlan`, `assertDstPassed`, `dstAwait`, `DstArb`, `makeMemoryDoStorage`, `makeSqlDoStorage`, `DstSuite`, `DoStorage` (browser-safe deterministic simulation kernel) |
