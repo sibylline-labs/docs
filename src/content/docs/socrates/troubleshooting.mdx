@@ -43,11 +43,7 @@ For platform-wide CLI slugs (such as `login-*`, `org-*`, and `tokens-*`), see [E
 - Or running `eris socrates consult --brief` succeeds (`exit 0`) while printing `WARN [socrates-doc-unavailable] canon is unavailable (HTTP 409 socrates_canon_unset)`.
 
 **Cause:**
-<<<<<<< HEAD
-Your organization has not designated a Linear document as its **Org Canon** yet (or, for a team-scoped consult, no Canon is bound for that team). Socrates never invents or auto-creates a house-rules document.
-=======
-Your organization has not designated a Linear document as its organization-wide **Canon** yet — or, on a `POST /v1/socrates/submit` with `target: "canon"` naming a `project` or `team`, that team has not bound a **Team Canon** yet (`tier: "team"`). Socrates never invents or auto-creates a house-rules document and never falls back from an unset Team Canon to the Org Canon.
->>>>>>> 874c8c3 (docs(socrates): document Canon graduation escalation and team Canon submit routing)
+Your organization has not designated a Linear document as its **Org Canon** yet — or, for a team-scoped consult or a `POST /v1/socrates/submit` with `target: "canon"` naming a `project` or `team`, that team has not bound a **Team Canon** yet (`tier: "team"`). Socrates never invents or auto-creates a house-rules document and never falls back from an unset Team Canon to the Org Canon.
 
 **Fix:**
 1. Create or pick the Linear document that holds your org-wide engineering rules.
