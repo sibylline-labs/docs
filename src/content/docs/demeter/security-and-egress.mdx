@@ -43,6 +43,62 @@ Every outbound JSON payload leaving the `github` (PR creation), `olympus`, and `
 - Matches secret-prefixed tokens (`sib_`, `obl_`, `ghs_`, `ghp_`, `oc_sk_`, `dat_`, `pylf_`, `egr_`, `key-`, and other registered prefixes followed by 8+ token characters) and replaces the secret tail with `[REDACTED]` while preserving valid JSON.
 - Fails closed on compressed or non-JSON bodies (`400 body_unscrubbable`) and bodies exceeding **256 KiB** (`413 body_too_large_to_scrub`)—nothing is ever forwarded unscrubbed.
 
+### Mandate-Pinned Org Connectors
+
+Requests to an organization egress connector (`/v1/internal/demeter/egress/connector/<slug>/*`) can require a human-signed [Mandate](/mandate) on every call so the proxy injects the vendor credential only when a trusted passkey authorized that exact request. The sandbox never holds the vendor credential—only its own ephemeral leaf `cnf.jwk` key.
+
+#### Connector Pin (`mandate`)
+
+Add an optional `mandate` object to a connector definition:
+
+```json
+{
+  "mandate": {
+    "rp_id": "app.acme.com",
+    "origin": "https://app.acme.com",
+    "root_keys": ["<43-char base64url SHA-256 JWK thumbprint>"]
+  }
+}
+```
+
+| Field | Contract | Notes |
+|---|---|---|
+| **`rp_id`** | Connector hostname | WebAuthn relying party the root mandates are signed under. |
+| **`origin`** | `https://` origin (max `262` chars) | Page origin where the passkey signs; its host must equal `rp_id` or be a subdomain under it. |
+| **`root_keys`** | `1`–`8` unique 43-char base64url strings | RFC 7638 SHA-256 thumbprints of trusted root passkeys' public keys. Required because a `mandate-proof@1` bundle embeds its own root key, so signature validity alone only proves *some* passkey signed it. |
+
+- When `mandate` is absent, the connector requires no mandate headers.
+- Changing `mandate` (including `rp_id`, `origin`, or `root_keys`) gives the connector a new `connector_id` because it changes the connector's reach, ending the old connector on live runs.
+- At grant time, the egress proxy reports every pinned connector it enforces in `mandate_connector_ids`; runs are held (`mandate_unenforced`, retried) until the proxy confirms every pinned connector on the run.
+
+#### Request Headers & Enforcement
+
+On a mandate-pinned connector, the sandbox signs each outgoing request with `signHttpRequest()` from `@sibylline-labs/mandate` for the **vendor's own URL, HTTP method, and raw body bytes** (not the proxy URL) and sends both headers:
+
+| Header | Format | Notes |
+|---|---|---|
+| **`X-Mandate-Proof`** | `mandate-proof@1` bundle (max `32 KiB`) | WebAuthn ES256 root assertion (`UP=1`, `UV=1`) and optional narrowing `mandate-link+jws` chain. |
+| **`X-Mandate-Pop`** | Compact ES256 JWS (`mandate-pop+jws`) | Fresh per-request proof-of-possession signed by the leaf `cnf.jwk` private key. |
+
+For every request on a pinned connector, `demeter-egress` enforces the following order before forwarding:
+
+1. **Connector policy first:** Method, canonical path, and host rules run before mandate verification.
+2. **Verify against the outgoing vendor request:** Checks both headers with `verifyHttpRequest()` against the exact vendor URL, method, and raw body bytes (buffered once, capped at **1 MiB**), pins `rp_id` and `origin`, checks the leaf's `mandate:http:request` scope covers the method, host, and path (paths containing `%`, `&`, `=`, `;`, or `'` cannot be encoded as a scope and fail closed with `not_covered`), and checks the root key's thumbprint is in `mandate.root_keys`.
+3. **Atomic replay & use accounting:** Inside one synchronous `EgressGrant` SQLite transaction, verifies the `(chain_digest, jti)` nonce is unused and every mandate from root to leaf still has a use left, then records the nonce and increments `uses` for **every** hop in the chain (child delegation cannot multiply `max_uses`). Rows are retained for **60 seconds** past expiry to tolerate clock skew between the Worker and the Durable Object.
+4. **Inject credential & strip mandate headers:** Only after the spend commits does the proxy mint or unseal the connector's credential. `X-Mandate`, `X-Mandate-Proof`, and `X-Mandate-Pop` are stripped before the request reaches the vendor. Because the use is spent before forwarding, a failed upstream vendor call still costs the use.
+
+Until online revocation is enabled on connectors, a signed mandate stops authorizing requests only when it expires (`exp`), spends its `max_uses`, or when the connector is changed or deleted. See **[HTTP Edge PoP & Agent Browsers](/mandate/http-edge)** for the wire format and **[Mandate Errors](/mandate/errors)** for all verifier codes.
+
+#### Refusal Codes
+
+| Status | Code | Meaning & Fix |
+|---|---|---|
+| `403` | `mandate_required` | The connector pins a `mandate`, and the request lacked `X-Mandate-Proof` or `X-Mandate-Pop`. Nothing left the proxy. Sign the exact vendor request with `signHttpRequest()` and send both headers. |
+| `403` | `mandate_refused` | The mandate does not authorize this request; `reason` carries the failure code (verifier `detail` text is dropped). Common reasons: `untrusted_root` (root passkey not in `root_keys`), `not_covered` (scope mismatch or unmappable path), `widened` (link broadens its parent), `pop_request_mismatch`, `pop_body_mismatch`, `pop_expired` (`> 60s` old or `> 30s` ahead), `invalid_format`, `unverifiable`. No use was spent and nothing left the proxy. |
+| `403` | `mandate_replayed` | This `X-Mandate-Pop` was already used for that chain. Sign a fresh PoP for every request, including retries; use the vendor's idempotency key when retrying payments. |
+| `403` | `mandate_exhausted` | A mandate in the chain has spent its `max_uses`. Request a new mandate. |
+| `413` | `mandate_body_too_large` | Request body exceeds **1 MiB** on a mandate-pinned connector. Nothing left the proxy. Send a smaller body. |
+
 ---
 
 ## Branch-Scoped Git Push Guard & Dedicated GitHub App
