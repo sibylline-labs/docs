@@ -1,0 +1,53 @@
+{
+  "schema": "mandate-attack-scenarios@1",
+  "baselineLabel": "AP2 v0.2 / Mastercard VI v0.1 (as modelled here)",
+  "note": "Scenario definitions are plain data shared by the browser lab and the CLI lab. The lab models the behaviours described; it does not call any vendor system. Check each claim against the linked specification text.",
+  "scenarios": [
+    {
+      "id": "multihop-cnf",
+      "title": "Stolen sub-agent credential",
+      "attack": "A sub-agent holds a delegated credential. A thief copies its bytes and replays them.",
+      "baselineClaim": "VI layer-3 credentials MUST NOT contain a cnf claim, so a second delegation hop has no proof-of-possession key and the credential is a bearer token.",
+      "mandateClaim": "Each hop carries a cnf.jwk. A replay needs the sub-agent's private key, so copied bytes fail.",
+      "concession": "A single hop with cnf works in both systems. This scenario only bites at hop two.",
+      "sources": ["Mastercard Verifiable Intent v0.1, layer-3 credential rules"]
+    },
+    {
+      "id": "unknown-constraint",
+      "title": "Unknown constraint silently dropped",
+      "attack": "A mandate carries a constraint the verifier does not understand (geo_fence). The payment comes from outside the fence.",
+      "baselineClaim": "A verifier that does not recognise a constraint ignores it and approves.",
+      "mandateClaim": "An unknown constraint refuses the whole chain (fail closed).",
+      "concession": "Ignoring unknown fields is a defensible forward-compatibility choice for non-security fields.",
+      "sources": ["AP2 v0.2 mandate constraint handling"]
+    },
+    {
+      "id": "live-revocation",
+      "title": "Revocation arrives mid-checkout",
+      "attack": "The principal revokes after the cart is verified and before settlement.",
+      "baselineClaim": "Offline verification at settlement sees an unexpired credential and settles.",
+      "mandateClaim": "Settlement consults the authority; a revoked root releases every hold and refuses the settle.",
+      "concession": "Short TTLs shrink the window. They do not close it.",
+      "sources": ["AP2 v0.2 credential lifetime model"]
+    },
+    {
+      "id": "llm-policed-spend",
+      "title": "Spend check delegated to a model, skipped at signing",
+      "attack": "An agent asks for a signature over a payment above the cap. The policy check lives in the model loop, which the signing path never calls.",
+      "baselineClaim": "A cap enforced only by an LLM judge is advisory: the signer signs what it is asked to sign.",
+      "mandateClaim": "The cap is part of the signed mandate and every verifier checks it with no model in the path.",
+      "concession": "An LLM judge is a useful second opinion for intent. It is not a control.",
+      "sources": ["AP2 v0.2 agent-side policy checks"]
+    },
+    {
+      "id": "double-spend-race",
+      "title": "Concurrent double spend",
+      "attack": "Several checkouts race one cap, with a retry storm and a revocation landing mid-flight.",
+      "baselineClaim": "Check-then-charge without holds lets racing requests all pass the check.",
+      "mandateClaim": "An atomic hold makes sum(settled + active holds) <= cap hold on every interleaving.",
+      "concession": "A baseline with its own atomic ledger would pass. This models the one without.",
+      "sources": ["Seeded schedule replay, reproducible by seed"]
+    }
+  ],
+  "dst": { "seeds": 1000, "racers": 5, "capPence": 10000, "amountPence": 4000, "budgetMs": 200 }
+}

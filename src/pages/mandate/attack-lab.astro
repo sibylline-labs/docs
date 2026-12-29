@@ -1,0 +1,123 @@
+---
+import BaseLayout from "@/layouts/BaseLayout.astro";
+import Header from "@/components/Header.astro";
+import { withBase } from "@cloudflare/nimbus-docs/runtime";
+
+// Sibling of playground.astro. Everything runs in the visitor's browser:
+// WebCrypto for signatures, a pure-JS seeded scheduler for the race.
+// Scenario definitions live in /mandate/attack-lab/scenarios.json, plain data
+// the command-line lab can vendor unchanged.
+export const prerender = true;
+const base = import.meta.env.BASE_URL;
+const playgroundCss = withBase("/mandate/playground/style.css", base);
+const labCss = withBase("/mandate/attack-lab/lab.css", base);
+const bundle = withBase("/mandate/attack-lab/lab.js", base);
+---
+
+<BaseLayout
+  title="Mandate Attack Lab"
+  description="Toggle five attacks on delegated agent payments, replay seeded concurrent schedules in your browser, and watch a Touch ID signed Mandate block each one. No server, no account."
+>
+  <link rel="stylesheet" href={playgroundCss} />
+  <link rel="stylesheet" href={labCss} />
+  <div class="flex flex-col min-h-screen">
+    <Header showSidebar={false} />
+    <main id="main-content" tabindex="-1" class="mp w-full">
+      <header class="hero">
+        <div class="hero-copy">
+          <div class="eyebrow">Mandate · Pure WebCrypto · Seeded replay · Zero backend</div>
+          <h1>Mandate Attack Lab</h1>
+          <p class="subtitle">
+            Five attacks on delegated agent payments, each run against a model of an unprotected
+            baseline and against a real Mandate chain verified in your browser. Races replay from a
+            seed, so any failure reproduces and shrinks to a short trace.
+          </p>
+          <div class="telemetry-strip">
+            <span class="chip">ES256 P-256</span>
+            <span class="chip">1,000 seeds in a few ms</span>
+            <span class="chip">no network after load</span>
+            <span class="chip" id="lab-ready">loading</span>
+          </div>
+        </div>
+      </header>
+
+      <div class="lab-stack">
+        <section class="card">
+          <div class="card-head">
+            <span class="step-num">01</span>
+            <div class="card-head-body">
+              <div class="row-between">
+                <h2>Root authority</h2>
+                <span id="key-badge" class="pill pill-muted" data-testid="key-badge">NO KEY</span>
+              </div>
+              <p class="muted small">
+                Use a Touch ID or security-key passkey, or a software key. The key lives in page memory only.
+              </p>
+            </div>
+          </div>
+          <div class="actions wrap">
+            <button id="btn-passkey" type="button" class="btn btn-primary" data-testid="btn-passkey">Enrol Touch ID passkey</button>
+            <button id="btn-soft" type="button" class="btn btn-sim" data-testid="btn-soft">Use software key</button>
+          </div>
+          <p id="key-status" class="status-msg muted">No root key yet. Running an attack without one creates a software key.</p>
+          <pre id="root-claims" class="code-box mono small"></pre>
+          <div class="actions">
+            <button id="btn-sign-root" type="button" class="btn btn-emerald" disabled data-testid="btn-sign-root">Sign root mandate and test tamper</button>
+          </div>
+          <p id="sign-status" class="status-msg muted"></p>
+        </section>
+
+        <section class="card card-accent">
+          <div class="card-head">
+            <span class="step-num step-emerald">02</span>
+            <div class="card-head-body">
+              <h2>Attacks</h2>
+              <p class="muted small">
+                Untick an attack to run its benign path. The baseline is a model of the behaviour described, not a call to any vendor system.
+                Check each claim against the specification text.
+              </p>
+            </div>
+          </div>
+          <div id="scenario-list" data-testid="scenario-list"></div>
+          <div class="actions wrap">
+            <button id="btn-run-all" type="button" class="btn btn-primary" data-testid="btn-run-all">Run all</button>
+            <button id="btn-copy" type="button" class="btn btn-ghost" data-testid="btn-copy">Copy results JSON</button>
+          </div>
+          <p id="score" class="status-msg" data-testid="score">No attacks run yet.</p>
+          <p id="copy-status" class="status-msg muted"></p>
+        </section>
+
+        <section class="card">
+          <div class="card-head">
+            <span class="step-num">03</span>
+            <div class="card-head-body">
+              <h2>Seeded concurrency replay</h2>
+              <p class="muted small">
+                Racing spends, retry storms and a mid-flight revocation, generated from a seed. Both ledgers see the same schedule.
+              </p>
+            </div>
+          </div>
+          <div class="field-row three">
+            <label>Seeds <input id="dst-seeds" type="number" min="1" max="100000" value="1000" class="mono tabular" /></label>
+            <label>Racing requests <input id="dst-racers" type="number" min="1" max="16" value="5" class="mono tabular" /></label>
+            <label>First seed <input id="dst-start" type="number" min="1" value="1" class="mono tabular" /></label>
+          </div>
+          <div class="actions">
+            <button id="btn-dst" type="button" class="btn btn-primary" data-testid="btn-dst">Replay schedules</button>
+          </div>
+          <p id="dst-summary" class="status-msg" data-testid="dst-summary"></p>
+          <pre id="dst-trace" class="shrunk" data-testid="dst-trace"></pre>
+        </section>
+      </div>
+
+      <footer class="footer small muted">
+        Pairs with the <code>@sibylline-labs/mandate</code> command-line lab, which reads the same scenario file.
+        Concessions are part of the data: where the baseline is fine, the lab says so.
+      </footer>
+    </main>
+  </div>
+  <script is:inline data-astro-rerun define:vars={{ bundle }}>
+    const run = (window.__mandateAttackLabRuns = (window.__mandateAttackLabRuns ?? 0) + 1);
+    import(run === 1 ? bundle : `${bundle}?run=${run}`);
+  </script>
+</BaseLayout>
