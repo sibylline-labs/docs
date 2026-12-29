@@ -108,7 +108,7 @@ Import only the plane your runtime needs. Pure libraries and shared packages can
 | `@sibylline-labs/hera/testing` | Testing | None | `HeraTest` (`runTest`, `layer`, `advanceClock`, `rpcDouble`, `objectStore`, `flags`, `authority`, `telemetry`, `SAMPLE_IDS`) |
 | `@sibylline-labs/hera/testing/durable-object` | Testing | `@cloudflare/workers-types` + `@types/node` | SQLite-backed `HeraTest` superset (`makeTestTenantDoHarness`, `inspectOutbox`, `triggerAlarm`) |
 | `@sibylline-labs/hera/dst` | Runtime | None | The deterministic simulation kernel under a specifier a deployed page may import (same exports as `testing/dst`, plus `shrinkDstPlan`, `simulateDst`, `describeDstFault`, `defaultDstReproCommand`) |
-| `@sibylline-labs/hera/testing/dst` | Testing | None | `HeraDst`, `runDst`, `runDstAsync`, `replayDstPlan`, `assertDstPassed`, `dstAwait`, `makeMemoryDoStorage`, `makeSqlDoStorage`, `DstSuite`, `DoStorage` (browser-safe deterministic simulation kernel) |
+| `@sibylline-labs/hera/testing/dst` | Testing | None | `HeraDst`, `runDst`, `runDstAsync`, `replayDstPlan`, `assertDstPassed`, `dstAwait`, `DstArb`, `makeMemoryDoStorage`, `makeSqlDoStorage`, `DstSuite`, `DoStorage` (browser-safe deterministic simulation kernel) |
 | `@sibylline-labs/hera/testing/agent` | Testing | None | `HeraAgentTest` (`script`, `toolCall`, `toolCalls`, `text`, `fail`, `meterRows`; requires optional agent peers) |
 | `@sibylline-labs/hera/testing/cloudflare-workers` | Testing | None | `cloudflare:workers` module stub for Vitest (`resolve.alias`) and Bun (`@sibylline-labs/hera/testing/bun-preload`) |
 
