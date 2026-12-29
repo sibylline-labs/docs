@@ -1,12 +1,12 @@
 ---
 title: "Deterministic Testing"
-description: "Write fast, deterministic tests with HeraTest controllable clocks, RPC fault-injection doubles, telemetry and authority fakes, in-memory node:sqlite TenantDurableObject harnesses, and scripted AI agent models."
+description: "Write fast, deterministic tests with HeraTest controllable clocks, RPC fault-injection doubles, telemetry and authority fakes, in-memory node:sqlite TenantDurableObject harnesses, seeded deterministic simulations (testing/dst), and scripted AI agent models."
 sidebar:
   order: 10
   label: "Deterministic Testing"
 ---
 
-Flaky `setTimeout` sleeps, hand-rolled `Context` mocks, and live network dependencies slow down CI and hide race conditions. Hera ships a dedicated testing plane split into focused subpaths so every layer—pure domain logic, Worker routes, RPC boundaries, telemetry exports, authority gates, SQLite Durable Objects, and Durable AI Agents—runs deterministically in memory in milliseconds.
+Flaky `setTimeout` sleeps, hand-rolled `Context` mocks, and live network dependencies slow down CI and hide race conditions. Hera ships a dedicated testing plane split into focused subpaths so every layer—pure domain logic, Worker routes, RPC boundaries, telemetry exports, authority gates, SQLite Durable Objects, seeded fault-injected simulations, and Durable AI Agents—runs deterministically in memory in milliseconds.
 
 ## Testing Subpaths Overview
 
@@ -17,18 +17,21 @@ Flaky `setTimeout` sleeps, hand-rolled `Context` mocks, and live network depende
   TestCase --> Rpc["HeraTest.rpcDouble<br/>Typed RPC client + fault injection<br/>(transport outage, 429, defect)"]
   TestCase --> ObsAuth["HeraTest.telemetry &amp; authority<br/>In-memory OTLP capture +<br/>fail-closed verifier fake"]
   TestCase --> DoHarness["makeTestTenantDoHarness<br/>In-memory node:sqlite + SyncTx<br/>inspectOutbox() + triggerAlarm()"]
+  TestCase --> DstHarness["runDst / HeraDst<br/>Seeded interleavings + 6 fault kinds<br/>Delta shrinking + DST_SEED repro"]
   TestCase --> AgentHarness["HeraAgentTest.script<br/>Deterministic streaming model turns<br/>Strict tool schemas + _hera_agent_meter"]
 
   Clock --> Target["Domain Effects, Routes, Durable Objects + Agents"]
   Rpc --> Target
   ObsAuth --> Target
   DoHarness --> Target
+  DstHarness --> Target
   AgentHarness --> Target`}</pre>
 
 | Subpath | Ambient Types | What It Provides |
 | --- | --- | --- |
 | `@sibylline-labs/hera/testing` | None | `HeraTest` (`runTest`, `runTestExit`, `layer`, `advanceClock`, `setClock`, `makeTestRouteRequest`, `parseProblemDetailsResponse`, `rpcDouble`, `objectStore`, `flags`, `authority` / `makeTestAuthority`, `telemetry` / `makeTestTelemetry`, `SAMPLE_IDS` where `linearIdentifier` is `"ABC-123"`, `makeTestHexKey`, `makeTestKeyring`) |
 | `@sibylline-labs/hera/testing/durable-object` | `@cloudflare/workers-types` + `@types/node` | Superset `HeraTest` backed by in-memory `node:sqlite`: `makeTestTenantDoHarness`, `makeTestDurableObjectState`, `inspectOutbox`, `triggerAlarm`, and SQLite-backed `HeraTest.layer` |
+| `@sibylline-labs/hera/testing/dst` | None | Browser-safe deterministic simulation kernel: `HeraDst`, `runDst`, `runDstAsync`, `replayDstPlan`, `replayDstPlanAsync`, `assertDstPassed`, `dstAwait`, `makeMemoryDoStorage`, `makeSqlDoStorage`, `DstSuite`, `DoStorage` |
 | `@sibylline-labs/hera/testing/agent` | None | `HeraAgentTest` (`script`, `toolCall`, `toolCalls`, `text`, `fail`, `meterRows`) for deterministic LLM turn scripting at the AI Gateway egress seam (requires optional agent peers) |
 | `@sibylline-labs/hera/testing/cloudflare-workers` | None | Drop-in `cloudflare:workers` module stub (`DurableObject`, `WorkerEntrypoint`, `RpcTarget`, `env`) for Vitest `resolve.alias` |
 | `@sibylline-labs/hera/testing/bun-preload` | None | Preload script registering the `cloudflare:workers` stub for `bun test` (`bunfig.toml`) |
@@ -357,6 +360,101 @@ describe("makeTestTenantDoHarness", () => {
 <Aside type="tip" title="Simulating Durable Object isolate eviction">
   To verify that `HeraRateLimit.sqlStore`, migrations, or leased `this.jobs` survive isolate eviction, create one `sqliteDb` and pass it into two successive `makeTestDurableObjectState` / `makeTestTenantDoHarness` instances—modeling a fresh V8 object waking over existing durable SQLite state.
 </Aside>
+
+## Deterministic Simulation (`./testing/dst`)
+
+Races, duplicate deliveries, and lost replies rarely appear in hand-written unit tests. `runDst(suite)` runs a workload across hundreds of deterministic seeds. Each seed interleaves generator handlers in its own order and injects faults, checking invariants after every slice. On the first failure, delta shrinking reduces the plan to a 1-minimal counterexample. The same seed always reproduces the same schedule, faults, and counterexample.
+
+```ts
+import { expect, it } from "vitest";
+import { assertDstPassed, type DstSuite, runDst } from "@sibylline-labs/hera/testing/dst";
+
+interface Spend {
+  readonly op: "spend";
+  readonly amount: number;
+}
+const CAP = 100;
+
+const spends = (atomic: boolean): DstSuite<Spend> => ({
+  name: "spend",
+  generate: (random) =>
+    Array.from({ length: 10 }, (_, i) => ({
+      actor: `agent-${i % 3}`,
+      message: { op: "spend", amount: random.int(20, 60) },
+    })),
+  boot: () => undefined,
+  *handle({ storage, step }, { amount }) {
+    if (storage.get(`charge:${step}`) !== undefined) return "approved"; // retry or duplicate
+    const spent = storage.list<number>("charge:").reduce((sum, [, value]) => sum + value, 0);
+    if (spent + amount > CAP) return "declined";
+    if (!atomic) yield; // another spend can interleave between check and charge
+    storage.put(`charge:${step}`, amount);
+    return "approved";
+  },
+  invariants: {
+    "no-overspend": (world) =>
+      world.node().storage.list<number>("charge:").reduce((sum, [, v]) => sum + v, 0) <= CAP,
+  },
+});
+
+it("never overspends", () => {
+  assertDstPassed(runDst(spends(true)));
+  expect(runDst(spends(false)).shrunkCounterexample?.invariantViolated).toBe("no-overspend");
+});
+```
+
+### Handlers, Nodes & Fault Injection
+
+- **Handlers are generators.** A bare `yield` lets other deliveries run, `yield 5_000` sleeps in virtual time, and `yield* dstAwait(promise)` waits for a promise (`runDstAsync` only). Writes between two yields are atomic, matching the gap between two `await`s in a Durable Object. Put a `yield` wherever real code awaits, or the race stays hidden.
+- **Return refusals as values.** A handler that throws fails the run with `handler-threw`. Draw time from `context.now()` and randomness from `context.random`. A failure that does not repeat throws instead of producing an unreproducible counterexample.
+- **Nodes.** A command's `node` (default `"main"`) selects the node handling it. Each node has `storage` (survives crashes), `memory` (rebuilt by `boot` after a crash), and its own clock. `context.step` stays identical across every copy and retry of a delivery, so it serves as an idempotency key.
+
+| Fault | What Happens |
+| --- | --- |
+| `delay` | The delivery arrives late |
+| `reorder` | It arrives after the step sent next |
+| `duplicate` | A second copy arrives, possibly while the first is still running |
+| `timeout-after-mutation` | The handler finishes and its writes stay, but the sender sees a timeout and retries |
+| `crash` | The node dies at a yield or before replying; every running delivery is lost and retried after restart |
+| `clock-skew` | The node's clock shifts by up to a minute from then on |
+
+Each step carries at most one fault, and by default 25% of steps carry one. Configure `faults: { kinds, rate }` to override that, and set `retry: false` on a command whose sender never retries. Put end-of-run assertions (such as "every hold was released") in `settled`.
+
+### Replaying a Counterexample
+
+`assertDstPassed` prints the minimal steps and a repro command such as `DST_SEED=4207 bun test --dst-seed=4207`. Either half pins every `runDst` call in the process to that seed. The environment variable is included because `bun test` drops unknown flags before tests read them and Vitest rejects unknown flags—under Vitest, run `DST_SEED=4207 vitest run` (pass `reproCommand` in options to print that form). A malformed seed, or conflicting `--dst-seed` and `DST_SEED` values, throws. Use `replayDstPlan(suite, counterexample.plan)` (or `replayDstPlanAsync`) to replay the shrunk plan alone.
+
+### Options & Report
+
+`runDst(suite, { seeds: { start, count }, regressionSeeds, reproCommand })` runs 250 seeds starting at 1 by default, after any `regressionSeeds`. The returned `DstReport` contains `suite`, `status`, `seedsRun`, `seedRange`, `regressionSeedsPassed`, `durationMs`, and `shrunkCounterexample`.
+
+### Browser-Safe Storage & Durable Object Integration
+
+`@sibylline-labs/hera/testing/dst` imports nothing from `node:*`, `cloudflare:workers`, or `effect`, so the same suite that runs in CI runs directly in a browser. Storage uses the JSON-only `DoStorage` interface: `makeMemoryDoStorage()` by default, or `makeSqlDoStorage(state.storage)` backed by a Durable Object's SQLite (`_dst_kv` table). Suites whose handlers await promises run with `runDstAsync` and `dstAwait`, which lets Effect handlers execute through `HeraTest.runTest`:
+
+```ts
+import * as Effect from "effect/Effect";
+import { type DstSuite, dstAwait, makeSqlDoStorage, runDstAsync } from "@sibylline-labs/hera/testing/dst";
+import { HeraTest } from "@sibylline-labs/hera/testing/durable-object";
+
+const suite: DstSuite<{ readonly op: "touch" }> = {
+  name: "touch",
+  generate: () => [
+    { actor: "a", message: { op: "touch" } },
+    { actor: "b", message: { op: "touch" } },
+  ],
+  boot: () => undefined,
+  storage: () => makeSqlDoStorage(HeraTest.makeTestDurableObjectState().state.storage),
+  onClock: (nowMs) => void HeraTest.setClockSync(nowMs),
+  *handle({ storage }) {
+    const n = yield* dstAwait(HeraTest.runTest(Effect.succeed(1)));
+    storage.put("n", (storage.get<number>("n") ?? 0) + n);
+  },
+  invariants: { counts: (world) => (world.node().storage.get<number>("n") ?? 0) >= 0 },
+};
+
+export const report = await runDstAsync(suite, { seeds: { start: 1, count: 20 } });
+```
 
 ## Scripting Durable AI Agents (`./testing/agent`)
 
