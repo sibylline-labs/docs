@@ -26,7 +26,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: sibylline-labs/eris
-          ref: 595d44bb6f03f0e6b8dcae24718ac13f8d69d778 # main (v0.7.1 eris advisor)
+          ref: 873b166e5cb5e3d8150bd5fa8bf602e77b887b4f # main (eris demeter connectors update)
           path: .eris-public
           persist-credentials: false
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
