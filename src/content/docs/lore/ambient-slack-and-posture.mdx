@@ -16,7 +16,7 @@ Slack delivers Events API webhooks to `POST /v1/webhooks/slack/events` (`apps/in
 
 1. **Cryptographic verification first:** Every request must pass HMAC-SHA256 verification over `v0:{timestamp}:{body}` using `x-slack-signature`, within a **5-minute** timestamp window and a **128 KiB** body cap. Valid requests receive an immediate `200 OK` so downstream work never triggers Slack retry storms, and every `event_id` is deduplicated for **24 hours** inside `DionysusTenant`.
 2. **Installation scoping:** Team and bot identities come strictly from `authorizations[0]` (never the envelope's outer `team_id`, which can belong to another workspace on a Slack Connect channel).
-3. **Zero-cost noise drops:** Messages from any bot (including Dionysus itself), direct messages (`im`) and group DMs (`mpim`), edits/joins/non-spoken subtypes, non-matching reactions, and trivial messages below the minimum character threshold are dropped before any storage or model call.
+3. **Zero-cost noise drops:** Messages from any bot (including Dionysus itself), direct messages (`im`) and group DMs (`mpim`), edits/joins/non-spoken subtypes, non-matching reactions, and trivial messages below the minimum character threshold are dropped before any storage or model call. Thread replies that state a [dream supersession verdict](#dream-supersession-questions) (`supersede`, `amend: …`, `keep both`, `dismiss`) pass through so Dionysus can match them against open questions.
 
 ## Mechanical Trust Zones & the `external_shared` Firewall
 
@@ -174,3 +174,16 @@ Mentioning `@Dionysus` with a time expression (for example, `@Dionysus remind me
 - **Timezone-aware parsing:** Wall times are resolved in the asker's Slack timezone (DST-safe), falling back to `UTC` with an explicit note in the acknowledgment if Slack does not expose a timezone.
 - **Optional read-only status checks:** Full workspace members in **internal** channels may attach one read-only check—a GitHub pull request (`owner/name#12`), a repository's open PR count (`owner/name`, capped at 100), or a Linear issue state (`ABC-123`).
 - **Fire-time re-verification:** When a ritual fires, Dionysus re-reads the channel's trust zone. If the channel has since become `external_shared`, the check is skipped and only the plain reminder posts. Checks read status and counts only—never PR bodies, comments, or issue descriptions—and notify only the ritual's target person.
+
+## Dream Supersession Questions
+
+When a [hosted collective dream](/lore/moments-and-sync#what-a-dream-does) suspects a card is out of date—but no Org Canon entry or admin notice states outright that the practice is over—it calls `ask_supersession_in_slack` to open a single thread in `dials_dionysus.dream_channel_id`. It never files a Socrates candidate for an uncertain supersession.
+
+- **Fail-closed channel check:** Because `dream_channel_id` is shared across organizations, a tenant posts only to a channel its own workspace's events have named and whose live Slack metadata is internal (never `external_shared`). When the dial is `null` or Slack is off, nothing is posted.
+- **Dedup & cooldown:** Each `(card, signal)` pair is reserved before Slack is called; only Slack's own refusal frees it (a lost transport answer counts as asked so the question is never repeated). A card holds at most one open question at a time, an unanswered pair waits **`14` days** before being asked again, an answered pair is never raised again, and a run asks at most **`2`** questions.
+- **What the question shows:** The old card, the newer card or directive, up to `2` source receipts, and the answer options.
+- **How to answer (reaction or thread reply, tagged or untagged):**
+  - Reactions on the question: `:+1:` (`supersede`) or `:-1:` (`dismiss`).
+  - Explicit replies: `supersede` (`supersede it`), `amend: <new wording>` (`amend to: <new wording>`), `keep both` (`keep them both`), or `dismiss` (`dismiss it`).
+  - Free-form replies are sorted into `supersede`, `keep_both`, `dismiss`, or `unclear` (which leaves the question open). `amend` only accepts a person's exact words—never model-drafted wording.
+- **Authority & confirmation:** Every answer verifies the speaker's live active Slack seat (unlinked users receive a one-time 10-minute link whisper). `supersede` requires an organization **admin** (otherwise the question stays open and Dionysus replies that an admin is needed); `amend`, `keep both`, and `dismiss` accept any active seat. The first valid answer settles the question, posts one confirming line, and records decisions teammates pull on their next `lore sync`.

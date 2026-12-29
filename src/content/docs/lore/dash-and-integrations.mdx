@@ -38,7 +38,7 @@ When [hosted collective dreaming](/lore/moments-and-sync#hosted-collective-dream
 - **Accept and Dismiss (admins only):** An organization **admin** sees **Accept** and **Dismiss** on each row; members read the same rows with no controls. **Accept** retires the card, and **Dismiss** leaves it as it is. A decided row leaves the table when the server's list says so. If another admin got there first, a toast says the proposal was already decided and the list refreshes. A refused decision shows an inline error you can retry.
 - **Stands alone:** If the dream read fails, the section says so and the rest of the page stays.
 
-A dream itself never changes a card's state; accepting is the only thing that retires one.
+Aside from [directive-backed supersessions](/lore/moments-and-sync#what-a-dream-does) (when an Org Canon entry or admin notice ends a practice in its own words), a dream never changes a card's state; accepting a proposal is what retires one.
 
 ### Channel Settings Sliders
 
@@ -128,6 +128,7 @@ Under Sibylline's commercial schedule (`billing-plan.ts`; see **[Pricing](/platf
 | `dream_enabled` | `false` | Turns [hosted collective dreaming](/lore/moments-and-sync#hosted-collective-dreaming-lore-dream---share-excerpts) on. While `false`, `POST /v1/lore/harvest` answers `409 lore_dream_off` and keeps nothing (seats dream locally), and no dream starts. |
 | `dream_min_inputs` | `5` | New excerpts and changed cards that start a dream at once; fewer wait up to a week. |
 | `dream_interval_ms` | `86,400,000` | Least time from one dream's start to the next (24 hours). |
+| `dream_channel_id` | `null` | Slack channel ID (`C…` or `G…`) where a dream posts [uncertain supersession questions](/lore/ambient-slack-and-posture#dream-supersession-questions). `null` asks nowhere. Tenants only post to an internal channel their own workspace's events have named. |
 | `session_enabled` | `true` | Routes internal full-member questions to `dionysus.session@1`; when `false`, all mentions fall back to the tool-less draft path. |
 | `private_recall` | `asker_member` | Controls cross-channel private recall (`asker_member` vs. `same_channel_only`). |
 | `quiescence_ms` / `max_window_ms` | `35,000` / `120,000` | Burst coalescing quiet period and maximum flush window in milliseconds. |

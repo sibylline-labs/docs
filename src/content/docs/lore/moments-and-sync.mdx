@@ -37,6 +37,7 @@ lore sync --json
    - Every decision carries a 64-hex SHA-256 content `uid`, so re-sending after a lost response adds nothing.
    - **`chatham_locked`:** Once an item is marked `chatham_house`, no push can downgrade its temperature to `cultural` or `operational`.
    - **`admin_required`:** Org-wide `retire` and `compost` decisions (and moving stored items into or out of `retired`) are accepted only from an organization **admin**. Refused rows stay local and cause `lore sync` to exit `1` with the refusal reason.
+   - **`superseded_by` link:** Cards carry an optional, nullable `superseded_by` slug set only on a `retired` card by the host or an organization **admin**. Leaving it out on push keeps the stored value so older clients never erase a link; a non-admin push that changes `superseded_by` is refused with `admin_required`; moving a card out of `retired` clears it.
 4. **Manifest hygiene & org binding:**
    - Artifact Osmosis manifests travel with repo name, brand, surface, dependency names, file paths, and traits only—source lines (`theme_lines`, `ux_snippets`) never cross the wire.
    - A local SQLite store binds to the first organization it syncs with (`sync_meta`); attempting to sync it to a different org fails closed (`lore_sync_refused`).
@@ -67,38 +68,50 @@ How the flags behave:
 
 ### The harvest route
 
-`POST /v1/lore/harvest` takes `{ "excerpts": [...] }` from a human member's own token (a service token is refused with `403 lore_member_required`). Each excerpt carries a 32–64 character lowercase-hex `uid`, a `source_type`, a `scope`, a `date` (`YYYY-MM-DD`) and the `text`.
+`POST /v1/lore/harvest` takes `{ "excerpts": [...], "notices": [...] }` from a human member's own token (a service token is refused with `403 lore_member_required`). `excerpts` may be empty (`0`–`100`); each excerpt carries a 32–64 character lowercase-hex `uid`, a `source_type`, a `scope`, a `date` (`YYYY-MM-DD`) and the `text`.
+
+`notices` is optional and holds the operator notices currently in force on the seat's machine. Each notice carries a 32–64 character lowercase-hex `uid`, a `scope`, a `date` (`YYYY-MM-DD`) and the `text`. Sending `notices` replaces the seat's previous list (an empty list clears it); omitting it leaves stored notices unchanged. Only an organization **admin's** notices are kept—a non-admin's list is stored empty, because a dream may retire a card on an active notice.
 
 | Bound | Value |
 |---|---|
-| Excerpts per push | `100` |
+| Excerpts per push | `100` (`0` allowed) |
 | Characters per excerpt | `4,000` |
+| Notices per seat | `50` |
+| Characters per notice | `2,000` |
 | Request body | `2 MiB` |
 | Excerpts an organization may hold waiting for a dream | `5,000` |
 | How long an unread excerpt waits | **`14` days**, then it is dropped unread |
+| How long a notice stands without being pushed again | **`7` days**, then it is dropped |
 
-The answer counts `accepted`, `duplicates` (the same `uid` from the same member) and `refused` (not kept because the organization already holds `5,000` waiting; send them again after the next dream). The host deletes an excerpt once a dream has read it. While hosted dreaming is off, the route answers `409 lore_dream_off` and keeps nothing.
+The answer counts `accepted`, `duplicates` (the same `uid` from the same member) and `refused` (not kept because the organization already holds `5,000` waiting; send them again after the next dream), plus optional `notices` (present when the push carried a `notices` list—how many the seat now holds, `0` for a non-admin). The host deletes an excerpt once a dream has read it. While hosted dreaming is off, the route answers `409 lore_dream_off` and keeps nothing.
 
 ### What a dream does
 
-A dream starts on its own once enough has built up (by default `5` new excerpts or changed cards, otherwise after up to a week) and at most once per day, and it needs no Slack connection. It is metered like other hosted inference: nothing starts past an allowance that stops hosted inference (see [Fair-use metering](/lore/dash-and-integrations#fair-use-metering--operational-dials)). It works through a fixed set of tools and every argument is schema-checked with excess keys refused:
+A dream starts on its own once enough has built up (by default `5` new excerpts, changed cards or newly pushed admin notices, otherwise after up to a week) and at most once per day, and it needs no Slack connection except to ask about an uncertain supersession. It is metered like other hosted inference: nothing starts past an allowance that stops hosted inference (see [Fair-use metering](/lore/dash-and-integrations#fair-use-metering--operational-dials)). It works through a fixed set of tools and every argument is schema-checked with excess keys refused:
 
 | Tool | What it may do |
 |---|---|
 | `dream_read_cards`, `dream_read_excerpts` | Read the deck and the waiting excerpts a page at a time (`40` each). |
+| `dream_read_directives` | Read the org's directives in force a page at a time (`50` each): active Org Canon entries first, then admins' active operator notices. |
 | `dream_read_repo` | Read one path of one authorized repository (a file's text, or a directory's names). Empty when no repository is connected. |
 | `dream_add_card` | Add a new **`unreviewed`** card from excerpts the run read (`1`–`20`); its receipts are the excerpts' own words, never the model's. |
 | `dream_merge` | Propose folding up to `10` cards into one. |
 | `dream_compost` | Propose composting or retiring a card, superseded by another card or contradicted by a repository path the run read. |
+| `dream_supersede` | Retire a card at once with `superseded_by` when a directive the run read states in its own words (`quote`) that the practice (`retires`) the card teaches is over. Up to `10` per run. |
+| `ask_supersession_in_slack` | Ask the team in Slack whether a card is out of date on a newer card, a directive, or both—never filing a Socrates candidate. Up to `2` per run. |
 | `dream_graduate` | File one eligible card with [Socrates](/socrates) as a decision candidate. |
 
-A dream can add cards and file candidates, but it never deletes a card or changes a card's curation state: a merge, compost or retirement is only a **proposal** that an organization admin accepts or dismisses in [Dash `/lore`](/lore/dash-and-integrations#last-dream-and-dream-proposals).
+A dream can add cards, file candidates, and retire a card via `dream_supersede` when the tenant verifies a directive in force ends the practice in its own words; otherwise it never deletes a card or changes a card's curation state: a merge, compost or other retirement is only a **proposal** that an organization admin accepts or dismisses in [Dash `/lore`](/lore/dash-and-integrations#last-dream-and-dream-proposals).
+
+- **Mechanical supersession check:** `dream_supersede` requires a `directive` this run read, a `retires` practice name and a verbatim `quote`. The tenant refuses the call (`not_stated`) unless the quote appears in the directive, uses ending wording (such as `never`, `no longer`, `deprecated`, `replaced` or `instead of`), and names the practice as the old card writes it. If the replacement card does not exist yet, the directive itself becomes the confirmed replacement card in its own words; the replacement is kept at no less than the old card's conviction.
+- **Fail-closed Canon & Chatham protection:** If Socrates cannot serve the Org Canon, the read backs nothing. Chatham cards (by temperature or state) and confirmed etymology are never retired, confirmed or quoted by supersession, and a card with an open Slack question cannot be graduated until resolved.
+- **Uncertain supersessions ask in Slack:** When a contradiction is not stated outright, `ask_supersession_in_slack` posts one collaborative question in `dials_dionysus.dream_channel_id` (see [Dream Supersession Questions](/lore/ambient-slack-and-posture#dream-supersession-questions)), never a Socrates issue.
 
 ### Reading what a dream did
 
 `GET /v1/lore/dreams` (any member's token) answers the last run and the proposals still open, newest first (up to `100`):
 
-- `run`: `status` (`running`, `succeeded` or `failed`), `started_at`, `settled_at`, the closing `summary`, `counts` (`excerpts`, `added`, `merged`, `boosted`, `proposed`, `graduated`) and `cost_usd_micro`; `null` before the first dream.
+- `run`: `status` (`running`, `succeeded` or `failed`), `started_at`, `settled_at`, the closing `summary`, `counts` (`excerpts`, `added`, `merged`, `boosted`, `proposed`, `graduated`, and optional `superseded` and `asked`) and `cost_usd_micro`; `null` before the first dream.
 - `proposals`: each with an `id`, `kind` (`merge`, `compost` or `retire`), the card's `slug`, the card it folds into or yields to (`into`), the `reason`, any repository `evidence` (`repo` and `path`), its `state` and `created_at`.
 
 An admin decides one with `POST /v1/lore/dreams/proposals` and `{ "id": "...", "verdict": "accept" | "dismiss" }`, using their own member token. A non-admin gets `403 lore_admin_required`, and an id that is not open (decided already by another admin) is `404 lore_proposal_unknown`. Accepting retires the card; teammates receive the retirement on their next `lore sync`.
