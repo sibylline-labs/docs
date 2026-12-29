@@ -27,7 +27,11 @@ export function runLab(kind: LabKind, fixed: boolean, start: number, count: numb
   const report: LabRun["report"] =
     kind === "mandate"
       ? HeraDst.run(SUITES.mandate.build(fixed), opts)
-      : HeraDst.run(SUITES.pragma.build(fixed), opts);
+      : kind === "pragma"
+        ? HeraDst.run(SUITES.pragma.build(fixed), opts)
+        : kind === "oracle"
+          ? HeraDst.run(SUITES.oracle.build(fixed), opts)
+          : HeraDst.run(SUITES.canary.build(fixed), opts);
   return { report, wallMs: performance.now() - t0 };
 }
 

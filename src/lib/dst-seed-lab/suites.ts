@@ -98,9 +98,93 @@ export function payOnceSuite(fixed: boolean): DstSuite<PayMessage, undefined, st
   };
 }
 
+interface ListMessage {
+  readonly op: "list";
+  readonly sortBy: "title" | "author_email";
+  readonly page: number;
+}
+
+/** Drupal pagination oracle: a pager sorted on a hidden field reveals the order of values the viewer cannot read. */
+export function privateFieldSuite(fixed: boolean): DstSuite<ListMessage, undefined, string> {
+  return {
+    name: fixed ? "private-field-non-interference (fixed)" : "private-field-non-interference (unfixed)",
+    generate: (random) =>
+      Array.from({ length: random.int(2, 5) }, (_, index) => ({
+        actor: `viewer-${index % 2}`,
+        message: { op: "list", sortBy: random.pick(["title", "author_email"] as const), page: random.int(0, 3) } as const,
+      })),
+    boot: () => undefined,
+    *handle({ storage }, { sortBy, page }) {
+      // The hidden field is the one a viewer must never be able to order by.
+      if (sortBy === "author_email") {
+        if (fixed) return "refused";
+        // The order of this page now depends on a value the viewer cannot read.
+        storage.put(`order-depends-on-hidden:${page}`, true);
+      }
+      yield; // the query runs
+      return "ok";
+    },
+    invariants: {
+      "a viewer's pages do not depend on a hidden field": ({ node }) => {
+        const [first] = node().storage.list<boolean>("order-depends-on-hidden:");
+        return first === undefined || `page ${first[0].slice("order-depends-on-hidden:".length)} was ordered by a hidden field`;
+      },
+    },
+  };
+}
+
+interface CanaryMessage {
+  readonly op: "trace" | "test-connection";
+  readonly text: string;
+  readonly host: "internal" | "user-supplied";
+}
+
+const CANARY = "sk-canary-0000";
+
+/** PostHog and Lightdash: a planted canary key must stay out of stored traces and away from caller-chosen hosts. */
+export function canarySuite(fixed: boolean): DstSuite<CanaryMessage, undefined, string> {
+  return {
+    name: fixed ? "custody-taint-and-injection-containment (fixed)" : "custody-taint-and-injection-containment (unfixed)",
+    generate: (random) =>
+      Array.from({ length: random.int(2, 5) }, (_, index) => ({
+        actor: `caller-${index % 2}`,
+        message: {
+          op: random.pick(["trace", "test-connection"] as const),
+          text: random.pick(["a plain question", `my key is ${CANARY}`] as const),
+          host: random.pick(["internal", "user-supplied"] as const),
+        } as const,
+      })),
+    boot: () => undefined,
+    *handle({ storage, step }, message) {
+      if (message.op === "trace") {
+        // A trace stores what the model saw. The fixed handler scrubs known key shapes first.
+        storage.put(`trace:${step}`, fixed ? message.text.replace(/sk-[a-z]+-\d+/g, "[redacted]") : message.text);
+        yield;
+        return "traced";
+      }
+      // A connection test sends the service key. The fixed handler never sends it to a caller-chosen host.
+      if (fixed && message.host === "user-supplied") return "refused";
+      yield;
+      storage.put(`sent:${message.host}:${step}`, CANARY);
+      return "tested";
+    },
+    invariants: {
+      "the canary key never leaves custody": ({ node }) => {
+        for (const [key, value] of node().storage.list<string>("trace:")) {
+          if (String(value).includes(CANARY)) return `the key was stored in ${key}`;
+        }
+        for (const [key] of node().storage.list<string>("sent:user-supplied:")) return `the key was sent to a caller-chosen host (${key})`;
+        return true;
+      },
+    },
+  };
+}
+
 export const SUITES = {
   mandate: { build: spendCapSuite, title: "Racing spends against a cap" },
   pragma: { build: payOnceSuite, title: "A payment that must run once" },
+  oracle: { build: privateFieldSuite, title: "A pager that must not reveal a hidden field" },
+  canary: { build: canarySuite, title: "A key that must stay in custody" },
 } as const;
 
 export type LabKind = keyof typeof SUITES;
