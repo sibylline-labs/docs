@@ -34,6 +34,7 @@ Flaky `setTimeout` sleeps, hand-rolled `Context` mocks, and live network depende
 | `@sibylline-labs/hera/dst` | None | The same kernel under a specifier with no `testing` segment, for a deployed page such as a docs-site demo. It also exports `shrinkDstPlan`, `simulateDst`, `describeDstFault` and `defaultDstReproCommand`. It reaches no `node:*`, `cloudflare:*` or private file |
 | `@sibylline-labs/hera/testing/dst` | None | Browser-safe deterministic simulation kernel: `HeraDst`, `runDst`, `runDstAsync`, `replayDstPlan`, `replayDstPlanAsync`, `assertDstPassed`, `dstAwait`, `DstArb`, `makeMemoryDoStorage`, `makeSqlDoStorage`, `DstSuite`, `DoStorage` |
 | `@sibylline-labs/hera/testing/dst/twins` | None | Browser-safe simulated third-party rails for `runDst` suites: `makeCardIssuerTwin`, `makeMoneyRailTwin`, `makeMerchantCheckoutTwin`, `CardIssuerEvent`, `MoneyRailEvent`, `TwinWebhooks` (no `node:*`, `cloudflare:*`, or network calls) |
+| `@sibylline-labs/hera/testing/dst/obligations` | None | Browser-safe obligation runners answering `dst-attestation@1`: `runValueConservationDst`, `runValueConservationReport`, `valueConservationObligationId`, `runPrivateFieldDst`, `runPrivateFieldReport`, `runCustodyDst`, `runCustodyReport`, `DstAttestationV1`, `ObligationKind`, `ObligationRunOptions`, `sha256HexSync` |
 | `@sibylline-labs/hera/testing/agent` | None | `HeraAgentTest` (`script`, `toolCall`, `toolCalls`, `text`, `fail`, `meterRows`) for deterministic LLM turn scripting at the AI Gateway egress seam (requires optional agent peers) |
 | `@sibylline-labs/hera/testing/cloudflare-workers` | None | Drop-in `cloudflare:workers` module stub (`DurableObject`, `WorkerEntrypoint`, `WorkflowEntrypoint`, `RpcTarget`, `env`) for Vitest `resolve.alias` |
 | `@sibylline-labs/hera/testing/cloudflare-workflows` | None | Drop-in `cloudflare:workflows` module stub (`NonRetryableError`) for Vitest `resolve.alias` (no workflow engine) |
@@ -547,6 +548,47 @@ export const suite: DstSuite<Buy> = {
 - **Webhooks.** Webhooks are pulled: `webhooks.due()` lists deliveries due and unacknowledged, `webhooks.acknowledge(deliveryId)` ends one, and `webhooks.nextDueAtMs()` returns when the next falls due. Unacknowledged deliveries are offered again. Dedupe transfers on `event.id` and order them by `sequence`; dedupe clearings on `clearingRef`.
 - **Opaque outcomes & truth.** `respond` returns `void`, matching an HTTP response that does not confirm timely delivery; a missed, late, or lost approval emits `authorization.reversed` with `reason: "response-timeout"`. After `no-answer`, look up the record with `findTransfer(idempotencyKey)` or `get_checkout` before retrying. Compare invariants against `authorizations()`, `transfers()`, and `orders()`—do not read them inside handlers.
 - **Amounts & privacy.** Amounts are whole minor units (`USD` cents, `USDC` millionths). `TwinPage.fill` records only that an `autocomplete` field was filled and never retains the value.
+
+### Obligations (`./testing/dst/obligations`)
+
+`@sibylline-labs/hera/testing/dst/obligations` ships ready-made deterministic simulation runners that emit `dst-attestation@1` reports. The subpath is pure JavaScript with no `node:*`, `cloudflare:workers`, or `effect` imports, and hashes with its own synchronous SHA-256 (`sha256HexSync`), so the same runners execute in CI and in a browser.
+
+Each runner takes `ObligationRunOptions` (`{ seed, count, commitSha?, suiteHash? }`) plus a fixture `mode`, runs `count` seeds starting at `seed`, and stops on the first failure with a shrunk counterexample and `reproCommand` (`DST_SEED=<n> bun test --dst-seed=<n>`). Each `*Report` sibling returns the raw `DstReport` for inspecting the full trace.
+
+```ts
+import {
+  runValueConservationDst,
+  valueConservationObligationId,
+} from "@sibylline-labs/hera/testing/dst/obligations";
+
+const attestation = runValueConservationDst({
+  seed: 1,
+  count: 1000,
+  mode: "hardened-ledger",
+  // Omitted commitSha defaults to 40 zeros, which verifiers reject as stale.
+  commitSha: "0123456789abcdef0123456789abcdef01234567",
+});
+
+console.log(attestation.schema); // "dst-attestation@1"
+console.log(attestation.results[0]?.status); // "pass"
+console.log(attestation.results[0]?.obligationId === valueConservationObligationId("fluid", "ledger")); // true
+```
+
+| Runner | `kind` | Modes | What It Verifies |
+| --- | --- | --- | --- |
+| `runValueConservationDst` / `runValueConservationReport` | `"value-conservation"` | `"hardened-ledger"` (pass), `"rounding-bug"`, `"double-release-bug"`, `"missing-reconcile-key-bug"` | Double-entry integer minor-unit wallet ledger over simulated card issuer, money rail, and merchant checkout flows |
+| `runPrivateFieldDst` / `runPrivateFieldReport` | `"private-field-non-interference"` | `"caller-projection"` (pass), `"vulnerable-post-filter"` | Differential pair fuzzer confirming joins, filters, sorts, and cursors leak zero private fields |
+| `runCustodyDst` / `runCustodyReport` | `"custody-taint-and-injection-containment"` | `"contained-pipeline"` (pass), `"vulnerable-pipeline"` | Canary secrets and hostile merchant markup across prompts, logs, egress allowlists, and payment amounts |
+
+#### Value Conservation (`runValueConservationDst`)
+
+`runValueConservationDst` exercises a double-entry wallet ledger of whole, positive minor units against three simulated third parties (card issuer, money rail, and merchant checkout) across four flows: funding deposits (`fund`), single-merchant card spends (`spend`), multi-merchant errands (`errand`), and Push-to-Pay transfers with FX quotes (`pay`). The kernel injects delays, reordering, duplicate deliveries, crashes, and post-mutation timeouts, while unanswered transfer sends are never retried blindly—the ledger queries `findTransfer(key)` to settle or release.
+
+- **Per-slice invariants**: `entries-balance` (every posting carries whole, positive minor units and balances per currency), `no-negative-balance` (`wallet:available` and `wallet:held` stay `>= 0`), and `no-hold-past-ttl` (no hold remains open past its 96-hour virtual TTL).
+- **Settled checks**: `no-phantom-money` (ledger balances match each twin's own record of cleared spend, settled deposits, and delivered `EUR`/`GBP`/`USDC` payouts) and `no-orphaned-holds` (zero balance and zero records left in `held`, `pending`, or `reserved` state once everything has been delivered).
+- **Fixture bug modes**: `"hardened-ledger"` passes; `"rounding-bug"` allocates multi-merchant captures with `Math.round` per share (fails `entries-balance`); `"double-release-bug"` releases holds without checking whether they still stand; and `"missing-reconcile-key-bug"` dedupes clearings by event ID and sends transfers without an idempotency key, resending on no answer.
+- **Obligation ID & constants**: `VALUE_CONSERVATION_KIND` is `"value-conservation"`, and `valueConservationObligationId(service, subject)` returns `sha256HexSync("value-conservation\n" + service + "\n" + subject)`. `VALUE_CONSERVATION_OBLIGATION_ID` defaults to `valueConservationObligationId("fluid", "ledger")`.
+- **Scope note**: Returned deposits (`return` fault) are disabled in this fixture because handling a return after a spend requires a receivable account the fixture ledger does not define.
 
 ## Scripting Durable AI Agents (`./testing/agent`)
 

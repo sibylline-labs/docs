@@ -44,7 +44,7 @@ Because `@sibylline-labs/hera` powers V8 edge isolates, stateful Durable Objects
     WorkflowEntry["@sibylline-labs/hera/workflow"]
     AgentEntry["@sibylline-labs/hera/agent<br/>(+ /telemetry)"]
     CliEntry["@sibylline-labs/hera/cli<br/>(+ /cli/*, /tui)"]
-    TestEntry["@sibylline-labs/hera/testing<br/>(+ /durable-object, /dst, /dst/twins, /agent)"]
+    TestEntry["@sibylline-labs/hera/testing<br/>(+ /durable-object, /dst, /dst/twins, /dst/obligations, /agent)"]
   end
 
   subgraph Planes["Isolated Source Planes"]
@@ -115,6 +115,7 @@ Import only the plane your runtime needs. Pure libraries and shared packages can
 | `@sibylline-labs/hera/dst` | Runtime | None | The deterministic simulation kernel under a specifier a deployed page may import (same exports as `testing/dst`, plus `shrinkDstPlan`, `simulateDst`, `describeDstFault`, `defaultDstReproCommand`) |
 | `@sibylline-labs/hera/testing/dst` | Testing | None | `HeraDst`, `runDst`, `runDstAsync`, `replayDstPlan`, `assertDstPassed`, `dstAwait`, `DstArb`, `makeMemoryDoStorage`, `makeSqlDoStorage`, `DstSuite`, `DoStorage` (browser-safe deterministic simulation kernel) |
 | `@sibylline-labs/hera/testing/dst/twins` | Testing | None | `makeCardIssuerTwin`, `makeMoneyRailTwin`, `makeMerchantCheckoutTwin`, `CardIssuerEvent`, `MoneyRailEvent`, `TwinWebhooks` (browser-safe simulated card issuer, money rail, and merchant checkout with seeded faults) |
+| `@sibylline-labs/hera/testing/dst/obligations` | Testing | None | `runValueConservationDst`, `runValueConservationReport`, `valueConservationObligationId`, `runPrivateFieldDst`, `runPrivateFieldReport`, `runCustodyDst`, `runCustodyReport`, `VALUE_CONSERVATION_OBLIGATION_ID`, `PRIVATE_FIELD_OBLIGATION_ID`, `CUSTODY_OBLIGATION_ID`, `VALUE_CONSERVATION_KIND`, `PRIVATE_FIELD_KIND`, `CUSTODY_KIND`, `DstAttestationV1`, `ObligationKind`, `ObligationRunOptions`, `sha256HexSync` (browser-safe obligation runners emitting `dst-attestation@1`) |
 | `@sibylline-labs/hera/testing/agent` | Testing | None | `HeraAgentTest` (`script`, `toolCall`, `toolCalls`, `text`, `fail`, `meterRows`; requires optional agent peers) |
 | `@sibylline-labs/hera/testing/cloudflare-workers` | Testing | None | `cloudflare:workers` module stub (`DurableObject`, `WorkerEntrypoint`, `WorkflowEntrypoint`, `RpcTarget`, `env`) for Vitest (`resolve.alias`) and Bun (`@sibylline-labs/hera/testing/bun-preload`) |
 | `@sibylline-labs/hera/testing/cloudflare-workflows` | Testing | None | `cloudflare:workflows` module stub (`NonRetryableError`) for Vitest (`resolve.alias`) and Bun (`@sibylline-labs/hera/testing/bun-preload`) |
