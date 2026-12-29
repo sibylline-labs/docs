@@ -27,7 +27,7 @@ Socrates resolves that tension by using **two native Linear layers together** �
 
 ## Document hierarchy at a glance
 
-Each workspace has one optional organization-wide **Canon** document plus up to **five per-project living documents** created lazily under each enrolled Linear project:
+Each workspace has one optional organization-wide **Org Canon** document, optional per-team **Team Canon** documents (one per Linear team), and up to **five per-project living documents** created lazily under each enrolled Linear project:
 
 <pre class="mermaid">{`flowchart LR
   Consult["eris socrates consult --brief<br/>Reads Canon first, then project docs"]
@@ -136,7 +136,9 @@ Models never write freehand Markdown into living documents. `socrates-core` rend
 
 While the five living documents belong to a single Linear project, **Canon** holds the cross-project architectural invariants, security boundaries, and **House NFR Defaults** (`NFR-*` register rows such as `NFR-AUTHZ-1` or `NFR-TENANT-1`) that *every* repository in your organization inherits.
 
-- **Admin-selected, never auto-created** — An organization admin designates an existing Linear document as Canon via `eris socrates settings canon --doc <linear-doc-id>` or in the dashboard at [`dash.sibylline.group/socrates/settings`](https://dash.sibylline.group/socrates/settings) ([`PUT /v1/socrates/settings/canon`](/api/socrates/settings/canon)).
+- **Admin-selected, never auto-created** — An organization admin designates an existing Linear document as the Org Canon via `eris socrates settings canon --doc <linear-doc-id>` or in the dashboard at [`dash.sibylline.group/socrates/settings`](https://dash.sibylline.group/socrates/settings) ([`PUT /v1/socrates/settings/canon`](/api/socrates/settings/canon)).
+- **Two-tier scoping (Org Canon & Team Canons)** — Alongside the Org Canon, an admin can bind one **Team Canon** per Linear team in Dash (`/socrates/settings`) or via [`PUT /v1/socrates/settings/canon`](/api/socrates/settings/canon) with `team` (key or ID) and `schema_version: "1.1.0"`. Clearing sets `doc: null`. Members and service tokens receive `403 admin_required`. When reading effective Canon, a project sees its own team's Canon first (`filing_team` override, else lead team, else first project team), then the Org Canon — never another team's.
+- **Readable scope & Team Home pinning** — Socrates checks every Canon document with the Linear app token before storing it. Unknown IDs and workspace-scoped documents (which app tokens cannot read) are refused with `422 socrates_canon_unreadable_scope`. Team-owned documents are pinned best-effort to their Team Home on every bind, and the recorded outcome appears in settings (`canon.pinned`, `canon.teams[].pinned`).
 - **Live reads, zero stale cache** — `eris socrates consult --canon` (and `--brief`, which prints `Canon` first above all project docs) fetches the live Markdown directly from Linear on each call. When the Linear Agent is enabled, mentioning `@Socrates` in Linear threads also reads these same living docs, Canon, and House NFR Defaults directly.
 - **Policy hash binding** — Because Canon governs contradiction detection across the org, changing or clearing the Canon document increments the org's policy version and mints a new SHA-256 `policy_hash`.
 - **Two-layer contradiction protection**:

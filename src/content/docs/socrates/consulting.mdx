@@ -85,6 +85,23 @@ When you run `eris socrates consult --brief` (or bare `eris socrates consult`), 
 - **Single-project convenience & ambiguous references** — If your organization has enrolled only one Linear project, `--project <name>` is optional (up to `255` characters); Socrates selects it automatically. When multiple projects are enrolled, omitting `--project` on a project-scoped doc returns `404 socrates_project_not_enrolled` listing the valid project names. If `--project` matches multiple projects in Linear (`409 linear_ref_ambiguous`), the `application/problem+json` response carries `kind` and `candidates` (`Array<{ id, name }>`), and `eris` warns with each project's UUID so you can re-run unambiguously.
 - **In-Linear consultation (`@Socrates`)** — Alongside CLI `eris socrates consult`, when the **Linear Agent** is enabled for your workspace you can mention `@Socrates` directly in Linear issue or project threads to ask questions against your project living docs, Canon, and House NFR Defaults.
 
+### Two-tier Canon & filtered consults (HTTP API & MCP)
+
+[`GET /v1/socrates/consult`](/api/socrates/consult) accepts optional tier and rendering parameters without changing default behavior when omitted (omitting them on `doc=canon` returns the raw Org Canon markdown unchanged):
+
+| Parameter | Values | Behavior |
+|---|---|---|
+| `scope` | `effective`, `team`, `org` | Canon only. `effective` (default when `team` is sent) returns the project's Team Canon under `# Team Canon (<KEY>)`, then the Org Canon under `# Org Canon`, and populates `sources[]` (`{ tier, team_key?, title, url }`). `team` or `org` returns one tier. |
+| `team` | Team key or ID | Canon only. Reads that team's Canon instead of the project's team. Refused with `400 socrates_canon_team_and_project` if sent together with `project`. |
+| `view` | `compact`, `index`, `raw` | Renders entries through the shared `socrates-core` renderer: `compact` strips metadata and superseded entries, `index` emits one line per entry, and `raw` returns the document as stored. |
+| `refs` | Comma-separated IDs/hashes | Keeps only the listed entry IDs or 8-hex hashes. |
+| `section` | Comma-separated headings | Keeps only the listed `` `##` `` sections. |
+| `query` | Keywords | Keeps only entries containing the query keywords. |
+
+- **Tier degradation & bounds** — Unbound tiers are skipped; a bound document missing in Linear is skipped only when another tier serves. If no tier serves, the call returns `409 socrates_canon_unset` (or `404 socrates_doc_not_found` when a bound doc was lost). Rendered replies exceeding the wire limit fail with `422 socrates_doc_too_large` rather than truncating.
+- **MCP defaults (`socrates_consult`)** — The hosted [`socrates_consult`](/mcp/hal-code-mode#socrates-socrates) tool defaults `view` to `"compact"` and, when `doc` is `"canon"`, `scope` to `"effective"` unless explicitly overridden by the caller.
+- **Telemetry metadata only** — Consult spans record `doc`, `canon_tier`, `view`, `response_bytes`, and `outcome` — never document text.
+
 ## How `socrates-consult` checks plans before code
 
 When installed via `eris skills install socrates-consult`, your coding agent runs `eris socrates consult --brief` automatically before writing an implementation plan, choosing between architectural approaches, or answering how an enrolled project works.
