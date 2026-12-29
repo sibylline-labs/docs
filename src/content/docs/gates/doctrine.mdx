@@ -312,3 +312,5 @@ Because `eris doctrine settings set` advances the org's `bundle_sha`, run `eris 
 In **Dash**, org admins can manage doctrines, settings, version history, and **forensic archive retention** (`off`, `1y`, `3y`, `7y` via `GET`/`PUT /v1/gates/retention` and `GET /v1/gates/archive`) at:
 - [dash.sibylline.group/gates/doctrines](https://dash.sibylline.group/gates/doctrines)
 - [dash.sibylline.group/gates/settings](https://dash.sibylline.group/gates/settings)
+
+`GET /v1/gates/archive?after=&limit=` (`gates-billing/v1`, `limit` `1`–`50`, default `20`; `409 forensic_retention_off` when `off`) pages oldest first with confirmed receipts in `items` and stored `gate-attestation@2` records in optional `attestations` (receipts page first, then attestations, bounded to `items.length + attestations.length <= limit`). Each record includes its exact stored JSON (`record_json`) and digest (`record_sha256` for receipts, `attestation_sha` for attestations). Pass the opaque `next` cursor back as `after` until `next` is `null`; legacy two-element receipt cursors remain accepted.
