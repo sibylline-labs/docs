@@ -1,0 +1,32 @@
+---
+import BaseLayout from "@/layouts/BaseLayout.astro";
+import Header from "@/components/Header.astro";
+import DstSeedLab from "@/components/DstSeedLab.astro";
+
+export const prerender = true;
+---
+
+<BaseLayout
+  title="Pragma Compromise Lab"
+  description="Replay seeded retries, crashes and duplicate deliveries against a payment handler in your browser, then switch the fix on and watch Pragma's verdict and 1,000 schedules turn green."
+>
+  <div class="flex flex-col min-h-screen">
+    <Header showSidebar={false} />
+    <main id="main-content" tabindex="-1" class="w-full mx-auto max-w-3xl px-4 py-8">
+      <h1>Pragma Compromise Lab</h1>
+      <p>
+        A payment handler that pays before it records a reconcile key survives every test that runs one
+        request at a time. Replay seeded schedules of retries, crashes, delays and duplicate deliveries to
+        find the one that charges an order twice, step through the shrunk failing trace, then switch the fix
+        on. Pragma reads the same ordering rule statically, so both checks turn green together.
+      </p>
+      <DstSeedLab lab="pragma" />
+      <p class="text-sm">
+        The replay runs the same deterministic kernel the test suite runs, from
+        <code>@sibylline-labs/hera/dst</code>, and the static check is
+        <code>verifyVirtualRepo</code> from <code>@sibylline-labs/pragma/browser</code>. Nothing leaves your
+        browser.
+      </p>
+    </main>
+  </div>
+</BaseLayout>

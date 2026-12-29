@@ -31,6 +31,7 @@ Flaky `setTimeout` sleeps, hand-rolled `Context` mocks, and live network depende
 | --- | --- | --- |
 | `@sibylline-labs/hera/testing` | None | `HeraTest` (`runTest`, `runTestExit`, `layer`, `advanceClock`, `setClock`, `makeTestRouteRequest`, `parseProblemDetailsResponse`, `rpcDouble`, `objectStore`, `flags`, `authority` / `makeTestAuthority`, `telemetry` / `makeTestTelemetry`, `SAMPLE_IDS` where `linearIdentifier` is `"ABC-123"`, `makeTestHexKey`, `makeTestKeyring`) |
 | `@sibylline-labs/hera/testing/durable-object` | `@cloudflare/workers-types` + `@types/node` | Superset `HeraTest` backed by in-memory `node:sqlite`: `makeTestTenantDoHarness`, `makeTestDurableObjectState`, `inspectOutbox`, `triggerAlarm`, and SQLite-backed `HeraTest.layer` |
+| `@sibylline-labs/hera/dst` | None | The same kernel under a specifier with no `testing` segment, for a deployed page such as a docs-site demo. It also exports `shrinkDstPlan`, `simulateDst`, `describeDstFault` and `defaultDstReproCommand`. It reaches no `node:*`, `cloudflare:*` or private file |
 | `@sibylline-labs/hera/testing/dst` | None | Browser-safe deterministic simulation kernel: `HeraDst`, `runDst`, `runDstAsync`, `replayDstPlan`, `replayDstPlanAsync`, `assertDstPassed`, `dstAwait`, `makeMemoryDoStorage`, `makeSqlDoStorage`, `DstSuite`, `DoStorage` |
 | `@sibylline-labs/hera/testing/agent` | None | `HeraAgentTest` (`script`, `toolCall`, `toolCalls`, `text`, `fail`, `meterRows`) for deterministic LLM turn scripting at the AI Gateway egress seam (requires optional agent peers) |
 | `@sibylline-labs/hera/testing/cloudflare-workers` | None | Drop-in `cloudflare:workers` module stub (`DurableObject`, `WorkerEntrypoint`, `RpcTarget`, `env`) for Vitest `resolve.alias` |
@@ -430,7 +431,7 @@ Each step carries at most one fault, and by default 25% of steps carry one. Conf
 
 ### Browser-Safe Storage & Durable Object Integration
 
-`@sibylline-labs/hera/testing/dst` imports nothing from `node:*`, `cloudflare:workers`, or `effect`, so the same suite that runs in CI runs directly in a browser. Storage uses the JSON-only `DoStorage` interface: `makeMemoryDoStorage()` by default, or `makeSqlDoStorage(state.storage)` backed by a Durable Object's SQLite (`_dst_kv` table). Suites whose handlers await promises run with `runDstAsync` and `dstAwait`, which lets Effect handlers execute through `HeraTest.runTest`:
+`@sibylline-labs/hera/testing/dst` (also `@sibylline-labs/hera/dst`, the specifier a deployed page imports) imports nothing from `node:*`, `cloudflare:workers`, or `effect`, so the same suite that runs in CI runs directly in a browser. Storage uses the JSON-only `DoStorage` interface: `makeMemoryDoStorage()` by default, or `makeSqlDoStorage(state.storage)` backed by a Durable Object's SQLite (`_dst_kv` table). Suites whose handlers await promises run with `runDstAsync` and `dstAwait`, which lets Effect handlers execute through `HeraTest.runTest`:
 
 ```ts
 import * as Effect from "effect/Effect";

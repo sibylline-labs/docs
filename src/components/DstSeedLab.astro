@@ -1,0 +1,90 @@
+---
+/**
+ * Browser replay widget for seeded deterministic simulation runs. It runs the same kernel CI runs
+ * (`@sibylline-labs/hera/dst`) in the visitor's page: no request, no server cost.
+ * `lab="mandate"` races spends against a cap; `lab="pragma"` also shows Pragma's static verdict.
+ */
+interface Props {
+  lab: "mandate" | "pragma";
+}
+const { lab } = Astro.props;
+const heading = lab === "mandate" ? "Replay a seeded race" : "Replay a seeded payment retry";
+const story =
+  lab === "mandate"
+    ? "Three to seven agents spend against a 100.00 cap. The unfixed ledger checks the cap, calls the rail, then writes. The fixed ledger checks and writes in one step."
+    : "Callers retry a payment while the node crashes, delays and duplicates. The unfixed handler pays before it records a reconcile key. The fixed handler records first.";
+---
+
+<section class="dst-lab" data-lab={lab} data-testid="dst-seed-lab" aria-labelledby={`dst-${lab}-h`}>
+  <h2 id={`dst-${lab}-h`}>{heading}</h2>
+  <p class="dst-muted">{story}</p>
+
+  <div class="dst-row">
+    <label>Seed <input data-dst="seed" type="number" min="0" value="1" inputmode="numeric" /></label>
+    <label>Schedules <input data-dst="count" type="number" min="1" max="1000" value="1000" inputmode="numeric" /></label>
+    <button type="button" data-dst="randomize">Randomize</button>
+    <button type="button" data-dst="run" class="dst-primary">Run</button>
+    <label class="dst-toggle"><input data-dst="fix" type="checkbox" /> Fix on</label>
+  </div>
+
+  <p class="dst-summary" data-dst="summary" role="status" aria-live="polite">Running...</p>
+  <p class="dst-muted" data-dst="detail"></p>
+
+  <div data-dst="stepper" hidden>
+    <div class="dst-row">
+      <button type="button" data-dst="prev" aria-label="Previous step">Back</button>
+      <button type="button" data-dst="next" aria-label="Next step">Forward</button>
+      <span class="dst-muted" data-dst="step-label"></span>
+    </div>
+    <ol class="dst-trace" data-dst="trace"></ol>
+  </div>
+
+  <div class="dst-repro">
+    <code data-dst="repro"></code>
+    <button type="button" data-dst="copy">Copy repro command</button>
+    <span class="dst-muted" data-dst="copy-status" role="status"></span>
+  </div>
+
+  {
+    lab === "pragma" && (
+      <div class="dst-pragma" data-dst="pragma">
+        <h3>What Pragma sees</h3>
+        <pre data-dst="pragma-source" />
+        <p data-dst="pragma-findings" />
+      </div>
+    )
+  }
+</section>
+
+<script>
+  import { mountDstSeedLab } from "../lib/dst-seed-lab/client";
+  // The client router keeps this module alive across navigations, so mount whatever is on screen each time.
+  const mountAll = () =>
+    document.querySelectorAll<HTMLElement>(".dst-lab:not([data-mounted])").forEach((root) => {
+      root.dataset.mounted = "";
+      mountDstSeedLab(root);
+    });
+  document.addEventListener("astro:page-load", mountAll);
+</script>
+
+<style is:global>
+  .dst-lab { border: 1px solid var(--nb-border-strong); background: var(--nb-card); border-radius: 0.5rem; padding: 1.25rem; margin: 1.5rem 0; }
+  .dst-lab h2, .dst-lab h3 { margin: 0 0 0.5rem; }
+  .dst-row { display: flex; flex-wrap: wrap; gap: 0.75rem; align-items: end; margin: 0.75rem 0; }
+  .dst-lab label { display: grid; gap: 0.25rem; font-size: 0.85rem; }
+  .dst-lab input[type="number"] { width: 9rem; padding: 0.4rem; border: 1px solid var(--nb-border-strong); border-radius: 0.25rem; background: var(--nb-background); color: var(--nb-foreground); font-family: var(--font-mono, monospace); }
+  .dst-lab .dst-toggle { display: flex; gap: 0.4rem; align-items: center; }
+  .dst-lab button { padding: 0.45rem 0.8rem; border: 1px solid var(--nb-border-strong); border-radius: 0.25rem; background: var(--nb-muted); color: var(--nb-foreground); cursor: pointer; }
+  .dst-lab button.dst-primary { background: var(--nb-brand); color: #fff; border-color: var(--nb-brand); }
+  .dst-lab button:focus-visible, .dst-lab input:focus-visible { outline: 2px solid var(--nb-ring); outline-offset: 2px; }
+  .dst-muted { color: var(--nb-muted-foreground); font-size: 0.9rem; }
+  .dst-summary { font-weight: 600; margin: 0.5rem 0 0.25rem; }
+  .dst-lab[data-state="pass"] .dst-summary { color: var(--nb-success-foreground); }
+  .dst-lab[data-state="fail"] .dst-summary { color: var(--nb-danger-foreground); }
+  .dst-trace { margin: 0.5rem 0; padding-left: 1.5rem; font-family: var(--font-mono, monospace); font-size: 0.85rem; }
+  .dst-trace li[data-active] { background: var(--nb-brand-wash); }
+  .dst-repro { display: flex; flex-wrap: wrap; gap: 0.75rem; align-items: center; margin-top: 0.75rem; }
+  .dst-repro code { background: var(--nb-code-tint); padding: 0.3rem 0.5rem; border-radius: 0.25rem; }
+  .dst-repro code:empty { display: none; }
+  .dst-pragma pre { background: var(--nb-code-tint); padding: 0.75rem; overflow-x: auto; font-size: 0.8rem; }
+</style>
