@@ -35,7 +35,7 @@ Install the standalone **`pragma`** [Agent Skill](https://agentskills.io/specifi
 
 1. **Declare at the site of change:** whenever an agent adds or changes a typed payload, wire envelope, config key or secret, inbound boundary, outbound call or queue send, or a transition that mints a trusted state, it writes the matching primitive in the **same commit**: `defineObject` / `@pragma:obj`, `defineEnvelope` / `@pragma:wire`, `@pragma:key`, `defineDoor` / `@door`, `defineClient` / `@client`, or `verifier` / `defineTransition` (Python equivalents included).
 2. **Never restate what config derives, never bypass a boundary:** agents omit `exposure` and `via` when `cloudflare.config.ts` or `wrangler.*` derives them (`via-config-mismatch`), route every call through a client instead of a raw `fetch` or `httpx` (`boundary-raw-transport`), give every external `srn:res:` anchor a `probe`, and justify every `open` door with `open: { because }`.
-3. **Pre-PR verification loop:** before reporting a task complete, the agent runs:
+3. **Pre-PR verification and authoring loop:** in `@sibylline-labs/pragma@2.0.0-alpha2`+, agents can inspect declarations in at most `10` lines with `pragma inspect <service|door|object>` and make pre-write-verified edits with `pragma add door|client` and `pragma scaffold service` (a refusal restores bytes on disk and prints one line naming where the change belongs). Before reporting a task complete, the agent runs:
 
 ```sh
 bunx pragma lint .

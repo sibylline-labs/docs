@@ -6,7 +6,7 @@ sidebar:
   label: CLI & Error Reference
 ---
 
-`pragma` has four commands: `lint`, `graph`, `check` and `diff`. None of them reads a token or opens a network connection. `pragma-v1` is an alias for `pragma`, and a leading `v1` argument (`pragma v1 lint`) is accepted. `pragma --version` prints the graph schema version (`1.0.0-alpha1`).
+`pragma` has four graph/gate commands (`lint`, `graph`, `check`, and `diff`) plus three `pragma.ts` authoring commands added in `@sibylline-labs/pragma@2.0.0-alpha2` (`inspect`, `add`, and `scaffold`). None of them reads a token or opens a network connection. `pragma-v1` is an alias for `pragma`, and a leading `v1` argument (`pragma v1 lint`) is accepted. `pragma --version` prints the graph schema version (`1.0.0-alpha1`).
 
 ## CLI Commands
 
@@ -15,6 +15,10 @@ pragma lint [dir] [--cwd <dir>] [--json|--format text|json] [--strict] [--observ
 pragma graph [dir] [--cwd <dir>] [--graph <file>] [--format json|mermaid|html] [--direction LR|TB] [--out <file>] [--with-findings] [--include-reads] [--only <dirs>] [--include-tests]
 pragma check [<base-graph.json> <head-dir> | --base <ref|file> [--cwd <dir>]] [--json|--format text|json] [--observations <file>] [--only <dirs>] [--include-tests]
 pragma diff [<base-graph.json> <head-dir> | --base <ref|file> [--cwd <dir>]] [--format md|text|json|mermaid|html] [--out <file>] [--observations <file>] [--only <dirs>] [--include-tests]
+pragma inspect <service|door|object> [--cwd <dir>]
+pragma add door <service> --key <k> --accepts <srn,...> [--door <srn>] [--entrypoint <E>] [--exposure public|webhook|binding|queue|cron] [--callers <svc,...>] [--guards <g,...>] [--cwd <dir>]
+pragma add client <service> --key <k> --to <srn> [--via binding|https|queue:push|ws] [--entrypoint <E>] [--cwd <dir>]
+pragma scaffold service <name> --archetype DomainWorker|IngestWorker [--dir <dir>] [--domain <d>] [--queue <srn>] [--cwd <dir>]
 ```
 
 Shared options: `--cwd <dir>` (or a positional directory), `--only <dir,dir>` to limit the scan, and `--include-tests` to scan test files.
@@ -48,12 +52,42 @@ Runs `G-Posture` from a base to head. The base is `--base <ref|file>` (a git ref
 
 Renders the base-to-head architecture diff as `md` (the PR comment), `text`, `json`, `mermaid` or `html`, optionally to `--out <file>`.
 
+### `pragma inspect`
+
+Added in `@sibylline-labs/pragma@2.0.0-alpha2`. Prints a compact slice of at most `10` lines for a single `pragma.ts` declaration: a service name, a door SRN or `<service>/<key>`, or an object symbol or id.
+
+- On a match, writes the slice to stdout and exits `0`.
+- When nothing matches, writes `refused: '<target>' not found (services: ...)` to stderr and exits `1`.
+
+### `pragma add`
+
+Added in `@sibylline-labs/pragma@2.0.0-alpha2`. Inserts a `defineDoor({ ... })` or `defineClient({ ... })` entry into `defineService("<service>", { ... })` in the service's `pragma.ts`, reloads the workspace, and verifies it before keeping the write:
+
+- `add door`: requires `--key <k>` (identifier) and `--accepts <srn,...>` (comma-separated). Optional: `--door <srn>` (default `srn:door:<service>/<key>`), `--entrypoint <E>`, `--exposure public|webhook|binding|queue|cron`, `--callers <svc,...>`, and `--guards <g,...>`.
+- `add client`: requires `--key <k>` (identifier) and `--to <srn>`. Optional: `--via binding|https|queue:push|ws` and `--entrypoint <E>`.
+- If the edit introduces any error that was not already present, the file is restored byte for byte, one `refused: <reason>` line is written to stderr (naming the move that resolves it — for example, a vendor client refused on a service suggests `pragma scaffold service <vendor>-ingest --archetype IngestWorker`), and the command exits `1`.
+- On a pass, stdout carries only the inserted snippet and the command exits `0`.
+
+The same primitives are exported from `@sibylline-labs/pragma/io` (`addDoor`, `addClient`). Hand-editing `pragma.ts` produces the same result and runs through the same gates.
+
+### `pragma scaffold`
+
+Added in `@sibylline-labs/pragma@2.0.0-alpha2`. Writes `<dir>/pragma.ts` and `<dir>/cloudflare.config.ts` for a new bounded-context Worker (`--archetype DomainWorker|IngestWorker`), verifies the new service, and removes everything it created on any error.
+
+- `<name>` must match `^[a-z][a-z0-9-]*$`; an existing service name or `<dir>/pragma.ts` is refused without overwriting.
+- `--dir <dir>`: output directory (default `apps/<name>`; must stay inside the repository).
+- `--domain <d>`: object domain (default: `<name>` without its first dash-separated segment, or `<name>` itself if it has no dash).
+- `--queue <srn>`: queue resource SRN an `IngestWorker` pushes to (default `srn:res:cloudflare/queue/events`).
+- On a pass, stdout prints the new `pragma.ts` and exits `0`; on a refusal, stderr prints one `refused: <reason>` line and exits `1`.
+
+Also exported from `@sibylline-labs/pragma/io` as `scaffoldService`.
+
 ### Exit Codes
 
 | Code | Meaning |
 |---|---|
 | `0` | Pass. `pragma graph` and `pragma diff` exit `0` once they render. |
-| `1` | Blocking findings: `lint` on any error-tier finding, `check` on any error-tier posture finding. |
+| `1` | Blocking findings or refused authoring command: `lint` on any error-tier finding, `check` on any error-tier posture finding, `inspect` when the target is not found, `add` or `scaffold` when an edit is refused and rolled back. |
 | `2` | Usage or runtime error, including the [runtime slugs](#runtime-errors) below. |
 
 ---
