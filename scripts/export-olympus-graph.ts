@@ -58,8 +58,8 @@ export function scrubGraph(graph: Graph): Graph {
     schema_version: graph.schema_version,
     source: PUBLIC_SOURCE,
     generated_at: graph.generated_at,
-    nodes: nodes.map((n) => ({ ...pick(n, NODE_FIELDS), declarations: [] }) as GraphNode),
-    edges: edges.map((e) => ({ ...pick(e, EDGE_FIELDS), trust_anchors: null }) as GraphEdge),
+    nodes: nodes.map((n) => ({ ...pick(n, NODE_FIELDS), declarations: [] }) as unknown as GraphNode),
+    edges: edges.map((e) => ({ ...pick(e, EDGE_FIELDS), trust_anchors: null }) as unknown as GraphEdge),
     transitions: [],
   };
 }
