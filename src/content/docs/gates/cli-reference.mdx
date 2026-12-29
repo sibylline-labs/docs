@@ -136,7 +136,7 @@ Requests a Linear Review (Manual mode) on pull request `<N>` at most once per he
 eris gate ci [--event <pull_request.json>] [--registry <file>]
 ```
 
-The hosted v1 pull request check. Reads the pull request event (`$GITHUB_EVENT_PATH` by default), resolves the PR's governing scope via `GET /v1/gates/policy/resolve` (strictly `GET` requests, honoring `overrides.yaml` and `mandated.yaml`), and runs the legs your settings route the pull request to (`profile`, `monotone`, `unlock`, or `surfaces` for untracked/bot PRs). It records nothing. Output starts with `@policy  <bundle_sha>  <active posture>`, `@scope  <scope key|org>  <complete|layer|->  <fields the floor holds|->` (when the gateway reports resolution metadata), and `@issue  <KEY|->  ...`, then each leg's rows and `@ci  <leg>  <pass|fail|skipped>`. Exit `0` only when every leg passes; fails closed with [`doctrine-scope-unresolved`](/eris/errors#doctrine-scope-unresolved) if an applicable scope or floor cannot be resolved.
+The hosted v1 pull request check. Reads the pull request event (`$GITHUB_EVENT_PATH` by default), resolves the PR's governing scope via `GET /v1/gates/policy/resolve` (strictly `GET` requests, honoring `overrides.yaml` and `mandated.yaml`), and runs the legs your settings route the pull request to (`profile`, `monotone`, `unlock`, or `surfaces` for untracked/bot PRs). It records nothing. Output starts with `@policy  <bundle_sha>  <active posture>`, `@scope  <scope key|org>  <complete|layer|->  <fields the floor holds|->` (when the gateway reports resolution metadata), and `@issue  <KEY|->  ...`, then each leg's rows and `@ci  <leg>  <pass|fail|skipped>`. In a distribution that supplies `GateDefaults.obligations`, it prints last one `@obligation  <id>  <kind>  <service>  <subject>  <min seeds>` row per property the checkout's declarations require a deterministic-simulation suite to prove (`pragma-dst-obligation@1`); the rows state what is owed rather than judging whether an attestation ran, and unreadable declarations fail the check. Exit `0` only when every leg passes; fails closed with [`doctrine-scope-unresolved`](/eris/errors#doctrine-scope-unresolved) if an applicable scope or floor cannot be resolved.
 
 In GitHub Actions use [`sibylline-labs/gates-action@v2`](/gates/github-action) â€” run zero-SaaS Composable Gates v2 (`pack:` / `policy:`), hybrid hosted receipts (`policy:` + `token:`), or v1 `eris gate ci` (`token:` alone).
 
@@ -146,7 +146,7 @@ In GitHub Actions use [`sibylline-labs/gates-action@v2`](/gates/github-action) â
 eris gate monotone --base <ref> [--registry <file>] [--issue <KEY>]
 ```
 
-Compares `.claude/surfaces.yml` (and each surface's vocabulary and registered review skills) at the merge-base of `<ref>` and `HEAD` with the working tree. One row per changed dimension: `<surface|vocabulary|review-skill>  <subject>  <field>  <tighter|wider>  <detail>`. Tighter passes. Wider exits `3` (`gate-monotone-wider`): a human approves it via a `surface-widen` receipt carrying a human `--authorized` grant and every wider row verbatim in its artifact.
+Compares `.claude/surfaces.yml`, each surface's vocabulary, each registered review skill, and each JSON ratchet file listed under `ratchets:` in the root manifest (`eris.config.ts` or `eris.yaml`) at the merge-base of `<ref>` and `HEAD` with the working tree. One row per changed dimension: `<surface|vocabulary|review-skill|ratchet>  <subject>  <field>  <tighter|wider>  <detail>`. Moving `ratchets:` between `eris.yaml` and `eris.config.ts` in the same change is unchanged; dropping one or raising a baseline is `wider`. Tighter passes. Wider exits `3` (`gate-monotone-wider`): a human approves it via a `surface-widen` receipt carrying a human `--authorized` grant and every wider row verbatim in its artifact.
 
 ## `eris gate schema`
 
@@ -246,7 +246,7 @@ Clones or updates your organization's configured `skills_repo` using your local 
 eris gates init [--org <ulid>] [--apply-ruleset] [--dry-run] [--no-workbench]
 ```
 
-Scaffolds a repository's Gates check from the repository root: `eris.yaml` (`repo.org`), `.claude/surfaces.yml`, and `.github/workflows/gates.yml`, each only where absent (`wrote`, `unchanged`, `kept`, or `would-write` under `--dry-run`). `--apply-ruleset` creates a repository ruleset named `gates` requiring the check on `~DEFAULT_BRANCH` via `gh api`. When the Linear local coding worker is installed and Eris ACP targets are not yet registered, `init` offers once to run `eris workbench setup` (skip with `--no-workbench`).
+Scaffolds a repository's Gates check from the repository root: `eris.yaml` (`repo.org`), `.claude/surfaces.yml`, and `.github/workflows/gates.yml`, each only where absent (`wrote`, `unchanged`, `kept`, or `would-write` under `--dry-run`). If the repo uses `eris.config.ts` without `repo.org`, `init` does not edit TypeScript and prints the line to add. `--apply-ruleset` creates a repository ruleset named `gates` requiring the check on `~DEFAULT_BRANCH` via `gh api`. When the Linear local coding worker is installed and Eris ACP targets are not yet registered, `init` offers once to run `eris workbench setup` (skip with `--no-workbench`).
 
 ## Standalone `gates` v2 CLI
 

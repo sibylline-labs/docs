@@ -55,7 +55,7 @@ Either `--authorized` or `--mandate` (or `ERIS_MANDATE` in the environment) is m
 |---|---|
 | `'<name> asked: <request>'` | Recorded verbatim as a human grant. |
 | `doctrine:<posture>` | Holds only when the active posture sets `gates.<gate>: off` (or `close.<gate>: off`, re-evaluated on every `check`). |
-| `repo:no-eris-yaml` | Holds only when `<gate>` is `define-future` and the git repo has no root `eris.yaml`. |
+| `repo:no-eris-yaml` | Holds only when `<gate>` is `define-future` and the git repo has no root manifest (`eris.config.ts` or `eris.yaml`). |
 
 Any other string starting with `doctrine` or `repo` is rejected (`gate-skip-unauthorized`, exit `3`). A skipped requirement **never** satisfies the user-impact floor (`@floor`).
 
@@ -99,7 +99,7 @@ Store reads can lag writes by a few seconds. Pass the comment ID(s) printed by `
 
 After the requested gate rows, `eris gate check` prints derived verification rows in fixed order:
 
-1. **`burden\t<pass|unmet>\t<kinds>`** *(with `--burden <rubric.yaml> --base <ref>`)*: Maps paths changed since `--base` through the root `eris.yaml`'s `discover.paths` (most specific claim wins) and verifies passing receipts carry all required evidence kinds. Estates with leaf `eris.yaml` files fail (`gate-burden-unresolved`).
+1. **`burden\t<pass|unmet>\t<kinds>`** *(with `--burden <rubric.yaml> --base <ref>`)*: Maps paths changed since `--base` through the root manifest's (`eris.config.ts` or `eris.yaml`) `discover.paths` (most specific claim wins) and verifies passing receipts carry all required evidence kinds. Estates with leaf manifest files fail (`gate-burden-unresolved`).
 2. **Floor & Door rows** *(when `final-gates` or `user-impact` is checked)*: Emits one row per requirement of the issue's user-impact class (`revert-path`, `zero-downtime`, `e2e`, `rollback-rehearsal`), followed by `@floor\t<pass|unmet|unclassified>\t<class>` and `@door\t<rung>\t<class>`. At rung `R0`, `check` fails unless a `door-signoff` receipt passes with a human grant.
 3. **`@remediate\tunsupported\t-`**: Emitted (and fails exit `3`) if an unhandled `remediate` receipt is present.
 4. **`@asks\t<clear|open>\t<n>`** *(when `final-gates` is checked, or `--asks`)*: Checks open blocking asks bound to `--issue` (and `--pr <N>` when given). Any open blocking ask — or an unreachable asks store — fails exit `3`. Passing `--asks` also prints a single `{"asks":{...}}` JSON line.

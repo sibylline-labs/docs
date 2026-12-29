@@ -239,29 +239,39 @@ Every invocation starts in an isolated Bun process that ignores ambient `.env` a
 | `ERIS_CACHE_DIR` | Overrides `${XDG_CACHE_HOME:-~/.cache}/eris` for compiled binary asset materialization. |
 | `NO_COLOR` | Disables ANSI escape sequences on `stdout` when non-empty (per [no-color.org](https://no-color.org)). |
 
-## Multi-organization repositories (`eris.yaml`)
+## Multi-organization repositories (`eris.config.ts` or `eris.yaml`)
 
 One machine can sign in to multiple Olympus organizations simultaneously. Your first `eris login` populates the top-level `url` and `token` (the machine's **default org**); approving `eris login` while signed into a second organization stores that bearer alongside it under `orgs.<ORG_ID>` in `~/.eris/yaks.json`.
 
-To pin a git repository so every engineer and coding agent working inside it automatically acts as the right organization, commit an `eris.yaml` at the repository root setting `repo.org` to the 26-character uppercase ULID printed by `eris whoami`:
+To pin a git repository so every engineer and coding agent working inside it automatically acts as the right organization, commit either a typed `eris.config.ts` or an `eris.yaml` at the repository root setting `repo.org` to the 26-character uppercase ULID printed by `eris whoami`:
+
+```ts title="eris.config.ts"
+import { defineConfig } from "@sibylline-labs/eris/config";
+
+export default defineConfig({
+  repo: { org: "01HZX3K5Q8W2N4R6T8V0Y2B4D6" },
+});
+```
 
 ```yaml title="eris.yaml"
 repo:
   org: 01HZX3K5Q8W2N4R6T8V0Y2B4D6
 ```
 
+`eris` reads `eris.config.ts` statically as text and **never executes it** (only one literal default export is accepted; variables, calls, spreads, and template substitutions are refused with their line number). Keep **one manifest per directory**: if both `eris.config.ts` and `eris.yaml` sit in the same directory, commands that read the manifest refuse rather than silently ignoring one. See [SDK & Subpackages (`@sibylline-labs/eris/config`)](/eris/packages#eris-config) for the typed schema.
+
 ### Org selection precedence and fail-closed safety
 
 For every org-bound command (`whoami`, `logout`, `org`, `tokens`, `slack`, `events`, `yak`, `socrates`, `doctrine`, `gate`, `surface`, `loop`), `eris` resolves the active organization in strict order:
 
 1. `ERIS_ORG` environment variable (when non-empty).
-2. `repo.org` in the nearest `eris.yaml` walking upward from the current working directory, stopping at the git checkout root (`.git`) or `$HOME` (manifests inside `node_modules` or at/above `$HOME` are never read).
+2. `repo.org` in the nearest `eris.config.ts` or `eris.yaml` walking upward from the current working directory, stopping at the git checkout root (`.git`) or `$HOME` (manifests inside `node_modules` or at/above `$HOME` are never read).
 3. The machine's default organization in `~/.eris/yaks.json`.
 
 Selection **always fails closed**:
 
-- If `eris.yaml` or `ERIS_ORG` selects an organization that `~/.eris/yaks.json` has no token for, `eris` refuses immediately with [`org-not-signed-in`](/eris/errors#org-not-signed-in) rather than leaking requests to your default org.
+- If `eris.config.ts`, `eris.yaml`, or `ERIS_ORG` selects an organization that `~/.eris/yaks.json` has no token for, `eris` refuses immediately with [`org-not-signed-in`](/eris/errors#org-not-signed-in) rather than leaking requests to your default org.
 - If `ERIS_YAKS_TOKEN` is set while a directory selects an org, the token's embedded `sib_<org>_` claim must match that org or `eris` refuses with [`org-token-mismatch`](/eris/errors#org-token-mismatch).
-- If an `eris.yaml` on the upward walk is unreadable, invalid YAML, or carries a malformed `repo.org`, `eris` refuses with [`org-selector-invalid`](/eris/errors#org-selector-invalid) rather than skipping past it.
+- If a manifest on the upward walk is unreadable, fails to parse, sits in a directory holding both `eris.config.ts` and `eris.yaml`, or carries a malformed `repo.org`, `eris` refuses with [`org-selector-invalid`](/eris/errors#org-selector-invalid) rather than skipping past it.
 
-See [Organizations & Multi-Org](/platform/organizations-and-multi-org) for full multi-workspace workflows, and [Socrates Settings & Inference](/socrates/settings-and-inference) for optional stricter-only `socrates.policy` rules in `eris.yaml`.
+See [Organizations & Multi-Org](/platform/organizations-and-multi-org) for full multi-workspace workflows, and [Socrates Settings & Inference](/socrates/settings-and-inference) for optional stricter-only `socrates.policy` rules in the repo manifest.
