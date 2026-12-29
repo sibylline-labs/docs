@@ -12,16 +12,16 @@ sidebar:
 
 **Architecture diagrams rot the week after they are drawn, and trust boundaries erode one raw `fetch`, one unverified payload or one dropped guard at a time.**
 
-**Pragma** (`@sibylline-labs/pragma`, `1.0.0-alpha1`) reads the boundaries your code already declares — typed objects and their states, wire envelopes, config keys, inbound doors, outbound clients and verifier transitions — with bounded pure-AST scanning. It assembles a deterministic `1.0.0-alpha1` graph (`srn:` nodes joined by `calls` and `reads` edges), runs six gates over it (`G-Boundary`, `G-Mint`, `G-Trust`, `G-Contract`, `G-Posture`, `G-Coherence`), and posts a Mermaid architecture diff on pull requests. Zero accounts, zero network calls, and no `tsc`, `mypy` or user-code execution.
+**Pragma** (`@sibylline-labs/pragma`, graph schema `1.0.0-alpha1`) reads the boundaries your code already declares — typed objects and their states, wire envelopes, config keys, inbound doors, outbound clients and verifier transitions — alongside directory-level `pragma.ts` rules (`defineEstate`, `defineService`, `defineArchetype`, `defineZone`) with bounded pure-AST scanning. It assembles a deterministic `1.0.0-alpha1` graph (`srn:` nodes joined by `calls` and `reads` edges), runs six gates over it (`G-Boundary`, `G-Mint`, `G-Trust`, `G-Contract`, `G-Posture`, `G-Coherence`), and posts a Mermaid architecture diff on pull requests. Zero accounts, zero network calls, and no `tsc`, `mypy` or user-code execution.
 
-<CopyPrompt text="Install @sibylline-labs/pragma 1.0.0-alpha1 as a dev dependency (`bun add -d @sibylline-labs/pragma@1.0.0-alpha1`), read https://docs.sibylline.group/pragma/quickstart/index.md, declare this repository's objects, keys, doors, clients and verifiers, run `pragma lint .`, and add `.github/workflows/pragma.yml`." />
+<CopyPrompt text="Install @sibylline-labs/pragma as a dev dependency (`bun add -d @sibylline-labs/pragma`), read https://docs.sibylline.group/pragma/quickstart/index.md, declare directory rules in `pragma.ts` and this repository's objects, keys, doors, clients and verifiers, run `pragma lint .`, and add `.github/workflows/pragma.yml`." />
 
 ## Pipeline
 
 <pre class="mermaid">{`flowchart LR
   subgraph Repo["Repository Sources"]
     Code["TypeScript (.ts/.tsx/.mts) & Python (.py)<br/>defineObject · defineEnvelope · @pragma:key<br/>defineDoor · defineClient · verifier"]
-    Manifests["pragma.yaml / eris.yaml<br/>Service Names"]
+    Manifests["pragma.ts<br/>Estate · Service · Zone Rules"]
     Infra["cloudflare.config.ts or wrangler.*<br/>Bindings · Queues · Exposure"]
   end
 
@@ -69,12 +69,12 @@ Optional hosted **Olympus Multi-Tenant Graph** (`graph`, currently **Pre-GA / Ea
 <CardGrid>
   <LinkCard
     title="5-Minute Quickstart"
-    description="Install @sibylline-labs/pragma 1.0.0-alpha1, declare an object, a key, a verifier and a door, run the gates, and add the GitHub Action."
+    description="Install @sibylline-labs/pragma, declare your estate and services in pragma.ts, add an object, a key, a verifier and a door, run the gates, and add the GitHub Action."
     href="/pragma/quickstart"
   />
   <LinkCard
     title="Authoring Reference"
-    description="The eight SRN schemes, defineObject and defineEnvelope, @pragma:key, defineDoor, defineClient, verifier transitions, Python equivalents, and service mapping."
+    description="The eight SRN schemes, defineObject and defineEnvelope, @pragma:key, defineDoor, defineClient, verifier transitions, Python equivalents, and pragma.ts directory rules."
     href="/pragma/pragmas"
   />
   <LinkCard

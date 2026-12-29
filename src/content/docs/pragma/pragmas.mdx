@@ -1,6 +1,6 @@
 ---
 title: Pragma Authoring Reference
-description: The Pragma 1.0.0-alpha1 grammar — the eight SRN schemes, typed objects and wire envelopes, custody reads, inbound doors, outbound clients, minting transitions, Python equivalents, and how files map to services.
+description: The Pragma grammar (graph schema 1.0.0-alpha1) — the eight SRN schemes, typed objects and wire envelopes, custody reads, inbound doors, outbound clients, minting transitions, Python equivalents, and directory-level pragma.ts rules.
 sidebar:
   order: 2
   label: Authoring Reference
@@ -192,14 +192,43 @@ class BillingClient(Protocol):
 - Raw `httpx`, `requests`, `aiohttp`, `urllib.request`, `urllib3`, `http.client` and queue or broker calls outside a client fail `boundary-raw-transport`.
 - Constructing a foreign `minted` type (`Cls(...)`, `.model_validate*`, `.model_construct`, `TypeAdapter`, `cast`, `.model_copy`, `__new__`, subclassing) outside its owning service fails `mint-owner-violation`.
 
+## Directory Rules (`pragma.ts`)
+
+A `pragma.ts` file declares the architecture rules for the directory it sits in: what a service may own, call, hold and expose. It is ordinary TypeScript so editors complete and type-check it, and Pragma reads it statically as text without executing it.
+
+```text
+pragma.ts                            estate, shared archetypes, tenants and objects
+apps/orders/pragma.ts                defineService: archetype, tenant, owns, doors, clients
+apps/orders/src/adapters/pragma.ts   defineZone: extra limits for this subtree
+```
+
+- A source file belongs to the service in the nearest `pragma.ts` above it, and to every enclosing `defineZone` (a nested zone adds limits and cannot remove any).
+- Archetype names, object IDs, service names and door SRNs must be unique across the repository (`pragma-ts-duplicate`).
+- Write every value as a static literal or the name of a declared symbol. Spreads, computed keys, variables and unknown fields fail with `pragma-ts-unreadable`; unresolved symbols or packs fail with `pragma-ts-unresolved`.
+- To suppress an allowed finding, place `// @pragma-allow <slug>: <reason>` on the line or the line above it. Archetypes default to `overrides: { mode: "warn-and-log" }` and zones to `"deny"`.
+
+### Built-in Property Packs & Browser Verification
+
+- **`ArchPropertyPack` (`@sibylline-labs/pragma/arch`):** pass `packs: [ArchPropertyPack]` to `defineEstate(...)` to use `EdgeGateway`, `OrgPlane`, `DomainWorker`, `IngestWorker`, `Bff`, `LiquidZone` and `OrgTenant`.
+- **`FinancePropertyPack` (`@sibylline-labs/pragma/finance`):** pass `FinancePropertyPack` beside `ArchPropertyPack` for `FinancialWorker`, `PciVaultWorker` and `LiquidAdapter` (all `overrides: { mode: "deny" }`).
+- **`verifyVirtualRepo` (`@sibylline-labs/pragma/browser`):** verifies an in-memory `path -> source` map with no Node, Bun or network APIs.
+
+### Moving from a YAML Manifest
+
+1. For each `pragma.yaml` or `eris.yaml` that names a `service:`, add a `pragma.ts` in the same directory with `defineService("<the same name>", { archetype })`.
+2. Declare shared archetypes (or list property packs) in the root `pragma.ts`.
+3. Delete every YAML manifest (`pragma.yaml`, `eris.yaml`, `pragma.boundaries.yaml`).
+
+`pragma lint` and `pragma check` reject YAML manifests with `yaml-manifest-deprecated`, and `pragma graph` / `pragma diff` exit `2`. A `--base` ref that still contains YAML manifests is accepted so the cutover PR itself can be checked.
+
 ## Services and Infra Config
 
 The workspace walker assigns each source file to a service:
 
-- A directory with a `pragma.yaml` or `eris.yaml` naming `service:` is that service (a manifest with `kind: root` names no service).
+- A directory whose `pragma.ts` calls `defineService("<name>", ...)` is that service.
 - Otherwise, a directory holding `cloudflare.config.ts` or `wrangler.{json,jsonc,toml}` is a service named after its `package.json` name, `pyproject.toml` `[project] name`, or directory.
 - Otherwise, `apps/<x>`, `services/<x>` and `packages/<x>` with a `package.json` or `pyproject.toml` are services.
 
-Test files (`test/`, `tests/`, `__tests__/`, `*.test.*`, `*.spec.*`, `test_*.py`, `*_test.py`) are skipped unless `--include-tests` is passed; `--only <dir,dir>` limits the scan.
+YAML manifests (`pragma.yaml`, `eris.yaml`, `pragma.boundaries.yaml`) are no longer read (`yaml-manifest-deprecated`). Test files (`test/`, `tests/`, `__tests__/`, `*.test.*`, `*.spec.*`, `test_*.py`, `*_test.py`) are skipped unless `--include-tests` is passed; `--only <dir,dir>` limits the scan.
 
 A Worker's bindings, queues and exposure come from its `cloudflare.config.ts` when present, else its `wrangler.{json,jsonc,toml}`. `cloudflare.config.ts` is read as text and never run; a value the facts need that cannot be read statically fails with [`wrangler-invalid`](/pragma/cli-and-errors#wrangler-invalid), naming the field and mode.

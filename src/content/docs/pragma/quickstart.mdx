@@ -1,6 +1,6 @@
 ---
 title: Pragma Quickstart
-description: Set up @sibylline-labs/pragma 1.0.0-alpha1 in five minutes with zero accounts — declare an object, a key, a verifier and a door, run the six gates, export a graph, and add the GitHub Action.
+description: Set up @sibylline-labs/pragma in five minutes with zero accounts — declare your estate and services in pragma.ts, add an object, a key, a verifier and a door, run the six gates, export a graph, and add the GitHub Action.
 sidebar:
   order: 1
   label: Quickstart
@@ -16,22 +16,39 @@ Go from an undeclared TypeScript or Python repository to a gated, code-derived a
 
 <Steps>
   <Step title="Install @sibylline-labs/pragma">
-    Add the `1.0.0-alpha1` release as a dev dependency. It is published under the `next` dist-tag, so name the version (or `@next`) explicitly:
+    Add `@sibylline-labs/pragma` as a dev dependency:
 
     ```bash
-    bun add -d @sibylline-labs/pragma@1.0.0-alpha1
-    bunx pragma --version   # 1.0.0-alpha1
+    bun add -d @sibylline-labs/pragma
+    bunx pragma --version   # prints graph schema version: 1.0.0-alpha1
     ```
   </Step>
 
-  <Step title="Name your services">
-    Pragma maps each source file to a service. A directory with a `pragma.yaml` naming `service:` is that service:
+  <Step title="Declare your estate and services in pragma.ts">
+    Pragma reads architecture rules from cascading `pragma.ts` files (ordinary TypeScript, read statically and never executed). Declare your estate and shared archetypes at the repository root, then name each service in a `pragma.ts` inside its directory:
 
-    ```yaml title="apps/accounts/pragma.yaml"
-    service: acme-accounts
+    ```ts title="pragma.ts"
+    import { defineArchetype, defineEstate } from "@sibylline-labs/pragma";
+
+    export const DomainWorker = defineArchetype("DomainWorker", {
+      summary: "One domain and its tenant-scoped storage.",
+      graph: { owns: { maxDomains: 1, tenant: "required" }, vendors: "none" },
+      overrides: { mode: "warn-and-log" },
+    });
+
+    export default defineEstate({ name: "acme" });
     ```
 
-    Without a manifest, a directory with `cloudflare.config.ts` or `wrangler.{json,jsonc,toml}`, or an `apps/<x>`, `services/<x>` or `packages/<x>` package, is a service too (see [Services and infra config](/pragma/pragmas#services-and-infra-config)).
+    ```ts title="apps/accounts/pragma.ts"
+    import { defineService } from "@sibylline-labs/pragma";
+    import { DomainWorker } from "../../pragma";
+
+    export default defineService("acme-accounts", {
+      archetype: DomainWorker,
+    });
+    ```
+
+    YAML manifests (`pragma.yaml`, `eris.yaml`, `pragma.boundaries.yaml`) are no longer read by Pragma and fail with `yaml-manifest-deprecated`. Without a `pragma.ts`, a directory with `cloudflare.config.ts` or `wrangler.{json,jsonc,toml}`, or an `apps/<x>`, `services/<x>` or `packages/<x>` package, is still mapped to a service name (see [Directory rules (`pragma.ts`)](/pragma/pragmas#directory-rules-pragmats)).
   </Step>
 
   <Step title="Declare objects, keys, a verifier and a door">
