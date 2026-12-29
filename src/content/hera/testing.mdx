@@ -33,6 +33,7 @@ Flaky `setTimeout` sleeps, hand-rolled `Context` mocks, and live network depende
 | `@sibylline-labs/hera/testing/durable-object` | `@cloudflare/workers-types` + `@types/node` | Superset `HeraTest` backed by in-memory `node:sqlite`: `makeTestTenantDoHarness`, `makeTestDurableObjectState`, `inspectOutbox`, `triggerAlarm`, and SQLite-backed `HeraTest.layer` |
 | `@sibylline-labs/hera/dst` | None | The same kernel under a specifier with no `testing` segment, for a deployed page such as a docs-site demo. It also exports `shrinkDstPlan`, `simulateDst`, `describeDstFault` and `defaultDstReproCommand`. It reaches no `node:*`, `cloudflare:*` or private file |
 | `@sibylline-labs/hera/testing/dst` | None | Browser-safe deterministic simulation kernel: `HeraDst`, `runDst`, `runDstAsync`, `replayDstPlan`, `replayDstPlanAsync`, `assertDstPassed`, `dstAwait`, `DstArb`, `makeMemoryDoStorage`, `makeSqlDoStorage`, `DstSuite`, `DoStorage` |
+| `@sibylline-labs/hera/testing/dst/twins` | None | Browser-safe simulated third-party rails for `runDst` suites: `makeCardIssuerTwin`, `makeMoneyRailTwin`, `makeMerchantCheckoutTwin`, `CardIssuerEvent`, `MoneyRailEvent`, `TwinWebhooks` (no `node:*`, `cloudflare:*`, or network calls) |
 | `@sibylline-labs/hera/testing/agent` | None | `HeraAgentTest` (`script`, `toolCall`, `toolCalls`, `text`, `fail`, `meterRows`) for deterministic LLM turn scripting at the AI Gateway egress seam (requires optional agent peers) |
 | `@sibylline-labs/hera/testing/cloudflare-workers` | None | Drop-in `cloudflare:workers` module stub (`DurableObject`, `WorkerEntrypoint`, `WorkflowEntrypoint`, `RpcTarget`, `env`) for Vitest `resolve.alias` |
 | `@sibylline-labs/hera/testing/cloudflare-workflows` | None | Drop-in `cloudflare:workflows` module stub (`NonRetryableError`) for Vitest `resolve.alias` (no workflow engine) |
@@ -474,6 +475,78 @@ const suite: DstSuite<{ readonly op: "touch" }> = {
 
 export const report = await runDstAsync(suite, { seeds: { start: 1, count: 20 } });
 ```
+
+### Rail Twins (`./testing/dst/twins`)
+
+`@sibylline-labs/hera/testing/dst/twins` provides stateless simulated third parties over `DoStorage` for `runDst` suites. Each twin answers the calls a production adapter makes, owes webhooks that fall due in virtual time, and injects faults by seed. It makes no network calls and imports no `node:*`, `cloudflare:workers`, or `effect` modules, so it runs in browsers as well as CI.
+
+| Twin | You Call | Webhooks Emitted | Faults |
+| --- | --- | --- | --- |
+| `makeCardIssuerTwin` | `purchase`, `respond`, `authorization`, `authorizations`, `webhooks` | `authorization.reversed` (`response-timeout` / `merchant-void`), `clearing.posted` | `slow-request`, `timeout-after-approve`, `partial-capture`, `reversal`, `duplicate-clearing`, `mcc-mismatch` |
+| `makeMoneyRailTwin` | `quote`, `createTransfer`, `receiveDeposit`, `transfer`, `findTransfer`, `transfers`, `webhooks` over `ach`, `virtual-account`, `usdc` | `transfer.updated` (`processing`, `settled`, `returned`) | `delayed-webhook`, `reordered-webhook`, `duplicate-webhook`, `return`, `short-quote`, `no-answer` |
+| `makeMerchantCheckoutTwin` | `ucp.callTool` / `ucp.fetch` (`/.well-known/ucp` and MCP JSON-RPC), `open(url)` (`snapshot`, `fill`, `click`, `tools`, `callTool`), `startUrl`, `orders` | None; inspect `orders()` | `price-jump`, `partial-out-of-stock`, `hostile-content`, `brittle-page`, `no-answer` |
+
+```ts
+import type { DstSuite } from "@sibylline-labs/hera/testing/dst";
+import { makeCardIssuerTwin } from "@sibylline-labs/hera/testing/dst/twins";
+
+let trueNow = 0;
+type Buy = { readonly op: "buy"; readonly id: string; readonly twinSeed: number };
+
+export const suite: DstSuite<Buy> = {
+  name: "card-holds",
+  generate: (random) => [
+    { actor: "customer", message: { op: "buy", id: "p1", twinSeed: random.int(0, 0xffff_ffff) } },
+  ],
+  boot: () => undefined,
+  onClock: (nowMs) => {
+    trueNow = nowMs;
+  },
+  *handle({ storage, peer }, { id, twinSeed }) {
+    const issuer = makeCardIssuerTwin({
+      storage: peer("issuer").storage,
+      seed: twinSeed,
+      now: () => trueNow,
+      faults: { reversal: 0 },
+    });
+    const { request, latencyMs } = issuer.purchase({
+      id,
+      cardId: "card_1",
+      amount: { amount: 4_200, currency: "USD" },
+      merchant: { id: "m_1", name: "Lantern Shop", mcc: "5719" },
+    });
+    yield latencyMs;
+    const hold = `hold:${request.authorizationId}`;
+    // A second copy of this message must not restore a hold that has ended.
+    if (storage.get(hold) === undefined) storage.put(hold, request.amount.amount);
+    issuer.respond(request.authorizationId, "00");
+    for (
+      let next = issuer.webhooks.nextDueAtMs();
+      next !== undefined;
+      next = issuer.webhooks.nextDueAtMs()
+    ) {
+      yield Math.max(0, next - trueNow);
+      for (const { deliveryId, event } of issuer.webhooks.due()) {
+        storage.put(`hold:${event.authorizationId}`, 0);
+        issuer.webhooks.acknowledge(deliveryId);
+      }
+    }
+    return "done";
+  },
+  invariants: {},
+  settled: {
+    "no-orphaned-hold": ({ node }) =>
+      node().storage.list<number>("hold:").every(([, held]) => held === 0),
+  },
+};
+```
+
+- **State & storage.** All state lives in the `DoStorage` passed via `storage`. Give each twin its own node (such as `peer("issuer").storage`) so a crash of your node leaves the rail's record intact. The twin object itself holds no state and can be constructed on any slice.
+- **Clock.** Pass the suite's `onClock` true virtual time as `now`, not the caller's skewed `context.now()`.
+- **Randomness & faults.** Every draw derives from `seed` and the operation's `id`, independent of call order, so dropping one step or turning one fault off preserves all other draws for shrinking. `faults` maps each fault name to a probability from `0` (off) to `1` (always); default is `0.15`.
+- **Webhooks.** Webhooks are pulled: `webhooks.due()` lists deliveries due and unacknowledged, `webhooks.acknowledge(deliveryId)` ends one, and `webhooks.nextDueAtMs()` returns when the next falls due. Unacknowledged deliveries are offered again. Dedupe transfers on `event.id` and order them by `sequence`; dedupe clearings on `clearingRef`.
+- **Opaque outcomes & truth.** `respond` returns `void`, matching an HTTP response that does not confirm timely delivery; a missed, late, or lost approval emits `authorization.reversed` with `reason: "response-timeout"`. After `no-answer`, look up the record with `findTransfer(idempotencyKey)` or `get_checkout` before retrying. Compare invariants against `authorizations()`, `transfers()`, and `orders()`—do not read them inside handlers.
+- **Amounts & privacy.** Amounts are whole minor units (`USD` cents, `USDC` millionths). `TwinPage.fill` records only that an `autocomplete` field was filled and never retains the value.
 
 ## Scripting Durable AI Agents (`./testing/agent`)
 
