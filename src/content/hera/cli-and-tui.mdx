@@ -17,7 +17,7 @@ A binary that only needs part of the CLI runtime (or wants `--help` and shell co
 | Subpath | Ambient Types | Exports |
 | --- | --- | --- |
 | `@sibylline-labs/hera/cli/manifest` | None (zero `effect`, zero `node:*`) | `defineVerb`, `defineArgs`, `defineGroup`, `definePlugin`, `defineExtension`, `flag`, `operand`, `hookPoint`, `composeProgram`, `runPure`, `helpText`, `helpJson`, `docsJson`, `completionScript`, `tokenize`, `route` |
-| `@sibylline-labs/hera/cli/errors` | `@types/node` / `bun-types` | `ErisError`, `ErisErrorClass`, `failureLines`, `renderFailureBlock`, `scrubFreeText`, `resolveErisHome` |
+| `@sibylline-labs/hera/cli/errors` | `@types/node` / `bun-types` | `ErisError`, `ErisErrorClass`, `failureLines`, `renderFailureBlock`, `scrubFreeText`, `registerTokenPrefixes`, `TokenPrefix`, `ScrubClass`, `resolveErisHome` |
 | `@sibylline-labs/hera/cli/fs` | `@types/node` / `bun-types` | `DirLock`, `withDirLock`, `AtomicPairWriter`, `stagePair`, `writePair`, `writePairEffect`, `writeFileAtomic` |
 | `@sibylline-labs/hera/cli/process` | `@types/node` / `bun-types` | `Runner`, `defaultRunner`, `psSnapshot`, `subtree`, `signalTree`, `buildChildEnv` |
 | `@sibylline-labs/hera/cli/runtime` | `@types/node` / `bun-types` | `verb`, `program`, `runProgram`, `handler`, `extensionHooks`, `on`, `hook`, `HeraCliCtx`, `forEachBounded` |
@@ -190,7 +190,7 @@ export const makeDeployVerb = (verifier: Layer.Layer<HeraAuthorityVerifier, Eris
 
 ## `ErisError` Structured Diagnostic Blocks
 
-`ErisError` (an Effect v4 `Schema.TaggedError`) scrubs every free-text field (`what`, `fix`, `docs`) via `scrubFreeText` (covering 13 credential classes) and renders a canonical diagnostic block to `stderr`:
+`ErisError` (an Effect v4 `Schema.TaggedError`) scrubs every free-text field (`what`, `fix`, `docs`) via `scrubFreeText` (covering 13 credential classes, returning `redactions: ReadonlyArray<ScrubClass>`) and renders a canonical diagnostic block to `stderr`:
 
 ```text
 ERROR acme deploy: missing ACME_DEPLOY_TOKEN for prod environment
@@ -209,6 +209,11 @@ docs: https://github.com/sibylline-labs/eris/blob/main/docs/ERRORS.md#missing-de
 | `ErisError.timeout(slug, { what, fix?, docs?, cause? })` | `124` | Subprocess or outbound HTTP exchange exceeded deadline (matches GNU `timeout`) |
 
 Use `ErisError.fromHttpError(err)` to convert any `HeraHttpError` or `RateLimitedError` from `HeraHttp` directly into an `ErisError`: timeouts map to exit code `124`, `429` responses map to exit code `1` with `Retry-After` guidance in `fix`, and other upstream errors map to exit code `1`.
+
+### Credential Scrubbing & Custom Token Prefixes
+
+- **Documentation placeholders**: An assignment whose value is a short letters-only angle-bracket placeholder (such as `STRIPE_API_KEY=<value>` or `<your api key>`)—1 to 6 words of up to 20 letters each, joined by a space, `_`, `.`, `|`, or `-` (with up to 3 trailing closing punctuation characters on bare values)—is preserved as written so CLI fix hints stay readable. Anything else in brackets (such as `<hunter2>`) or with extra text glued after it is still redacted.
+- **Custom CLI token prefixes (`registerTokenPrefixes`)**: Register the shape of tokens your CLI mints once at start-up with `registerTokenPrefixes([{ prefix: "acme_", length: 70 }])` (also `HeraCli.registerTokenPrefixes`). `prefix` is 3 to 32 letters, digits, `_`, or `-`, starting with a letter and ending in `_` or `-`; `length` is an integer from 16 to 512 giving the shortest `[A-Za-z0-9_-]` run after the prefix. Registration is add-only: the 13 built-in classes always run first, and remaining matches redact as `<redacted:custom-token>` with `"custom-token"` added to `ScrubClass`. Values assigned with `=` right after a registered run redact too (unless already a marker or placeholder), while `: reason` text is kept. A malformed entry throws a `TypeError` and registers nothing from that call.
 
 ## Process Supervision & Bounded Pools (`Runner`, `forEachBounded`)
 
