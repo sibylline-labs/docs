@@ -115,6 +115,7 @@ export const checkProvider = Hera.fn("Billing.checkProvider")(function* (url: st
   const res = yield* HeraHttp.get(url, {
     timeoutMs: 3_000,
     maxBytes: 32_768,
+    redirect: "refuse",
     schema: ProviderStatusSchema,
   });
   return res.data.status;
@@ -139,6 +140,11 @@ export const fetchViewer = Hera.fn("Tracker.viewer")(function* (
 ```
 
 `HeraHttp.graphql` treats any non-empty (or non-list) `errors` array on a 2xx response as `HeraHttpError` with `reason: "GraphqlError"` and bounded entries on `graphqlErrors` (up to 20 items, 500 chars per message). Non-2xx JSON responses carrying `errors` (such as Linear's `400` with `code: "RATELIMITED"`) populate `graphqlErrors` on `HttpStatusError` as well.
+
+Redirect handling (`HeraHttpRedirect`: `"follow" | "manual" | "refuse" | "error"`) stays portable across Node, Bun, and Cloudflare `workerd`:
+
+- **`redirect: "refuse"` (or portable alias `"error"`)**: Translates to `fetch(..., { redirect: "manual" })` so edge runtimes like `workerd` that reject `fetch(..., { redirect: "error" })` never throw `TypeError`. On any `3xx` (`300`–`399`) or `opaqueredirect` response, Hera cancels the body unread before schema decoding and fails with `HeraHttpError` (`reason: "RedirectRefused"`, `slug: "http-redirect-refused"`, `status`), without echoing `Location` or the response body.
+- **`redirect: "manual"`**: Cancels any `3xx` or `opaqueredirect` body unread and resolves with an empty body so callers that pin credentials to one host can inspect `headers.get("location")` before following.
 
 ### Idempotent Creates & Complete Pagination (`createOnce`, `connectionPages`)
 
