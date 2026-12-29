@@ -2,17 +2,36 @@
 /**
  * Browser replay widget for seeded deterministic simulation runs. It runs the same kernel CI runs
  * (`@sibylline-labs/hera/dst`) in the visitor's page: no request, no server cost.
- * `lab="mandate"` races spends against a cap; `lab="pragma"` also shows Pragma's static verdict.
+ * `lab="mandate"` races spends against a cap; `lab="pragma"` also shows Pragma's static verdict;
+ * `lab="oracle"` and `lab="canary"` replay a hidden-field pager and a planted key.
  */
 interface Props {
-  lab: "mandate" | "pragma";
+  lab: "mandate" | "pragma" | "oracle" | "canary";
 }
 const { lab } = Astro.props;
-const heading = lab === "mandate" ? "Replay a seeded race" : "Replay a seeded payment retry";
-const story =
-  lab === "mandate"
-    ? "Three to seven agents spend against a 100.00 cap. The unfixed ledger checks the cap, calls the rail, then writes. The fixed ledger checks and writes in one step."
-    : "Callers retry a payment while the node crashes, delays and duplicates. The unfixed handler pays before it records a reconcile key. The fixed handler records first.";
+const COPY = {
+  mandate: {
+    heading: "Replay a seeded race",
+    story:
+      "Three to seven agents spend against a 100.00 cap. The unfixed ledger checks the cap, calls the rail, then writes. The fixed ledger checks and writes in one step.",
+  },
+  pragma: {
+    heading: "Replay a seeded payment retry",
+    story:
+      "Callers retry a payment while the node crashes, delays and duplicates. The unfixed handler pays before it records a reconcile key. The fixed handler records first.",
+  },
+  oracle: {
+    heading: "Replay a seeded pagination oracle",
+    story:
+      "Viewers page through a list and sometimes ask to sort by a field they cannot read. The unfixed pager honours it, so the order of the pages depends on hidden values. The fixed pager refuses.",
+  },
+  canary: {
+    heading: "Replay a seeded canary key",
+    story:
+      "A planted key is pasted into free text and a connection test names a host the caller chose. The unfixed handler stores the key in a trace and sends it to that host. The fixed handler scrubs the trace and refuses the host.",
+  },
+} as const;
+const { heading, story } = COPY[lab];
 ---
 
 <section class="dst-lab" data-lab={lab} data-testid="dst-seed-lab" aria-labelledby={`dst-${lab}-h`}>

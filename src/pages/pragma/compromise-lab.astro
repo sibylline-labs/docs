@@ -2,31 +2,148 @@
 import BaseLayout from "@/layouts/BaseLayout.astro";
 import Header from "@/components/Header.astro";
 import DstSeedLab from "@/components/DstSeedLab.astro";
+import { CEILING, SCENARIOS } from "@/lib/pragma-compromise-lab/scenarios";
 
+// Sibling of /mandate/attack-lab. Everything runs in the visitor's browser: the static checks are small
+// models of the rules, and the replays run the deterministic kernel from @sibylline-labs/hera/dst.
 export const prerender = true;
 ---
 
 <BaseLayout
   title="Pragma Compromise Lab"
-  description="Replay seeded retries, crashes and duplicate deliveries against a payment handler in your browser, then switch the fix on and watch Pragma's verdict and 1,000 schedules turn green."
+  description="Replay the December 2026 security disclosures in your browser: toggle each fix and watch the static check turn green, run seeded schedules for the bugs code review cannot see, and read where static analysis ends."
 >
   <div class="flex flex-col min-h-screen">
     <Header showSidebar={false} />
-    <main id="main-content" tabindex="-1" class="w-full mx-auto max-w-3xl px-4 py-8">
+    <main id="main-content" tabindex="-1" class="w-full mx-auto max-w-3xl px-4 py-8" data-compromise-lab>
       <h1>Pragma Compromise Lab</h1>
       <p>
-        A payment handler that pays before it records a reconcile key survives every test that runs one
-        request at a time. Replay seeded schedules of retries, crashes, delays and duplicate deliveries to
-        find the one that charges an order twice, step through the shrunk failing trace, then switch the fix
-        on. Pragma reads the same ordering rule statically, so both checks turn green together.
+        Six teams disclosed security problems in December 2026. This lab takes the shape of each one, shows it
+        as a small piece of code, and asks what a static read of that code can say. Switch a fix on and the
+        verdict changes in the same click. Some of these bugs are not visible in the code at all, so the lab
+        also replays seeded schedules for them, and ends with a plain account of where static analysis stops.
       </p>
-      <DstSeedLab lab="pragma" />
       <p class="text-sm">
-        The replay runs the same deterministic kernel the test suite runs, from
-        <code>@sibylline-labs/hera/dst</code>, and the static check is
-        <code>verifyVirtualRepo</code> from <code>@sibylline-labs/pragma/browser</code>. Nothing leaves your
-        browser.
+        Thanks to the teams at Lightdash, PostHog, Yotpo, Drupal, 1Password and Redis for publishing what they
+        found. The snippets below are our own models of the behaviour they described, not their code, and
+        nothing here calls any of their systems.
+      </p>
+
+      <h2>1. Toggle the fix</h2>
+      <p class="text-sm" data-lab="score" role="status" aria-live="polite"></p>
+      <div class="lab-actions">
+        <button type="button" data-lab="harden-all">Harden all</button>
+        <button type="button" data-lab="reset-all">Reset all</button>
+      </div>
+
+      {
+        SCENARIOS.map((s) => (
+          <section class="lab-card" data-scenario={s.id} data-state="red" aria-labelledby={`${s.id}-h`}>
+            <h3 id={`${s.id}-h`}>
+              {s.product} <span class="lab-ref">{s.reference}</span>
+            </h3>
+            <p class="lab-muted">{s.reported}</p>
+            <label class="lab-toggle">
+              <input type="checkbox" data-lab="harden" /> Hardened
+            </label>
+            <pre data-lab="code">{s.vulnerable}</pre>
+            <p class="lab-verdict" data-lab="verdict" role="status" aria-live="polite" />
+            <ul class="lab-findings" data-lab="findings" />
+            {s.handoff !== "" && <p class="lab-muted lab-handoff">Where it ends: {s.handoff}</p>}
+          </section>
+        ))
+      }
+
+      <h2>2. Replay what code review cannot see</h2>
+      <p>
+        Two of the bugs depend on how many requests arrive and in what order, or on what a user happens to
+        paste. Each replay below runs a thousand seeded schedules against the unfixed handler, finds a failing
+        one, shrinks it to a few steps and prints a command that reproduces it. Switch the fix on and all
+        thousand pass.
+      </p>
+      <h3>Drupal: the pagination oracle</h3>
+      <p class="lab-muted">
+        Property: <code>private-field-non-interference</code>. A viewer's pages must not depend on a field the
+        viewer cannot read.
+      </p>
+      <DstSeedLab lab="oracle" />
+      <h3>PostHog and Lightdash: the canary key</h3>
+      <p class="lab-muted">
+        Property: <code>custody-taint-and-injection-containment</code>. A planted key must not reach a stored
+        trace or a host the caller chose.
+      </p>
+      <DstSeedLab lab="canary" />
+      <h3>And the original payment retry</h3>
+      <DstSeedLab lab="pragma" />
+
+      <h2>3. The Honest Ceiling</h2>
+      <p>
+        A static read of source is fast and finds a real share of these bugs. It does not find all of them,
+        and a page that pretended otherwise would be selling you something. This table says, for each
+        disclosure, what the static check covers and which layer picks up the rest.
+      </p>
+      <div class="lab-table-wrap">
+        <table class="lab-ceiling">
+          <thead>
+            <tr>
+              <th scope="col">Disclosure</th>
+              <th scope="col">What the static check does</th>
+              <th scope="col">Where it ends, and who takes over</th>
+              <th scope="col">Layer</th>
+            </tr>
+          </thead>
+          <tbody>
+            {
+              CEILING.map((row) => (
+                <tr>
+                  <th scope="row">{row.disclosure}</th>
+                  <td>{row.statics}</td>
+                  <td>{row.takesOver}</td>
+                  <td>{row.layer}</td>
+                </tr>
+              ))
+            }
+          </tbody>
+        </table>
+      </div>
+      <p class="text-sm">
+        No layer replaces another. A static rule is the cheapest, so it runs first. Replays prove properties
+        that need many schedules. Gates check what lives in CI files. Demeter keeps a broken component small,
+        and a Mandate bounds what a stolen credential may spend or approve.
       </p>
     </main>
   </div>
 </BaseLayout>
+
+<script>
+  import { mountCompromiseLab } from "../../lib/pragma-compromise-lab/client";
+  // The client router keeps this module alive across navigations, so mount whatever is on screen each time.
+  const mountAll = () =>
+    document.querySelectorAll<HTMLElement>("[data-compromise-lab]:not([data-mounted])").forEach((root) => {
+      root.dataset.mounted = "";
+      mountCompromiseLab(root);
+    });
+  document.addEventListener("astro:page-load", mountAll);
+</script>
+
+<style is:global>
+  [data-compromise-lab] .lab-card { border: 1px solid var(--nb-border-strong); background: var(--nb-card); border-radius: 0.5rem; padding: 1rem 1.25rem; margin: 1rem 0; border-left-width: 4px; }
+  [data-compromise-lab] .lab-card[data-state="red"] { border-left-color: var(--nb-danger-foreground); }
+  [data-compromise-lab] .lab-card[data-state="green"] { border-left-color: var(--nb-success-foreground); }
+  [data-compromise-lab] .lab-card h3 { margin: 0 0 0.25rem; }
+  [data-compromise-lab] .lab-ref { font-family: var(--font-mono, monospace); font-size: 0.8rem; color: var(--nb-muted-foreground); font-weight: 400; margin-left: 0.5rem; }
+  [data-compromise-lab] .lab-muted { color: var(--nb-muted-foreground); font-size: 0.9rem; }
+  [data-compromise-lab] .lab-toggle { display: inline-flex; gap: 0.4rem; align-items: center; font-size: 0.9rem; }
+  [data-compromise-lab] .lab-card pre { background: var(--nb-code-tint); padding: 0.75rem; overflow-x: auto; font-size: 0.8rem; }
+  [data-compromise-lab] .lab-verdict { font-weight: 600; margin: 0.25rem 0; }
+  [data-compromise-lab] .lab-card[data-state="red"] .lab-verdict { color: var(--nb-danger-foreground); }
+  [data-compromise-lab] .lab-card[data-state="green"] .lab-verdict { color: var(--nb-success-foreground); }
+  [data-compromise-lab] .lab-findings { margin: 0; padding-left: 1.25rem; font-size: 0.85rem; }
+  [data-compromise-lab] .lab-actions { display: flex; gap: 0.5rem; }
+  [data-compromise-lab] .lab-actions button { padding: 0.45rem 0.8rem; border: 1px solid var(--nb-border-strong); border-radius: 0.25rem; background: var(--nb-muted); color: var(--nb-foreground); cursor: pointer; }
+  [data-compromise-lab] .lab-actions button:focus-visible, [data-compromise-lab] .lab-toggle input:focus-visible { outline: 2px solid var(--nb-ring); outline-offset: 2px; }
+  [data-compromise-lab] .lab-table-wrap { overflow-x: auto; }
+  [data-compromise-lab] .lab-ceiling { width: 100%; border-collapse: collapse; font-size: 0.85rem; }
+  [data-compromise-lab] .lab-ceiling th, [data-compromise-lab] .lab-ceiling td { border: 1px solid var(--nb-border-strong); padding: 0.5rem; text-align: left; vertical-align: top; }
+  [data-compromise-lab] .lab-ceiling thead th { background: var(--nb-muted); }
+</style>
