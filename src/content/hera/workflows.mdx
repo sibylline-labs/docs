@@ -1,0 +1,189 @@
+---
+title: "Durable Workflows"
+description: "Write Cloudflare Workflows as Effects with Hera.workflow and Hera.nonRetryable, with replay-safe error codes, local 1 MiB and event-type guards, and scrubbed defect logging."
+sidebar:
+  order: 11
+  label: "Durable Workflows"
+---
+
+`@sibylline-labs/hera/workflow` wraps [Cloudflare Workflows](https://developers.cloudflare.com/workflows/) so both `run` and every durable step are authored as Effects. `Hera.workflow` builds the `WorkflowEntrypoint` subclass to export, `Hera.nonRetryable` marks a failure permanent regardless of HTTP status, and Hera enforces locally the payload size, serializability, and event-type rules that Cloudflare enforces in production.
+
+<Aside type="note" title="Separate subpath for cloudflare:workflows">
+  `@sibylline-labs/hera/workflow` is intentionally excluded from the root barrel because it imports `cloudflare:workflows`. Consumers bundling with an explicit externals list should add `cloudflare:workflows` alongside `cloudflare:workers`. `Hera.fn` is re-exported on this subpath's `Hera` namespace so a workflow module needs a single Hera import.
+</Aside>
+
+## Usage
+
+`Hera.workflow<Env>()` is curried so you pass your Worker `Env` type once and TypeScript infers the decoded payload and return types from the specification object:
+
+```ts
+import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
+import { HeraError } from "@sibylline-labs/hera/errors";
+import { Hera } from "@sibylline-labs/hera/workflow";
+
+interface Env {
+  readonly STOCK: {
+    hold(sku: string): Promise<string>;
+    release(sku: string): Promise<void>;
+  };
+}
+
+export class OrderWorkflow extends Hera.workflow<Env>()({
+  name: "Orders.fulfil",
+  payload: Schema.Struct({ sku: Schema.String }),
+  run: Hera.fn("Orders.fulfil")(function* (event, step, env) {
+    const { sku } = event.payload;
+
+    const holdId = yield* step.do(
+      "hold stock",
+      () =>
+        Effect.tryPromise({
+          try: () => env.STOCK.hold(sku),
+          catch: () => HeraError.badGateway(),
+        }),
+      {
+        config: { retries: { limit: 3, delay: "10 seconds", backoff: "exponential" } },
+        rollback: () => Effect.promise(() => env.STOCK.release(sku)),
+      },
+    );
+
+    const { payload } = yield* step.waitForEvent("approval", {
+      type: "order-approval",
+      timeout: "2 days",
+      schema: Schema.Struct({ approved: Schema.Boolean }),
+    });
+    if (!payload.approved) return yield* HeraError.forbidden("The order was declined");
+
+    return { holdId };
+  }),
+}) {}
+```
+
+Bind `OrderWorkflow` in your Worker configuration as you would any Cloudflare Workflow.
+
+### Specification Options
+
+| Option | Type | Description |
+| --- | --- | --- |
+| `name` | `string` | Workflow name used for spans, log fields, and `HeraCtx.service` (unless `service` is set) |
+| `service` | `string \| undefined` | Optional override for `HeraCtx.service` and the default logger service name |
+| `payload` | `Schema.Top \| undefined` | Decodes the trigger payload; omitted means `unknown` |
+| `logger` | `HeraLogger \| undefined` | Defaults to `createHeraLogger({ service })` |
+| `telemetry` | `HeraTelemetry \| ((env: Env) => HeraTelemetry \| undefined)` | Optional exporter for the run and each step attempt |
+| `run` | `(event, step, env) => Effect` | Entry effect receiving `HeraCtx`, `HeraPublicCtx`, and `HeraLoggerService` |
+
+`run` receives `event` (`{ payload, instanceId, timestamp }`), `step`, and `env`. Hera derives `request_id` deterministically from `sha256Hex("${workflowName}/${instanceId}")`, so every replay of an instance logs under the same `request_id`.
+
+### Durable Steps
+
+| Method | Behavior |
+| --- | --- |
+| `step.do(name, (ctx) => effect, options?)` | Runs the effect until it succeeds, fails permanently, or exhausts retries, then stores and returns the result. Accepts `config`, `rollback`, and `rollbackConfig` |
+| `step.waitForEvent(name, { type, timeout?, schema? })` | Waits for an event sent with `type` (default timeout 24 hours) and returns `{ payload, timestamp }`. Events sent earlier are retained until the wait runs |
+| `step.sleep(name, duration)` | Durably sleeps for a `WorkflowSleepDuration` |
+| `step.sleepUntil(name, at)` | Durably sleeps until a `Date` or epoch timestamp in milliseconds |
+
+Because `run` replays from the top after every sleep, wait, or isolate eviction—and finished steps replay their stored results—keep side effects, clock reads, and random draws inside `step.do`.
+
+## Retry Semantics & `Hera.nonRetryable`
+
+Hera decides whether a failed step stops immediately or retries under `config`:
+
+| Step Effect Outcome | Platform Action |
+| --- | --- |
+| Fails with a 4xx `HeraError` other than `429` | Stops immediately (permanent) |
+| Fails with a `429` or `5xx` `HeraError` | Retries under `config` |
+| Fails with an error setting `fields.retryable` to `true` or `false` | Follows `fields.retryable` regardless of HTTP status |
+| Fails with `Hera.nonRetryable(error)` | Stops immediately (sets `fields.retryable` to `false`) |
+| Dies (unexpected defect) | Retries under `config` |
+
+Wrap a retryable failure with `yield* Hera.nonRetryable(HeraError.badGateway())` or `Effect.mapError(Hera.nonRetryable)`.
+
+<Aside type="caution" title="Do not throw Cloudflare's NonRetryableError directly">
+  Cloudflare's `NonRetryableError` accepts a second `name` argument, and the runtime retries any instance given a non-default name. Always signal permanent failure via `Hera.nonRetryable` or a non-429 4xx `HeraError`.
+</Aside>
+
+### Handling Failed Steps, Rollbacks & Engine Aborts
+
+Between a step and `run`, the platform retains only an error's message string. Hera encodes failures as `[code] publicMessage` and decodes them back into `HeraWorkflowStepError` (`{ step, reason, detail }`), so `run` can branch on `error.reason` both live and on replay:
+
+```ts
+import * as Effect from "effect/Effect";
+import { HeraError } from "@sibylline-labs/hera/errors";
+import { Hera } from "@sibylline-labs/hera/workflow";
+
+export class ChargeWorkflow extends Hera.workflow()({
+  name: "Orders.charge",
+  run: (_event, step) =>
+    step.do("charge", () => Effect.fail(HeraError.forbidden())).pipe(
+      Effect.catch((error) =>
+        error.reason === "forbidden" ? Effect.succeed("declined") : Effect.fail(error),
+      ),
+    ),
+}) {}
+```
+
+- **Unhandled failures**: The instance ends `errored` with `[reason] detail` as its message, and the platform runs each started step's `rollback` newest first. Each rollback receives `{ output, error }`; `output` is `undefined` for a step that failed or was still running, so undo logic must work without it.
+- **Engine aborts**: A pause, restart, or terminate rejects the pending step with an `Aborting engine:` message. Hera rethrows it as a defect so no handler in `run` can swallow it.
+
+## Local Guards & Limits
+
+Cloudflare's local engine accepts payloads and event types that production rejects. Hera enforces these limits before the platform stores or awaits them so local runs fail closed identically to production:
+
+| Guard | Rule | `reason` |
+| --- | --- | --- |
+| Payload & result size (`WORKFLOW_MAX_BYTES`) | Trigger payload, received event payload, and non-stream step result must fit in `1_048_576` bytes (1 MiB) | `payload_too_large` |
+| Plain data serializability | Step results must survive replay unchanged (no `Error`, `Redacted`, function, symbol, or class instance anywhere inside) | `workflow_result_unserializable` |
+| Event `type` (`WORKFLOW_EVENT_TYPE_PATTERN`) | Matches `^[a-zA-Z0-9_][a-zA-Z0-9-_]*$` and length ≤ `100` (no `.`, `:`, spaces, or leading `-`) | `workflow_event_type_invalid` |
+| Schema validation | Trigger and event payloads must satisfy their optional `schema` | `invalid_request` |
+
+- **Size estimate errs high**: Strings measure the larger of UTF-8 and UTF-16 stored byte length; typed array views measure their full backing `buffer.byteLength`; circular references are counted safely without looping. Store values near or over 1 MiB in object storage and return a reference. `ReadableStream<Uint8Array>` step results are exempt from the 1 MiB cap.
+- **Plain data**: Strings, numbers, bigints, booleans, `null`, `undefined`, `Date`, `RegExp`, `ArrayBuffer`, typed array views, arrays, `Map`, `Set`, and plain objects (prototype `null` or `Object.prototype`). Class instances such as `Option` or `Schema.Class` are refused because storage strips prototypes; `Redacted` values are refused so secrets are never persisted in the clear.
+
+### `HeraWorkflowStepError` Reasons
+
+A step that fails with a `HeraError` keeps that error's own `code` as `reason`. Hera adds these workflow-specific reasons (alongside `payload_too_large` and `invalid_request`):
+
+| `reason` | Meaning |
+| --- | --- |
+| `workflow_event_type_invalid` | `step.waitForEvent` received a `type` outside Cloudflare's allowed grammar or over 100 characters |
+| `workflow_result_unserializable` | A step returned a value containing an `Error`, function, symbol, `Redacted`, or class instance (not retried) |
+| `workflow_timeout` | An event did not arrive before `timeout`, or the final step attempt timed out |
+| `workflow_defect` | Every attempt of a step died with an unexpected defect; inspect `hera.workflow.attempt_defect` |
+| `workflow_step_failed` | The platform itself rejected the step (for example malformed `config`); `detail` carries the platform message |
+
+## Exports
+
+| Export | Description |
+| --- | --- |
+| `Hera` | `{ fn, workflow, nonRetryable }` |
+| `HeraWorkflowStepError` | Defined `HeraError` with fields `{ step, reason, detail }` |
+| `isWorkflowEventType` | Returns `true` if a string satisfies Cloudflare's event `type` grammar and 100-character limit |
+| `WORKFLOW_EVENT_TYPE_PATTERN` | `/^[a-zA-Z0-9_][a-zA-Z0-9-_]*$/` |
+| `WORKFLOW_MAX_BYTES` | `1_048_576` (1 MiB) |
+| Types | `HeraWorkflowClass`, `HeraWorkflowDecoded`, `HeraWorkflowEvent`, `HeraWorkflowFailure`, `HeraWorkflowRollback`, `HeraWorkflowSpec`, `HeraWorkflowStep`, `HeraWorkflowStepOptions`, `HeraWorkflowWaitOptions` |
+
+## Logs & Telemetry
+
+Hera emits these structured log events with `workflow`, `instance_id`, and (for attempt events) `step`, `attempt`, and `kind`:
+
+- `hera.workflow.attempt_failed` (`warn`) — includes `code` and `permanent`
+- `hera.workflow.attempt_defect` (`error`) — includes scrubbed class name and fingerprint only
+- `hera.workflow.result_refused` (`error`) — emitted when a step result fails the 1 MiB or plain-data guard
+- `hera.workflow.failed` (`error`) — includes `code` when `run` fails
+- `hera.workflow.defect` (`error`) — includes scrubbed class name and fingerprint only
+
+Defect text is never logged and never stored in the workflow instance (where `status()` would expose it). When `telemetry` is provided, each step attempt exports its own invocation as soon as it finishes, because a workflow that sleeps for days may never finish in the isolate that started it.
+
+## Testing
+
+Run workflow behavior tests on [Miniflare](https://developers.cloudflare.com/workers/testing/miniflare/) so they exercise the real workerd engine (step determinism, retries, rollbacks, pause/resume).
+
+For unit tests or typechecks that merely import a workflow module outside workerd:
+
+- `@sibylline-labs/hera/testing/cloudflare-workers` exports a `WorkflowEntrypoint` stub alongside `DurableObject`, `WorkerEntrypoint`, `RpcTarget`, and `env`.
+- `@sibylline-labs/hera/testing/cloudflare-workflows` exports a `NonRetryableError` stub (no workflow engine).
+- `@sibylline-labs/hera/testing/bun-preload` registers both modules for `bun test`.
+
+See [Deterministic Testing](/hera/testing) for Vitest `resolve.alias` and Bun `bunfig.toml` setup.
