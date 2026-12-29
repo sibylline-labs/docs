@@ -56,6 +56,7 @@ const GATES = {
   "check-cli": (ctx) => runCheckCli(ctx),
   test: (ctx) => run(ctx, [process.execPath, "run", "test"]),
   typecheck: (ctx) => run(ctx, [process.execPath, "run", "typecheck"]),
+  "pragma-lint": (ctx) => run(ctx, [process.execPath, "run", "lint:pragma"]),
   build: (ctx) => run(ctx, [process.execPath, "run", "build"]),
   "check-nimbus": (ctx) => run(ctx, [process.execPath, "run", "check:nimbus"]),
   "scrub-dist": (ctx) => run(ctx, [process.execPath, "run", "scrub"]),
