@@ -167,7 +167,7 @@ surfaces:
         - linear-review:clean          # external Linear Review bound to PR headSha
         - adversarial-review:max       # effort qualifier on review-report@1
     entrypoints:                       # external doors this surface owns, by graph id
-      - srn:entrypoint:api/session
+      - srn:door:api/session           # or legacy srn:entrypoint:api/session
     audit_ttl: 30d                     # <n>d or <n>h (default: 30d)
     change_budget: 10                  # unlocked merges per audit (default: 10)
     ledger: ABC-100                    # distinct Linear issue key per surface
@@ -177,7 +177,7 @@ review_skills:
     checklist: "skills/posture-check/references/classes.md"
 ```
 
-- Every `entrypoints:` id must be `srn:entrypoint:<host>/<door>` and linked by one surface only (see [Doors a surface links](#doors-a-surface-links-entrypoints)).
+- Every `entrypoints:` id must be `srn:door:<host>/<door>` (or legacy `srn:entrypoint:<host>/<door>`) and linked by one surface only (see [Doors a surface links](#doors-a-surface-links-entrypoints)).
 - Every `ledger:` key must be unique across `surfaces:`. The ledger issue holds the surface's `audit-surfaces` baseline, `unlocked-merge` receipts, and `surface-lock` kill-switch state.
 - Any `one_way_unlock` action (`merge`, `deploy`, `effect`) omitted from the registry stays human-signed even when `signoff.unlock: on` is active in doctrine.
 
