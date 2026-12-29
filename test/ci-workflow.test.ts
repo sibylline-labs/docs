@@ -1,16 +1,23 @@
 import { describe, expect, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 
+const FORK_SAFE_SIB_RUNNER =
+  "${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'sib-4vcpu' || 'ubuntu-latest' }}";
+
 describe("CI workflows", () => {
-  test("every job in every workflow runs on a hosted GitHub runner", () => {
+  // admits: boundary-io: an untrusted fork PR must never land on a self-hosted runner, and OIDC publish stays on hosted ubuntu-latest.
+  test("every job uses hosted ubuntu-latest or the fork-safe sib-4vcpu expression", () => {
     const dir = ".github/workflows";
     const files = readdirSync(dir).filter((f) => /\.ya?ml$/.test(f));
     expect(files.length).toBeGreaterThan(0);
     for (const file of files) {
       const workflow = readFileSync(`${dir}/${file}`, "utf8");
-      const runners = [...workflow.matchAll(/^\s*runs-on:\s*(\S+)/gm)].map((m) => m[1]);
+      const runners = [...workflow.matchAll(/^\s*runs-on:\s*(.+)$/gm)].map((m) => m[1]!.trim());
       expect(runners.length).toBeGreaterThan(0);
-      for (const runner of runners) expect(runner).toBe("ubuntu-latest");
+      for (const runner of runners) {
+        if (file === "publish-skills.yml") expect(runner).toBe("ubuntu-latest");
+        else expect([FORK_SAFE_SIB_RUNNER, "ubuntu-latest"]).toContain(runner);
+      }
     }
   });
 

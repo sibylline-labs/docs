@@ -9,6 +9,7 @@
     "preview": "astro preview",
     "typecheck": "astro check",
     "test": "bun test",
+    "ci": "bun scripts/ci.ts",
     "scrub": "bun scripts/scrub-check.ts",
     "check:cli": "bun scripts/check-public-cli-commands.ts",
     "publish:skills": "bun scripts/publish-skills.ts",
