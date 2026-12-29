@@ -5947,6 +5947,16 @@
                     "type": "null"
                   }
                 ]
+              },
+              "team": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/SocratesTeamRef"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
               }
             },
             "required": [

@@ -43,7 +43,7 @@ For platform-wide CLI slugs (such as `login-*`, `org-*`, and `tokens-*`), see [E
 - Or running `eris socrates consult --brief` succeeds (`exit 0`) while printing `WARN [socrates-doc-unavailable] canon is unavailable (HTTP 409 socrates_canon_unset)`.
 
 **Cause:**
-Your organization has not designated a Linear document as its **Org Canon** yet (or, for a team-scoped consult, no Canon is bound for that team). Socrates never invents or auto-creates a house-rules document.
+Your organization has not designated a Linear document as its **Org Canon** yet — or, for a team-scoped consult or a `POST /v1/socrates/submit` with `target: "canon"` naming a `project` or `team`, that team has not bound a **Team Canon** yet (`tier: "team"`). Socrates never invents or auto-creates a house-rules document and never falls back from an unset Team Canon to the Org Canon.
 
 **Fix:**
 1. Create or pick the Linear document that holds your org-wide engineering rules.
@@ -51,7 +51,7 @@ Your organization has not designated a Linear document as its **Org Canon** yet 
    ```sh
    eris socrates settings canon --doc <linear-doc-id-or-slug>
    ```
-   Or select it at [`dash.sibylline.group/socrates/settings`](https://dash.sibylline.group/socrates/settings). While unset, coding agents using `socrates-consult` simply treat Canon as unconfigured and continue with project living docs without inventing house defaults.
+   Or select it at [`dash.sibylline.group/socrates/settings`](https://dash.sibylline.group/socrates/settings). To submit to the Org Canon instead of a team's Canon, omit both `project` and `team` on `POST /v1/socrates/submit`. While unset, coding agents using `socrates-consult` simply treat Canon as unconfigured and continue with project living docs without inventing house defaults.
 
 ---
 
@@ -138,8 +138,9 @@ Have a workspace billing admin open [`dash.sibylline.group/settings/billing`](ht
 | Symptom / Slug | Cause | Fix |
 |---|---|---|
 | `422 socrates_canon_unreadable_scope` | The chosen Canon document does not exist in Linear or is workspace-scoped (which the Linear app token cannot read). | Choose a document that belongs to a Linear team or project, not the workspace. |
-| `400 socrates_canon_team_and_project` | A Canon consult request passed both `team` and `project`. | Pass either `project` (derives the team from Linear) or `team`, not both. |
+| `400 socrates_canon_team_and_project` | A Canon submit or consult passed both `team` and `project`. | Pass either `project` (derives the team from Linear) or `team`, not both. |
 | `400 socrates_canon_team_required` | A `scope=team` Canon consult omitted both `team` and `project`. | Pass a `team` key/ID or an enrolled `project`. |
+| `400 socrates_team_unexpected` | A submit passed `team` without targeting Canon (`target: "canon"`). | Omit `team`, or pass `project` for a project living doc. |
 | `422 socrates_doc_too_large` | The rendered consult response exceeds the single-reply wire bound. | Narrow the response with `view` (`compact` or `index`), `section`, `refs`, or `query`. |
 | `409 socrates_epic_open` on `eris socrates resolve <epic>` | The `Harmonize` review Epic is still in an open Linear workflow state (`Backlog`, `Todo`, `In Progress`). | Mark the review Epic **Done** (or **Canceled**) in Linear first, then re-run `eris socrates resolve <epic>`. |
 | `socrates-amend-invalid` / `422` on `resolve --amend` | The `--amend <child>=<path>` JSON is malformed, targets a sub-issue that was not marked `Done` by a human, or uses a `target` outside `lbd`, `ka`, `practices`. | Ensure `<child>` is a `Done` decision sub-issue and `<path>` contains `{ "title"?, "statement"?, "target"?: "lbd" \| "ka" \| "practices", "source_comment"? }`. |

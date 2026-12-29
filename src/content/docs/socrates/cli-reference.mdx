@@ -96,7 +96,7 @@ eris socrates submit --title <text> --statement <text> --source <url> [--kind <k
 | `--scope <text>` | Optional single-line scope (`<= 200` chars; defaults to the project name). |
 | `--section <text>` | Optional single-line target section heading (`<= 200` chars, e.g. `"## Current"`). |
 | `--evidence <text>` | Optional single-line evidence summary or cross-repo provenance (`<= 2,048` chars). |
-| `--target <doc>` | Optional target living doc slot: `one_pager`, `lbd`, `ka`, `retro`, `canon`, or `practices`. |
+| `--target <doc>` | Optional target living doc slot: `one_pager`, `lbd`, `ka`, `retro`, `canon`, or `practices`. For `canon`, omitting `--project` targets the Org Canon; passing `--project` routes review and writes to that project's Team Canon (refused with `409 socrates_canon_unset` if that team has none). |
 | `--now` | Explicit flag to file under today's review Epic immediately (default behavior). |
 | `--answer <question>=<answer>` | Repeatable (`decision` and `practice`). Stamps submission with answers + cached `policy_hash` (refetched if missing or `> 1h` old) + `eris.yaml` layer. |
 | `--override <gate>=<reason>` | Repeatable (with `--answer`). Bypass a firing reject-routed gate (`<= 200` chars). |
