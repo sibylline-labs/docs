@@ -4074,6 +4074,638 @@
         ]
       }
     },
+    "/v1/mandates/spend/holds": {
+      "post": {
+        "operationId": "mandate_spend_reserve",
+        "summary": "Hold an amount against a payments:spend mandate and every mandate above it",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "handle": {
+                    "$ref": "#/components/schemas/MandateHandle"
+                  },
+                  "session": {
+                    "$ref": "#/components/schemas/MandateSessionId"
+                  },
+                  "scope": {
+                    "$ref": "#/components/schemas/MandateScope"
+                  },
+                  "idempotency_key": {
+                    "type": "string"
+                  },
+                  "ttl_seconds": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 2678400
+                  }
+                },
+                "required": [
+                  "handle",
+                  "session",
+                  "scope",
+                  "idempotency_key"
+                ],
+                "additionalProperties": true
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The hold. The same idempotency_key answers the first hold again, with `replayed: true`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "_tag": {
+                      "type": "string",
+                      "enum": [
+                        "held",
+                        "captured",
+                        "released"
+                      ]
+                    },
+                    "replayed": {
+                      "type": "boolean"
+                    },
+                    "hold": {
+                      "type": "object",
+                      "properties": {
+                        "hold_id": {
+                          "$ref": "#/components/schemas/Ulid"
+                        },
+                        "mandate_id": {
+                          "$ref": "#/components/schemas/Ulid"
+                        },
+                        "scope": {
+                          "$ref": "#/components/schemas/MandateScope"
+                        },
+                        "amount": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 9007199254740991
+                        },
+                        "captured_amount": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "status": {
+                          "type": "string",
+                          "enum": [
+                            "active",
+                            "captured",
+                            "released",
+                            "expired",
+                            "revoked"
+                          ]
+                        },
+                        "created_at": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 253402300799
+                        },
+                        "expires_at": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 253402300799
+                        },
+                        "ended_at": {
+                          "anyOf": [
+                            {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 253402300799
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        }
+                      },
+                      "required": [
+                        "hold_id",
+                        "mandate_id",
+                        "scope",
+                        "amount",
+                        "captured_amount",
+                        "status",
+                        "created_at",
+                        "expires_at",
+                        "ended_at"
+                      ],
+                      "additionalProperties": true
+                    }
+                  },
+                  "required": [
+                    "_tag",
+                    "replayed",
+                    "hold"
+                  ],
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "RFC 7807 problem+json refusal carrying a stable machine-readable `code`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "integer",
+                      "minimum": 400,
+                      "maximum": 599
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "request_id": {
+                      "anyOf": [
+                        {
+                          "$ref": "#/components/schemas/RequestId"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "retry_after": {
+                      "anyOf": [
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "string",
+                          "enum": [
+                            "Infinity",
+                            "-Infinity",
+                            "NaN"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "title",
+                    "status",
+                    "detail",
+                    "code"
+                  ],
+                  "additionalProperties": true
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/v1/mandates/spend/holds/{id}/capture": {
+      "post": {
+        "operationId": "mandate_spend_capture",
+        "summary": "Capture a hold once, up to its amount, before moving the money",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Ulid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "handle": {
+                    "$ref": "#/components/schemas/MandateHandle"
+                  },
+                  "session": {
+                    "$ref": "#/components/schemas/MandateSessionId"
+                  },
+                  "amount": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 9007199254740991
+                  }
+                },
+                "required": [
+                  "handle",
+                  "session"
+                ],
+                "additionalProperties": true
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The captured hold; any amount not captured is free again. `replayed: true` means it was already captured.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "_tag": {
+                      "type": "string",
+                      "enum": [
+                        "held",
+                        "captured",
+                        "released"
+                      ]
+                    },
+                    "replayed": {
+                      "type": "boolean"
+                    },
+                    "hold": {
+                      "type": "object",
+                      "properties": {
+                        "hold_id": {
+                          "$ref": "#/components/schemas/Ulid"
+                        },
+                        "mandate_id": {
+                          "$ref": "#/components/schemas/Ulid"
+                        },
+                        "scope": {
+                          "$ref": "#/components/schemas/MandateScope"
+                        },
+                        "amount": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 9007199254740991
+                        },
+                        "captured_amount": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "status": {
+                          "type": "string",
+                          "enum": [
+                            "active",
+                            "captured",
+                            "released",
+                            "expired",
+                            "revoked"
+                          ]
+                        },
+                        "created_at": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 253402300799
+                        },
+                        "expires_at": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 253402300799
+                        },
+                        "ended_at": {
+                          "anyOf": [
+                            {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 253402300799
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        }
+                      },
+                      "required": [
+                        "hold_id",
+                        "mandate_id",
+                        "scope",
+                        "amount",
+                        "captured_amount",
+                        "status",
+                        "created_at",
+                        "expires_at",
+                        "ended_at"
+                      ],
+                      "additionalProperties": true
+                    }
+                  },
+                  "required": [
+                    "_tag",
+                    "replayed",
+                    "hold"
+                  ],
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "RFC 7807 problem+json refusal carrying a stable machine-readable `code`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "integer",
+                      "minimum": 400,
+                      "maximum": 599
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "request_id": {
+                      "anyOf": [
+                        {
+                          "$ref": "#/components/schemas/RequestId"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "retry_after": {
+                      "anyOf": [
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "string",
+                          "enum": [
+                            "Infinity",
+                            "-Infinity",
+                            "NaN"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "title",
+                    "status",
+                    "detail",
+                    "code"
+                  ],
+                  "additionalProperties": true
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/v1/mandates/spend/holds/{id}/release": {
+      "post": {
+        "operationId": "mandate_spend_release",
+        "summary": "Release a hold and free its whole amount",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Ulid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "handle": {
+                    "$ref": "#/components/schemas/MandateHandle"
+                  },
+                  "session": {
+                    "$ref": "#/components/schemas/MandateSessionId"
+                  }
+                },
+                "required": [
+                  "handle",
+                  "session"
+                ],
+                "additionalProperties": true
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The released hold.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "_tag": {
+                      "type": "string",
+                      "enum": [
+                        "held",
+                        "captured",
+                        "released"
+                      ]
+                    },
+                    "replayed": {
+                      "type": "boolean"
+                    },
+                    "hold": {
+                      "type": "object",
+                      "properties": {
+                        "hold_id": {
+                          "$ref": "#/components/schemas/Ulid"
+                        },
+                        "mandate_id": {
+                          "$ref": "#/components/schemas/Ulid"
+                        },
+                        "scope": {
+                          "$ref": "#/components/schemas/MandateScope"
+                        },
+                        "amount": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 9007199254740991
+                        },
+                        "captured_amount": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "status": {
+                          "type": "string",
+                          "enum": [
+                            "active",
+                            "captured",
+                            "released",
+                            "expired",
+                            "revoked"
+                          ]
+                        },
+                        "created_at": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 253402300799
+                        },
+                        "expires_at": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 253402300799
+                        },
+                        "ended_at": {
+                          "anyOf": [
+                            {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 253402300799
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        }
+                      },
+                      "required": [
+                        "hold_id",
+                        "mandate_id",
+                        "scope",
+                        "amount",
+                        "captured_amount",
+                        "status",
+                        "created_at",
+                        "expires_at",
+                        "ended_at"
+                      ],
+                      "additionalProperties": true
+                    }
+                  },
+                  "required": [
+                    "_tag",
+                    "replayed",
+                    "hold"
+                  ],
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "RFC 7807 problem+json refusal carrying a stable machine-readable `code`.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "integer",
+                      "minimum": 400,
+                      "maximum": 599
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "code": {
+                      "type": "string"
+                    },
+                    "request_id": {
+                      "anyOf": [
+                        {
+                          "$ref": "#/components/schemas/RequestId"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "retry_after": {
+                      "anyOf": [
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "string",
+                          "enum": [
+                            "Infinity",
+                            "-Infinity",
+                            "NaN"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "title",
+                    "status",
+                    "detail",
+                    "code"
+                  ],
+                  "additionalProperties": true
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/v1/mandates/status": {
       "get": {
         "operationId": "mandate_status",
