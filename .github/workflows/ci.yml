@@ -1,6 +1,7 @@
 name: ci
 
-# The gate for the docs site: the public-surface scrub, the tests, the Nimbus content check, the type check and a full build.
+# The gate for the docs site: the public-surface scrub, the CLI contract check, the tests, the type check,
+# a full build, the Nimbus content check, and a scrub over built output.
 # There is no deploy step: a deploy is a `cf deploy dist` run by the release owner.
 
 on:
@@ -12,12 +13,12 @@ permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  group: ci-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   docs:
-    runs-on: ubuntu-latest
+    runs-on: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'sib-4vcpu' || 'ubuntu-latest' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -32,13 +33,4 @@ jobs:
         with:
           bun-version: "1.4.4"
       - run: bun install --frozen-lockfile
-      - run: bun run scrub
-      - run: bun run check:cli -- --eris-dir .eris-public
-      - run: bun run test
-      - run: bun run typecheck
-      - run: bun run build
-      # check:nimbus reads the built dist/, so it runs after the build.
-      - run: bun run check:nimbus
-      # The scrub scans dist/, so it runs again over the built output.
-      - name: scrub built output
-        run: bun run scrub
+      - run: bun scripts/ci.ts
