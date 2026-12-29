@@ -1,0 +1,307 @@
+---
+title: "Typed Boundary Primitives (v1)"
+description: "Zero-overhead boundary descriptors (@sibylline-labs/hera/v1/descriptors) and fail-closed Effect runtime wrappers (@sibylline-labs/hera/v1) for typed object state machines, wire envelopes, doors, and cast-free BFF clients."
+sidebar:
+  order: 11
+  label: "Typed Boundary Primitives (v1)"
+---
+
+`@sibylline-labs/hera/v1` and `@sibylline-labs/hera/v1/descriptors` add typed boundary primitives for object state machines (`entry` vs `minted`), wire envelopes (`srn:wire:`), anchored verifiers, unified inbound doors, and outbound clients with zero bundle overhead on descriptor imports.
+
+<Aside type="note" title="Additive alongside existing exports">
+  Both subpaths are additive alongside `Hera.defineEntrypoint`, `Hera.defineEventProducer`, `Hera.defineEventConsumer`, `Hera.queueProducer`, `Hera.router`, and `Hera.rpcClient`, which remain unchanged.
+</Aside>
+
+- **`@sibylline-labs/hera/v1/descriptors`**: pure TypeScript with zero runtime `effect` imports, zero server imports, and zero ambient runtime types — safe for browser bundles and shared packages.
+- **`@sibylline-labs/hera/v1`**: re-exports every pure descriptor plus `verifier`, `doorRouter`, `queueDoor`, cast-free `bffClient`, `rpcBoundary`, `queueClient`, `refusalOf`, `decodeBffResponse`, `UNEXPECTED_RESPONSE`, and the `HeraV1` namespace. Named imports of `defineDoor`, `defineClient`, and `defineTransition` are pure `(d) => d` identity helpers that tree-shake to zero runtime bytes under `esbuild` and Vite.
+
+## Flat 8-Scheme SRN Grammar
+
+Eight flat SRN schemes identify services, doors, resources, typed objects, wire envelopes, secrets, flags, and config. Deployment environment rides as an `env` dimension rather than an SRN segment. `V1_SRN_MAX_LENGTH` caps parsed SRNs at `256` characters.
+
+| Scheme | Format | Role |
+| --- | --- | --- |
+| `svc` | `srn:svc:<service>` | Deployable process or Worker |
+| `door` | `srn:door:<service>/<door>` | Inbound boundary (HTTP, webhook, binding, WebSocket, queue, cron) |
+| `res` | `srn:res:<provider>/<type>[/<id>]` | External or platform resource (queue, DO, cron, alarm, IdP, `public-web`) |
+| `obj` | `srn:obj:<owner>/<name>[#<state>][@<ver>]` | Typed payload, event, or lifecycle object (`OPAQUE_HTTP_RAW_SRN = "srn:obj:http/raw@1"` for opaque HTTP passthroughs) |
+| `wire` | `srn:wire:<owner>/<name>[@<ver>]` | Wire response or message envelope (with optional `refusals`) |
+| `secret` | `srn:secret:<owner>/<name>` | Cryptographic root of trust or credential |
+| `flag` | `srn:flag:<owner>/<name>` | Runtime boolean gate or rollout dial |
+| `config` | `srn:config:<owner>/<name>` | Plain runtime configuration |
+
+Helper constructors in `@sibylline-labs/hera/v1/descriptors` build each scheme (`svcSrn`, `doorSrn`, `resSrn`, `queueResSrn`, `cronResSrn`, `objSrn`, `wireSrn`, `secretSrn`, `flagSrn`, `configSrn`), alongside predicates (`isWireSrnV1`, `isQueueResSrn`, `isCronResSrn`, `isPublicWebResSrn`) and `parseSrnV1`.
+
+## Objects, Wire Envelopes & Phantom Brands
+
+Declare each object state machine once with `defineObject` and each wire envelope once with `defineEnvelope`:
+
+- **Entry states (`kind: "entry"`)**: unverified inputs (raw cookie, webhook body, presented token). Brand with zero wrapper allocation via `obj.wrap(state, value)`.
+- **Minted states (`kind: "minted"`)**: verified states carrying an `owner` service SRN and optional `independent?: boolean` and `terminal?: boolean` flags. Only an anchored `verifier` may mint them; non-owning callers fail at compile time (`@ts-expect-error`) and at runtime via `obj.wrap`.
+- **Wire envelopes (`defineEnvelope`)**: validate `srn:wire:<owner>/<name>[@<ver>]` and freeze an optional `refusals: ReadonlyArray<{ code: string; retryable?: boolean }>` catalog. `EnvelopeOf<typeof MyEnv, T>` extracts the branded phantom type `EnvelopeValue<Id, T>`, and `MyEnv.brand(value)` brands values with zero runtime wrapper allocation.
+
+```ts
+import * as Schema from "effect/Schema";
+import {
+  defineEnvelope,
+  defineObject,
+  type EnvelopeOf,
+  type StateOf,
+} from "@sibylline-labs/hera/v1/descriptors";
+import type { BffResult } from "@sibylline-labs/hera/v1";
+
+export const Session = defineObject({
+  id: "srn:obj:acme/session@1",
+  states: {
+    cookie: { kind: "entry" },
+    presented: { kind: "entry" },
+    ctx: { kind: "minted", owner: "srn:svc:acme-accounts" },
+    "ctx-admin": {
+      kind: "minted",
+      owner: "srn:svc:acme-accounts",
+      independent: true,
+    },
+  },
+  order: ["ctx-admin", "ctx"],
+  alias: { "ctx-admin": "Admin", ctx: "Member" },
+});
+
+export const PortalMe = defineObject({
+  id: "srn:obj:acme/portal-me@1",
+  states: {
+    received: {
+      kind: "minted",
+      owner: "srn:svc:acme-accounts",
+      terminal: true,
+      schema: Schema.Struct({ orgId: Schema.String, email: Schema.String }),
+    },
+  },
+});
+
+export const PortalResultEnv = defineEnvelope({
+  id: "srn:wire:acme/portal-result@1",
+  refusals: [
+    { code: "unauthorized", retryable: false },
+    { code: "gateway_unavailable", retryable: true },
+  ],
+});
+
+export type SessionCookie = StateOf<typeof Session, "cookie", string>;
+export type ProductCtx = StateOf<typeof Session, "ctx", { readonly orgId: string; readonly actorId: string }>;
+export type PortalResult<T> = EnvelopeOf<typeof PortalResultEnv, BffResult<T>>;
+
+// Entry states brand with zero allocation; minted states are rejected by `wrap`.
+const cookie: SessionCookie = Session.wrap("cookie", "sid=valid_123");
+```
+
+## Anchored Transitions & Verifiers
+
+`defineTransition` is a pure `(d) => d` descriptor specifying `name`, `from`, `to`, `anchor`, and optional `env`. `verifier(spec, impl)` validates and freezes the transition, runs `impl` inside `Hera.fn(spec.name)` for span and `HeraCtx` enrichment, brands the return value into the target minted state, preserves typed `HeraError` refusals, and catches defects into `503 internal_unavailable` carrying only `extractSafeDefectName(defect)` (never raw defect messages). The frozen descriptor is attached on `.transition`.
+
+```ts
+import * as Effect from "effect/Effect";
+import { HeraError } from "@sibylline-labs/hera";
+import {
+  defineObject,
+  defineTransition,
+  verifier,
+  type StateOf,
+} from "@sibylline-labs/hera/v1";
+
+const Session = defineObject({
+  id: "srn:obj:acme/session@1",
+  states: {
+    presented: { kind: "entry" },
+    ctx: { kind: "minted", owner: "srn:svc:acme-accounts" },
+  },
+});
+
+type Presented = StateOf<typeof Session, "presented", { readonly cookie: string }>;
+
+const verifyTransition = defineTransition({
+  name: "Accounts.verifySession",
+  from: [Session.srn("presented")],
+  to: Session.srn("ctx"),
+  anchor: {
+    allOf: [
+      { srn: "srn:secret:acme/session-signing-key", env: "prod" },
+      { srn: "srn:res:cloudflare/do/accounts-org", probe: "do:accounts-org:session-row", env: "prod" },
+    ],
+  },
+  env: "prod",
+});
+
+export const verifySession = verifier(verifyTransition, (input: Presented) =>
+  input.cookie.startsWith("sid=")
+    ? Effect.succeed({ orgId: "org_01J", actorId: "usr_01J" })
+    : Effect.fail(HeraError.unauthorized("Invalid session", { code: "invalid_session" })),
+);
+```
+
+## Inbound Doors (`defineDoor`, `doorRouter`, `queueDoor`)
+
+`defineDoor` is a pure `(d) => d` descriptor covering public HTTP doors, webhooks, service bindings, split WebSocket doors (`via: "https"` upgrade minting a lease plus `via: "ws"` frames), cron/alarm doors (`exposure: "cron"`, `via: "cron"`), opaque HTTP passthroughs (`OPAQUE_HTTP_RAW_SRN`), and queue consumers (`exposure: "queue"`, `via: "queue:pull"`).
+
+- **`doorRouter(door, routes, options?)`**: binds a validated, frozen `DoorSpec` (`.door`) to `Hera.router` with optional `prefix`, `notFound`, `methodNotAllowed`, and `telemetry`. `trace` defaults to `"internal"` for `exposure: "binding"` doors and `"external"` for `"public"` / `"webhook"` doors.
+- **`queueDoor({ door, decode?, handle, onInvalid?, retryDelaySeconds?, logger?, telemetry? })`**: binds a frozen queue `DoorSpec` (`.door`) over `queueConsumer`, validates `QueueWireMessage` payloads against `door.accepts` (`"undeclared_object"`) and `door.envelope` (`"envelope_mismatch"`, failing closed if the envelope is missing or mismatched), decodes with Effect `Schema.Top` or a sync/Effect decoder (`"decode_failed"`), and fails closed (`400 bad_request` → batch retry/DLQ) whenever `onInvalid` is omitted.
+
+```ts
+import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
+import { Hera } from "@sibylline-labs/hera";
+import {
+  OPAQUE_HTTP_RAW_SRN,
+  cronResSrn,
+  defineDoor,
+  doorRouter,
+  queueDoor,
+  type QueueDoorMessage,
+} from "@sibylline-labs/hera/v1";
+
+// Split WebSocket handshake + frame doors
+export const wsConnectDoor = defineDoor({
+  door: "srn:door:acme-bus/connect",
+  exposure: "public",
+  via: "https",
+  accepts: ["srn:obj:acme-bus/ConnectToken#raw@1"],
+  returns: ["srn:obj:acme-bus/WsLease#verified@1"],
+  mints: {
+    from: ["srn:obj:acme-bus/ConnectToken#raw@1"],
+    to: "srn:obj:acme-bus/WsLease#verified@1",
+    anchor: "srn:secret:acme-bus/BUS_LEASE_HMAC_KEY",
+  },
+  impact_floor: "U1",
+});
+
+export const wsStreamDoor = defineDoor({
+  door: "srn:door:acme-bus/stream",
+  exposure: "public",
+  via: "ws",
+  accepts: ["srn:obj:acme-bus/WsLease#verified@1", "srn:obj:acme-bus/ClientFrame#raw@1"],
+  returns: ["srn:obj:acme-bus/ServerEvent#pushed@1"],
+  envelope: "srn:wire:acme-bus/WsFrameEnvelope@1",
+  impact_floor: "U1",
+});
+
+// Cron trigger door
+export const billingCronDoor = defineDoor({
+  door: "srn:door:acme-scheduler/billing-meter",
+  exposure: "cron",
+  via: "cron",
+  from: cronResSrn("billing-meter"),
+  accepts: ["srn:obj:acme-scheduler/CronTick#platform@1"],
+});
+
+// Opaque HTTP proxy passthrough door
+export const proxyDoor = defineDoor({
+  door: "srn:door:acme-proxy/ingress",
+  exposure: "public",
+  via: "https",
+  accepts: [OPAQUE_HTTP_RAW_SRN],
+  returns: [OPAQUE_HTTP_RAW_SRN],
+  impact_floor: "U1",
+});
+
+export const appRouter = doorRouter(
+  proxyDoor,
+  [
+    Hera.publicRoute({
+      name: "Proxy.health",
+      method: "GET",
+      path: "/healthz",
+      handler: () => Effect.succeed({ ok: true }),
+    }),
+  ],
+  { prefix: "/v1" },
+);
+
+// Queue consumer door with strict envelope + object SRN checks
+const EventPayload = Schema.Struct({ eventId: Schema.String });
+export const eventsDoor = queueDoor({
+  door: defineDoor({
+    door: "ingest",
+    exposure: "queue",
+    via: "queue:pull",
+    from: "srn:res:cloudflare/queue/events",
+    accepts: ["srn:obj:acme/event#ingested@1"],
+    envelope: "srn:wire:acme/event@1",
+  }),
+  decode: EventPayload,
+  handle: (_msg: QueueDoorMessage<{ readonly eventId: string }>) => Effect.void,
+});
+```
+
+## Outbound Clients (`defineClient`, `bffClient`, `rpcBoundary`, `queueClient`)
+
+Outbound wrappers validate and freeze their descriptors on `.client`:
+
+- **`bffClient`**: Service Binding HTTP client that forwards ambient headers/trace context (`getContext`, `clientIpHeader`, `transformCookie`), fails closed on a missing binding (`503`, default `gateway_unbound` or `<service>_unbound`), catches thrown `getBinding()` and rejected `binding.fetch()` calls (`503`, default `gateway_unavailable` or `<service>_unavailable`, passing only the safe error name to `onTransportError`), and decodes responses via `decodeBffResponse` / `refusalOf` (supporting RFC 7807 `problem+json`, nested `{ error: { code } }`, bare `{ code }`, or `UNEXPECTED_RESPONSE = "unexpected_response"`). It supports three cast-free envelope forms:
+  - **Curried phantom envelope**: `bffClient<typeof MyEnv>()({ ... })` (omits runtime `envelope`, locks `send` to `MyEnv`).
+  - **Direct without runtime `envelope`**: `bffClient({ ..., calls: (send) => ({ m: () => send<Payload, typeof MyEnv>(...) }) })` (omits runtime `envelope` while enforcing one uniform `srn:wire:` envelope across `calls`).
+  - **Direct with runtime `envelope`**: `bffClient({ ..., envelope: MyEnv | MyEnv.id })` (attaches the resolved `srn:wire:` to `.client.envelope`).
+- **`rpcBoundary(spec, getBinding, options?)`**: wraps `Hera.rpcClient` and exposes the frozen `ClientSpec` on `.client`, deriving the default service slug from `spec.to`.
+- **`queueClient(spec)`**: typed queue producer targeting `srn:res:cloudflare/queue/...`. Rejects undeclared object SRNs at compile time and fails closed at runtime with `400 bad_request` before calling `binding.send`, sending `{ obj, envelope?, payload }` (`QueueWireMessage`).
+
+```ts
+import * as Effect from "effect/Effect";
+import {
+  bffClient,
+  defineEnvelope,
+  defineObject,
+  queueClient,
+  rpcBoundary,
+  type BffFetcher,
+  type BffResult,
+  type EnvelopeOf,
+  type StateOf,
+} from "@sibylline-labs/hera/v1";
+
+const Session = defineObject({
+  id: "srn:obj:acme/session@1",
+  states: { cookie: { kind: "entry" } },
+});
+const PortalEnv = defineEnvelope({ id: "srn:wire:acme/portal-result@1" });
+type SessionCookie = StateOf<typeof Session, "cookie", string>;
+type PortalResult<T> = EnvelopeOf<typeof PortalEnv, BffResult<T>>;
+
+// Curried phantom envelope: omits runtime `envelope`, compiles cast-free.
+export function createPortalClient(getBinding: () => BffFetcher | undefined) {
+  return bffClient<typeof PortalEnv>()({
+    from: "srn:door:acme-dash/app",
+    to: "srn:door:acme-gateway/dash-bff",
+    getBinding,
+    calls: (send) => ({
+      me: (cookie: SessionCookie): Effect.Effect<PortalResult<{ readonly orgId: string }>> =>
+        send<{ readonly orgId: string }>({ method: "GET", path: "/v1/portal/me", cookie }),
+    }),
+  });
+}
+
+// Single-call without runtime `envelope`: compiles cast-free via `send<T, Env>`.
+export function createSingleCallPortalClient(getBinding: () => BffFetcher | undefined) {
+  return bffClient({
+    from: "srn:door:acme-dash/app",
+    to: "srn:door:acme-gateway/dash-bff",
+    getBinding,
+    calls: (send) => ({
+      me: (cookie: SessionCookie): Effect.Effect<PortalResult<{ readonly orgId: string }>> =>
+        send<{ readonly orgId: string }, typeof PortalEnv>({
+          method: "GET",
+          path: "/v1/portal/me",
+          cookie,
+        }),
+    }),
+  });
+}
+
+export const accountsRpc = (getBinding: () => { ping(): Promise<{ ok: true; value: string }> }) =>
+  rpcBoundary({ to: "srn:svc:acme-accounts", via: "binding" }, getBinding);
+
+export const eventsProducer = queueClient({
+  from: "srn:svc:acme-gateway",
+  to: "srn:res:cloudflare/queue/events",
+  via: "queue:push",
+  envelope: "srn:wire:acme/event@1",
+  in: ["srn:obj:acme/event#ingested@1"],
+});
+```
