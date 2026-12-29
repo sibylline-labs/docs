@@ -300,7 +300,7 @@ jobs:
 | Leg | When It Runs | What It Checks |
 |---|---|---|
 | `profile` | When `ci.check_profile_in_ci` is `on` | Evaluates the hosted posture's `profile_default` (default `spine`) against the issue's receipts, identical to `eris gate check --profile --dry-run`. |
-| `monotone` | Always on ticketed PRs | Diffs `.claude/surfaces.yml`, `class_taxonomy` files, and `review_skills` checklists from merge-base to head. Any `wider` row fails (`gate-monotone-wider`) unless approved by a human-granted `surface-widen` receipt naming every wider row verbatim. |
+| `monotone` | Always on ticketed PRs | Diffs `.claude/surfaces.yml`, `class_taxonomy` files, `review_skills` checklists, and manifest-declared `ratchets:` JSON files (`eris.config.ts` or `eris.yaml`) from merge-base to head. Any `wider` row fails (`gate-monotone-wider`) unless approved by a human-granted `surface-widen` receipt naming every wider row verbatim. |
 | `unlock` | Always on ticketed PRs | Checks whether crossed surfaces may unlock `merge`: `@unlock\tnot-needed` if none crossed; `unlocked` if `signoff.unlock: on`, every bar gate (`one_way_unlock.merge` union `signoff.raise` union `policy.review` union `posture-check`, including head-bound `linear-review`) passes, the `audit-surfaces` baseline is within `audit_ttl` and `change_budget`, the surface is unlocked, and no governance files changed; or `human-signed` if a head-bound human `door-signoff` carries `door: merge`. Otherwise exits `3` (`gate-unlock-human`). |
 
 ### Untracked PRs & Bot Allowlist

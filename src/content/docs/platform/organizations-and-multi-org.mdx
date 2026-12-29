@@ -217,7 +217,7 @@ Every org-bound command (`eris yak`, `eris socrates`, `eris gate`, `eris doctrin
 flowchart TD
   Cmd["Org-bound eris command invoked"]
   Env{"1. ERIS_ORG env var set?"}
-  Manifest{"2. Nearest eris.yaml<br/>declares repo.org?"}
+  Manifest{"2. Nearest eris.config.ts<br/>or eris.yaml declares repo.org?"}
   Default["3. Default org in<br/>~/.eris/yaks.json"]
   BadManifest["Fail closed:<br/>org-selector-invalid"]
   Match{"Token signed in &<br/>org-prefix matches?"}
@@ -245,10 +245,18 @@ flowchart TD
     ```
   </Step>
 
-  <Step title="2. repo.org in the nearest eris.yaml">
-    If `ERIS_ORG` is unset, `eris` walks upward from the current working directory (`cwd`) looking for an `eris.yaml` manifest that declares `repo.org`—skipping `node_modules` and stopping at the enclosing `.git` checkout root or `$HOME`.
+  <Step title="2. repo.org in the nearest eris.config.ts or eris.yaml">
+    If `ERIS_ORG` is unset, `eris` walks upward from the current working directory (`cwd`) looking for an `eris.config.ts` or `eris.yaml` manifest that declares `repo.org`—skipping `node_modules` and stopping at the enclosing `.git` checkout root or `$HOME`. Keep only one manifest per directory; a directory containing both fails closed.
 
     Commit `repo.org` to a client or secondary repository once, and every developer and coding agent working inside that repo automatically routes to the right Olympus organization:
+
+    ```ts title="eris.config.ts"
+    import { defineConfig } from "@sibylline-labs/eris/config";
+
+    export default defineConfig({
+      repo: { org: "01J9Y2A3B4C5D6E7F8G9H0J1K2" },
+    });
+    ```
 
     ```yaml title="eris.yaml"
     repo:
@@ -257,7 +265,7 @@ flowchart TD
   </Step>
 
   <Step title="3. Machine default organization (fallback)">
-    When neither `ERIS_ORG` nor an enclosing `eris.yaml` names an organization, `eris` uses the top-level default token in `~/.eris/yaks.json`.
+    When neither `ERIS_ORG` nor an enclosing `eris.config.ts` or `eris.yaml` names an organization, `eris` uses the top-level default token in `~/.eris/yaks.json`.
   </Step>
 </Steps>
 
@@ -265,8 +273,8 @@ flowchart TD
 
 Multi-org resolution in `eris` is strictly **fail-closed** so an agent working in Client B's repository can never accidentally file a yak or decision into Org A's workspace:
 
-- **No silent fallback (`org-not-signed-in`):** If `ERIS_ORG` or `eris.yaml` selects `01J9Y2A3B4C5D6E7F8G9H0J1K2` and your machine has not run `eris login` for that organization yet, `eris` refuses immediately with `org-not-signed-in` rather than falling back to your default token.
-- **No env-token cross-wiring (`org-token-mismatch`):** If `ERIS_YAKS_TOKEN` is set in the environment while `ERIS_ORG` or `eris.yaml` selects a different organization than the ULID inside `ERIS_YAKS_TOKEN`, `eris` refuses with `org-token-mismatch`.
-- **No broken-manifest skipping (`org-selector-invalid`):** If an `eris.yaml` on the walk cannot be parsed or contains a malformed `repo.org` (anything other than a 26-character uppercase Crockford Base32 ULID), `eris` refuses rather than skipping past it.
+- **No silent fallback (`org-not-signed-in`):** If `ERIS_ORG`, `eris.config.ts`, or `eris.yaml` selects `01J9Y2A3B4C5D6E7F8G9H0J1K2` and your machine has not run `eris login` for that organization yet, `eris` refuses immediately with `org-not-signed-in` rather than falling back to your default token.
+- **No env-token cross-wiring (`org-token-mismatch`):** If `ERIS_YAKS_TOKEN` is set in the environment while `ERIS_ORG`, `eris.config.ts`, or `eris.yaml` selects a different organization than the ULID inside `ERIS_YAKS_TOKEN`, `eris` refuses with `org-token-mismatch`.
+- **No broken-manifest skipping (`org-selector-invalid`):** If an `eris.config.ts` or `eris.yaml` on the walk cannot be parsed, both exist in the same directory, or `repo.org` is malformed (anything other than a 26-character uppercase Crockford Base32 ULID), `eris` refuses rather than skipping past it.
 
 Use `eris whoami` inside any directory to inspect which organization was selected and why (`ERIS_ORG`, `repo.org in <path>`, or `this machine's default org`).

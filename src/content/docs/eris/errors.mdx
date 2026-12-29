@@ -219,8 +219,8 @@ Raised only by compiled standalone binary distributions that compose `RELEASE_UP
 ### org-selector-invalid {#org-selector-invalid}
 
 - **Exit:** `1` (`ERROR`; `0` `WARN` on `eris yak issue|suggest|fatal`)
-- **When it happens:** `ERIS_ORG` or `repo.org` in `eris.yaml` is not a valid 26-character uppercase Crockford base32 ULID, or an `eris.yaml` between `cwd` and the git root is unreadable or invalid YAML.
-- **Fix (`fix:`):** Fix `ERIS_ORG` or `repo.org` in `eris.yaml` to match the 26-char org ID from `eris whoami`, or repair the malformed YAML file.
+- **When it happens:** `ERIS_ORG` or `repo.org` in an `eris.config.ts` or `eris.yaml` is not a valid 26-character uppercase Crockford base32 ULID, a manifest between `cwd` and the git root cannot be read or parsed, or one directory holds both `eris.config.ts` and `eris.yaml`.
+- **Fix (`fix:`):** Fix `ERIS_ORG` or `repo.org` to match the 26-char org ID from `eris whoami`, repair the malformed manifest, or keep only one manifest file in that directory.
 
 ### org-token-mismatch {#org-token-mismatch}
 
@@ -1267,7 +1267,7 @@ Notice the exit-code split on Yaks: **caller misuse** (`--summary` missing, fiel
 ### gate-skip-unauthorized {#gate-skip-unauthorized}
 
 - **Exit:** `3` (`ERROR`)
-- **When it happens:** `eris gate skip` received a machine grant that does not hold: a `doctrine:<posture>` grant missing `--doctrine` or targeting a posture that does not set `gates.<gate>: off`, or a `repo:...` grant other than `repo:no-eris-yaml` on `define-future` without a root `eris.yaml`.
+- **When it happens:** `eris gate skip` received a machine grant that does not hold: a `doctrine:<posture>` grant missing `--doctrine` or targeting a posture that does not set `gates.<gate>: off`, or a `repo:...` grant other than `repo:no-eris-yaml` on `define-future` without a root manifest (`eris.config.ts` or `eris.yaml`).
 - **Fix (`fix:`):** Run the gate normally, or skip with an explicit human grant (`--authorized '<name> asked: <request>'`).
 
 ### gate-receipt-unseen {#gate-receipt-unseen}
@@ -1291,7 +1291,7 @@ Notice the exit-code split on Yaks: **caller misuse** (`--summary` missing, fiel
 ### gate-burden-unresolved {#gate-burden-unresolved}
 
 - **Exit:** `3` (`ERROR`)
-- **When it happens:** `eris gate check --burden` could not map changed files since `--base` to surfaces (not a git repo, bad `--base`, missing root `eris.yaml` `discover.paths`, or leaf `eris.yaml` files present under the root).
+- **When it happens:** `eris gate check --burden` could not map changed files since `--base` to surfaces (not a git repo, bad `--base`, missing root manifest `discover.paths`, or leaf `eris.config.ts` / `eris.yaml` files present under the root).
 - **Fix (`fix:`):** Run from a repo root with `discover.language` + `discover.paths` and a valid `--base` commit ref.
 
 ### gate-ladder-invalid {#gate-ladder-invalid}
@@ -1333,7 +1333,7 @@ Notice the exit-code split on Yaks: **caller misuse** (`--summary` missing, fiel
 ### gate-monotone-wider {#gate-monotone-wider}
 
 - **Exit:** `3` (`ERROR`)
-- **When it happens:** `eris gate ci`'s monotone leg detected that a diff to `.claude/surfaces.yml`, a surface vocabulary, or a registered review skill widens the surface bar (`@monotone` rows) without a passing human-authorized `surface-widen` receipt covering every wider row.
+- **When it happens:** `eris gate ci`'s monotone leg detected that a diff to `.claude/surfaces.yml`, a surface vocabulary, a registered review skill, or a JSON ratchet file declared under `ratchets:` in the root manifest (`eris.config.ts` or `eris.yaml`) widens the surface bar (`@monotone` rows) without a passing human-authorized `surface-widen` receipt covering every wider row.
 - **Fix (`fix:`):** Tighten the bar, or record a human-granted `surface-widen` receipt (`eris gate record surface-widen --issue <KEY> --verdict PASS --artifact <file> --authorized "<name> asked: <request>"`) covering the `@monotone` rows.
 
 ### gate-monotone-unresolved {#gate-monotone-unresolved}
