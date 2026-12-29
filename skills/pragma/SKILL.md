@@ -73,3 +73,10 @@ pragma scaffold service <name> --archetype DomainWorker|IngestWorker
 Prefer `add` and `scaffold` over hand-editing when changing a service's `pragma.ts` doors or clients (available in `@sibylline-labs/pragma@2.0.0-alpha2`+ and `@sibylline-labs/pragma/io`): they refuse bad placement before it reaches disk. Hand-editing `pragma.ts` stays valid.
 
 `pragma-v1` and `pragma v1 <cmd>` are aliases. Exit codes: `0` pass, `1` blocking findings or refused authoring command (`inspect` not found, `add`/`scaffold` rolled back), `2` usage or runtime error (`wrangler-invalid`, `verbose-fetch-set`). In GitHub Actions use `sibylline-labs/pragma@v1` with `base-ref` and `fetch-depth: 0` on checkout.
+
+## Browser Entry (`@sibylline-labs/pragma/browser`)
+
+For in-memory checks with no Node, Bun or network APIs (`@sibylline-labs/pragma@2.0.0-alpha7`+):
+
+- `verifyVirtualRepo(files, opts)` checks `pragma.ts` rules plus the two shipped security rules (`IN_MEMORY_AST_GREP_RULES`: `sec-empty-secret-compare`, `sec-raw-sql-interpolation`). Other `ast-grep` rules are left to a host that runs `ast-grep`; `// ast-grep-ignore` has no effect (use `// @pragma-allow arch-ast-rule-violation: <reason>`); `{ astGrepHits }` overrides built-in matching.
+- `verifyVirtualWorkflows(files)` checks `.github/workflows/*.{yml,yaml}` and returns `WorkflowFinding` entries for `ci-unreviewed-tag-deploy`, `ci-unprotected-secret-workflow` and `ci-workflow-unparseable`. `pragma lint` does not run these checks; enforce them in CI with the `security-surface@1` pack of `sibylline-labs/gates-action`.

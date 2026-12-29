@@ -43,7 +43,7 @@ sidebar:
   Assemble --> Formats
   Gates --> Formats`}</pre>
 
-Everything from parsing onward is pure: no filesystem, network or subprocess access, and no user code is evaluated. `pragma check` and `pragma diff` assemble the base graph from a git ref in a detached worktree inside `.git/`, or read a saved graph file.
+Everything from parsing onward is pure: no filesystem, network or subprocess access, and no user code is evaluated. `pragma check` and `pragma diff` assemble the base graph from a git ref in a detached worktree inside `.git/`, or read a saved graph file. The browser entry (`@sibylline-labs/pragma/browser`, `2.0.0-alpha7`+) exposes `verifyVirtualRepo` (running the two shipped `sec-*` security rules in memory alongside the `pragma.ts` checks) and `verifyVirtualWorkflows` (checking GitHub Actions workflow files held in memory) with no Node, Bun or network APIs — see [Directory Rules (`pragma.ts`)](/pragma/pragmas#directory-rules-pragmats) and [GitHub Actions Workflows](/pragma/cli-and-errors#github-actions-workflows).
 
 ## What Pragma Enforces
 
