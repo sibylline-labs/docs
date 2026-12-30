@@ -16,7 +16,7 @@ A `TenantDurableObject` represents one tenant (or one run of a tenant when `runK
 
 - By default, `getTenantStub(ns, orgId)` addresses the object by its raw `OrgId`.
 - Passing `{ useOrgPrefix: true }` addresses it as `org:<orgId>` (`orgDoName(orgId)`), with optional `{ jurisdiction: "eu" }` placement hints.
-- **Local `workerd` jurisdiction fallback**: `workerd` throws `"Jurisdiction restrictions are not implemented"` on `namespace.jurisdiction(...)`. `getTenantStub` and `getTenantRunStub` fall back to the unrestricted namespace only for that exact error and only when the passed `env` sets `HERA_LOCAL_WORKERD` to `"1"` (e.g. in `.dev.vars` or `wrangler dev --var HERA_LOCAL_WORKERD:1`). Deployed Workers never fall back.
+- **Local `workerd` jurisdiction fallback**: `workerd` throws `"Jurisdiction restrictions are not implemented"` on `namespace.jurisdiction(...)`. `getTenantStub` and `getTenantRunStub` fall back to the unrestricted namespace only for that exact error and only when the passed `env` sets `HERA_LOCAL_WORKERD` to `"1"` (e.g. an `env` entry `HERA_LOCAL_WORKERD: bindings.text("1")` that `cloudflare.config.ts` adds only when `mode === "development"`, run with `cf dev --mode development`). Deployed Workers never fall back.
 - **Constructor identity guard**: Inside `new TenantDurableObject(ctx, env)`, Hera parses `ctx.id.name` immediately and throws `TenantIdentityError` before any SQLite migration or query can run if the Durable Object was instantiated anonymously or with a malformed name.
 
 ```ts

@@ -129,7 +129,7 @@ Models never write freehand Markdown into living documents. `socrates-core` rend
 </Tabs>
 
 <Aside type="note" title="Title guard against Linear autolinking">
-  Entry and document titles must be a single line of **1 to 80 characters** (`ENTRY_TITLE_MAX_LENGTH = 80`) and must wrap any dotted filename or domain token (such as `` `eris.yaml` `` or `` `wrangler.jsonc` ``) in backticks. Linear's Markdown save pipeline automatically converts unbackticked `name.tld` strings into link chips, which would break title round-trip verification. Socrates catches this upfront (`socrates_title_invalid`) and tells you which token to backtick.
+  Entry and document titles must be a single line of **1 to 80 characters** (`ENTRY_TITLE_MAX_LENGTH = 80`) and must wrap any dotted filename or domain token (such as `` `eris.yaml` `` or `` `cloudflare.config.ts` ``) in backticks. Linear's Markdown save pipeline automatically converts unbackticked `name.tld` strings into link chips, which would break title round-trip verification. Socrates catches this upfront (`socrates_title_invalid`) and tells you which token to backtick.
 </Aside>
 
 ## Organization-wide `Canon` & House NFR Defaults

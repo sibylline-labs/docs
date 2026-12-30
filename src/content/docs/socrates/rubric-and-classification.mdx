@@ -64,7 +64,7 @@ Pass one `--answer <question>=<answer>` flag per question to `eris socrates clas
 **Verbatim question prompts (`rubric@v4`):**
 - **`already_recorded`** — Is this fact already recorded as an entry in the living docs?
 - **`end_condition`** — Does the decision carry an end condition (temporary, until X, right now)?
-- **`owning_layer`** — Does another layer already own this fact (a lockfile, CI config, wrangler config, a lint rule, the PRD)?
+- **`owning_layer`** — Does another layer already own this fact (a lockfile, CI config, `cloudflare.config.ts`, a lint rule, the PRD)?
 - **`practice`** — Is it about how people work (a process, a review step, an operational habit), not what the system is?
 - **`reversibility`** — Is it only a setting-level choice: one edit to a flag or variable value, a dependency or model version, a vendor pick, a style token or a name reverses it, and no other code, contract or plan has to change with it?
 - **`premise_basis`** — Was the premise it rests on observed directly, or inferred?
@@ -191,7 +191,7 @@ eris socrates submit \
   --project "Acme Payments" \
   --unfit \
   --hypothesis "Preview environments are short-lived, yet the credential boundary is permanent security architecture." \
-  --fragment src/wrangler-preview.ts#L12-L29
+  --fragment src/deploy-preview.ts#L12-L29
 ```
 
 Unfit candidates skip rubric scoring, attach provenance-only [evidence fragments](/socrates/settings-and-inference#evidence-fragments-and-local-secret-scanning), and file under today's `Harmonize` Epic carrying the orange **`needs-input`** label alongside `Load-Bearing Decision` so a human reviewer makes the call.

@@ -177,7 +177,7 @@ export const handleGateway = (request: Request): Promise<Response> =>
 ```
 
 <Aside type="note" title="Local workerd jurisdiction fallback">
-  When routing to Durable Objects pinned with `{ jurisdiction: "eu" }`, `getTenantStub` and `getTenantRunStub` only fall back from local `workerd`'s `"Jurisdiction restrictions are not implemented"` error when `env` sets `HERA_LOCAL_WORKERD="1"` (for example in `.dev.vars` or `wrangler dev --var HERA_LOCAL_WORKERD:1`).
+  When routing to Durable Objects pinned with `{ jurisdiction: "eu" }`, `getTenantStub` and `getTenantRunStub` only fall back from local `workerd`'s `"Jurisdiction restrictions are not implemented"` error when `env` sets `HERA_LOCAL_WORKERD="1"` (for example, an `env` entry `HERA_LOCAL_WORKERD: bindings.text("1")` that `cloudflare.config.ts` adds only when `mode === "development"`, run with `cf dev --mode development`).
 </Aside>
 
 ## Constant-Time Webhook Verification (`HeraWebhook`)
@@ -448,7 +448,7 @@ export const gateway = Hera.prefixRouter(rows, {
 });
 ```
 
-- **`Hera.defineEntrypoint(door)`**: `{ door, exposure?, auth, principals, impact_floor?, calls? }`. Values keep their literal types, and the result and its arrays are frozen. `exposure` is optional: a Worker's exposure is derived from its Wrangler config (`routes`, `workers_dev`, `preview_urls`), and restating the derived value is `entry-derived-redundant`.
+- **`Hera.defineEntrypoint(door)`**: `{ door, exposure?, auth, principals, impact_floor?, calls? }`. Values keep their literal types, and the result and its arrays are frozen. `exposure` is optional: a Worker's exposure is derived from its `cloudflare.config.ts` (`domains`, `triggers.fetch()`, `workersDev`, `previewUrls`), and restating the derived value is `entry-derived-redundant`.
 - **`door` option on `Hera.router` and `Hera.prefixRouter`**: metadata only. The router carries it as `.door`; dispatch does not change and nothing is authorized from it.
 - **Module-level constants**: when routes are built inside a per-request closure, put the descriptor on a module-level `const` so Pragma can read it.
 
