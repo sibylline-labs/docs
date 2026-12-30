@@ -59,7 +59,7 @@ One kind per SRN scheme, written `srn:<kind>:...` (at most 256 characters):
 | `flag` | `srn:flag:<owner>/<name>` | — |
 | `config` | `srn:config:<owner>/<name>` | — |
 
-Every node carries `id`, `kind`, `name`, `owner`, `declarations[]` (path, line, symbol, primitive) and `provenance` (`derived` or `authored`).
+Every node carries `id`, `kind`, `name`, `owner`, `declarations[]` (path, line, symbol, primitive) and `provenance` (`derived`, `authored`, or `declared` — for doors and calls declared in a `pragma.ts`).
 
 ### Edges: `calls` and `reads`
 
@@ -157,7 +157,7 @@ For a root of trust, the response adds `trust_root`: `anchor`, `custodians` (who
 
 ## Dash
 
-Dash (`https://dash.sibylline.group`) draws the hosted graph on its `/graph` page. The inspector shows each node's fields, including an object's `alias`, and each `calls` seam's trust posture (its `trust_anchors` formula, or its `open: { because }` reason), wire envelope and refusals, `in[]` / `out[]` objects, guards, declaration sites, and the secrets and config both ends read.
+Dash (`https://dash.sibylline.group`) draws the hosted graph on its `/graph` page. The inspector shows each node's fields, including an object's `alias`, and each `calls` seam's trust posture (its `trust_anchors` formula, or its `open: { because }` reason), wire envelope and refusals, `in[]` / `out[]` objects, guards, declaration sites, and the secrets and config both ends read. `authored` and `declared` seams draw solid; `derived` seams draw dashed when no transport (`via`) or `reads` dash applies.
 
 Object states on a seam show as **principal chips**: an object's declared `alias` labels the chip, a state with a common principal name (`admin`, `member`, `anon`, `webhook`, `service`, …) shows as a short label such as *Admin*, *Member*, *Anonymous*, *Webhook* or *Service*, and the raw SRN stays on hover. The SRN itself is never rewritten.
 
