@@ -1,16 +1,18 @@
-import type { RuleId } from "./rules";
+import type { Slot } from "./repo";
 
 /**
  * One row per static check. Each shows the vulnerable shape and the hardened shape of the same code.
  * Descriptions state what the disclosing teams reported, in their order, and say nothing about them.
- * The snippets are small models of that behaviour, not the products' code.
+ * The snippets are small models of that behaviour, not the products' code. `slot` says where the snippet
+ * sits in the repository Pragma reads, and `expect` names the finding the vulnerable shape must raise.
  */
 export interface Scenario {
   readonly id: string;
   readonly product: string;
   readonly reference: string;
   readonly reported: string;
-  readonly rules: ReadonlyArray<RuleId>;
+  readonly slot: Slot;
+  readonly expect: ReadonlyArray<string>;
   readonly vulnerable: string;
   readonly hardened: string;
   readonly handoff: string;
@@ -23,16 +25,16 @@ export const SCENARIOS: ReadonlyArray<Scenario> = [
     reference: "GHSA-xrw9-27fh-f28w",
     reported:
       "A connection test sent the server's own token to a URL the user supplied, and could read other tenants' storage.",
-    rules: ["sec-dynamic-host-credential"],
-    vulnerable: `defineDoor({
-  door: "srn:door:warehouse/test-connection",
+    slot: "clients",
+    expect: ["sec-dynamic-host-credential"],
+    vulnerable: `defineClient({
+  to: "srn:res:warehouse/test-connection",
   dynamicHost: true,       // the caller picks the host
   serviceIdentity: true,   // and the service token goes with it
 })`,
-    hardened: `defineDoor({
-  door: "srn:door:warehouse/test-connection",
-  dynamicHost: true,
-  serviceIdentity: false,  // a caller-chosen host never sees the service token
+    hardened: `defineClient({
+  to: "srn:res:warehouse/test-connection",
+  dynamicHost: true,       // a caller-chosen host never sees the service token
 })`,
     handoff: "Cross-tenant storage binds are refused by ownership rules. A parser or browser bug in the same product is outside static reach.",
   },
@@ -42,16 +44,16 @@ export const SCENARIOS: ReadonlyArray<Scenario> = [
     reference: "MCP SSRF, then a deprecated endpoint",
     reported:
       "A request forged through the MCP server reached an endpoint that had been deprecated and forgotten.",
-    rules: ["sec-deprecated-door-expired"],
+    slot: "doors",
+    expect: ["sec-deprecated-door-expired"],
     vulnerable: `defineDoor({
-  door: "srn:door:insights/legacy-query",
+  door: "srn:door:lab-app/legacy-query",
+  accepts: ["srn:obj:acme/org#ctx"],
   deprecated: { sunsetBefore: "2026-06-01" },  // still served in December
-  accepts: ["srn:obj:auth/session#verified"],
 })`,
-    hardened: `// legacy-query is deleted; its callers moved to srn:door:insights/query
-defineDoor({
-  door: "srn:door:insights/query",
-  accepts: ["srn:obj:auth/session#verified"],
+    hardened: `defineDoor({
+  door: "srn:door:lab-app/query",   // legacy-query is deleted; callers moved here
+  accepts: ["srn:obj:acme/org#ctx"],
 })`,
     handoff: "Static rules see the door and its date. Which callers still depend on it is a runtime question.",
   },
@@ -60,13 +62,14 @@ defineDoor({
     product: "PostHog",
     reference: "44b60151",
     reported: "A column name reached a SQL statement by interpolation.",
-    rules: ["sec-raw-sql-interpolation"],
-    vulnerable: "const rows = await db.query(`SELECT ${column} FROM events WHERE team_id = ?`, [team]);",
+    slot: "source",
+    expect: ["sec-raw-sql-interpolation"],
+    vulnerable: "export const rows = (column: string) => db.query(`SELECT ${column} FROM events WHERE team_id = ?`, [team]);",
     hardened: `const QUERIES = {
   event: "SELECT event FROM events WHERE team_id = ?",
   ts: "SELECT timestamp FROM events WHERE team_id = ?",
 } as const;
-const rows = await db.query(QUERIES[column], [team]);`,
+export const rows = (column: "event" | "ts") => db.query(QUERIES[column], [team]);`,
     handoff: "A lookup table is a mechanical fix a static rule can confirm, but its keys still need a runtime allow-list test.",
   },
   {
@@ -74,12 +77,13 @@ const rows = await db.query(QUERIES[column], [team]);`,
     product: "Yotpo (Magento extension)",
     reference: "issue #85",
     reported: "A request carrying no secret matched a deployment where the stored secret was also empty.",
-    rules: ["sec-empty-secret-compare"],
+    slot: "source",
+    expect: ["sec-empty-secret-compare"],
     vulnerable: `const expectedSecret = config.webhookSecret;
-if (providedSecret === expectedSecret) return accept(request);`,
+if (providedSecret === expectedSecret) accept(request);`,
     hardened: `const expectedSecret = config.webhookSecret;
 if (!expectedSecret) throw new Error("webhook secret is not configured");
-if (timingSafeEqual(providedSecret, expectedSecret)) return accept(request);`,
+if (timingSafeEqual(providedSecret, expectedSecret)) accept(request);`,
     handoff: "",
   },
   {
@@ -87,15 +91,18 @@ if (timingSafeEqual(providedSecret, expectedSecret)) return accept(request);`,
     product: "Yotpo (Magento extension)",
     reference: "issue #264",
     reported: "An admin route inherited the default admin access instead of declaring its own.",
-    rules: ["sec-default-admin-inherited"],
+    slot: "doors",
+    expect: ["sec-default-admin-inherited"],
     vulnerable: `defineDoor({
-  door: "srn:door:reviews/settings",
+  door: "srn:door:lab-app/settings",
+  accepts: ["srn:obj:acme/org#ctx"],
   admin: true,
 })`,
     hardened: `defineDoor({
-  door: "srn:door:reviews/settings",
+  door: "srn:door:lab-app/settings",
+  accepts: ["srn:obj:acme/org#ctx"],
   admin: true,
-  guard: { domain: "reviews", permission: "settings:write" },
+  guards: ["reviews:settings"],   // <domain>:<permission>
 })`,
     handoff: "",
   },
@@ -105,16 +112,21 @@ if (timingSafeEqual(providedSecret, expectedSecret)) return accept(request);`,
     reference: "CVE-2026-154269",
     reported:
       "Joins that were not correlated, plus a sort on a hidden field, let a pager reveal values the user could not read.",
-    rules: ["sec-private-field-queryable"],
-    vulnerable: `defineObject({
-  id: "srn:obj:content/node",
-  privateFields: ["author_email"],
-  sortable: ["title", "author_email"],
+    slot: "doors",
+    expect: ["sec-private-field-queryable"],
+    vulnerable: `// Node.privateFields: ["author_email"]
+defineDoor({
+  door: "srn:door:lab-app/list",
+  accepts: ["srn:obj:acme/org#ctx"],
+  queryObject: Node,
+  sortableFields: ["title", "author_email"],
 })`,
-    hardened: `defineObject({
-  id: "srn:obj:content/node",
-  privateFields: ["author_email"],
-  sortable: ["title", "created"],
+    hardened: `// Node.privateFields: ["author_email"]
+defineDoor({
+  door: "srn:door:lab-app/list",
+  accepts: ["srn:obj:acme/org#ctx"],
+  queryObject: Node,
+  sortableFields: ["title", "created"],
 })`,
     handoff: "A static rule keeps hidden fields out of sort and filter. Whether every join is correlated is proved by the replay below, not by reading code.",
   },
@@ -123,22 +135,31 @@ if (timingSafeEqual(providedSecret, expectedSecret)) return accept(request);`,
     product: "1Password",
     reference: "Nov-2026 disclosure",
     reported: "A stolen developer token pushed a tag that deployed without a second pair of eyes.",
-    rules: ["ci-unreviewed-tag-deploy"],
+    slot: "workflow",
+    expect: ["ci-unreviewed-tag-deploy"],
     vulnerable: `on:
   push:
     tags: ["v*"]
 jobs:
   release:
+    runs-on: ubuntu-latest
     steps:
-      - run: ./deploy.sh`,
+      - run: ./deploy.sh
+`,
     hardened: `on:
   push:
     tags: ["v*"]
 jobs:
   release:
+    runs-on: ubuntu-latest
     environment: production   # required reviewers on this environment
     steps:
-      - run: ./deploy.sh`,
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - run: git merge-base --is-ancestor "$GITHUB_SHA" origin/main
+      - run: ./deploy.sh
+`,
     handoff: "The workflow file is checkable. Whether the environment really requires reviewers is a repository ruleset.",
   },
   {
@@ -146,24 +167,31 @@ jobs:
     product: "Redis",
     reference: "Dec-2026 disclosure",
     reported: "A workflow on a throwaway branch could read repository secrets.",
-    rules: ["ci-unprotected-secret-workflow"],
+    slot: "workflow",
+    expect: ["ci-unprotected-secret-workflow"],
     vulnerable: `on:
   push:
     branches: ["**"]
 jobs:
   build:
+    runs-on: ubuntu-latest
     steps:
       - run: ./build.sh
-        env: { TOKEN: \${{ secrets.DEPLOY_TOKEN }} }`,
+        env:
+          TOKEN: \${{ secrets.DEPLOY_TOKEN }}
+`,
     hardened: `on:
   push:
     branches: ["main"]
 jobs:
   build:
+    runs-on: ubuntu-latest
     environment: ci-secrets
     steps:
       - run: ./build.sh
-        env: { TOKEN: \${{ secrets.DEPLOY_TOKEN }} }`,
+        env:
+          TOKEN: \${{ secrets.DEPLOY_TOKEN }}
+`,
     handoff: "The workflow file is checkable. A stolen token that can edit rulesets is not.",
   },
 ];

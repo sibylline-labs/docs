@@ -33,7 +33,7 @@
     "@resvg/resvg-js": "^2.6.2",
     "@scalar/openapi-parser": "0.28.12",
     "@sibylline-labs/hera": "0.4.1",
-    "@sibylline-labs/pragma": "2.0.0-alpha3",
+    "@sibylline-labs/pragma": "2.0.0-alpha7",
     "astro": "7.3.3",
     "clsx": "^2.1.1",
     "mermaid": "^12.3.0",

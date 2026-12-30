@@ -1,14 +1,16 @@
 import { describe, expect, test } from "bun:test";
-import { modelChecker, verdictFor } from "../src/lib/pragma-compromise-lab/checker";
+import { pragmaChecker, verdictFor, warm } from "../src/lib/pragma-compromise-lab/checker";
 import { CEILING, SCENARIOS } from "../src/lib/pragma-compromise-lab/scenarios";
 import { runLab } from "../src/lib/dst-seed-lab/run";
 
 describe("pragma compromise lab", () => {
-  // admits: the page promises red on the vulnerable shape and green on the hardened one in under 50 ms; a rule that never fires or never clears would make the toggle decoration.
+  warm(pragmaChecker, SCENARIOS.flatMap((s) => [{ slot: s.slot, source: s.vulnerable }, { slot: s.slot, source: s.hardened }]));
+
+  // admits: the page promises red on the vulnerable shape and green on the hardened one in under 50 ms from Pragma's own verifier; a rule that never fires or never clears would make the toggle decoration.
   test.each(SCENARIOS.map((s) => [s.id, s] as const))("%s flips red to green inside 50 ms", (_id, s) => {
-    const red = verdictFor(modelChecker, s.vulnerable, s.rules);
-    const green = verdictFor(modelChecker, s.hardened, s.rules);
-    expect(red.findings.map((f) => f.rule)).toEqual([...s.rules]);
+    const red = verdictFor(pragmaChecker, { slot: s.slot, source: s.vulnerable });
+    const green = verdictFor(pragmaChecker, { slot: s.slot, source: s.hardened });
+    expect(red.findings.map((f) => f.rule)).toEqual([...s.expect]);
     expect(green.findings).toEqual([]);
     expect(red.ms).toBeLessThan(50);
     expect(green.ms).toBeLessThan(50);

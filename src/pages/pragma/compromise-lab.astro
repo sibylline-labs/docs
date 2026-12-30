@@ -4,8 +4,8 @@ import Header from "@/components/Header.astro";
 import DstSeedLab from "@/components/DstSeedLab.astro";
 import { CEILING, SCENARIOS } from "@/lib/pragma-compromise-lab/scenarios";
 
-// Sibling of /mandate/attack-lab. Everything runs in the visitor's browser: the static checks are small
-// models of the rules, and the replays run the deterministic kernel from @sibylline-labs/hera/dst.
+// Sibling of /mandate/attack-lab. Everything runs in the visitor's browser: the static checks are
+// Pragma's own browser verifier over a small in-memory repository, and the replays run the deterministic kernel from @sibylline-labs/hera/dst.
 export const prerender = true;
 ---
 

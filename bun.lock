@@ -14,7 +14,7 @@
         "@resvg/resvg-js": "^2.6.2",
         "@scalar/openapi-parser": "0.28.12",
         "@sibylline-labs/hera": "0.4.1",
-        "@sibylline-labs/pragma": "2.0.0-alpha3",
+        "@sibylline-labs/pragma": "2.0.0-alpha7",
         "astro": "7.3.3",
         "clsx": "^2.1.1",
         "mermaid": "^12.3.0",
@@ -429,7 +429,7 @@
 
     "@sibylline-labs/hera": ["@sibylline-labs/hera@0.4.1", "", { "dependencies": { "effect": "^4.0.0" }, "peerDependencies": { "@earendil-works/chord": "1.4.0", "@earendil-works/pi-ai": "1.4.0", "@earendil-works/pi-durable": "1.4.0", "@earendil-works/pi-telemetry": "1.4.0", "agents": "0.30.1" }, "optionalPeers": ["@earendil-works/chord", "@earendil-works/pi-ai", "@earendil-works/pi-durable", "@earendil-works/pi-telemetry", "agents"] }, "sha512-yluhNQ9H038EJJhcIknyiRmM+DAU2acwQsKt/FmjxCMl07jQsuG6eST0qzz9bcH3WYvRp5t8DI0SbYhpzBn2Mg=="],
 
-    "@sibylline-labs/pragma": ["@sibylline-labs/pragma@2.0.0-alpha3", "", { "dependencies": { "zod": "^3.23.0" }, "bin": { "pragma": "bin/pragma.ts", "pragma-v1": "bin/pragma.ts" } }, "sha512-+sKhSs2Dm/t3YRo+tsQ7hJAz8/y5A9ev7NYpxlTdDit41Capol9F4c6iHEvQl0auXhhU88C/VOalnj3am9jczA=="],
+    "@sibylline-labs/pragma": ["@sibylline-labs/pragma@2.0.0-alpha7", "", { "dependencies": { "effect": "4.2.1", "yaml": "2.9.1", "zod": "^3.23.0" }, "bin": { "pragma": "bin/pragma.ts", "pragma-v1": "bin/pragma.ts" } }, "sha512-vUjYArli+hdnzSRkSbOKFwCQEd4IZ5dyXIIxCRXpJOmTx09OSYgM/KPDbICROIvXAWgkqHI+3HiTS60Ip8g9gg=="],
 
     "@sindresorhus/is": ["@sindresorhus/is@7.2.0", "", {}, "sha512-P1Cz1dWaFfR4IR+U13mqqiGsLFf1KbayybWwdd2vfctdV6hDpUkgCY0nKOLLTMSoRd/jJNjtbqzf13K8DCCXQw=="],
 
@@ -1452,6 +1452,8 @@
     "@rolldown/binding-wasm32-wasi/@napi-rs/wasm-runtime": ["@napi-rs/wasm-runtime@1.2.6", "", { "dependencies": { "@tybys/wasm-util": "^0.10.3" }, "peerDependencies": { "@emnapi/core": "^1.7.1 || 2.0.0-beta.2", "@emnapi/runtime": "^1.7.1 || 2.0.0-beta.2" } }, "sha512-mRyDmEw9/fCDXCGfL1sbgIw/GUK0PVxRW4YwgPN61F3LQ+fSyoBFarJVzgGyhF6kRzEQZ0FejDqm4WLXSeqQmw=="],
 
     "@shuding/opentype.js/fflate": ["fflate@0.7.5", "", {}, "sha512-QieYf//cis6ywHNi5qW1+PXPQ4bC+XVJAtS4AXIML8P76GroEiOxm/oQtn1f02UkJY1+KsXMJcC+R2v/Eg4G3g=="],
+
+    "@sibylline-labs/pragma/effect": ["effect@4.2.1", "", {}, "sha512-8iAVVp7ERkoZ/UnvdLryTMv84qJZTdcBHDJgKuPWsfZNrIvcE+otuWtFeEXvobvCmJqoJ++V18Va7ZjNbF2+xw=="],
 
     "@tailwindcss/oxide-wasm32-wasi/@emnapi/core": ["@emnapi/core@1.11.3", "", { "dependencies": { "@emnapi/wasi-threads": "1.2.3", "tslib": "^2.4.0" }, "bundled": true }, "sha512-zLpS5asjEb7lq8jYLq37N6XKaE41DIexlY1rF/z4/tIl3wo13Sqm28fRyfIsKZD+NZ8mM5RoKkpW/rBcuoSZSg=="],
 

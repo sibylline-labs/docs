@@ -1,11 +1,13 @@
-import { modelChecker, verdictFor, type StaticChecker } from "./checker";
+import { pragmaChecker, verdictFor, warm, type StaticChecker } from "./checker";
 import { SCENARIOS } from "./scenarios";
 
 /** Wires every scenario card on the page. Each toggle re-reads the snippet and repaints, all in this page. */
-export function mountCompromiseLab(root: HTMLElement, checker: StaticChecker = modelChecker): void {
+export function mountCompromiseLab(root: HTMLElement, checker: StaticChecker = pragmaChecker): void {
   const byId = new Map(SCENARIOS.map((s) => [s.id, s]));
   const cards = [...root.querySelectorAll<HTMLElement>("[data-scenario]")];
   const score = root.querySelector<HTMLElement>('[data-lab="score"]');
+
+  warm(checker, SCENARIOS.flatMap((s) => [{ slot: s.slot, source: s.vulnerable }, { slot: s.slot, source: s.hardened }]));
 
   const paintScore = () => {
     const open = cards.filter((c) => c.dataset.state === "red").length;
@@ -22,7 +24,7 @@ export function mountCompromiseLab(root: HTMLElement, checker: StaticChecker = m
 
     const paint = () => {
       const source = toggle.checked ? scenario.hardened : scenario.vulnerable;
-      const result = verdictFor(checker, source, scenario.rules);
+      const result = verdictFor(checker, { slot: scenario.slot, source });
       const red = result.findings.length > 0;
       card.dataset.state = red ? "red" : "green";
       code.textContent = source;
