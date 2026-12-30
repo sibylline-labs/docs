@@ -23,6 +23,8 @@ export interface Scenario {
   readonly attack: string;
   readonly baselineClaim: string;
   readonly mandateClaim: string;
+  /** The refusal codes that count as blocking this attack. Any other refusal is a fault in the lab or the key. */
+  readonly refusals: ReadonlyArray<string>;
   readonly citations: ReadonlyArray<Citation>;
   readonly concessions: ReadonlyArray<string>;
 }
@@ -35,6 +37,7 @@ export const SCENARIOS: ReadonlyArray<Scenario> = [
     attack: "An orchestrator wants a sub-agent to spend at most £20.00 of a £100.00 mandate. The verifiable credential gives it no way to say so.",
     baselineClaim: "L3 is terminal: it carries no cnf, so the agent cannot hand a sub-agent a narrower credential. If it lends its own key instead, the sub-agent holds the whole £100.00.",
     mandateClaim: "Each hop carries its own cnf key and may only narrow its parent. The sub-agent's £20.00 link refuses an £80.00 spend and refuses to sign itself a wider link.",
+    refusals: ["not_covered", "widened"],
     citations: [
       {
         source: "Verifiable Intent v0.1.0 spec/credential-format.md",
@@ -70,6 +73,7 @@ export const SCENARIOS: ReadonlyArray<Scenario> = [
     attack: "A mandate carries a constraint the verifier does not understand (geo_fence). The payment comes from outside the fence.",
     baselineClaim: "Verifiable Intent's default PERMISSIVE mode silently skips unknown constraint types and still reports success. AP2 v0.2 rejects them.",
     mandateClaim: "An unknown constraint refuses the whole chain (fail closed).",
+    refusals: ["scope_unregistered"],
     citations: [
       {
         source: "Verifiable Intent v0.1.0 spec/constraints.md",
@@ -88,6 +92,12 @@ export const SCENARIOS: ReadonlyArray<Scenario> = [
         section: "5.4 Strictness Modes",
         quote: "Regardless of strictness mode, verifiers MUST reject open mandates containing unknown constraint types.",
         url: "https://github.com/agent-intent/verifiable-intent/blob/1dc3d4189512041fb3d0f8348fe100dfe25ced91/spec/constraints.md#L855-L856",
+      },
+      {
+        source: "Verifiable Intent v0.1.0 examples/autonomous_flow.py",
+        section: "Reference example, payment network role (calls the checker with its defaults)",
+        quote: "constraint_result = check_constraints(payment_constraints, fulfillment)",
+        url: "https://github.com/agent-intent/verifiable-intent/blob/1dc3d4189512041fb3d0f8348fe100dfe25ced91/examples/autonomous_flow.py#L379",
       },
       {
         source: "AP2 v0.2.0 docs/ap2/agent_authorization.md",
@@ -110,6 +120,7 @@ export const SCENARIOS: ReadonlyArray<Scenario> = [
     attack: "The principal revokes after the cart is verified and before settlement.",
     baselineClaim: "Neither spec defines a revocation a verifier would see, so offline verification at settlement sees an unexpired credential and settles.",
     mandateClaim: "Settlement asks the authority. Once the root is revoked, the next use is refused.",
+    refusals: ["revoked"],
     citations: [
       {
         source: "Verifiable Intent v0.1.0 spec/security-model.md",
@@ -138,6 +149,7 @@ export const SCENARIOS: ReadonlyArray<Scenario> = [
     attack: "An injected agent asks the signing tool for £900.00 against a £100.00 cap. The check lives in the prompt, and the signer never reads it.",
     baselineClaim: "The sample's signing tool signs whatever amount the model passes, so a valid agent signature exists over any amount. A compliant Credential Provider then refuses it: signed, not captured.",
     mandateClaim: "The cap is part of the signed mandate. The signing call refuses a wider link and every verifier checks the cap with no model in the path.",
+    refusals: ["widened"],
     citations: [
       {
         source: "AP2 v0.2.0 code/samples/python/src/roles/shopping_agent_v2/shopping_agent/prompts/purchase_agent.md",
@@ -166,6 +178,7 @@ export const SCENARIOS: ReadonlyArray<Scenario> = [
     attack: "Five checkouts of £40.00 race one £100.00 cap. Each reads the past spend before any of them records its own.",
     baselineClaim: "Both specs describe reading past spend, checking, then recording. Neither says those steps must be atomic, so an implementation that follows them literally can approve concurrent draws against a stale total.",
     mandateClaim: "The gate verifies the proof, then checks and reserves in one synchronous step, so only the draws that fit are approved. The seeded replay below adds retries, crashes and clock skew.",
+    refusals: ["cap_exceeded"],
     citations: [
       {
         source: "AP2 v0.2.0 docs/ap2/payment_mandate.md",

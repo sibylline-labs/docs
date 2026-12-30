@@ -109,8 +109,9 @@ const playgroundCss = withBase("/mandate/playground/style.css", import.meta.env.
             <div class="card-head-body">
               <h2>Forgeries</h2>
               <p class="muted small">
-                Each one is signed with a real key by an attacker who skips the SDK's signing call, or replays your own
-                root signature where it does not belong. The verifier must answer with the exact refusal code.
+                Some are links an attacker signs with a real key, going around the SDK's signing call. Others reuse your own
+                root signature where it does not belong, or ask for an impossible payment. The SDK must answer each with
+                the exact refusal code.
               </p>
             </div>
           </div>

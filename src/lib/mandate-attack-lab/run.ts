@@ -1,9 +1,9 @@
 import { createMemoryAuthority, signCompactEs256Jws, type MandateOfflineProof } from "@sibylline-labs/mandate";
 import { formatMinorUnits, PAYMENT_MANDATE_REGISTRY } from "@sibylline-labs/mandate-payments";
-import { viAcceptsL3, viCheckConstraints, withinBudget, type Constraint } from "./baseline";
+import { settlesOffline, viAcceptsL3, viCheckConstraints, withinBudget, type Constraint } from "./baseline";
 import { forgeLink } from "./forgeries";
 import { CAP_PENCE as CAP, signed, spend, type Lab } from "./lab";
-import type { ScenarioId } from "./scenarios";
+import { SCENARIOS, type ScenarioId } from "./scenarios";
 
 export interface Outcome {
   readonly verdict: "ACCEPTED" | "SIGNED" | "BLOCKED";
@@ -24,7 +24,7 @@ export const pounds = (pence: number): string => `£${formatMinorUnits(pence)}`;
 
 const accepted = (detail: string, exposedPence = 0): Outcome => ({ verdict: "ACCEPTED", detail, exposedPence });
 
-/** Blocked only when the SDK refused every attempt; one `"ok"` exposes the money. */
+/** Blocked only when the SDK refused every attempt; one `"ok"` exposes the money. `runScenario` checks the codes. */
 const judged = (codes: ReadonlyArray<string>, detail: string, exposedPence: number): Outcome =>
   codes.length > 0 && codes.every((code) => code !== "ok")
     ? { verdict: "BLOCKED", detail: `Refused: ${[...new Set(codes)].join(", ")}`, exposedPence: 0 }
@@ -106,18 +106,18 @@ const midCheckoutRevocation: Runner = async (lab, attack) => {
   const cart = await use();
   if (attack) await authority.revoke(minted.mandate_id);
   const codes = [await use()];
+  const settled = settlesOffline(request.exp, lab.now, CAP, amount);
 
   return {
-    baseline: accepted(
-      attack ? "The credential is unexpired, and nothing tells the verifier more." : "The credential is unexpired.",
-      attack ? amount : 0,
-    ),
+    baseline: settled
+      ? accepted(attack ? "The credential is unexpired, and nothing tells the verifier more." : "The credential is unexpired.", attack ? amount : 0)
+      : { verdict: "BLOCKED", detail: "Expired, or over the cap.", exposedPence: 0 },
     mandate: judged(codes, "The authority still grants the root.", attack ? amount : 0),
     codes,
     trace: [
       `mandate: cart check: ${cart}`,
       attack ? "user: revokes the root" : "user: does nothing",
-      "baseline: settlement re-checks signature, expiry and amount: accepted",
+      `baseline: settlement checks expiry and amount again: ${settled ? "accepted" : "refused"}`,
       `mandate: settlement asks the authority: ${codes[0]}`,
     ],
   };
@@ -188,5 +188,18 @@ const RUNNERS: Readonly<Record<ScenarioId, Runner>> = {
   "concurrent-double-spend": concurrentDoubleSpend,
 };
 
-/** Runs one scenario against the baseline model and the Mandate SDK. `attack: false` runs its honest path. */
-export const runScenario = (lab: Lab, id: ScenarioId, attack: boolean): Promise<ScenarioRun> => RUNNERS[id](lab, attack);
+const REFUSALS = new Map(SCENARIOS.map((s) => [s.id, s.refusals]));
+
+/**
+ * Runs one scenario against the baseline model and the Mandate SDK. `attack: false` runs its honest path.
+ * Throws when the SDK refuses for a reason the attack did not cause, so a bad key never reads as a blocked attack.
+ */
+export async function runScenario(lab: Lab, id: ScenarioId, attack: boolean): Promise<ScenarioRun> {
+  const key = await lab.verify(await lab.root());
+  if (key !== "ok") throw new Error(`Mandate refuses this root key: ${key}`);
+  const run = await RUNNERS[id](lab, attack);
+  const earned = attack ? REFUSALS.get(id)! : [];
+  const stray = run.codes.find((code) => code !== "ok" && !earned.includes(code));
+  if (stray !== undefined) throw new Error(`Mandate refused for a reason this scenario does not test: ${stray}`);
+  return run;
+}

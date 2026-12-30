@@ -22,3 +22,6 @@ export const viAcceptsL3 = (l3: { readonly pence: number; readonly cnf?: unknown
 
 /** The budget rule as both specs write it: compare against the past spend the caller read earlier. */
 export const withinBudget = (capPence: number, pence: number, pastSpendPence: number): boolean => pastSpendPence + pence <= capPence;
+
+/** Settlement as both specs leave it: expiry and amount are checked, and no input carries a revocation. */
+export const settlesOffline = (exp: number, now: number, capPence: number, pence: number): boolean => now < exp && pence <= capPence;

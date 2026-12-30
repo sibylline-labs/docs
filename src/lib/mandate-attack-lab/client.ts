@@ -37,8 +37,7 @@ export function mountAttackLab(root: HTMLElement): void {
     lab = await createLab(signer);
     results.clear();
     for (const card of cards.values()) $("result", card).replaceChildren();
-    $("forgeries").querySelectorAll<HTMLElement>("[data-forgery]").forEach((row) => paintForgery(row, "not run", "muted"));
-    say("forgery-status", "Not run yet.");
+    clearForgeries();
     paintScore();
     $("key-badge").textContent = LABEL[signer.kind];
     $("key-badge").className = `pill ${signer.kind === "passkey" ? "pill-ok" : "pill-warn"}`;
@@ -77,6 +76,10 @@ export function mountAttackLab(root: HTMLElement): void {
   const runCard = async (id: ScenarioId) => {
     const card = cards.get(id)!;
     const attack = $<HTMLInputElement>("attack", card).checked;
+    // A run that stops must not leave the last verdict on screen.
+    results.delete(id);
+    $("result", card).replaceChildren();
+    paintScore();
     const active = await ready();
     const run = await runScenario(active, id, attack);
     results.set(id, { attack, run });
@@ -93,7 +96,13 @@ export function mountAttackLab(root: HTMLElement): void {
     pill.className = `pill pill-${tone}`;
   };
 
+  const clearForgeries = () => {
+    root.querySelectorAll<HTMLElement>("[data-forgery]").forEach((row) => paintForgery(row, "not run", "muted"));
+    say("forgery-status", "Not run yet.");
+  };
+
   const runForgeries = async () => {
+    clearForgeries();
     const active = await ready();
     let refused = 0;
     for (const forgery of FORGERIES) {
