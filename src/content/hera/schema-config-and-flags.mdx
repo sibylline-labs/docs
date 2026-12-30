@@ -101,7 +101,7 @@ if (Result.isFailure(strictResult)) {
 
 ### Wire Contracts Live Outside Hera
 
-As of `@sibylline-labs/hera@0.2.0`, Hera carries **no product wire contracts** or product OpenAPI operation tables. Versioned wire contracts that services share belong in the product packages that own them, taking `@sibylline-labs/hera` and `effect` as peer dependencies and decoding with `HeraSchema`.
+Hera (`@sibylline-labs/hera@0.4.1`) carries **no product wire contracts** or product OpenAPI operation tables. Versioned wire contracts that services share belong in the product packages that own them, taking `@sibylline-labs/hera` and `effect` as peer dependencies and decoding with `HeraSchema`.
 
 ## 3-State Secrets & Versioned Keyrings (`./config`)
 
