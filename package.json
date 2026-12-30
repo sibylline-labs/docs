@@ -34,6 +34,8 @@
     "@resvg/resvg-js": "^2.6.2",
     "@scalar/openapi-parser": "0.28.12",
     "@sibylline-labs/hera": "0.4.1",
+    "@sibylline-labs/mandate": "0.4.0",
+    "@sibylline-labs/mandate-payments": "0.4.0",
     "@sibylline-labs/pragma": "2.0.0-alpha7",
     "@sibylline-labs/ui": "^0.5.5",
     "astro": "7.3.3",

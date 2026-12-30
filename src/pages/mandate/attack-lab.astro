@@ -1,60 +1,174 @@
 ---
 import BaseLayout from "@/layouts/BaseLayout.astro";
 import Header from "@/components/Header.astro";
+import DstSeedLab from "@/components/DstSeedLab.astro";
 import { withBase } from "@cloudflare/nimbus-docs/runtime";
+import { FORGERIES } from "@/lib/mandate-attack-lab/forgeries";
+import { SCENARIOS } from "@/lib/mandate-attack-lab/scenarios";
 
+// Sibling of playground.astro and /pragma/compromise-lab. Everything runs in the visitor's browser, and every
+// Mandate verdict comes from the published @sibylline-labs/mandate and @sibylline-labs/mandate-payments packages.
 export const prerender = true;
-const base = import.meta.env.BASE_URL;
-const playgroundCss = withBase("/mandate/playground/style.css", base);
-const playgroundHref = withBase("/mandate/playground/", base);
-const mandateHref = withBase("/mandate/", base);
+const playgroundCss = withBase("/mandate/playground/style.css", import.meta.env.BASE_URL);
 ---
 
 <BaseLayout
-  title="Mandate Attack Lab — Temporarily Offline"
-  description="The hosted browser Mandate Attack Lab is temporarily offline while migrating onto the canonical @sibylline-labs/mandate browser bundle."
+  title="Mandate Attack Lab"
+  description="Run five attacks on delegated agent payments and nine forgeries against the published Mandate SDK in your browser, signed with Touch ID or a software key. No server, no account."
 >
   <link rel="stylesheet" href={playgroundCss} />
   <div class="flex flex-col min-h-screen">
     <Header showSidebar={false} />
-    <main id="main-content" tabindex="-1" class="mp w-full">
+    <main id="main-content" tabindex="-1" class="mp w-full" data-attack-lab>
       <header class="hero">
         <div class="hero-copy">
-          <div class="eyebrow">Mandate · Maintenance</div>
-          <h1>Mandate Attack Lab — Temporarily Offline</h1>
+          <div class="eyebrow">Mandate · Published SDK · Zero backend</div>
+          <h1>Mandate Attack Lab</h1>
           <p class="subtitle">
-            The hosted browser Attack Lab is temporarily offline while we migrate it onto the
-            canonical <code>@sibylline-labs/mandate</code> browser bundle.
+            Five attacks on delegated agent payments. Each runs against a model of an unprotected baseline, then against
+            the same <code>@sibylline-labs/mandate</code> and <code>@sibylline-labs/mandate-payments</code> packages you
+            would install from npm.
           </p>
-          <div class="telemetry-strip">
-            <span class="chip">status: maintenance</span>
-            <span class="chip">cli lab available</span>
-            <span class="chip">playground online</span>
-          </div>
         </div>
       </header>
 
-      <section class="card card-accent">
-        <h2>Available right now</h2>
-        <p class="muted">
-          Use the hosted Touch ID Passkey Playground to test WebAuthn ES256 passkey authority,
-          <code>narrows()</code> attenuation, HTTP Request Proof-of-Possession, and 1-byte tamper
-          checks directly in your browser.
-        </p>
-        <p class="muted">
-          To replay the attack scenarios locally against the CLI lab, run:
-        </p>
-        <pre class="code-box mono small"><code>bunx @sibylline-labs/mandate-lab</code></pre>
-        <div class="actions wrap">
-          <a href={playgroundHref} class="btn btn-primary">Open Touch ID Passkey Playground</a>
-          <a href={mandateHref} class="btn btn-ghost">Back to Mandate docs</a>
-        </div>
-      </section>
+      <div class="lab-stack">
+        <section class="card">
+          <div class="card-head">
+            <span class="step-num">01</span>
+            <div class="card-head-body">
+              <div class="row-between">
+                <h2>Root key</h2>
+                <span class="pill pill-muted" data-lab="key-badge" data-testid="key-badge">NO KEY</span>
+              </div>
+              <p class="muted small">
+                Sign with Touch ID, a security key or an in-page software key. The verifier accepts a root only when it was
+                signed for this site's RP ID and origin. The key stays in page memory.
+              </p>
+            </div>
+          </div>
+          <div class="actions wrap">
+            <button type="button" class="btn btn-primary" data-lab="passkey" data-testid="btn-passkey" disabled>Enrol a passkey</button>
+            <button type="button" class="btn btn-sim" data-lab="software" data-testid="btn-software" disabled>Use a software key</button>
+          </div>
+          <p class="status-msg muted" data-lab="key-status" role="status" aria-live="polite">
+            No key yet. Running an attack without one creates a software key.
+          </p>
+        </section>
+
+        <section class="card card-accent">
+          <div class="card-head">
+            <span class="step-num step-emerald">02</span>
+            <div class="card-head-body">
+              <h2>Attacks</h2>
+              <p class="muted small">
+                Untick an attack to run its honest path instead. The baseline is our model of the behaviour each
+                specification describes, not a call to any vendor's system.
+              </p>
+            </div>
+          </div>
+          <div class="actions wrap">
+            <button type="button" class="btn btn-primary" data-lab="run-all" data-testid="btn-run-all" disabled>Run all</button>
+          </div>
+          <p class="status-msg muted" data-lab="score" data-testid="score" role="status" aria-live="polite">No attacks run yet.</p>
+          {
+            SCENARIOS.map((s) => (
+              <article class="scenario" data-scenario={s.id} aria-labelledby={`${s.id}-h`}>
+                <h3 id={`${s.id}-h`}>{s.title}</h3>
+                <p class="small muted">Target: {s.target}</p>
+                <p class="small">{s.attack}</p>
+                <p class="small muted">Baseline: {s.baselineClaim}</p>
+                <p class="small muted">Mandate: {s.mandateClaim}</p>
+                <div class="actions compact wrap">
+                  <label class="lab-toggle">
+                    <input type="checkbox" data-lab="attack" checked /> Attack on
+                  </label>
+                  <button type="button" class="btn btn-ghost" data-lab="run" aria-label={`Run: ${s.title}`} disabled>Run</button>
+                </div>
+                <div data-lab="result" aria-live="polite" />
+                <details>
+                  <summary class="small">Concessions and sources</summary>
+                  <ul class="small">{s.concessions.map((c) => <li>{c}</li>)}</ul>
+                  <ul class="small">
+                    {s.citations.map((c) => (
+                      <li>
+                        <a href={c.url} rel="noopener noreferrer">{c.source}, {c.section}</a>
+                        <q>{c.quote}</q>
+                      </li>
+                    ))}
+                  </ul>
+                </details>
+              </article>
+            ))
+          }
+        </section>
+
+        <section class="card">
+          <div class="card-head">
+            <span class="step-num">03</span>
+            <div class="card-head-body">
+              <h2>Forgeries</h2>
+              <p class="muted small">
+                Each one is signed with a real key by an attacker who skips the SDK's signing call, or replays your own
+                root signature where it does not belong. The verifier must answer with the exact refusal code.
+              </p>
+            </div>
+          </div>
+          <div class="actions wrap">
+            <button type="button" class="btn btn-primary" data-lab="run-forgeries" data-testid="btn-run-forgeries" disabled>Try all forgeries</button>
+          </div>
+          <p class="status-msg muted" data-lab="forgery-status" data-testid="forgery-status" role="status" aria-live="polite">Not run yet.</p>
+          <ul class="forgeries" data-lab="forgeries">
+            {
+              FORGERIES.map((f) => (
+                <li data-forgery={f.id}>
+                  <span>{f.title}</span>
+                  <span class="pill pill-muted" data-lab="code">not run</span>
+                </li>
+              ))
+            }
+          </ul>
+        </section>
+
+        <DstSeedLab lab="mandate" />
+      </div>
 
       <footer class="footer small muted">
-        The browser Attack Lab will return once migration onto the canonical{" "}
-        <code>@sibylline-labs/mandate</code> bundle is complete.
+        The command-line lab in <a href="https://github.com/sibylline-labs/mandate/tree/main/packages/lab">packages/lab</a>{" "}
+        replays the same five scenarios. A software key proves the protocol, not hardware custody, and no money moves on this page.
       </footer>
     </main>
   </div>
 </BaseLayout>
+
+<script>
+  import { mountAttackLab } from "../../lib/mandate-attack-lab/client";
+  // The client router keeps this module alive across navigations, so mount whatever is on screen each time.
+  const mountAll = () =>
+    document.querySelectorAll<HTMLElement>("[data-attack-lab]:not([data-mounted])").forEach((root) => {
+      root.dataset.mounted = "";
+      mountAttackLab(root);
+    });
+  document.addEventListener("astro:page-load", mountAll);
+</script>
+
+<style is:global>
+  [data-attack-lab] .lab-stack { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.5rem; }
+  [data-attack-lab] .scenario { padding: 1.25rem 0; border-top: 1px solid var(--nb-border); }
+  [data-attack-lab] .scenario h3 { margin: 0 0 0.25rem; font-size: 1rem; }
+  [data-attack-lab] .scenario p { margin: 0.2rem 0 0; max-width: 80ch; }
+  main[data-attack-lab] .actions.compact { align-items: center; margin-top: 0.75rem; }
+  main[data-attack-lab] [data-lab="score"] { margin-bottom: 1rem; }
+  [data-attack-lab] .lab-toggle { display: inline-flex; flex-direction: row; gap: 0.4rem; align-items: center; margin: 0; }
+  [data-attack-lab] .lab-toggle input { width: auto; margin: 0; }
+  [data-attack-lab] .outcomes { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr)); gap: 0.75rem; margin-top: 0.75rem; }
+  [data-attack-lab] .outcome { border: 1px solid var(--nb-border); border-radius: var(--mp-radius-sm); padding: 0.6rem 0.75rem; }
+  [data-attack-lab] .outcome .label-cap { margin: 0 0 0.25rem; }
+  [data-attack-lab] .trace { margin: 0.75rem 0 0; font-family: var(--nb-font-mono); font-size: 0.8rem; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--nb-muted-foreground); }
+  [data-attack-lab] details { margin-top: 0.75rem; color: var(--nb-muted-foreground); }
+  [data-attack-lab] summary { cursor: pointer; }
+  [data-attack-lab] details ul { margin: 0.5rem 0 0; padding-left: 1.1rem; list-style: disc; }
+  [data-attack-lab] details q { display: block; margin: 0.1rem 0 0.4rem; font-style: italic; overflow-wrap: anywhere; }
+  [data-attack-lab] .forgeries { margin: 0.75rem 0 0; padding: 0; list-style: none; }
+  [data-attack-lab] .forgeries li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0.25rem 1rem; padding: 0.5rem 0; border-top: 1px solid var(--nb-border); font-size: 0.875rem; }
+</style>
