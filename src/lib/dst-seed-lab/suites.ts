@@ -58,6 +58,8 @@ export function spendCapSuite(fixed: boolean): DstSuite<SpendMessage, undefined,
         const spent = node().storage.get<number>("spent") ?? 0;
         return spent <= SPEND_CAP_PENCE || `spent ${spent} pence against a cap of ${SPEND_CAP_PENCE}`;
       },
+    },
+    settled: {
       "every accepted payment is recorded": ({ node, replies }) => {
         const accepted = replies.filter((r) => r.status === "ok" && r.value === "ok").length * SPEND_PENCE;
         const spent = node().storage.get<number>("spent") ?? 0;
