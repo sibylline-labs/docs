@@ -83,7 +83,7 @@ describe("shared concurrency-replay contract", () => {
 });
 
 describe("fault model and pinned citations", () => {
-  // admits: the schedule must exercise every fault FLUID-6 names, and the baseline must trip each invariant, or the faults are decoration.
+  // admits: the schedule must exercise every fault the scenario names, and the baseline must trip each invariant, or the faults are decoration.
   test("all faults appear and the baseline breaks every invariant; the hold ledger passes", () => {
     const seen = new Set<string>();
     const broken = new Set<string>();

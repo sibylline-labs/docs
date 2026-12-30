@@ -2,7 +2,9 @@
 import BaseLayout from "@/layouts/BaseLayout.astro";
 import Header from "@/components/Header.astro";
 import DstSeedLab from "@/components/DstSeedLab.astro";
-import { CEILING, SCENARIOS } from "@/lib/pragma-compromise-lab/scenarios";
+import { changedFile } from "@/lib/pragma-compromise-lab/checker";
+import { CEILING, LIMITS } from "@/lib/pragma-compromise-lab/ceiling";
+import { SCENARIOS } from "@/lib/pragma-compromise-lab/scenarios";
 
 // Sibling of /mandate/attack-lab. Everything runs in the visitor's browser: the static checks are
 // Pragma's own browser verifier over a small in-memory repository, and the replays run the deterministic kernel from @sibylline-labs/hera/dst.
@@ -11,14 +13,14 @@ export const prerender = true;
 
 <BaseLayout
   title="Pragma Compromise Lab"
-  description="Replay the December 2026 security disclosures in your browser: toggle each fix and watch the static check turn green, run seeded schedules for the bugs code review cannot see, and read where static analysis ends."
+  description="Replay the late 2026 security disclosures in your browser: toggle each fix and watch the static check turn green, run seeded schedules for the bugs code review cannot see, and read where static analysis ends."
 >
   <div class="flex flex-col min-h-screen">
     <Header showSidebar={false} />
     <main id="main-content" tabindex="-1" class="w-full mx-auto max-w-3xl px-4 py-8" data-compromise-lab>
       <h1>Pragma Compromise Lab</h1>
       <p>
-        Six teams disclosed security problems in December 2026. This lab takes the shape of each one, shows it
+        Six teams published details of security incidents or fixes in late 2026. This lab takes the shape of each one, shows it
         as a small piece of code, and asks what a static read of that code can say. Switch a fix on and the
         verdict changes in the same click. Some of these bugs are not visible in the code at all, so the lab
         also replays seeded schedules for them, and ends with a plain account of where static analysis stops.
@@ -40,37 +42,50 @@ export const prerender = true;
         SCENARIOS.map((s) => (
           <section class="lab-card" data-scenario={s.id} data-state="red" aria-labelledby={`${s.id}-h`}>
             <h3 id={`${s.id}-h`}>
-              {s.product} <span class="lab-ref">{s.reference}</span>
+              {s.team}: {s.title}
             </h3>
-            <p class="lab-muted">{s.reported}</p>
+            <p class="lab-muted"><strong>Reported:</strong> {s.reported}</p>
+            <p class="lab-muted"><strong>Our model:</strong> {s.model}</p>
             <label class="lab-toggle">
               <input type="checkbox" data-lab="harden" /> Hardened
             </label>
-            <pre data-lab="code">{s.vulnerable}</pre>
+            <p class="lab-muted lab-file"><code>{changedFile(s)}</code></p>
+            <pre data-lab="code">{s.vulnerable[changedFile(s)]}</pre>
             <p class="lab-verdict" data-lab="verdict" role="status" aria-live="polite" />
             <ul class="lab-findings" data-lab="findings" />
-            {s.handoff !== "" && <p class="lab-muted lab-handoff">Where it ends: {s.handoff}</p>}
+            <p class="lab-muted lab-handoff"><strong>Ends here:</strong> {s.ends}</p>
+            <p class="lab-muted lab-sources">
+              Sources:{" "}
+              {s.sources.map((src, i) => (
+                <>
+                  {i > 0 && ", "}
+                  <a href={src.url} rel="noopener noreferrer">{src.label}</a>
+                </>
+              ))}
+            </p>
           </section>
         ))
       }
 
       <h2>2. Replay what code review cannot see</h2>
       <p>
-        Two of the bugs depend on how many requests arrive and in what order, or on what a user happens to
-        paste. Each replay below runs a thousand seeded schedules against the unfixed handler, finds a failing
-        one, shrinks it to a few steps and prints a command that reproduces it. Switch the fix on and all
-        thousand pass.
+        Some of these bugs depend on how many requests arrive and in what order, or on what a user happens to
+        paste. Each replay below runs seeded schedules against the unfixed handler, finds a failing one,
+        shrinks it to a few steps and prints a command that reproduces it. Switch the fix on and every seed
+        passes. These replays run small models we wrote, not the teams' code.
       </p>
       <h3>Drupal: the pagination oracle</h3>
       <p class="lab-muted">
-        Property: <code>private-field-non-interference</code>. A viewer's pages must not depend on a field the
-        viewer cannot read.
+        Property: <code>private-field-non-interference</code>. The replay builds two worlds that differ only
+        in a hidden field, sends the same viewer requests to both, and fails when the two viewers see
+        different pages. It models sorting and filtering on a hidden field. It does not model Drupal's join
+        correlation, which this page does not claim to prove.
       </p>
       <DstSeedLab lab="oracle" />
       <h3>PostHog and Lightdash: the canary key</h3>
       <p class="lab-muted">
         Property: <code>custody-taint-and-injection-containment</code>. A planted key must not reach a stored
-        trace or a host the caller chose.
+        trace or a host the caller chose. The PostHog and Lightdash teams described these bugs; the model is ours.
       </p>
       <DstSeedLab lab="canary" />
       <h3>And the original payment retry</h3>
@@ -80,16 +95,16 @@ export const prerender = true;
       <p>
         A static read of source is fast and finds a real share of these bugs. It does not find all of them,
         and a page that pretended otherwise would be selling you something. This table says, for each
-        disclosure, what the static check covers and which layer picks up the rest.
+        disclosure, what the static check catches, what it misses and which layer picks up the rest.
       </p>
       <div class="lab-table-wrap">
         <table class="lab-ceiling">
           <thead>
             <tr>
               <th scope="col">Disclosure</th>
-              <th scope="col">What the static check does</th>
-              <th scope="col">Where it ends, and who takes over</th>
-              <th scope="col">Layer</th>
+              <th scope="col">What the static check catches</th>
+              <th scope="col">What it misses</th>
+              <th scope="col">What takes over</th>
             </tr>
           </thead>
           <tbody>
@@ -97,20 +112,19 @@ export const prerender = true;
               CEILING.map((row) => (
                 <tr>
                   <th scope="row">{row.disclosure}</th>
-                  <td>{row.statics}</td>
-                  <td>{row.takesOver}</td>
-                  <td>{row.layer}</td>
+                  <td>{row.catches}</td>
+                  <td>{row.misses}</td>
+                  <td>{row.next}</td>
                 </tr>
               ))
             }
           </tbody>
         </table>
       </div>
-      <p class="text-sm">
-        No layer replaces another. A static rule is the cheapest, so it runs first. Replays prove properties
-        that need many schedules. Gates check what lives in CI files. Demeter keeps a broken component small,
-        and a Mandate bounds what a stolen credential may spend or approve.
-      </p>
+      <h3>Limits of this lab</h3>
+      <ul class="text-sm">
+        {LIMITS.map((l) => <li>{l}</li>)}
+      </ul>
     </main>
   </div>
 </BaseLayout>
