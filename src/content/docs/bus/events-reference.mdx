@@ -21,7 +21,7 @@ Every event delivered on `GET /v1/bus/connect` or returned by `eris bus pull` co
 | Field | Type / Constraint | Notes |
 | --- | --- | --- |
 | `envelope` | `"bus-envelope@1"` | Wire contract version |
-| `type` | One of the 19 event types below | Strict closed vocabulary |
+| `type` | One of the 22 event types below | Strict closed vocabulary |
 | `action` | Closed action literal for `type` | Validated per `type` |
 | `subjects` | `1..16` unique typed subjects (max `255` chars each) | Used for exact and prefix-glob subscriptions |
 | `actor` | Bounded identifier (`1..128` chars) | Linear user/app ID, GitHub login (`name[bot]`), or system actor |
@@ -58,6 +58,8 @@ GitHub App webhooks (`POST /v1/webhooks/github`) are repository-permission-gated
 | `gh.issue_comment` *(PRs only)* | `created`, `edited`, `deleted`, `pinned`, `unpinned` | `gh:pr:<o>/<r>#<n>`, `gh:repo:<o>/<r>`, `linear:issue:<KEY>` | `review_request`, `actor_kind`, `comment_kind` |
 | `gh.check_suite` | `completed`, `requested`, `rerequested` | `gh:check:<o>/<r>@<sha>`, `gh:pr:<o>/<r>#<n>`, `gh:repo:<o>/<r>` | `status`, `conclusion`, `head_sha`, `actor_kind` |
 | `gh.workflow_run` | `completed`, `in_progress`, `requested` | `gh:check:<o>/<r>@<sha>`, `gh:pr:<o>/<r>#<n>`, `gh:repo:<o>/<r>` | `status`, `conclusion`, `head_sha`, `actor_kind` |
+| `gh.push` | `pushed`, `deleted` | `gh:repo:<o>/<r>` | `ref`, `head_sha`, `actor_kind` |
+| `ci.run` | `queued`, `running`, `passed`, `failed`, `cancelled` | `ci:run:<id>`, `gh:pr:<o>/<r>#<n>`, `gh:repo:<o>/<r>`, `linear:issue:<KEY>` | `head_sha`, `failed_gate`, `runner_size` |
 
 ### Cloud Agents (`demeter.*`)
 
@@ -85,18 +87,19 @@ Mandate wake events (canonical URLs point to `https://dash.sibylline.group/manda
 | `mandate.request` | `signed` | `mandate:request:<ulid>`, `mandate:node:<ulid>` | `request_id`, `mandate_id` |
 | `mandate.node` | `revoked` | `mandate:node:<ulid>` | `mandate_id`, `root_id` |
 
-### Observability & External MCP Events
+### Observability, Host Notices & External MCP Events
 
 | Type | Actions | Emitted Subjects | Enumerated `facts` |
 | --- | --- | --- | --- |
 | `logfire.alert` | `fired`, `cleared`, `errored` | `logfire:alert:<uuid>`, `logfire:project:<slug>` | `rows` (`0..10000`) |
 | `executor.event` | `emitted` | `executor:event:<app>.<event>`, `executor:app:<app>` | `app`, `event`, `event_id`, `subscription_id` |
+| `host.notice` | `emitted`, `cleared` | `host:notice:<topic>/<host>`, `host:machine:<host>` | `source`, `tag` |
 
 ---
 
 ## Subject Grammar & Subscription Patterns
 
-Every `bus-envelope@1` subject matches one of **17 canonical forms** across **8 root prefixes**. A subscription pattern is either an exact subject or a raw string prefix ending in a single trailing `*` rooted at `gh:`, `linear:`, `logfire:`, `yak:`, `executor:`, `demeter:`, `gates:`, or `mandate:` (bare `*` and partial root globs like `g*` are refused).
+Every `bus-envelope@1` subject matches one of **20 canonical forms** across **10 root prefixes**. A subscription pattern is either an exact subject or a raw string prefix ending in a single trailing `*` rooted at `gh:`, `linear:`, `logfire:`, `yak:`, `executor:`, `demeter:`, `gates:`, `ci:`, `mandate:`, or `host:` (bare `*` and partial root globs like `g*` are refused).
 
 | Root | Exact Subject Form | Example |
 | --- | --- | --- |
@@ -110,6 +113,7 @@ Every `bus-envelope@1` subject matches one of **17 canonical forms** across **8 
 | `demeter:` | `demeter:run:<ulid>` | `demeter:run:01J9RUN...` |
 | `demeter:` | `demeter:template:<ulid>` | `demeter:template:01J9TPL...` |
 | `gates:` | `gates:policy:<slug>` | `gates:policy:org` |
+| `ci:` | `ci:run:<id>` | `ci:run:ci-run-42` |
 | `mandate:` | `mandate:request:<ulid>` | `mandate:request:01J9REQ...` |
 | `mandate:` | `mandate:node:<ulid>` | `mandate:node:01J9MND...` |
 | `logfire:` | `logfire:alert:<uuid>` | `logfire:alert:7a9f...` |
@@ -117,6 +121,8 @@ Every `bus-envelope@1` subject matches one of **17 canonical forms** across **8 
 | `executor:` | `executor:event:<app>.<event>` | `executor:event:stripe.invoice.paid` |
 | `executor:` | `executor:app:<app>` | `executor:app:stripe` |
 | `yak:` | `yak:observation:<ulid>` | `yak:observation:01J9YAK...` |
+| `host:` | `host:notice:<topic>/<host>` | `host:notice:change/mini` |
+| `host:` | `host:machine:<host>` | `host:machine:mini` |
 
 ### Subscription CLI examples
 
@@ -150,8 +156,8 @@ npx @sibylline-labs/agent-bus listen \
 On `bus-wire@3` `event_subscribe`, sessions may request `preset: "tpm"` or `preset: "tpm-intake"`. Both presets are evaluated deterministically by the shared conjunctive filter grammar against every pattern the session holds (for `unless-subscribed:` exemptions):
 
 - **Filter grammar:** `where:<clause>` and `exclude:<clause>(|unless:<clause>)*[|unless-subscribed:<prefixes>]`, where `<clause>` joins `<field>=<v>[,<v>…]` predicates with `&`. The value `none` matches when an optional fact is absent or empty. Supported fields include top-level `type`, `action`, and `actor_trust`, plus `facts.*` (including `facts.priority` `0`–`4` and `facts.actor_kind` `human` | `bot`).
-- **`tpm`:** Drops machine comments (`gate_receipt`, `doctrine`, `close_ledger`, `claim_notice`, `deploy_wait`, `socrates_bot`, `ask_mirror`, `evidence`) unless `gate_verdict=fail,blocking`; `gh.check_suite` and `gh.workflow_run`; `ci.run` progress (`queued`/`running`) always and settled `passed`/`cancelled` unless subscribed to `gh:pr:` (or `ci:run:` on local daemons); `linear.agent_session` unless `action=stopped`; PR churn (`assigned`, `converted_to_draft`, `edited`, `labeled`, `locked`, `synchronize`, `unassigned`, `unlabeled`, `unlocked`) and draft `opened`; `gh.issue_comment` `edited`/`deleted` and bot PR comments unless `comment_kind=train_hold` or `review_request=comment,reviewer`; `linear.issue` `update` on `assignee`, `cycle`, `delegate`, `description`, `estimate`, `labels`, `title`, `other`, or absent `changed` unless `changed` includes `parent`/`project`/`project_milestone`/`state` or `priority=1,2`; and `linear.issue` `update` in `backlog`/`started`/`canceled` unless `changed=project` or `priority=1,2`.
-- **`tpm-intake`:** Applies everything in `tpm`, narrowed for project intake queues: `linear.issue` `update` delivers only on `changed=project`, `priority=1,2`, or `changed=state` into `triage`/`unstarted`/`completed`; `linear.comment` delivers only on `review_verdict`, `handback`, unlabeled human comments (`comment_kind=none`), or `gate_verdict=fail,blocking`; and `gh.issue_comment` delivers only on `actor_kind=human`, `comment_kind=train_hold`, or `review_request=comment,reviewer`.
+- **`tpm`:** Includes `host:notice:*` by default (mute with `'!host:notice:*'` or `--exclude-type host.notice`), and drops machine comments (`gate_receipt`, `doctrine`, `close_ledger`, `claim_notice`, `deploy_wait`, `socrates_bot`, `ask_mirror`, `evidence`) unless `gate_verdict=fail,blocking`; `gh.check_suite` and `gh.workflow_run`; `ci.run` progress (`queued`/`running`) always and settled `passed`/`cancelled` unless subscribed to `gh:pr:` (or `ci:run:` on local daemons); `linear.agent_session` unless `action=stopped`; PR churn (`assigned`, `converted_to_draft`, `edited`, `labeled`, `locked`, `synchronize`, `unassigned`, `unlabeled`, `unlocked`) and draft `opened`; `gh.issue_comment` `edited`/`deleted` and bot PR comments unless `comment_kind=train_hold` or `review_request=comment,reviewer`; `linear.issue` `update` on `assignee`, `cycle`, `delegate`, `description`, `estimate`, `labels`, `title`, `other`, or absent `changed` unless `changed` includes `parent`/`project`/`project_milestone`/`state` or `priority=1,2`; and `linear.issue` `update` in `backlog`/`started`/`canceled` unless `changed=project` or `priority=1,2`.
+- **`tpm-intake`:** Applies everything in `tpm` (including `host:notice:*` by default), narrowed for project intake queues: `linear.issue` `update` delivers only on `changed=project`, `priority=1,2`, or `changed=state` into `triage`/`unstarted`/`completed`; `linear.comment` delivers only on `review_verdict`, `handback`, unlabeled human comments (`comment_kind=none`), or `gate_verdict=fail,blocking`; and `gh.issue_comment` delivers only on `actor_kind=human`, `comment_kind=train_hold`, or `review_request=comment,reviewer`.
 
 ---
 
@@ -188,6 +194,8 @@ All `facts` keys are optional and validated strictly on decode:
 | `request_id` | 26-char ULID | `mandate.request` |
 | `mandate_id` | 26-char ULID (signed root or revoked node) | `mandate.request`, `mandate.node` |
 | `root_id` | 26-char ULID | `mandate.node` |
+| `source` | Lowercase emitter slug (`1..32` chars, e.g. `ares`, `horsemen`, `operator`) | `host.notice` |
+| `tag` | Lowercase signal slug (`1..64` chars, e.g. `gcloud-auth`, `horsemen-updated`) | `host.notice` |
 
 ---
 
