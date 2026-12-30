@@ -205,7 +205,7 @@ apps/orders/src/adapters/pragma.ts   defineZone: extra limits for this subtree
 - A source file belongs to the service in the nearest `pragma.ts` above it, and to every enclosing `defineZone` (a nested zone adds limits and cannot remove any).
 - Archetype names, object IDs, service names and door SRNs must be unique across the repository (`pragma-ts-duplicate`).
 - Write every value as a static literal or the name of a declared symbol. Spreads, computed keys, variables and unknown fields fail with `pragma-ts-unreadable`; unresolved symbols or packs fail with `pragma-ts-unresolved`.
-- To suppress an allowed finding, place `// @pragma-allow <slug>: <reason>` on the line or the line above it. Archetypes default to `overrides: { mode: "warn-and-log" }` and zones to `"deny"`.
+- To suppress an allowed finding, place `// @pragma-allow <slug>: <reason>` (`# @pragma-allow …` in `.py` files, `@sibylline-labs/pragma@2.0.0-alpha8`+) on the line or the line above it. Archetypes default to `overrides: { mode: "warn-and-log" }` and zones to `"deny"`.
 
 ### Built-in Property Packs & Browser Verification
 
@@ -213,6 +213,25 @@ apps/orders/src/adapters/pragma.ts   defineZone: extra limits for this subtree
 - **`FinancePropertyPack` (`@sibylline-labs/pragma/finance`):** pass `FinancePropertyPack` beside `ArchPropertyPack` for `FinancialWorker`, `PciVaultWorker` and `LiquidAdapter` (all `overrides: { mode: "deny" }`).
 - **`verifyVirtualRepo` (`@sibylline-labs/pragma/browser`):** verifies an in-memory `path -> source` map with no Node, Bun or network APIs. Starting in `@sibylline-labs/pragma@2.0.0-alpha7`, archetypes that list `sec-empty-secret-compare` or `sec-raw-sql-interpolation` in `ast.astGrepRules` run those two shipped rules in memory (`IN_MEMORY_AST_GREP_RULES`) with the same findings `pragma lint` gets from `ast-grep`. Rules outside `IN_MEMORY_AST_GREP_RULES` are not run, `// ast-grep-ignore` comments have no effect (use `// @pragma-allow arch-ast-rule-violation: <reason>`), and `{ astGrepHits }` replaces the built-in matching with hits from a host that ran `ast-grep`.
 - **`verifyVirtualWorkflows` (`@sibylline-labs/pragma/browser`):** added in `@sibylline-labs/pragma@2.0.0-alpha7`, checks `.github/workflows/*.{yml,yaml}` files held in memory and returns `WorkflowFinding` entries (`slug`, `file`, `line`, `message`, `fix`) for [`ci-unreviewed-tag-deploy`](/pragma/cli-and-errors#ci-unreviewed-tag-deploy), [`ci-unprotected-secret-workflow`](/pragma/cli-and-errors#ci-unprotected-secret-workflow) and [`ci-workflow-unparseable`](/pragma/cli-and-errors#ci-workflow-unparseable). `pragma lint` does not run these checks; to enforce them on a repository, use the `security-surface@1` pack of `sibylline-labs/gates-action`.
+
+### Doors and Clients in the Graph
+
+Starting in `@sibylline-labs/pragma@2.0.0-alpha6`, `pragma graph`, `lint`, `check` and `diff` add the doors and clients of each `defineService` to `GraphV1`, with `provenance: "declared"`. A service can state its boundaries in `pragma.ts` alone, with no source declaration beside it, and callers of its doors are checked as usual.
+
+| Field | In the graph |
+|---|---|
+| door `exposure`, `via` | As written. Left out, they come from the Worker config, as for a source door |
+| door `from` | The queue a `queue` door consumes, or the schedule of a `cron` door. A `cron` door without one runs from `srn:res:cloudflare/cron/<service>` |
+| door `accepts`, `returns`, `envelope`, `open`, `impactFloor` | The same fields of the door node |
+| client `to`, `via` | The call's target and transport: a door, service, queue or `srn:res:` vendor |
+| client `from` | The door the call is made from. Left out, the call starts at the service |
+| client `in`, `out`, `envelope`, `open`, `pin` | The same fields of the call. A client of a door or queue needs `in`, and `envelope` when the door has one, or `G-Contract` reports the gap |
+| `guards` | Guards that are SRNs. Permission names such as `billing:write` are judged by the directory rules only |
+
+- An object or wire SRN without `@<version>` takes the version the repository declares for it. When several are declared it stays unversioned, and a versioned caller is a `contract-version-mismatch`.
+- A door or call that source also declares appears once, as source states it. A client to `srn:svc:x` and a source call to one of `x`'s doors are the same call.
+- A service with `planned` set adds nothing.
+- `defineObject`, `defineTransition`, `verifier` and a door's `mints` are not read from `pragma.ts`; keep those in source.
 
 ### Moving from a YAML Manifest
 

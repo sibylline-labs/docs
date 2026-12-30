@@ -59,7 +59,7 @@ One kind per SRN scheme, written `srn:<kind>:...` (at most 256 characters):
 | `flag` | `srn:flag:<owner>/<name>` | — |
 | `config` | `srn:config:<owner>/<name>` | — |
 
-Every node carries `id`, `kind`, `name`, `owner`, `declarations[]` (path, line, symbol, primitive) and `provenance` (`derived`, `authored`, or `declared` — for doors and calls declared in a `pragma.ts`).
+Every node carries `id`, `kind`, `name`, `owner`, `declarations[]` (path, line, symbol, primitive) and `provenance` (`derived`, `authored`, or [`declared`](/pragma/pragmas#doors-and-clients-in-the-graph) — for doors and calls declared in a `pragma.ts`).
 
 ### Edges: `calls` and `reads`
 
