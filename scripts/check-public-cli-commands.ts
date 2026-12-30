@@ -4,8 +4,8 @@
  * Extracts every `eris` CLI invocation from fenced shell blocks (including
  * indented/titled fences, tilde fences, and nested shell fences inside
  * 4-backtick markdown/text blocks), JSX `<CopyPrompt text="..." />` attributes,
- * and inline backtick spans across authored docs (`src/content/docs/`) and
- * bundled skills (`skills/`), then validates every verb, subcommand, and flag
+ * and inline backtick spans across authored docs (`src/content/docs/`),
+ * bundled skills (`skills/`) and `public/setup.md`, then validates every verb, subcommand, and flag
  * against the authoritative `eris-docs/1` registry emitted by
  * `sibylline-labs/eris` (`bun --no-env-file src/main.ts docs --json`).
  *
@@ -92,7 +92,7 @@ export interface CheckOptions extends LoadRegistryOptions {
   readonly registry?: PublicCliRegistry;
 }
 
-const DEFAULT_SCAN_ROOTS: ReadonlyArray<string> = ["src/content/docs", "skills"];
+const DEFAULT_SCAN_ROOTS: ReadonlyArray<string> = ["src/content/docs", "skills", "public/setup.md"];
 const DOC_EXTENSIONS = new Set([".md", ".mdx"]);
 const SHELL_LANGS = new Set(["sh", "bash", "shell", "zsh", "console"]);
 const RECURSIVE_FENCE_LANGS = new Set(["markdown", "md", "mdx", "text", "txt", "prompt"]);
