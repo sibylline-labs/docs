@@ -38,7 +38,7 @@ describe("Olympus graph export", () => {
   // admits: algorithmic — each deny rule is the only guard on a public page; an untested regex silently stops matching
   test("scanForLeaks flags every leak class", () => {
     const samples: Record<string, string> = {
-      "tracker-key": "ENG-123",
+      "tracker-key": ["ENG", "123"].join("-"),
       "private-org": "sibylline-advisory",
       "local-path": "/Users/someone/x",
       "source-path": "apps/accounts/src/a.ts",

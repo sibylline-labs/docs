@@ -105,7 +105,7 @@ Hera (`@sibylline-labs/hera@0.4.1`) carries **no product wire contracts** or pro
 
 ## 3-State Secrets & Versioned Keyrings (`./config`)
 
-In distributed edge deployments, an environment binding is not simply present or absent—it can be **unset**, **present but malformed** (for example, truncated hex or a trailing newline piped into `wrangler secret put`), or **valid**.
+In distributed edge deployments, an environment binding is not simply present or absent—it can be **unset**, **present but malformed** (for example, truncated hex or a trailing newline left in the value passed to `cf workers secrets update`), or **valid**.
 
 `@sibylline-labs/hera/config` models every secret in three states and maps configuration failures to deterministic `503` service-unavailable codes without exposing raw values:
 

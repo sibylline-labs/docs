@@ -277,8 +277,8 @@ export class SupportAgent extends Hera.agent<Env>({
 2. **Automatic tenant attribution**: Every gateway request carries `cf-aig-metadata` stamped with `{ tenant: this.orgId, agent, service }` derived from the Durable Object's verified identity. When `gatewayToken` is set, Hera attaches `cf-aig-authorization: Bearer <token>`.
 3. **Per-request SQLite metering (`_hera_agent_meter`)**: Each completed model call writes one usage row (`input`, `candidates`, `thoughts`, `cached`, `total` tokens, and `operation_id` for per-run attribution) to `_hera_agent_meter`, deduplicated on `cf-aig-log-id` (or upstream `responseId`). Rows also carry response metadata: `responseId` (`response_id`), `responseModel` (`response_model`, the model the provider reports answered), `finishReason` (`finish_reason`, such as `STOP` or `MAX_TOKENS`), and `respondedAtMs` (`responded_at_ms`, when the first chunk arrived; `atMs` is when the request settled). Existing tables gain any missing nullable columns on their next write; older rows are not backfilled. Inspect rows anytime via `this.agentMeter.rows()`.
 
-<Aside type="caution" title="Bundle Durable Agent Workers with esbuild / Wrangler">
-  Always bundle Workers using `@sibylline-labs/hera/agent` through Wrangler (esbuild with `platform: "neutral"` and `nodejs_compat`), not `bun build`, because Bun's bundler wraps `pi-ai`'s cyclic modules in lazy initializers whose evaluation order breaks `pi-ai` telemetry.
+<Aside type="caution" title="Bundle Durable Agent Workers with cf and esbuild">
+  Always bundle Workers using `@sibylline-labs/hera/agent` with `cf build` / `cf deploy` on an esbuild-based bundler (`platform: "neutral"`, with `nodejs_compat` in `cloudflare.config.ts`), not `bun build`, because Bun's bundler wraps `pi-ai`'s cyclic modules in lazy initializers whose evaluation order breaks `pi-ai` telemetry.
 </Aside>
 
 ## Pure-Effect GenAI Telemetry (`./agent/telemetry`)
