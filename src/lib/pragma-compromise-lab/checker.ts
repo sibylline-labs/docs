@@ -1,55 +1,45 @@
-import { verifyVirtualRepo, verifyVirtualWorkflows } from "@sibylline-labs/pragma/browser";
-import { repoFor, type Slot } from "./repo";
+import { verifyVirtualRepo, verifyVirtualWorkflows, type VirtualRepo } from "@sibylline-labs/pragma/browser";
+import type { Scenario } from "./scenarios";
+
+/** Sunset dates are judged on this day, so a verdict never depends on when the visitor opens the page. */
+export const AS_OF = "2026-12-29";
 
 export interface Finding {
   /** The Pragma finding slug, or the ast-grep rule id for an `arch-ast-rule-violation`. */
   readonly rule: string;
+  readonly file: string;
+  readonly line: number;
   readonly message: string;
+  readonly fix: string;
 }
 
 export interface Verdict {
-  readonly findings: ReadonlyArray<Finding>;
+  readonly findings: readonly Finding[];
+  /** Properties Pragma cannot prove from source and asks a simulation test to prove. */
+  readonly owed: readonly string[];
   readonly ms: number;
 }
 
-/** What a checker is asked about: a snippet and where it sits in a repository. */
-export interface Subject {
-  readonly slot: Slot;
-  readonly source: string;
-}
-
-/**
- * The seam. The lab asks a checker for findings on a snippet and nothing else, so the page and the
- * scenarios do not know which verifier answers.
- */
-export interface StaticChecker {
-  check(subject: Subject): ReadonlyArray<Finding>;
-}
-
-/** The day the lab treats as "today" when it judges a sunset date, so a verdict never drifts. */
-export const AS_OF = "2026-12-01";
-
-const AST_RULE_ID = /\(([a-z-]+)\)$/;
-
-/** Pragma's own browser verifier: the repository checks and the workflow checks, run in memory. */
-export const pragmaChecker: StaticChecker = {
-  check({ slot, source }) {
-    const files = repoFor(slot, source);
-    if (slot === "workflow") return verifyVirtualWorkflows(files).map((f) => ({ rule: f.slug, message: f.message }));
-    return verifyVirtualRepo(files, { nowMs: Date.parse(AS_OF) }).errors.map((e) => ({
-      rule: e.slug === "arch-ast-rule-violation" ? (AST_RULE_ID.exec(e.message)?.[1] ?? e.slug) : e.slug,
-      message: e.message,
-    }));
-  },
-};
-
-/** Runs every subject once so the first toggle a visitor makes is not the one that pays for loading the verifier. */
-export function warm(checker: StaticChecker, subjects: ReadonlyArray<Subject>): void {
-  for (const s of subjects) checker.check(s);
-}
-
-export function verdictFor(checker: StaticChecker, subject: Subject): Verdict {
+/** Pragma's own browser verifier: the repository checks and the workflow checks, run in memory. Warnings count too. */
+export function check(files: VirtualRepo): Verdict {
   const t0 = performance.now();
-  const findings = checker.check(subject);
-  return { findings, ms: performance.now() - t0 };
+  const repo = verifyVirtualRepo(files, { nowMs: Date.parse(AS_OF) });
+  const findings: Finding[] = [
+    ...repo.findings.map((f) => ({ ...f, rule: f.slug === "arch-ast-rule-violation" ? f.symbol : f.slug })),
+    ...verifyVirtualWorkflows(files).map((f) => ({ ...f, rule: f.slug })),
+  ].map(({ rule, file, line, message, fix }) => ({ rule, file, line, message, fix }));
+  return { findings, owed: repo.obligations.map((o) => `${o.kind} for ${o.subject}`), ms: performance.now() - t0 };
+}
+
+/** The one file that differs between the two states of a scenario. */
+export function changedFile({ vulnerable, hardened }: Pick<Scenario, "vulnerable" | "hardened">): string {
+  return Object.keys(hardened).find((path) => vulnerable[path] !== hardened[path])!;
+}
+
+/** Runs every state once so the first toggle a visitor makes is not the one that pays for loading the verifier. */
+export function warm(scenarios: readonly Scenario[]): void {
+  for (const s of scenarios) {
+    check(s.vulnerable);
+    check(s.hardened);
+  }
 }

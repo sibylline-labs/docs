@@ -23,7 +23,7 @@ const COPY = {
   oracle: {
     heading: "Replay a seeded pagination oracle",
     story:
-      "Viewers page through a list and sometimes ask to sort by a field they cannot read. The unfixed pager honours it, so the order of the pages depends on hidden values. The fixed pager refuses.",
+      "Viewers page through a list and sometimes sort or filter by a field they cannot read. Every request is answered in two worlds that differ only in that hidden field. The unfixed pager honours it, so the two worlds show different pages. The fixed pager refuses, so they match.",
   },
   canary: {
     heading: "Replay a seeded canary key",

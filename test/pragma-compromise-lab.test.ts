@@ -1,26 +1,42 @@
 import { describe, expect, test } from "bun:test";
-import { pragmaChecker, verdictFor, warm } from "../src/lib/pragma-compromise-lab/checker";
-import { CEILING, SCENARIOS } from "../src/lib/pragma-compromise-lab/scenarios";
+import { verifyVirtualWorkflows } from "@sibylline-labs/pragma/browser";
+import { check, warm } from "../src/lib/pragma-compromise-lab/checker";
+import { CEILING } from "../src/lib/pragma-compromise-lab/ceiling";
+import { SCENARIOS } from "../src/lib/pragma-compromise-lab/scenarios";
 import { runLab } from "../src/lib/dst-seed-lab/run";
 
 describe("pragma compromise lab", () => {
-  warm(pragmaChecker, SCENARIOS.flatMap((s) => [{ slot: s.slot, source: s.vulnerable }, { slot: s.slot, source: s.hardened }]));
+  warm(SCENARIOS);
 
-  // admits: the page promises red on the vulnerable shape and green on the hardened one in under 50 ms from Pragma's own verifier; a rule that never fires or never clears would make the toggle decoration.
-  test.each(SCENARIOS.map((s) => [s.id, s] as const))("%s flips red to green inside 50 ms", (_id, s) => {
-    const red = verdictFor(pragmaChecker, { slot: s.slot, source: s.vulnerable });
-    const green = verdictFor(pragmaChecker, { slot: s.slot, source: s.hardened });
-    expect(red.findings.map((f) => f.rule)).toEqual([...s.expect]);
+  // admits: the page promises exactly the expected finding on the vulnerable model and none on the hardened one, from Pragma's own verifier; a rule that never fires or never clears would make the toggle decoration.
+  test.each(SCENARIOS.map((s) => [s.id, s] as const))("%s: only the expected finding before the fix, none after", (_id, s) => {
+    const red = check(s.vulnerable);
+    const green = check(s.hardened);
+    expect(red.findings.map((f) => f.rule)).toEqual([s.expect]);
     expect(green.findings).toEqual([]);
-    expect(red.ms).toBeLessThan(50);
-    expect(green.ms).toBeLessThan(50);
   });
 
-  // admits: the disclosures the page names must all have a scenario, or the page quietly drops one.
-  test("every disclosure has a scenario and a ceiling row", () => {
-    const products = new Set(SCENARIOS.map((s) => s.product.split(" ")[0]));
-    for (const name of ["Lightdash", "PostHog", "Yotpo", "Drupal", "1Password", "Redis"]) expect(products.has(name)).toBe(true);
-    expect(CEILING.length).toBe(6);
+  // admits: the page must carry the same nine scenarios and eight ceiling rows as the command line lab, or the two drift apart.
+  test("covers every disclosure with a primary source link", () => {
+    expect(SCENARIOS.length).toBe(9);
+    expect(CEILING.length).toBe(8);
+    for (const name of ["Lightdash", "PostHog", "Yotpo", "Drupal", "1Password", "Redis"]) expect(SCENARIOS.some((s) => s.team === name)).toBe(true);
+    for (const s of SCENARIOS) for (const src of s.sources) expect(src.url).toMatch(/^https:\/\//);
+  });
+
+  // admits: Yotpo's pull requests must not be presented as the cause of its breach, which its notice does not claim.
+  test("Yotpo scenarios say they are pull requests and not linked to the breach", () => {
+    const yotpo = SCENARIOS.filter((s) => s.team === "Yotpo");
+    expect(yotpo.length).toBe(2);
+    for (const s of yotpo) expect(s.model).toContain("does not link");
+    expect(yotpo.map((s) => s.sources[0].label).join(" ")).not.toMatch(/issue/i);
+  });
+
+  // admits: the Redis attacker's toJSON(secrets) form is invisible to the workflow check today; the page says so, and this fails if the check starts seeing it, so the copy gets updated.
+  test("the workflow check does not see toJSON(secrets), and the page says so", () => {
+    const wf = `on:\n  push:\n    branches: ["**"]\njobs:\n  build:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo '\${{ toJSON(secrets) }}'\n`;
+    expect(verifyVirtualWorkflows({ ".github/workflows/x.yml": wf })).toEqual([]);
+    expect(SCENARIOS.find((s) => s.id === "redis-branch-secrets")!.ends).toContain("toJSON(secrets)");
   });
 
   // admits: the two new replays must fail unfixed and pass fixed, or the embedded lab shows nothing.

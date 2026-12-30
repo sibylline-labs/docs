@@ -101,33 +101,64 @@ export function payOnceSuite(fixed: boolean): DstSuite<PayMessage, undefined, st
 interface ListMessage {
   readonly op: "list";
   readonly sortBy: "title" | "author_email";
+  readonly filterEmailPrefix: "" | "a";
   readonly page: number;
 }
 
-/** Drupal pagination oracle: a pager sorted on a hidden field reveals the order of values the viewer cannot read. */
+const PAGE_SIZE = 2;
+const TITLES = ["Atlas", "Birch", "Cedar", "Delta", "Ember", "Flint"] as const;
+/** Two worlds that differ only in the hidden field: the same six titles, different author emails. */
+const WORLDS = {
+  a: ["a1@x.test", "b1@x.test", "a2@x.test", "b2@x.test", "a3@x.test", "b3@x.test"],
+  b: ["z1@x.test", "y1@x.test", "z2@x.test", "y2@x.test", "z3@x.test", "y3@x.test"],
+} as const;
+
+/** The titles a viewer sees on one page. Unfixed, the hidden field decides the order and which rows match. */
+function pageFor(world: keyof typeof WORLDS, { sortBy, filterEmailPrefix, page }: ListMessage): string[] {
+  const rows = TITLES.map((title, i) => ({ title, email: WORLDS[world][i]! }));
+  const matched = filterEmailPrefix === "" ? rows : rows.filter((r) => r.email.startsWith(filterEmailPrefix));
+  const ordered = [...matched].sort((x, y) => (sortBy === "author_email" ? x.email.localeCompare(y.email) : x.title.localeCompare(y.title)));
+  return ordered.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE).map((r) => r.title);
+}
+
+/**
+ * Drupal pagination oracle, as a two-world differential non-interference check. Every request is answered
+ * in two worlds that differ only in the hidden author email. The viewer cannot read that field, so the
+ * two answers must be identical. The unfixed pager sorts and filters on it, so they diverge.
+ */
 export function privateFieldSuite(fixed: boolean): DstSuite<ListMessage, undefined, string> {
   return {
     name: fixed ? "private-field-non-interference (fixed)" : "private-field-non-interference (unfixed)",
     generate: (random) =>
       Array.from({ length: random.int(2, 5) }, (_, index) => ({
         actor: `viewer-${index % 2}`,
-        message: { op: "list", sortBy: random.pick(["title", "author_email"] as const), page: random.int(0, 3) } as const,
+        message: {
+          op: "list",
+          sortBy: random.pick(["title", "author_email"] as const),
+          filterEmailPrefix: random.pick(["", "a"] as const),
+          page: random.int(0, 3),
+        } as const,
       })),
     boot: () => undefined,
-    *handle({ storage }, { sortBy, page }) {
-      // The hidden field is the one a viewer must never be able to order by.
-      if (sortBy === "author_email") {
-        if (fixed) return "refused";
-        // The order of this page now depends on a value the viewer cannot read.
-        storage.put(`order-depends-on-hidden:${page}`, true);
-      }
+    *handle({ storage, step }, message) {
+      // The fixed pager refuses a hidden field before it touches the data, so both worlds answer the same.
+      const hidden = message.sortBy === "author_email" || message.filterEmailPrefix !== "";
+      const answer = (world: keyof typeof WORLDS) => (fixed && hidden ? ["refused"] : pageFor(world, message));
+      storage.put(`seen:a:${step}`, answer("a"));
+      storage.put(`seen:b:${step}`, answer("b"));
       yield; // the query runs
       return "ok";
     },
     invariants: {
-      "a viewer's pages do not depend on a hidden field": ({ node }) => {
-        const [first] = node().storage.list<boolean>("order-depends-on-hidden:");
-        return first === undefined || `page ${first[0].slice("order-depends-on-hidden:".length)} was ordered by a hidden field`;
+      "a viewer sees the same pages whatever the hidden field holds": ({ node }) => {
+        for (const [key, seenA] of node().storage.list<string[]>("seen:a:")) {
+          const step = key.slice("seen:a:".length);
+          const seenB = node().storage.get<string[]>(`seen:b:${step}`);
+          if (JSON.stringify(seenA) !== JSON.stringify(seenB)) {
+            return `step ${step}: the viewer saw [${seenA.join(", ")}] in one world and [${(seenB ?? []).join(", ")}] in the other`;
+          }
+        }
+        return true;
       },
     },
   };

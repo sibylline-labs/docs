@@ -15,14 +15,15 @@ export interface ScrubFinding {
   match: string;
 }
 
-const SCAN_ROOTS = ["src", "skills", "public", "astro.config.ts", "dist"];
-const SKIP_FILES = new Set<string>([]);
+const SCAN_ROOTS = ["src", "skills", "public", "test", "astro.config.ts", "dist"];
+// Tests whose fixtures must contain a denied string to prove a scrubber catches it.
+const SKIP_FILES = new Set<string>(["test/export-olympus-graph.test.ts", "test/scrub-check.test.ts"]);
 const TEXT_EXTENSIONS = new Set([".md", ".mdx", ".ts", ".tsx", ".astro", ".json", ".jsonc", ".yaml", ".yml", ".html", ".txt", ".xml", ".css", ".js", ".mjs"]);
 
 const DENY_PATTERNS: ReadonlyArray<{ rule: string; regex: RegExp; filesOnly?: ReadonlySet<string> }> = [
   {
     rule: "internal-tracker-key",
-    regex: /\b(?:SKW|ENG|SUM|MKT|OPS|SRE|DEVREL)-\d+\b/g,
+    regex: /\b(?:SKW|ENG|SUM|MKT|OPS|SRE|DEVREL|FLUID|HYP)-\d+\b/g,
   },
   {
     rule: "private-org-slug",
