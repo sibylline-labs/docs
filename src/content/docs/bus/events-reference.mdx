@@ -21,7 +21,7 @@ Every event delivered on `GET /v1/bus/connect` or returned by `eris bus pull` co
 | Field | Type / Constraint | Notes |
 | --- | --- | --- |
 | `envelope` | `"bus-envelope@1"` | Wire contract version |
-| `type` | One of the 20 event types below | Strict closed vocabulary |
+| `type` | One of the 22 event types below | Strict closed vocabulary |
 | `action` | Closed action literal for `type` | Validated per `type` |
 | `subjects` | `1..16` unique typed subjects (max `255` chars each) | Used for exact and prefix-glob subscriptions |
 | `actor` | Bounded identifier (`1..128` chars) | Linear user/app ID, GitHub login (`name[bot]`), or system actor |
@@ -58,6 +58,8 @@ GitHub App webhooks (`POST /v1/webhooks/github`) are repository-permission-gated
 | `gh.issue_comment` *(PRs only)* | `created`, `edited`, `deleted`, `pinned`, `unpinned` | `gh:pr:<o>/<r>#<n>`, `gh:repo:<o>/<r>`, `linear:issue:<KEY>` | `review_request`, `actor_kind`, `comment_kind` |
 | `gh.check_suite` | `completed`, `requested`, `rerequested` | `gh:check:<o>/<r>@<sha>`, `gh:pr:<o>/<r>#<n>`, `gh:repo:<o>/<r>` | `status`, `conclusion`, `head_sha`, `actor_kind` |
 | `gh.workflow_run` | `completed`, `in_progress`, `requested` | `gh:check:<o>/<r>@<sha>`, `gh:pr:<o>/<r>#<n>`, `gh:repo:<o>/<r>` | `status`, `conclusion`, `head_sha`, `actor_kind` |
+| `gh.push` | `pushed`, `deleted` | `gh:repo:<o>/<r>` | `ref`, `head_sha`, `actor_kind` |
+| `ci.run` | `queued`, `running`, `passed`, `failed`, `cancelled` | `ci:run:<id>`, `gh:pr:<o>/<r>#<n>`, `gh:repo:<o>/<r>`, `linear:issue:<KEY>` | `head_sha`, `failed_gate`, `runner_size` |
 
 ### Cloud Agents (`demeter.*`)
 
@@ -97,7 +99,7 @@ Mandate wake events (canonical URLs point to `https://dash.sibylline.group/manda
 
 ## Subject Grammar & Subscription Patterns
 
-Every `bus-envelope@1` subject matches one of **19 canonical forms** across **9 root prefixes**. A subscription pattern is either an exact subject or a raw string prefix ending in a single trailing `*` rooted at `gh:`, `linear:`, `logfire:`, `yak:`, `executor:`, `demeter:`, `gates:`, `mandate:`, or `host:` (bare `*` and partial root globs like `g*` are refused).
+Every `bus-envelope@1` subject matches one of **20 canonical forms** across **10 root prefixes**. A subscription pattern is either an exact subject or a raw string prefix ending in a single trailing `*` rooted at `gh:`, `linear:`, `logfire:`, `yak:`, `executor:`, `demeter:`, `gates:`, `ci:`, `mandate:`, or `host:` (bare `*` and partial root globs like `g*` are refused).
 
 | Root | Exact Subject Form | Example |
 | --- | --- | --- |
@@ -111,6 +113,7 @@ Every `bus-envelope@1` subject matches one of **19 canonical forms** across **9 
 | `demeter:` | `demeter:run:<ulid>` | `demeter:run:01J9RUN...` |
 | `demeter:` | `demeter:template:<ulid>` | `demeter:template:01J9TPL...` |
 | `gates:` | `gates:policy:<slug>` | `gates:policy:org` |
+| `ci:` | `ci:run:<id>` | `ci:run:ci-run-42` |
 | `mandate:` | `mandate:request:<ulid>` | `mandate:request:01J9REQ...` |
 | `mandate:` | `mandate:node:<ulid>` | `mandate:node:01J9MND...` |
 | `logfire:` | `logfire:alert:<uuid>` | `logfire:alert:7a9f...` |
