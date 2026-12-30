@@ -1,6 +1,6 @@
 ---
 title: CLI, Security & Limits
-description: Complete CLI and slash-command reference, single-writer lease state machine, pre-flight secret scanning, error catalog, and interim v0.1.0 limitations for @sibylline-labs/opencode-teleport.
+description: Complete CLI and slash-command reference, single-writer lease state machine, pre-flight secret scanning, error catalog, and interim v0.2.2 limitations for @sibylline-labs/opencode-teleport.
 sidebar:
   order: 4
   label: CLI, Security & Limits
@@ -76,10 +76,10 @@ Every session tracked in `.git/teleport-leases.json` transitions under an atomic
 
 ---
 
-## Interim `v0.1.0` Limitations
+## Interim `v0.2.2` Limitations
 
-<Aside type="caution" title="Current interim scope (v0.1.0)">
-  Review these boundaries before adopting `@sibylline-labs/opencode-teleport@0.1.0` in daily workflows:
+<Aside type="caution" title="Current interim scope (v0.2.2)">
+  Review these boundaries before adopting `@sibylline-labs/opencode-teleport@0.2.2` in daily workflows:
 
   - **Size caps:** Git bundles (`base_sha..HEAD`) are capped at **25 MiB**, `worktree_patch` at **10 MiB**, untracked files at **5 MiB per file** and **10 MiB total**, and **Sibylline Cloud** HTTP payloads at **16 MiB total** (`DEFAULT_CLOUD_BODY_MAX_BYTES`). Push large commits to your git remote first if a bundle exceeds 16 MiB / 25 MiB.
   - **Single-session scope:** Each teleport transfers one explicit OpenCode V2 session (`ses_...`); spawned subagent child sessions are not bundled recursively.

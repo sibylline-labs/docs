@@ -9,7 +9,7 @@ metadata:
 
 `@sibylline-labs/mandate` (MIT, zero runtime dependencies) verifies hardware WebAuthn ES256 passkey-signed authority that can only be narrowed through the deterministic `narrows()` lattice. No account is required for Tier 1 offline proofs or `< 1 ms` Edge HTTP Request Proof-of-Possession (`X-Mandate-Proof` + `X-Mandate-Pop`).
 
-## Packages (`sibylline-labs/mandate`, `v0.3.0`)
+## Packages (`sibylline-labs/mandate`, `v0.4.0`)
 
 - `@sibylline-labs/mandate` — Core verifier, `CORE_MANDATE_REGISTRY`, `narrows()`, HTTP Request PoP, Tier 2 Authority/JWKS client, and CLI.
 - `@sibylline-labs/mandate-executor` — `withMandateApprovals()` middleware for Executor apps (hosted app: `@sibylline-labs.executor.community/mandate`).
