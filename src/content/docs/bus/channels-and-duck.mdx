@@ -101,7 +101,7 @@ Free-for-all agent messaging fails as soon as 20 sessions run in parallel: one a
 `BusTenant` eliminates that class of failure synchronously at the hub (`judgeChannelPublish`) before any message is persisted or fanned out:
 
 1. **Strict wake standing:** A waking delivery (`steer` or `queue`) to `session:`, `agent:`, or `issue:` is admitted **only** when the sender is:
-   - the **`operator`** (a member publishing directly over a member socket or `POST /v1/bus/publish`),
+   - the **`operator`** (a member with `bus:write` publishing directly over a member socket or `POST /v1/bus/publish`; a member socket opened without `bus:write` has `publish` frames refused with an `error` frame carrying `code: "scope_denied"` and `ref: id`, storing and delivering nothing),
    - the recipient's declared **`caller_session`** (a parent orchestrator steering or nudging its own spawned worker), or
    - a child sending **`agent.handback` with `delivery: "queue"`** back to its own `caller_session`.
    Any other waking publish to those subjects is rejected with `wake_forbidden`.
