@@ -7,6 +7,7 @@ import {
   type MandateOfflineProof,
   type MandateRootRequest,
 } from "@sibylline-labs/mandate";
+// ast-grep-ignore: no-testing-import -- software key mode lets visitors without a passkey run the lab against the real verifier
 import { createSoftAuthenticator } from "@sibylline-labs/mandate/testing";
 
 /** The page a root assertion must have been made on. The verifier refuses any other. */
@@ -48,6 +49,7 @@ export async function enrolPasskey(pins: Pins): Promise<Signer> {
   if (!(created instanceof PublicKeyCredential)) throw new Error("no passkey was created");
   const spki = (created.response as AuthenticatorAttestationResponse).getPublicKey();
   if (spki === null) throw new Error("the authenticator returned no public key");
+  // ast-grep-ignore: no-hand-rolled-crypto -- the SDK takes a JWK and the browser returns SPKI
   const publicKey = await crypto.subtle.importKey("spki", spki, { name: "ECDSA", namedCurve: "P-256" }, true, ["verify"]);
   const public_key_jwk = await exportPublicJwk(publicKey);
 
