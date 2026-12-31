@@ -12,7 +12,6 @@ Honest threat modeling names what cryptography **cannot** prove on its own. Plan
 
 - **No pre-expiry revocation offline.** Because Tier 1 verification makes zero network calls, a valid `mandate-proof@1` bundle stays valid until `exp` unless checked against an external revocation list or upgraded to Tier 2. Mitigate with **5–15 minute TTLs** and narrow resource scopes.
 - **No global `max_uses` across stateless isolates.** An in-memory counter protects only a single process or isolate. Multi-region mutations requiring strict `max_uses === 1` need either a shared `ReplayStore` (such as Redis or a distributed transactional store) or a Tier 2 Online Authority.
-- **Hosted Attack Lab migration.** The hosted browser [Mandate Attack Lab](/mandate/attack-lab) is temporarily offline while migrating onto the canonical `@sibylline-labs/mandate` browser bundle. Use the [Live Touch ID Playground](/mandate/playground) or run `bunx @sibylline-labs/mandate-lab` locally.
 
 ## Explicit Non-Goals
 
