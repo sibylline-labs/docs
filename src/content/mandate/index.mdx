@@ -1,6 +1,6 @@
 ---
 title: Mandate
-description: Stop trusting ambient agent tokens by binding every sensitive action to cryptographically narrowed human authority.
+description: Pre-scheme cryptographic human authority built for agentic payments—and generalised to every HTTP request, MCP tool, CLI command, and Executor action.
 sidebar:
   order: 0
   label: Overview
@@ -8,22 +8,25 @@ sidebar:
 
 <Badge text="Open Source (MIT)" variant="success" />
 
-**Mandate** (`@sibylline-labs/mandate`) replaces blanket API keys and click-through approval dialogs with hardware-backed WebAuthn ES256 passkey authority. Every delegated action traces back to a biometric or security-key ceremony (`UP=1`, `UV=1`), narrows deterministically across sub-agents via `narrows()`, and binds outbound HTTP requests to the leaf agent's ephemeral private key via Proof-of-Possession.
+**Mandate** (`@sibylline-labs/mandate`) is Sibylline's flagship cryptographic authorization protocol engineered specifically for **agentic payments**: it enforces hardware-passkey human authority **before a payment ever goes down a card scheme or payment rail**—and generalises the exact same `narrows()` lattice cleanly to every HTTP API, MCP tool, CLI command, and Executor action.
 
-- **Prevent catastrophe at execution time:** Enforce typed parameter bounds (`max_amount`, `resource`, `methods`, `target` host/path) right before a tool call or HTTP request executes.
-- **Delegate monotonically across sub-agents:** Coordinators mint strictly narrower child capabilities for worker agents without re-prompting humans or sharing their own holder keys.
-- **Revoke entire chains and cap spend:** Verify routine calls offline in `< 1 ms`, or use a Tier 2 authority for instant root-to-leaf revocation, atomic global `max_uses`, and Mandate Pay `reserve`/`capture`/`release` holds.
-- **Give humans certainty before signing:** Render every capability in deterministic plain English (`describeMandateScope()`) and bind that exact canonical request to the WebAuthn challenge digest.
+- **Enforce payment authorization before it hits the scheme:** Rather than wait for Visa, Mastercard, or a downstream processor to decline a runaway agent inside the card network, [Mandate Payments](/mandate/payments) verifies passkey roots, narrows sub-agent budgets, and reserves atomic cross-rail spend holds **pre-scheme**—killing over-cap, tampered, replayed, or revoked draws with **zero upstream rail calls**.
+- **Delegate monotonically across sub-agents:** Coordinators mint strictly narrower child capabilities (`max`, `currency`, `merchant`, `mcc`, `rail`, `resource`, `methods`, `exp`) for worker agents offline with ephemeral `cnf.jwk` holder keys—refusing widened links at call time without re-prompting humans.
+- **Verify offline in `< 1 ms`, revoke instantly online:** Verify routine actions in pure WebCrypto with HTTP Proof-of-Possession (`X-Mandate-Pop`), attach a Tier 2 authority / per-root spend ledger for atomic `reserve`/`capture`/`release` holds and cascading revocation, or run `createCardAuthorizer()` at the ISO 8583 issuer edge.
+- **Give humans certainty before Touch ID:** Render every capability in deterministic plain English (`describeMandateScope()`) and bind that exact canonical request to a hardware WebAuthn ES256 (`UP=1`, `UV=1`) challenge digest.
 
 <div class="my-5 flex flex-wrap gap-3">
-  <LinkButton href="/mandate/playground" variant="primary" icon>
-    Open Live Touch ID Playground
+  <LinkButton href="/mandate/payments" variant="primary" icon>
+    Mandate Payments
   </LinkButton>
-  <LinkButton href="/mandate/quickstart" variant="secondary">
-    5-Minute Quickstart
+  <LinkButton href="/mandate/attack-lab" variant="secondary" icon>
+    Attack Lab
+  </LinkButton>
+  <LinkButton href="/mandate/playground" variant="secondary">
+    Playground
   </LinkButton>
   <LinkButton href="/mandate-api" variant="minimal" icon>
-    Mandate API Explorer
+    API Explorer
   </LinkButton>
 </div>
 
@@ -31,48 +34,49 @@ sidebar:
 
 ## How Authority Flows
 
-A human signs one canonical root request with a platform passkey. Agents pass strictly narrower slices to sub-agents offline (`mandate-proof@1`), or redeem short-lived opaque handles against a Tier 2 authority when instant revocation or bounded payment spend matters.
+A human signs one canonical root mandate with a platform passkey. Agents pass strictly narrower slices to sub-agents offline (`mandate-proof@1`), enforce spend holds **before** touching Crossmint, AgentCard, or card schemes, and apply the exact same `< 1 ms` WebCrypto verifier to HTTP, MCP, CLI, and Executor boundaries.
 
 <pre class="mermaid">{`flowchart LR
   Human["Human Signer<br/>WebAuthn ES256 Passkey"]
   Root["Root Mandate<br/>Canonical JSON + SHA-256"]
-  Leaf["Leaf Agent<br/>narrows() + Ephemeral cnf.jwk"]
-  Edge["Tier 1 Edge / Tool Guard<br/>Pure WebCrypto · <1 ms · 0 Network"]
-  Auth["Tier 2 Online Authority<br/>Subtree Revocation · Spend Holds"]
+  Leaf["Leaf Sub-Agent<br/>narrows() + Ephemeral cnf.jwk"]
+  Pay["Pre-Scheme PaymentGate<br/>Atomic Holds · 0 Rail Calls on Denial"]
+  Tools["Tool & Edge Guards<br/>HTTP PoP · MCP · CLI · Executor"]
 
   Human -->|"1. Hardware assertion"| Root
   Root -->|"2. Monotonic link JWS"| Leaf
-  Leaf -->|"3. Proof + X-Mandate-Pop"| Edge
-  Leaf -->|"4. Stateful handle (mnd_)"| Auth`}</pre>
+  Leaf -->|"3. Enforced before scheme"| Pay
+  Leaf -->|"4. <1 ms WebCrypto verify"| Tools`}</pre>
 
 ## Start Here
 
 <CardGrid>
   <LinkCard
-    title="5-Minute Quickstart"
+    title="Mandate Payments (Flagship)"
+    description="Enforce payment authorization before it touches the scheme: Crossmint, AgentCard v2, ISO 8583 JIT cards, atomic holds, and cascade revocation."
+    href="/mandate/payments"
+  />
+  <LinkCard
+    title="Mandate vs. AP2 & Verifiable Intent"
+    description="Five reproducible protocol failures in AP2 v0.2 and VI v0.1, paired with our live in-browser Attack Lab."
+    href="/mandate/payments/concepts/ap2-and-verifiable-intent"
+  />
+  <LinkCard
+    title="5-Minute Passkey Quickstart"
     description="Sign a real passkey proof, break it in the 1-byte tamper lab, and verify it offline in your terminal."
     href="/mandate/quickstart"
   />
   <LinkCard
-    title="Origin Story"
-    description="Why static bearer tokens and click-through prompts collapse once agents hold tools."
-    href="/mandate/concepts/origin-story"
-  />
-  <LinkCard
     title="Bound Tool-Call Blast Radius"
-    description="Enforce cryptographic scope bounds before execution with plain-English WYSIWYS approval."
+    description="Apply the exact same WebAuthn lattice to HTTP APIs, MCP tools, CLI commands, and Executor routers."
     href="/mandate/guides/bound-tool-call-blast-radius"
-  />
-  <LinkCard
-    title="SDK and Middleware Reference"
-    description="Zero-dependency WebCrypto verifier, CLI flags, MCP/Executor guards, and payment adapters."
-    href="/mandate/reference/sdk-and-middleware"
   />
 </CardGrid>
 
 ## Packages
 
-- `@sibylline-labs/mandate` — Zero-dependency WebCrypto verifier, `narrows()` lattice, HTTP PoP, Tier 2 client, and CLI.
+- `@sibylline-labs/mandate-payments` — Pre-scheme `PaymentGate`, `PAYMENT_MANDATE_REGISTRY`, Crossmint (`vic`/`agentpay`/Checkouts) & AgentCard `/api/v2` adapters, ISO 8583 `createCardAuthorizer()`, durable holds, and PCI redaction.
+- `@sibylline-labs/mandate` — Zero-dependency pure-WebCrypto verifier, `narrows()` lattice, HTTP PoP, atomic spend ledger, Tier 2 client, and CLI.
 - `@sibylline-labs/mandate-executor` — Drop-in middleware for Executor app routers.
 - `@sibylline-labs/mandate-mcp` — Guard middleware for MCP `tools/call` handlers and JSON-RPC fetch proxies.
-- `@sibylline-labs/mandate-payments` — Spend-capped adapters for Crossmint (`vic` / `agentpay`) and AgentCard `/api/v2`.
+- [`packages/lab`](https://github.com/sibylline-labs/mandate/tree/main/packages/lab) — Deterministic CLI & browser engine behind the [Mandate Attack Lab](/mandate/attack-lab), replaying five AP2 v0.2 / Verifiable Intent v0.1 failures against Mandate.

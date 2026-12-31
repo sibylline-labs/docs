@@ -1,0 +1,30 @@
+---
+title: Known limitations
+description: Account for supported currencies, card PoP boundaries, hold TTL ceilings, and multi-currency cap semantics before deploying Mandate Payments in production.
+sidebar:
+  order: 4
+  label: Known limitations
+---
+
+Plan payment deployments around these explicit operational boundaries of `@sibylline-labs/mandate-payments@0.4.0` and card-network physics.
+
+## Currency, Scope & Cap Boundaries
+
+- **Supported currencies (`CAD`, `EUR`, `GBP`, `USD`):** `PAYMENT_MANDATE_REGISTRY` currently allows four 2-decimal ISO 4217 currencies (`SUPPORTED_PAYMENT_CURRENCIES`). Zero-decimal currencies (such as `JPY`) and additional ISO codes are rejected with `currency_not_allowed` / `scope_unregistered`.
+- **Multi-currency scopes sum raw minor units:** A single scope listing multiple currencies (for example `currency=GBP,USD&max=2000`) maintains **one** bucket counting raw minor units across both currencies without FX conversion. Sign one scope per currency whenever you want separate per-currency ceilings.
+- **One `merchant` ref per scope:** Because `merchant` is typed as `ref` (not `set`), allowing multiple distinct merchants requires signing multiple `payments:spend` scopes inside the root bundle (or matching a shared provider hierarchy via a custom `refContains` oracle).
+- **Spend inside an approved cap is allowed:** Mandate mathematically enforces the ceiling, currency, merchant, MCC, rail, and expiry the human signed. It cannot tell a legitimate `£12` grocery purchase from a prompt-injected `£12` grocery purchase inside a signed `£50` grocery cap.
+
+## Card Network & JIT Authorization Boundaries
+
+- **Card networks carry no Proof-of-Possession:** Unlike HTTP API calls (`X-Mandate-Pop`), an ISO 8583 card authorization carries no leaf `cnf.jwk` signature from the agent. Anyone who compromises the virtual card number can spend within the mandate's merchant, MCC, and cumulative limits until you call `revokeRoot()` and close the card. Always bind each stored mandate to the specific card it was signed for.
+- **Hold TTL ceiling is 31 days (`2,678,400 s`):** `createSpendLedger()` and `createCardAuthorizer()` clamp hold lifetimes to `SPEND_HOLD_TTL_MAX` (default `7` days for JIT cards, `900 s` for Tier 2 HTTP holds). A lapsed hold cannot be captured because its capacity may already be reserved by a later transaction.
+- **Late-hold withdrawal requires `abort` and `waitUntil`:** On serverless edge runtimes (such as Cloudflare Workers), always wire `waitUntil: (work) => ctx.waitUntil(work)` and implement `SpendHoldStore.abort` when setting `holdTimeoutMs`. If `abort` is omitted or fails after a store throw, the timed-out hold keeps its amount until `expiresAt` and its use stays spent.
+
+## Rail & Deployment Boundaries
+
+- **Default stores are single-isolate in-memory:** `createMemoryPaymentStateStore()`, `createMemoryIdempotencyStore()`, and `createMemorySpendHoldStore()` reset on restart and do not share state across isolates. Plug durable storage (`createLedgerSpendHoldStore({ store: createSqlSpendStore(...) })` or a Tier 2 Online Authority) before production traffic.
+- **Crossmint `description` ceiling (`10,000` chars):** Because Crossmint enforces a closed top-level order-intent schema (`additionalProperties: false`), `formatMandateDescription()` embeds the Mandate digest and scope in `description` up to `10,000` characters and throws `RangeError` if exceeded.
+- **Attack Lab CLI runs from source clone:** `@sibylline-labs/mandate`, `-mcp`, `-executor`, and `-payments` publish directly on npm; [`packages/lab`](https://github.com/sibylline-labs/mandate/tree/main/packages/lab) currently runs in your browser at `/mandate/attack-lab` or locally from a clone of `github.com/sibylline-labs/mandate`.
+
+For core Tier 1/Tier 2 protocol boundaries (offline TTLs, wire size limits, hardware authenticator assumptions), see [Core Known limitations](/mandate/concepts/known-limitations).

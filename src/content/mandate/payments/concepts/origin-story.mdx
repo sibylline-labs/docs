@@ -1,0 +1,35 @@
+---
+title: Origin Story
+description: Why enforcing payment authorization inside the card scheme is already too late—and how Mandate moves cryptographic spend authority upstream before a transaction ever enters a rail.
+sidebar:
+  order: 0
+  label: Origin Story
+---
+
+Every card-network and checkout proposal for agentic commerce shares the same hidden assumption: **let the agent emit the payment request, send it down the scheme, and trust the card network or credential provider to reject bad charges on the other side.**
+
+For autonomous AI agents, enforcing payment authorization *after* a transaction hits the scheme is structurally broken. Mandate was engineered specifically to flip that boundary—enforcing passkey-rooted human authority **before a payment ever touches a card scheme or rail**—and because pre-scheme spend authorization is the hardest case in agent security, the exact same primitive generalises cleanly to every tool, API, and CLI call.
+
+## Why In-Scheme Enforcement Breaks Under Agents
+
+When autonomous agents buy travel, infrastructure, or inventory across multiple merchants and sub-agents, relying on card-network or PSP-side enforcement fails along four structural lines:
+
+- **Schemes are blind to every rail outside themselves.** Visa cannot see what your sub-agent just spent on Mastercard, AgentCard, Stripe, or an HTTP `402` endpoint. A single human-approved `£150` budget cannot be enforced cumulatively inside any one card network.
+- **Sending an unauthorized payment down scheme already leaks blast radius.** Once an agent mints a virtual card, requests a network token, or initiates a merchant checkout before policy executes, you pay authorization fees, trigger merchant cart state and fraud velocity alarms, risk credential leakage, and rely on a downstream party's implementation of your customer's limits.
+- **Single-hop scheme tokens cannot attenuate across multi-agent swarms.** Visa VIC, Mastercard Verifiable Intent, and Stripe SPT bind one payment instrument to one merchant or checkout. An orchestrator holding a `£150` budget cannot slice `£40` for a hotel sub-agent and `£60` for a rail sub-agent offline without exposing its full credential.
+- **Downstream-only protocols leave the agent side unguarded.** AP2 v0.2 assigns zero client-side enforcement to the agent—its own sample leaves spend checking in prompt prose while signing whatever amount the model requests—and both AP2 and Verifiable Intent froze on GitHub without multi-hop `cnf` delegation, revocation, or hardware WebAuthn binding while FIDO consolidation targets mid-2027.
+
+## The Structural Flip: Enforce Before the Scheme
+
+Mandate moves payment authorization strictly **upstream of every rail**, treating card networks and processors as settlement pipes rather than policy brains:
+
+1. **Hardware WebAuthn root + WYSIWYS:** Every spending chain starts from a real human biometric or security-key ceremony (`ES256`, `UP=1`, `UV=1`) signing the canonical SHA-256 digest of plain-English `payments:spend` scopes (`describeMandateScope()`).
+2. **Call-time + pre-scheme enforcement (`0` rail calls on denial):** `attenuateOfflineProof()` refuses widened child budgets inside the coordinator before any credential is minted, and `createPaymentMandateGate()` verifies enrolled passkeys, `X-Mandate-Pop`, revocation, idempotency, and ancestor caps **before** any upstream `fetch()` fires toward Crossmint, AgentCard, or a card network.
+3. **Synchronous atomic spend holds across rails:** One per-root spend ledger (`createSpendLedger()` or hosted Tier 2 `/v1/mandates/spend/holds`) enforces `settled + active holds <= max` atomically across every ancestor hop and every rail simultaneously—so concurrent sub-agents cannot race past a cap across two different schemes.
+4. **Issuer-edge JIT enforcement as defense in depth:** For teams that issue cards directly, `createCardAuthorizer()` runs the exact same passkey mandate verifier on live ISO 8583 `0100`/`0200` authorizations before returning `DE39: "00"` to the scheme, emitting verifiable plain-English `mandate-card-receipt+jws` receipts.
+
+## From Pre-Scheme Payments to Universal Delegation
+
+Once you can enforce hardware-rooted, monotonically narrowed, revocable authority **before** money ever enters a card scheme, applying the exact same `narrows()` lattice to `http:request`, `tool:call`, `exec:run`, `file:write`, and `git:push` requires zero new cryptography. Pre-scheme agentic payments is the flagship IP; universal tool and API delegation comes directly from the same core wire format.
+
+Continue to [Mandate vs. AP2 & Verifiable Intent](/mandate/payments/concepts/ap2-and-verifiable-intent), explore the [Protocol landscape](/mandate/payments/concepts/protocol-landscape), or replay all five payment attacks live in the [Mandate Attack Lab](/mandate/attack-lab).

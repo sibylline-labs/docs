@@ -1,0 +1,66 @@
+---
+title: Card & Payment Error Codes
+description: Handle every PaymentGate denial, ISO 8583 DE39 card decline code, Tier 2 spend-hold refusal, and Attack Lab exit code deterministically without blind payment retries.
+sidebar:
+  order: 1
+  label: Card & payment errors
+---
+
+Every failure in `@sibylline-labs/mandate-payments` returns a closed snake_case `code` and never echoes card PANs, CVCs, API keys, JWTs, `mnd_` handles, or `mct_` claim tokens.
+
+## Payment Gate & Rail Adapter Codes (`PAYMENT_ERROR_CODES`)
+
+Returned by `createPaymentMandateGate()`, `createCrossmintPaymentAdapter()`, and `createAgentCardPaymentAdapter()` alongside core offline, HTTP PoP, and Tier 2 authority codes (see [Core Error Codes](/mandate/reference/errors)).
+
+| Code | Cause | Fix |
+| --- | --- | --- |
+| `cap_exceeded` | Draw exceeds cumulative `max` on the root or any attenuated child hop (or any overlapping scope describing the draw), or Crossmint returned `ORDER_INTENT_AMOUNT_EXCEEDED`. | Stay within remaining cumulative spend, or obtain a fresh human-signed Mandate with a higher `max`. |
+| `idempotency_conflict` | `Idempotency-Key` already exists in `idempotencyStore` (`pending`, `issued`, `failed`, or `uncertain`) or upstream returned HTTP `409` / `422 idempotency_key_reused`. | Inspect `idempotencyStore.get(key)` and upstream rail state before issuing a new key; never retry an `issued` or `uncertain` draw blindly. |
+| `credential_already_issued` | Crossmint returned `409 ORDER_INTENT_CREDENTIAL_ALREADY_ISSUED` for a one-time card payload. | Do not retry `mintCredential()`; call `getOrderIntent()` to reconcile spend and `revokeOrderIntent()` if the credential was lost. |
+| `rail_misconfigured` | Missing credentials, staging/production API key prefix mismatch, missing `userId`, non-HTTPS `baseUrl`, or failing/empty auth hook. | Supply matching staging/production credentials, valid RS256 JWKS or OAuth2 client config, and an `https://` `baseUrl`. |
+| `rail_error` | Upstream payment rail returned an unexpected HTTP status, malformed response body, or transport error. | Inspect redacted `detail`, `upstreamStatus`, and `upstreamCode`; reconcile upstream state after any `5xx` or timeout before retrying. |
+| `intent_not_found` | Crossmint `orderIntentId` or checkout `runId` failed validation or returned HTTP `404`. | Confirm the intent or checkout run exists in the active Crossmint environment. |
+| `card_not_found` | AgentCard `cardId` failed validation or returned HTTP `404`. | Confirm the virtual card ID exists in the active AgentCard organization. |
+| `line_unverified` | Online Tier 2 mandate has an unverified ancestor hop above it so intermediate caps cannot be checked; **no use was spent**. | Pass `line` (`[root.claims, ..., leaf.claims]`) on the online credential, or register root caps with `registerRootCap()` for direct children when `readLeaf` is served. |
+
+## JIT Card Authorization Decline Codes & ISO 8583 DE39
+
+Returned by `createCardAuthorizer()` and `verifyCardAuthorization()` (`CARD_DECLINE_CODES` plus core verification codes). Unlisted codes map to DE39 `05` (do not honor).
+
+| Code | DE39 | Signed Receipt? | Cause & Fix |
+| --- | --- | --- | --- |
+| `approved` | `00` | Yes | Purchase passed passkey verification, scope checks, and atomic hold reservation. |
+| `invalid_authorization_request` | `30` | No | Missing/malformed fields, non-integer/zero amount, or invalid `authorizationId`. Send valid normalized input or ISO 8583 DE3, 4, 7, 11, 18, 32, 42, 49. |
+| `expired` | `54` | Yes | Mandate root or child link is past `exp`. Sign a fresh mandate with a future expiry. |
+| `unsupported_transaction` | `57` | No | ISO 8583 MTI is not `0100`/`0101`/`0200`/`0201` or `DE3` does not start with `00`. Handle refunds, reversals, and advices outside the purchase authorizer. |
+| `currency_not_allowed` | `57` | Yes *(No if currency unsupported by package)* | Currency is outside the mandate's `currency` set or not in `CAD`/`EUR`/`GBP`/`USD`. |
+| `merchant_not_allowed` | `57` | Yes | Merchant differs from the mandate's `merchant` ref (ISO 8583: `card:<DE32>/<DE42>`), or acceptor ID could not form a valid ref. |
+| `mcc_not_allowed` | `57` | Yes | `mcc` (`DE18`) is outside the mandate's signed `mcc` set. |
+| `not_covered` | `57` | Yes | No leaf `payments:spend` scope covers this purchase (for example `rail` mismatch). |
+| `cap_exceeded` | `61` | Yes | Purchase exceeds the cumulative `max` on the leaf or any ancestor hop (or any matching overlapping scope). |
+| `revoked` | `62` | Yes | Mandate root has been revoked in the hold store. |
+| `exhausted` | `65` | Yes | A hop on the delegation line has zero remaining `max_uses`. |
+| `hold_unavailable` | `91` | Yes | `SpendHoldStore.reserve()` threw or exceeded `holdTimeoutMs`. Late holds withdraw via `abort()` (wire `waitUntil` on Workers). |
+| `hold_conflict` | `94` | Yes | `authorizationId` already belongs to a different purchase or to a released/lapsed hold. Reuse an ID only for exact network retransmissions. |
+| `root_key_not_enrolled` *(and other crypto failures)* | `05` | Yes | Root passkey is not in `enrolledPasskeys`, or signature/chain/WebAuthn verification failed. |
+
+## Tier 2 Spend Hold Refusal Codes (`/v1/mandates/spend/holds/*`)
+
+| Code | HTTP | Cause & Fix |
+| --- | --- | --- |
+| `cap_exceeded` | `403` | Requested minor units exceed `max` on the presented mandate or any ancestor (`settled + held`). |
+| `invalid_spend` | `422` | Non-positive/fractional amount, TTL outside `1`–`2,678,400 s`, invalid `idempotency_key`, or malformed `planSpend()` budget. |
+| `unknown_hold` | `404` | No hold matches `hold_id` for the presented mandate. Re-call `reserve` with the original `idempotency_key` if the first response was lost. |
+| `hold_not_active` | `409` | Hold was already `captured` or `released`. Reserve again under a fresh `idempotency_key` if additional spend is required. |
+| `hold_expired` | `409` | Hold passed `expires_at` before capture and its amount returned to the cap. Do not settle; reserve again under a new `idempotency_key`. |
+| `capture_exceeds_hold` | `422` | Capture requested more minor units than reserved (hold remains `active`). Capture `<=` held amount, or release and reserve a larger hold. |
+| `idempotency_conflict` | `409` | `idempotency_key` already names a hold for a different spend scope or amount. |
+
+## Attack Lab Codes (`packages/lab`)
+
+| Code | Cause & Fix |
+| --- | --- |
+| `lab_runner_invalid` | Custom `concurrencyDst` runner passed to `runLab()` did not return a valid `dst-attestation@1` report matching the requested seed range. |
+| `lab_scenario_failed` | Baseline failed to overspend, Mandate failed a concurrency seed, or a valid setup step refused. Increase `--seeds` for custom ranges, or investigate a regression. |
+
+For core Tier 1 offline, HTTP PoP, JWKS stamp, and MCP/Executor error codes, see [Core Error Codes](/mandate/reference/errors) and the [Mandate API Explorer](/mandate-api).

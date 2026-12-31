@@ -181,8 +181,8 @@
 /mandate/executor-and-mcp/ /mandate/reference/sdk-and-middleware/ 301
 /mandate/http-edge /mandate/concepts/tiers-and-pop/ 301
 /mandate/http-edge/ /mandate/concepts/tiers-and-pop/ 301
-/mandate/mandate-pay /mandate/guides/chain-revocation-and-payments/ 301
-/mandate/mandate-pay/ /mandate/guides/chain-revocation-and-payments/ 301
+/mandate/mandate-pay /mandate/payments/ 301
+/mandate/mandate-pay/ /mandate/payments/ 301
 /mandate/narrows-lattice /mandate/concepts/narrows-lattice/ 301
 /mandate/narrows-lattice/ /mandate/concepts/narrows-lattice/ 301
 /mandate/openapi /mandate-api/ 301

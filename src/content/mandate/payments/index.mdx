@@ -1,0 +1,92 @@
+---
+title: Mandate Payments
+description: Enforce passkey-rooted payment authorization before a transaction ever goes down a card scheme or payment rail—with multi-hop budget narrowing, atomic cross-rail holds, and zero scheme calls on denial.
+sidebar:
+  order: 0
+  label: Overview
+---
+
+<Badge text="Open Source (MIT)" variant="success" />
+
+**Mandate Payments** (`@sibylline-labs/mandate-payments`) enforces passkey-rooted human authorization **before a payment ever enters a card scheme or rail**. Unlike downstream card-network proposals (AP2, Verifiable Intent, Visa VIC), bad spend is rejected upstream at `0` rail calls—and one human-signed budget spans every rail underneath.
+
+<div class="my-5 flex flex-wrap gap-3">
+  <LinkButton href="/mandate/payments/quickstart" variant="primary" icon>
+    Quickstart
+  </LinkButton>
+  <LinkButton href="/mandate/playground" variant="secondary">
+    Playground
+  </LinkButton>
+  <LinkButton href="/mandate-api" variant="minimal" icon>
+    API Explorer
+  </LinkButton>
+</div>
+
+<PackageManagers pkg="@sibylline-labs/mandate @sibylline-labs/mandate-payments" />
+
+## Pre-scheme enforcement (0 rail calls on denial)
+
+Verify WebAuthn ES256 passkey roots (`UP=1`, `UV=1`), `X-Mandate-Pop`, idempotency keys, and spend caps **before** any request touches Crossmint, AgentCard, Stripe, or a card network—stopping unauthorized spend before it triggers auth fees, fraud flags, or live card issuance.
+
+[Wire Crossmint & AgentCard rails →](/mandate/payments/guides/payment-rails)
+
+## Cross-scheme & sub-agent budget caps
+
+Card schemes cannot see spend on other rails. One `payments:spend` root mandate narrows monotonically across sub-agents (`max`, `currency`, `merchant`, `mcc`, `rail`) and enforces one synchronous atomic ledger (`settled + active holds <= max`) across every ancestor hop and every rail simultaneously.
+
+[Enforce atomic spend holds & caps →](/mandate/payments/guides/spend-holds-and-revocation)
+
+## One-call cascade revocation
+
+Revoking a compromised agent in-scheme leaves sibling cards and active checkouts live. Calling `gate.revokeRoot()` invalidates the entire delegation subtree pre-scheme and cascades cancellation to active Crossmint order intents, Crossmint checkout runs, and AgentCard virtual cards in one step.
+
+[Set up subtree & rail revocation →](/mandate/payments/guides/spend-holds-and-revocation)
+
+## Issuer-edge ISO 8583 JIT card authorization
+
+When you issue cards directly, extend the exact same passkey-signed mandate down to your real-time authorization edge. `createCardAuthorizer()` approves or declines live `MTI 0100`/`0200` purchases in `< 10 ms` verification (`< 100 ms` with durable holds) before returning `DE39: "00"`, emitting verifiable plain-English `mandate-card-receipt+jws` receipts.
+
+[Configure JIT card authorization →](/mandate/payments/guides/jit-card-authorization)
+
+## Pre-Scheme vs. In-Scheme Authorization
+
+| Dimension | In-Scheme Protocols (AP2 / VI / Card-Network Controls) | Mandate Payments (Pre-Scheme Enforcement) |
+| --- | --- | --- |
+| **Where authz runs** | Downstream inside the card scheme, processor, or credential provider after the agent emits a payment request. | **Upstream at call time & gateway edge** before any credential is minted or sent down a scheme. |
+| **Refused traffic hitting rails** | Over-cap or injected requests still hit checkouts, auth fees, fraud scoring, and scheme state before decline. | **Zero upstream rail or scheme calls** on widened, tampered, replayed, revoked, or over-cap draws. |
+| **Cross-rail cumulative caps** | Blind to other schemes (Visa cannot count Mastercard, AgentCard, Stripe, or `402` spend). | **One atomic ledger** (`settled + active holds <= max`) shared across every sub-agent and rail. |
+| **Sub-agent delegation** | 1-hop user→agent only (VI L3 bans `cnf`; card tokens bind one merchant/card). | **Offline N-hop `narrows()`** refusing widened child budgets before a wire call leaves the process. |
+| **Issuer defense in depth** | Proprietary per-network scheme rules. | Same passkey mandate enforced via `createCardAuthorizer()` before returning ISO 8583 `DE39: "00"`. |
+
+## AP2 & Verifiable Intent Attack Lab
+
+See why downstream-only protocols break before adopting one. Replay five reproducible payment attacks on **AP2 v0.2** and **Verifiable Intent v0.1**—plus nine cryptographic forgeries and a seeded double-spend concurrency lab—live in pure browser WebCrypto against the published Mandate packages, with zero account or backend.
+
+<div class="my-5 flex flex-wrap gap-3">
+  <LinkButton href="/mandate/attack-lab" variant="primary" icon>
+    Open AP2 Attack Lab
+  </LinkButton>
+  <LinkButton href="/mandate/payments/concepts/ap2-and-verifiable-intent" variant="secondary">
+    Read the AP2 teardown
+  </LinkButton>
+  <LinkButton href="/mandate/payments/concepts/protocol-landscape" variant="minimal" icon>
+    Protocol landscape
+  </LinkButton>
+</div>
+
+## How Pre-Scheme Authority Flows
+
+<pre class="mermaid">{`flowchart LR
+  Human["Human Passkey<br/>WebAuthn ES256 · UP=1, UV=1"]
+  Subs["Sub-Agent Fleet<br/>narrows() · Call-Time Refusal"]
+  Gate["Pre-Scheme PaymentGate<br/>Verify · Holds · 0 Calls on Denial"]
+  Rails["Downstream Schemes & Rails<br/>Crossmint · AgentCard · Card Networks"]
+
+  Human -->|"1. Root cap"| Subs
+  Subs -->|"2. Proof + PoP"| Gate
+  Gate -->|"3. Authorized"| Rails
+  Gate -.->|"revokeRoot()"| Rails`}</pre>
+
+## What Ships
+
+Browse exact signatures, ISO 8583 field mappings, and error codes in [Payments SDK & Rails Reference](/mandate/payments/reference/sdk-and-rails) and [Card & Payment Errors](/mandate/payments/reference/errors), or run the zero-account dry-run in [Payments Quickstart](/mandate/payments/quickstart).

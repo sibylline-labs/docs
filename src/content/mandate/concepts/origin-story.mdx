@@ -31,8 +31,8 @@ Mandate separates three properties that existing authorization stacks conflate:
 
 ## How Mandate Fits the Stack
 
-Mandate complements rather than replaces OAuth (user identity) and RFC 9421 Web Bot Auth (bot operator identity). Together they answer three distinct questions at the edge: *who is the user*, *which operator runs the agent*, and *did a real human verify and bound this exact action chain right now?*
+Mandate was engineered first for **agentic payments**—and complements rather than replaces OAuth (user identity), RFC 9421 Web Bot Auth / Visa TAP (bot operator identity), and checkout or HTTP 402 settlement rails (Stripe SPT/MPP, Visa VIC, Coinbase x402). Together they answer three distinct questions at the edge: *who is the user*, *which operator runs the agent*, and *did a real human biometrically verify and bound this exact action or spend chain right now?* See [Protocol landscape](/mandate/payments/concepts/protocol-landscape) for the full 5-layer stack map and [Mandate vs. AP2 & Verifiable Intent](/mandate/payments/concepts/ap2-and-verifiable-intent) for why we built a shipping WebAuthn lattice instead of an AP2 adapter.
 
-Inside Sibylline, the same protocol powers passkey-gated policy widening in [Formal Gates](/gates) and spend-capped payment rails in [Mandate Pay](/mandate/guides/chain-revocation-and-payments).
+Inside Sibylline, the same protocol powers [Mandate Payments](/mandate/payments) (Crossmint, AgentCard, ISO 8583 JIT card authorization, and atomic spend holds) and passkey-gated policy widening in [Formal Gates](/gates).
 
-Continue to [The `narrows()` Lattice](/mandate/concepts/narrows-lattice) or test the failure modes live in the [Touch ID Playground](/mandate/playground).
+Continue to [Mandate Payments](/mandate/payments), [The `narrows()` Lattice](/mandate/concepts/narrows-lattice), or test the payment attacks live in the [Mandate Attack Lab](/mandate/attack-lab).

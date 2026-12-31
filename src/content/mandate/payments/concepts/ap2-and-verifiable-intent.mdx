@@ -1,0 +1,108 @@
+---
+title: Mandate vs. AP2 & Verifiable Intent
+description: Why enforcing payment authorization before it touches the card scheme beats downstream-only AP2 v0.2 and Verifiable Intent v0.1—verified live across five reproducible attacks.
+sidebar:
+  order: 1
+  label: AP2 & Verifiable Intent
+---
+
+The core architectural split between Mandate and Google's **Agent Payments Protocol (AP2 v0.2)** / Mastercard's **Verifiable Intent (VI v0.1)** comes down to **where payment authorization is enforced**.
+
+AP2 v0.2 and VI v0.1 are **downstream, in-scheme verification formats**: the agent assembles and signs a payment presentation, sends it down the checkout and card-network path, and relies on a Credential Provider or card scheme to decide later whether it complied. Mandate enforces cryptographic human authority **pre-scheme**—at call time inside the coordinator and at your `PaymentGate` perimeter **before** a credential is minted or a transaction ever enters a card network—while also closing multi-hop delegation, fail-closed defaults, revocation, concurrent double-spend, and real WebAuthn hardware binding.
+
+Rather than publish an AP2 adapter that inherits those gaps or wait for FIDO Alliance consolidation targeting mid-2027, you can run all five upstream failure modes and Mandate's exact refusals side by side right now in pure WebCrypto—zero account, zero backend.
+
+<div class="my-5 flex flex-wrap gap-3">
+  <LinkButton href="/mandate/attack-lab" variant="primary" icon>
+    Open Live Attack Lab
+  </LinkButton>
+  <LinkButton href="/mandate/payments/quickstart" variant="secondary">
+    Quickstart
+  </LinkButton>
+  <LinkButton href="/mandate/payments/concepts/protocol-landscape" variant="minimal" icon>
+    Protocol Landscape
+  </LinkButton>
+</div>
+
+## Six-Axis Technical Comparison
+
+Every upstream claim below is pinned to the release commit of **AP2 v0.2.0** (`b4587ac`, Apr-28-2026; last `main` commit Apr-29-2026) and **Verifiable Intent v0.1.0** (`1dc3d41`, Mar-05-2026; last `main` commit `356c296`, Apr-20-2026), compared against **`@sibylline-labs/mandate@0.4.0`** and **`@sibylline-labs/mandate-payments@0.4.0`** shipping today.
+
+| Axis | AP2 v0.2 + Verifiable Intent v0.1 | Mandate v1 (`@sibylline-labs/mandate@0.4.0`) |
+| --- | --- | --- |
+| **Pre-scheme vs. downstream-only enforcement** | <ul><li><strong>Downstream scheme / relying party only:</strong> AP2 v0.2 assigns zero verification checks to the agent or wallet edge. Its reference shopping agent leaves spend checks in a prompt sentence (<a href="https://github.com/google-agentic-commerce/AP2/blob/b4587ac1d055888a73b4b21750973cffba961793/code/samples/python/src/roles/shopping_agent_v2/shopping_agent/prompts/purchase_agent.md#L9"><code>purchase_agent.md#L9</code></a>) while the signing tool signs whatever amount the model passes (<a href="https://github.com/google-agentic-commerce/AP2/blob/b4587ac1d055888a73b4b21750973cffba961793/code/samples/python/src/roles/shopping_agent_v2/shopping_agent/mandate_tools.py#L761-L836"><code>mandate_tools.py#L761-L836</code></a>) and sends it downstream.</li><li>In-scheme enforcement cannot enforce one cap across multiple rails or block unauthorized traffic before it touches the scheme.</li></ul> | <ul><li><strong>Pre-scheme + both ends:</strong> <code>attenuateOfflineProof()</code> refuses widened links at call time before any credential leaves the process, and <code>createPaymentMandateGate()</code> verifies enrolled passkeys, <code>X-Mandate-Pop</code>, revocation, idempotency, and cross-rail caps <strong>before</strong> any request enters Crossmint, AgentCard, or a card scheme (<code>0</code> upstream rail calls on denial).</li><li>At the issuer edge, <code>createCardAuthorizer()</code> enforces the same mandate before returning ISO 8583 <code>DE39: "00"</code>.</li></ul> |
+| **Multi-hop sub-agent attenuation** | <ul><li><strong>VI v0.1 explicitly bans it:</strong> L3 <em>"MUST NOT contain <code>cnf</code>. Terminal delegation — no further key binding is permitted"</em> (<a href="https://github.com/agent-intent/verifiable-intent/blob/1dc3d4189512041fb3d0f8348fe100dfe25ced91/spec/credential-format.md#L297"><code>credential-format.md#L297</code></a>, <a href="https://github.com/agent-intent/verifiable-intent/blob/1dc3d4189512041fb3d0f8348fe100dfe25ced91/spec/credential-format.md#L402"><code>#L402</code></a>).</li><li><strong>AP2 v0.2 leaves it out of scope</strong> (<a href="https://github.com/google-agentic-commerce/AP2/blob/b4587ac1d055888a73b4b21750973cffba961793/docs/ap2/specification.md#L256-L260"><code>specification.md#L256-L260</code></a>).</li></ul> | <ul><li>Native N-hop monotonic <code>narrows()</code> lattice across 6 typed dimensions.</li><li>Each child hop carries its own ephemeral <code>cnf.jwk</code> holder key and can only tighten scopes, expiry, depth, and uses.</li><li>Every hop is charged under its own digest so sub-agents share parent caps across rails.</li></ul> |
+| **Unknown constraints** | <ul><li><strong>VI v0.1 default is <code>PERMISSIVE</code>:</strong> <em>"The default mode MUST be PERMISSIVE"</em>, silently skipping unknown constraint types (<a href="https://github.com/agent-intent/verifiable-intent/blob/1dc3d4189512041fb3d0f8348fe100dfe25ced91/spec/constraints.md#L877"><code>constraints.md#L877</code></a>, <a href="https://github.com/agent-intent/verifiable-intent/blob/1dc3d4189512041fb3d0f8348fe100dfe25ced91/spec/security-model.md#L353"><code>security-model.md#L353</code></a>).</li><li><em>Nuance:</em> AP2 v0.2 fails closed (<a href="https://github.com/google-agentic-commerce/AP2/blob/b4587ac1d055888a73b4b21750973cffba961793/docs/ap2/agent_authorization.md#L465"><code>agent_authorization.md#L465</code></a>), and VI's Apr-20 update requires rejection on open mandates when callers pass <code>is_open_mandate=True</code> or <code>STRICT</code>—but VI's own payment-network example calls <code>check_constraints()</code> with defaults (<a href="https://github.com/agent-intent/verifiable-intent/blob/1dc3d4189512041fb3d0f8348fe100dfe25ced91/examples/autonomous_flow.py#L379"><code>autonomous_flow.py#L379</code></a>).</li></ul> | <ul><li>Unconditionally fail-closed strict grammar and closed <code>MandateRegistry</code>.</li><li>Unknown verbs, unknown parameters, wildcards, and undeclared keys refuse immediately with <code>scope_unregistered</code> or <code>invalid_structure</code>.</li></ul> |
+| **Revocation & key blast radius** | <ul><li><strong>No credential-layer revocation:</strong> VI v0.1 states verbatim <em>"does not define a credential-layer revocation protocol"</em> (<a href="https://github.com/agent-intent/verifiable-intent/blob/1dc3d4189512041fb3d0f8348fe100dfe25ced91/spec/security-model.md#L319"><code>security-model.md#L319</code></a>) and admits user-key compromise is <em>"full account takeover for the lifetime of the L1 credential"</em> (recommended ~1 year).</li><li>AP2 places delegated mandate management outside the specification (<a href="https://github.com/google-agentic-commerce/AP2/blob/b4587ac1d055888a73b4b21750973cffba961793/docs/ap2/implementation_considerations.md#L137-L139"><code>implementation_considerations.md#L137-L139</code></a>).</li></ul> | <ul><li>Explicit two-tier split: short-TTL Tier 1 offline proofs (5–15 min) for stateless speed, and Tier 2 Online Authority for instant cascading root-to-leaf <code>revoke()</code>.</li><li><code>gate.revokeRoot()</code> kills every child pre-scheme and cancels active Crossmint order intents/checkouts and AgentCard virtual cards.</li></ul> |
+| **Concurrent double-spend** | <ul><li>AP2 v0.2 makes relying-party rejection of overlapping closed mandates optional (<code>MAY</code>) and describes post-approval accumulation (<a href="https://github.com/google-agentic-commerce/AP2/blob/b4587ac1d055888a73b4b21750973cffba961793/docs/ap2/payment_mandate.md#L204-L208"><code>payment_mandate.md#L204-L208</code></a>).</li><li>VI defers budget counting to external network state (<a href="https://github.com/agent-intent/verifiable-intent/blob/1dc3d4189512041fb3d0f8348fe100dfe25ced91/spec/security-model.md#L195-L206"><code>security-model.md#L195-L206</code></a>). Neither mandates atomic pre-scheme check-and-reserve.</li></ul> | <ul><li>Synchronous atomic <code>reserve</code> / <code>capture</code> / <code>release</code> holds (<code>settled + active holds &lt;= max</code> across every hop) in <code>createSpendLedger()</code>, <code>PaymentGate</code>, and <code>createCardAuthorizer()</code>.</li><li>Verified across seeded concurrency schedules with retries, crashes, and clock skew.</li></ul> |
+| **WebAuthn & shipping status** | <ul><li><strong>Not WebAuthn:</strong> VI states verbatim <em>"VI credentials are not WebAuthn credentials"</em> and permits server-custodial HSM keys indistinguishable to verifiers (<code>design-rationale.md</code> §3, <code>security-model.md</code> §3.5).</li><li><strong>Frozen repos:</strong> Both public repos have had 0 commits on <code>main</code> since Apr 2026; FIDO Alliance consolidation targets <strong>mid-2027</strong> with no published spec.</li></ul> | <ul><li>Pure WebCrypto WebAuthn ES256 (<code>UP=1</code>, <code>UV=1</code>) + deterministic WYSIWYS <code>describeMandateScope()</code>.</li><li>Zero runtime dependencies, cross-runtime golden vectors, shipped today across browsers, <code>workerd</code>, Node, and Bun.</li></ul> |
+
+## Five Reproducible Protocol Failures
+
+The live [Mandate Attack Lab](/mandate/attack-lab) runs five concrete scenarios in your browser (plus nine cryptographic forgeries and a seeded concurrency simulator) directly against the published `@sibylline-labs/mandate` and `@sibylline-labs/mandate-payments` packages. You can also run the identical suite locally from the MIT repository:
+
+```sh
+git clone https://github.com/sibylline-labs/mandate.git
+cd mandate
+bun install
+bun run build:lab
+bun packages/lab/dist/cli/bin.js
+```
+
+```text title="Example output"
+Mandate attack lab: AP2 v0.2 and Verifiable Intent v0.1
+------------------------------------------------------------------------
+1. A sub-agent cannot be given a smaller budget   -> refused (not_covered, widened)
+2. A limit the default checker ignores disappears -> refused (scope_unregistered)
+3. Revocation arrives mid-checkout                -> refused (revoked)
+4. The spend check before signing is a prompt     -> refused (widened)
+5. Concurrent double spend                        -> refused (cap_exceeded)
+------------------------------------------------------------------------
+5/5 attacks reproduced on the upstream models
+5/5 blocked by Mandate, £0.00 authorised outside the user's intent
+PASS in 148 ms
+```
+
+### 1. Multi-Hop Sub-Agent Budget Attenuation (`multi-hop-delegation`)
+- **What breaks (Verifiable Intent v0.1):** An orchestrator holding a `£100.00` mandate wants a sub-agent to spend at most `£20.00`. Because VI forbids `cnf` in L3, the orchestrator cannot mint a narrower key-bound credential for the sub-agent; sharing its own holder key exposes the entire `£100.00`.
+- **How Mandate blocks it pre-scheme:** `attenuateOfflineProof()` binds the sub-agent's own ephemeral `cnf.jwk` to a `£20.00` child link. Any `£80.00` charge refuses at the gate with `not_covered` (`0` upstream rail calls), and any attempt by the sub-agent to forge a wider link refuses at call time with `widened`.
+
+### 2. Silent Drop of Unknown Constraints (`unknown-constraint`)
+- **What breaks (Verifiable Intent v0.1 SDK defaults):** A mandate includes a newer `geo_fence` constraint the verifier does not yet implement. Calling VI's constraint checker with its normative `PERMISSIVE` default skips `geo_fence` and approves an out-of-region charge. *(AP2 v0.2 fails closed on unknown constraints and is not affected by this scenario.)*
+- **How Mandate blocks it pre-scheme:** Unregistered verbs and parameters fail closed unconditionally across the entire chain with `scope_unregistered` before any rail is touched.
+
+### 3. Mid-Checkout Revocation (`mid-checkout-revocation`)
+- **What breaks (AP2 v0.2 & VI v0.1):** The human withdraws consent after cart verification and before settlement. Because neither spec defines a verifier-visible credential revocation protocol, an unexpired credential still verifies and settles downstream.
+- **How Mandate blocks it pre-scheme:** Settlement checks the Tier 2 Online Authority (`POST /v1/mandates/{id}/revoke`) or `gate.revokeRoot()`, immediately cascading refusal (`revoked`) across the root, every delegated child, and active rail resources before funds settle.
+
+### 4. Prompt-Only Spend Guard Before Signing (`unguarded-signing`)
+- **What breaks (AP2 v0.2 reference shopping agent sample):** A prompt-injected agent asks the sample's `create_payment_presentation` tool for `£900.00` against a `£100.00` cap. Because the check lives only in `purchase_agent.md` prompt text, the tool signs a valid agent presentation for `£900.00` and pushes it downstream (relying on a compliant Credential Provider or scheme to refuse capture—signed and emitted, not blocked upfront).
+- **How Mandate blocks it pre-scheme:** The cap is cryptographically bound inside the parent scope, so Mandate's signing call (`attenuateOfflineProof()`) refuses a wider child with `widened` before any wire call leaves the process, backed by `PaymentGate` enforcement before the scheme.
+
+### 5. Concurrent Double Spend (`concurrent-double-spend`)
+- **What breaks (AP2 v0.2 & VI v0.1 budget steps as written):** Five `£40.00` checkouts race a single `£100.00` cap. Both specifications describe checking past spend and recording the amount after approval without requiring one atomic step, letting concurrent draws observe a stale total.
+- **How Mandate blocks it pre-scheme:** `createSpendLedger()`, `PaymentGate`, and `createCardAuthorizer()` verify the proof and reserve funds in one synchronous atomic step (`settled + active holds <= max`) before touching any rail, refusing excess draws with `cap_exceeded`. Pass `--seeds 10000` (or run the seeded DST panel at the bottom of `/mandate/attack-lab`) to stress retries, crashes, and clock skew.
+
+## Independent Audits & Empirical Evidence
+
+Two peer-reviewed and public security analyses from August 2026 corroborate the same structural gaps:
+
+- **Authority expressiveness gap ([Staley, `JAIET308003`](https://jaiet.com/article/vns106/JAIET308003.pdf)):** Auditing 8 agent payment protocols across 8 authority dimensions (per-tx cap, cumulative cap, merchant set, merchant category/MCC, product attributes, time window, substitution policy, and numeric confirmation threshold), virtual commercial cards enforce **5 / 8**—more than every agent protocol (**AP2 v0.2: 4 enforced / 4 advisory**; **VI v0.1: 4 enforced with non-integrated cumulative state / 1 advisory / 3 absent**; **Stripe ACP, Visa VIC, x402 v2: 3 / 8**; **Visa TAP: 0 / 8**). Across all 8 protocols, **pre-scheme client-side agent validation is completely absent**.
+- **Pre-signing context manipulation ([Aviv et al., `arXiv:2608.23858`](https://arxiv.org/abs/2608.23858)):** Systematic security analysis of AP2 v0.2 catalogued **48 threats (8 High-risk)** and demonstrated **5 proof-of-concept attacks** producing validly signed AP2 mandates for unintended transactions by manipulating pre-authorization A2A/MCP context—reinforcing why deterministic WYSIWYS rendering (`describeMandateScope()`) and pre-scheme call-time bounds matter alongside downstream verification.
+
+Note that AP2 v0.2 (Apr-28-2026) replaced v0.1's `IntentMandate`/`CartMandate` objects with Open/Closed **Checkout Mandate** and **Payment Mandate** SD-JWT VCs; every citation and model above targets v0.2's current schema.
+
+<Aside type="note" title="What AP2 and Verifiable Intent get right (and our own limits)">
+  Credible security engineering names both what peers get right and where its own boundaries sit:
+
+  - **Non-agentic Trusted Surface:** AP2 explicitly treats all LLMs as untrusted attackers and isolates user consent outside the agent. Mandate shares this premise and anchors consent directly in hardware WebAuthn (`UP=1, UV=1`).
+  - **Merchant-signed cart hashes (`checkout_hash`):** Binding a merchant-signed cart hash to payment authorization with role-scoped selective disclosure is a strong pattern for card-network chargeback evidence (though VI v0.1 §6.6 leaves `checkout_jwt` schema/signature verification `SHOULD`, not `MUST`).
+  - **Honest boundaries of the lab and Mandate:** Single-hop user→agent `cnf` works in both AP2 and VI; a serializable payment network is not exposed to `concurrent-double-spend`; bounded delegation itself builds on prior art such as [ERC-7710](https://eips.ethereum.org/EIPS/eip-7710); and Mandate's own stateless Tier 1 offline proofs cannot be revoked pre-expiry or enforce cumulative caps without the Tier 2 authority or a shared `SpendHoldStore` (see [Known limitations](/mandate/payments/concepts/known-limitations)).
+</Aside>
+
+## Next steps
+
+- Run all five attacks and nine forgeries in your browser in the [Mandate Attack Lab](/mandate/attack-lab).
+- Map Mandate against Stripe, Visa, x402, OAuth 2.1, Web Bot Auth, and Tenuo in [Protocol landscape](/mandate/payments/concepts/protocol-landscape).
+- Wire pre-scheme multi-rail enforcement in [Crossmint & AgentCard Rails](/mandate/payments/guides/payment-rails) or [JIT Card Authorization](/mandate/payments/guides/jit-card-authorization).
+- Deploy instant subtree revocation and atomic spend holds in [Spend Holds & Cascade Revocation](/mandate/payments/guides/spend-holds-and-revocation).

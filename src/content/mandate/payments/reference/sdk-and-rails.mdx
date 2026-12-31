@@ -1,0 +1,105 @@
+---
+title: Payments SDK & Rails Reference
+description: Wire PAYMENT_MANDATE_REGISTRY, PaymentGate, Crossmint, AgentCard v2, JIT ISO 8583 card authorization, PCI redaction, and the Attack Lab CLI with exact verified signatures.
+sidebar:
+  order: 0
+  label: Payments SDK & rails
+---
+
+`@sibylline-labs/mandate-payments@0.4.0` publishes under **MIT** with zero runtime dependencies (`"dependencies": {}`, peer dependency `@sibylline-labs/mandate@^0.4.0`) and runs identically across Browsers, Cloudflare `workerd` (no `nodejs_compat`), Node.js `>= 20`, and Bun.
+
+## Payment Scope Registry
+
+`PAYMENT_MANDATE_REGISTRY` composes `CORE_MANDATE_REGISTRY` with the `payments:spend` verb (`role_eligible: false`, `enforcement_locus: "server"`):
+
+| Parameter | Lattice Type | Required | Allowed Values & Narrowing Rule |
+| --- | --- | --- | --- |
+| `max` | `int` | Yes | Positive safe integer minor units (`1`–`Number.MAX_SAFE_INTEGER`); child `<=` parent. |
+| `currency` | `set` | Yes | Non-empty subset of:<ul><li><code>CAD</code></li><li><code>EUR</code></li><li><code>GBP</code></li><li><code>USD</code></li></ul> |
+| `merchant` | `ref` | No | Canonical provider ref (for ISO 8583 cards: `card:<DE32>/<DE42>`); exact match or `refContains` oracle. |
+| `mcc` | `set` | No | One or more 4-digit ISO 18245 merchant category codes; child `⊆` parent. |
+| `rail` | `set` | No | Subset of:<ul><li><code>agentcard</code></li><li><code>crossmint</code></li></ul> |
+
+### Scope & Minor-Unit Helpers
+
+| Export | Signature & Purpose |
+| --- | --- |
+| `buildPaymentScope` | `({ maxCents, currency, merchant?, mcc?, rail? }) => string` — Builds a canonical code-point-sorted `mandate:payments:spend?...` URI. |
+| `parsePaymentScopeMax` | `(scope, registry?) => number \| null` — Extracts integer `max` minor units from a registered `payments:spend` scope. |
+| `formatMinorUnits` | `(amountCents) => string` — Formats integer minor units as 2-decimal text (`1500` → `"15.00"`). |
+| `parseMinorUnits` | `(value) => number \| null` — Parses a 2-decimal string (`"12.98"`) into exact integer minor units (`1298`). |
+| `formatMandateDescription` | `(grant, summary?) => string` — Formats Crossmint `description` carrying `chainDigest`, `rootId`, and `scope` (`<= 10,000` chars, blocks bearer prefixes). |
+| `isValidIdempotencyKey` | `(value) => boolean` — Validates `1`–`255` safe chars (`[A-Za-z0-9._:/-]`) with zero Mandate bearer prefixes. |
+
+## Unified Payment Gate
+
+| Export | Purpose & Key Options |
+| --- | --- |
+| `createPaymentMandateGate` | Shared gate across offline, HTTP PoP, and Tier 2 online credentials. Key options:<ul><li><code>offline</code> (<code>expectedRpId</code> / <code>expectedOrigin</code> / <code>enrolledRootKeys</code>)</li><li><code>expectedRequestOrigin</code> and <code>requirePop</code></li><li><code>online</code> (<code>authority</code> or <code>client</code> + <code>verifyStamp</code>)</li><li><code>stateStore</code> and <code>idempotencyStore</code></li></ul>Returns `PaymentGate` (`authorize`, `releaseReservation`, `registerCancelHandler`, `registerRootCap`, `revokeRoot`). |
+| `signPaymentRequest` | `(request, proof, leafPrivateKey, options?)` — Signs outgoing payment proxy HTTP requests with leaf `cnf.jwk` (`X-Mandate-Proof` + `X-Mandate-Pop`). |
+| `createMemoryPaymentStateStore` | Single-isolate in-memory `PaymentStateStore` for local tests and demos. |
+| `createMemoryIdempotencyStore` | Single-isolate in-memory write-reconcile-key-first `IdempotencyStore`. |
+
+## Crossmint & AgentCard Adapters
+
+| Adapter & Auth Helpers | Methods & Capabilities |
+| --- | --- |
+| `createCrossmintPaymentAdapter` | Pure-WebCrypto adapter for Crossmint `/api/unstable` (`environment`: `"staging"` \| `"production"`, key-prefix mismatch guard, optional server lane via `serverApiKey` + `userId`). Methods:<ul><li><code>listPaymentMethods()</code></li><li><code>createOrderIntent()</code> / <code>getOrderIntent()</code> / <code>revokeOrderIntent()</code></li><li><code>mintCredential()</code> (rails <code>agentic-token</code> / <code>spt</code> / <code>encrypted-card</code>; providers <code>vic</code> / <code>agentpay</code> / <code>stripe</code>; non-retryable <code>409</code>)</li><li><code>startCheckoutRun()</code> / <code>getCheckoutRun()</code> / <code>getCheckoutMessages()</code></li><li><code>submitCheckoutForm()</code> / <code>submitCheckoutPayment()</code> / <code>cancelCheckoutRun()</code></li></ul> |
+| Crossmint Helpers | <ul><li><code>generateRs256KeyPair()</code></li><li><code>exportRs256PublicJwk()</code></li><li><code>exportRs256Jwks()</code></li><li><code>createRs256JwtAuthProvider()</code> (pure-WebCrypto RS256 buyer JWTs + JWKS)</li><li><code>hasPendingVerification()</code></li><li><code>hasPendingCvcRecollection()</code></li></ul> |
+| `createAgentCardPaymentAdapter` | Pure-WebCrypto adapter for AgentCard `/api/v2` (`clientId` + `clientSecret`, `getAccessToken`, or `accessToken`). Methods:<ul><li><code>getApiInfo()</code> / <code>getCompanyWallet()</code></li><li><code>issueCard()</code> (sync <code>Card</code> or <code>202 Accepted</code> <code>card_funding</code>)</li><li><code>collectPendingCard()</code></li><li><code>getCard()</code> / <code>listCards()</code> / <code>closeCard()</code></li><li><code>getCardCredentials()</code> / <code>getCardDetails()</code></li><li><code>testFundCompanyWallet()</code> / <code>testChargeCard()</code> (sandbox helpers)</li></ul> |
+| `createAgentCardOAuthProvider` | OAuth2 client-credentials provider (`POST /api/v2/oauth/token`) with 1-hour JWT caching, configurable refresh skew, and single-flight deduplication. |
+
+## JIT Card Authorization & Spend Holds
+
+| Export | Package & Purpose |
+| --- | --- |
+| `createCardAuthorizer` | `@sibylline-labs/mandate-payments` — Verifies passkey mandate chains against normalized or ISO 8583:1987 requests, reserves holds via `SpendHoldStore`, enforces `holdTimeoutMs` + `abort` + `waitUntil`, and returns `DE39` + ES256 `mandate-card-receipt+jws`. |
+| `verifyCardAuthorization` | `@sibylline-labs/mandate-payments` — Zero-I/O stateless cryptographic half of JIT card authorization (`< 10 ms` p99). |
+| `verifyCardReceipt` | `@sibylline-labs/mandate-payments` — Verifies `mandate-card-receipt+jws` ES256 signature and asserts `statement` matches the signed payload fields verbatim. |
+| `createLedgerSpendHoldStore` | `@sibylline-labs/mandate-payments` — Wraps a core `SpendLedgerStore` (such as `createSqlSpendStore(ctx.storage)`) to expose atomic `reserve`, `capture`, `release`, `abort`, and `revokeRoot`. |
+| `createMemorySpendHoldStore` | `@sibylline-labs/mandate-payments` — Single-process `SpendHoldStore` for tests and demos. |
+| `createSpendLedger` / `createSqlSpendStore` / `planSpend` | `@sibylline-labs/mandate` — Synchronous transactional multi-hop spend-hold ledger (`SPEND_HOLD_TTL_DEFAULT = 900 s`, `SPEND_HOLD_TTL_MAX = 2,678,400 s`, `SPEND_HOLD_SWEEP_MAX = 100`). |
+
+### ISO 8583:1987 Field Mapping (`Iso8583Message`)
+
+Accepted purchase MTIs: `0100`, `0101`, `0200`, `0201` (with `DE3` starting with `00`).
+
+| Data Element | Format | Mapped Mandate Field |
+| --- | --- | --- |
+| `DE3` | `^\d{6}$` (`00xxxx`) | Purchase transaction check (non-`00` fails `unsupported_transaction`). |
+| `DE4` | `^\d{12}$` | `amountCents` (integer minor units). |
+| <ul><li><code>DE7</code></li><li><code>DE11</code></li><li><code>DE32</code></li></ul> | <ul><li><code>^\d{10}$</code></li><li><code>^\d{6}$</code></li><li><code>^\d{1,11}$</code></li></ul> | Compose `authorizationId = iso:<DE7>:<DE11>:<DE32>`. |
+| `DE18` | `^\d{4}$` | `mcc` (4-digit ISO 18245 merchant category code). |
+| `DE32` + `DE42` | Acquirer + `^[\x20-\x7e]{1,15}$` | `merchant = card:<DE32>/<DE42.trim()>`. |
+| `DE43` *(optional)* | Free text | Sanitized `merchantName` (letters, digits, plain punctuation, max `40` chars, redacted). |
+| `DE49` | `^\d{3}$` | ISO 4217 numeric currency (`124` → `CAD`, `826` → `GBP`, `840` → `USD`, `978` → `EUR`). |
+
+## PCI & Secret Redaction
+
+| Export | Behavior |
+| --- | --- |
+| `redactPaymentValue` | Deep-masks card keys to `{ masked: true, len, last4 }` (`last4: null` when `< 12` chars) and replaces auth secrets with `"[REDACTED]"`:<ul><li>Masked keys: <code>pan</code> / <code>number</code> / <code>cardNumber</code> / <code>cvc</code> / <code>cvv</code> / <code>cryptogram</code> / <code>networkToken</code></li><li>Redacted keys: <code>apiKey</code> / <code>clientSecret</code> / <code>jwt</code> / <code>mandateHandle</code> / <code>claimToken</code></li></ul> |
+| `redactPaymentHeaders` | Case-insensitively drops sensitive headers:<ul><li><code>Authorization</code></li><li><code>X-API-Key</code></li><li><code>X-Mandate</code></li><li><code>X-Mandate-Proof</code></li><li><code>X-Mandate-Pop</code></li><li><code>mandate-claim-token</code></li></ul> |
+| `redactPaymentText` | Scrubs exact secrets, `mnd_`/`mct_` bearers, JWT shapes, and Luhn-valid card number runs from free text. |
+
+## Tier 2 Spend-Hold Endpoints & Attack Lab CLI
+
+- **Tier 2 Authority HTTP API:** `POST /v1/mandates/spend/holds`, `POST /v1/mandates/spend/holds/{id}/capture`, `POST /v1/mandates/spend/holds/{id}/release`, and `POST /v1/mandates/{id}/revoke`. Browse exact schemas in the [Mandate API Explorer](/mandate-api).
+- **Attack Lab CLI (`packages/lab`):** Replay all five AP2 v0.2 / Verifiable Intent v0.1 scenarios locally or in CI from a clone of `sibylline-labs/mandate`:
+
+```sh
+git clone https://github.com/sibylline-labs/mandate.git
+cd mandate && bun install && bun run build:lab
+bun packages/lab/dist/cli/bin.js --seeds 1000
+```
+
+| Flag | Effect |
+| --- | --- |
+| `--scenario <id>` | Run one scenario:<ul><li><code>multi-hop-delegation</code></li><li><code>unknown-constraint</code></li><li><code>mid-checkout-revocation</code></li><li><code>unguarded-signing</code></li><li><code>concurrent-double-spend</code></li></ul> |
+| `--seed <n>` | Starting seed for the concurrency search (default `1`). |
+| `--seeds <n>` | Seeded schedules to search, up to `10000` (default `1000`). |
+| `--json` | Emit deterministic JSON trace (byte-identical for the same version and flags). |
+| <ul><li><code>--help</code></li><li><code>-h</code></li></ul> | Print usage and exit `0`. |
+| <ul><li><code>--version</code></li><li><code>-V</code></li></ul> | Print the lab version and exit `0`. |
+
+Exit codes: `0` when every upstream attack reproduces and Mandate authorizes `£0.00` outside user intent, `1` on regression or failure to reproduce, and `2` on invalid flags. Programmatically, import `runLab({ seed, seedCount, scenarios?, concurrencyDst? })` and `labPassed(report)` from `packages/lab`.

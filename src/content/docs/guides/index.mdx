@@ -164,7 +164,27 @@ Isolate untrusted agent execution from real credentials and cryptographically bo
   />
 </CardGrid>
 
-### Mandate (MIT)
+### Mandate Payments (MIT)
+
+<CardGrid>
+  <LinkCard
+    title="Crossmint & AgentCard rails"
+    description="Gate Crossmint Agent Cards/Checkouts and AgentCard v2 virtual cards behind one shared PaymentGate with cumulative sub-agent caps and cascade revocation."
+    href="/mandate/payments/guides/payment-rails"
+  />
+  <LinkCard
+    title="JIT card authorization (ISO 8583)"
+    description="Approve or decline real-time ISO 8583 and webhook card purchases against passkey mandates with sub-100 ms durable holds and signed receipts."
+    href="/mandate/payments/guides/jit-card-authorization"
+  />
+  <LinkCard
+    title="Spend holds & cascade revocation"
+    description="Enforce atomic reserve/capture/release holds across multi-hop agent fleets, verify online ancestor caps, and kill compromised subtrees instantly."
+    href="/mandate/payments/guides/spend-holds-and-revocation"
+  />
+</CardGrid>
+
+### Mandate General Delegation (MIT)
 
 <CardGrid>
   <LinkCard
@@ -178,8 +198,8 @@ Isolate untrusted agent execution from real credentials and cryptographically bo
     href="/mandate/guides/delegate-coordinator-authority"
   />
   <LinkCard
-    title="Instant chain revocation & payments"
-    description="Revoke an entire delegation subtree immediately in Tier 2 and authorize bounded agent spend with reserve, capture, and release."
+    title="Instant chain revocation"
+    description="Revoke an entire delegation subtree immediately in Tier 2 and verify ES256 audit stamps offline via JWKS."
     href="/mandate/guides/chain-revocation-and-payments"
   />
 </CardGrid>

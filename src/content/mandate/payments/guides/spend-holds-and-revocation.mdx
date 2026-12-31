@@ -1,0 +1,167 @@
+---
+title: Spend Holds & Cascade Revocation
+description: Enforce atomic cumulative spend across multi-hop agent fleets, verify online intermediate caps, and kill compromised subtrees instantaneously before funds settle.
+sidebar:
+  order: 4
+  label: Spend holds & caps
+---
+
+Stateless Tier 1 proofs verify in `< 1 ms` with zero network calls—which also means independent workers cannot share a global spend total or revoke a compromised chain before `exp`. Whenever multiple sub-agents share one human budget across rails or you need an instant kill switch mid-checkout, run spend **pre-scheme** through an **atomic hold ledger** (`reserve` → `capture` / `release`) backed by either `createSpendLedger()` in your own transactional store or the hosted **Tier 2 Online Authority** (`/v1/mandates/spend/holds/*`)—before any payment instrument is ever sent down a scheme.
+
+## Atomic Hold Lifecycle Across Every Hop
+
+Every hold moves through one irreversible state machine. Every hop on the delegation line (`root` → `coordinator` → `sub-agent`) keeps `settled + active holds <= max` in integer minor units.
+
+<pre class="mermaid">{`flowchart LR
+  None["No Hold"] -->|"reserve()<br/>atomic across all hops"| Active["active<br/>funds reserved"]
+  Active -->|"capture(amount <= held)"| Captured["captured<br/>settled; remainder freed"]
+  Active -->|"release()"| Released["released<br/>full amount freed"]
+  Active -->|"expires_at passes"| Expired["expired<br/>amount freed"]
+  Active -->|"revoke(root or ancestor)"| Revoked["revoked<br/>amount freed; chain dead"]`}</pre>
+
+The four terminal states (`captured`, `released`, `expired`, `revoked`) are final. Always call `capture` **before** triggering irreversible money movement: a refused capture means the rail must not charge.
+
+<Steps>
+  <Step title="Request async human passkey approval and handle rejection">
+    When an agent needs a new Tier 2 root spend budget, call `authority.createRequest()`. Surface `sign_url` to the human approver and hold the one-time `claim_token` (`mct_`) privately. If the human rejects the prompt, `claimRequest()` returns `request_rejected` so the agent stops cleanly:
+
+    ```ts
+    import { createAuthorityClient } from "@sibylline-labs/mandate";
+    import { buildPaymentScope } from "@sibylline-labs/mandate-payments";
+
+    const authority = createAuthorityClient({
+      baseUrl: "https://api.sibylline.group",
+      bearerToken: process.env.OLYMPUS_TOKEN!,
+    });
+
+    const req = await authority.createRequest({
+      scopes: [
+        buildPaymentScope({
+          maxCents: 2000,
+          currency: "GBP",
+          rail: ["crossmint", "agentcard"],
+        }),
+      ],
+      max_depth: 2,
+      max_uses: 5,
+      exp: Math.floor(Date.now() / 1000) + 1800,
+    });
+
+    console.log("Human approval URL:", req.sign_url);
+    ```
+
+    Instead of tight polling while waiting for Touch ID—or to wake a running checkout immediately on revocation—emit or consume structured wake events (`mandateRequestSignedEvent`, `mandateNodeRevokedEvent`, `parseMandateWakeRecord`) carrying `MANDATE_WORKFLOW_EVENT_TYPES` (`mandate-request-signed`, `mandate-node-revoked`). Wake events are hints with zero authority: the consumer always re-reads the authority before claiming or reserving.
+  </Step>
+
+  <Step title="Reserve, capture, or release atomic multi-hop holds">
+    You can run the exact same spend-hold engine in two ways:
+
+    <Tabs syncKey="spend-ledger-mode">
+      <TabItem label="Self-Hosted Spend Ledger (MIT)">
+        Run `createSpendLedger()` inside a single synchronous transactional store holding the delegation tree (for example `createSqlSpendStore(this.ctx.storage)` on a stateful edge worker):
+
+        ```ts
+        import {
+          createSpendLedger,
+          createSqlSpendStore,
+          planSpend,
+        } from "@sibylline-labs/mandate";
+        import {
+          PAYMENT_MANDATE_REGISTRY,
+          buildPaymentScope,
+        } from "@sibylline-labs/mandate-payments";
+
+        const ledger = createSpendLedger({
+          store: createSqlSpendStore(this.ctx.storage),
+        });
+
+        const required = buildPaymentScope({
+          maxCents: 1299,
+          currency: "USD",
+        });
+
+        // `line` holds each hop's claims from root to leaf
+        const plan = planSpend(line, required, {
+          registry: PAYMENT_MANDATE_REGISTRY,
+        });
+        if (plan === null) throw new Error("not_covered");
+
+        const held = ledger.reserve({
+          plan,
+          idempotency_key: "order-81",
+          ttl_seconds: 600,
+        });
+        if (held._tag === "refused") {
+          throw new Error(`Hold refused: ${held.code}`);
+        }
+
+        // Capture (optionally for less than reserved) before charging the rail
+        const captured = ledger.capture({
+          hold_id: held.hold.hold_id,
+          amount: 1150,
+        });
+        if (captured._tag === "captured" && !captured.replayed) {
+          await chargeUpstreamRail(1150);
+        }
+        ```
+      </TabItem>
+
+      <TabItem label="Hosted Tier 2 Authority HTTP API">
+        Call the Tier 2 spend-hold endpoints directly (default TTL `900 s`, maximum `31` days / `2,678,400 s`, never past `exp`):
+
+        - `POST /v1/mandates/spend/holds` — Atomically reserves minor units across the presented mandate and every ancestor bucket (`idempotency_key` required).
+        - `POST /v1/mandates/spend/holds/{id}/capture` — Settles up to the held amount once, freeing any uncaptured remainder.
+        - `POST /v1/mandates/spend/holds/{id}/release` — Frees the entire reserved amount back to every ancestor if checkout cancels.
+
+        Browse full request and response schemas in the [Mandate API Explorer](/mandate-api).
+      </TabItem>
+    </Tabs>
+  </Step>
+
+  <Step title="Charge every intermediate hop on online sub-agent credentials">
+    A Tier 2 grant names the root and the leaf mandate, not intermediate team or coordinator nodes between them. When calling `PaymentGate` with a multi-hop online handle (`kind: "online"`), pass `line`—the `claims` objects returned by the Authority at mint time, root first—so the gate verifies the chain digest and charges every intermediate cap:
+
+    ```ts
+    const credential = {
+      kind: "online" as const,
+      handle: subAgent.handle,
+      session: "session:checkout-worker-7",
+      line: [root.claims, coordinator.claims, subAgent.claims],
+    };
+    ```
+
+    Without `line`, the gate queries `readLeaf` (sufficient for a root, or a direct child of a root registered via `gate.registerRootCap(rootId, scope)`). Any deeper chain whose intermediate caps cannot be verified fails closed with `line_unverified` **before** spending a use.
+  </Step>
+
+  <Step title="Revoke an entire subtree and verify audit stamps offline" agent>
+    Revoking a root or intermediate node via `authority.revoke(rootId)` (`POST /v1/mandates/{id}/revoke`) invalidates the node and every descendant immediately without a passkey prompt—and `ledger.revoke(ids)` ends all active holds in the same transaction so downstream rails can void authorizations:
+
+    ```ts
+    const { revoked } = await authority.revoke(rootMandateId);
+    console.log("Revoked node IDs:", revoked);
+    ```
+
+    Every authorized Tier 2 spend returns an ES256 `mandate-use+jws` attestation verifiable completely offline against `/.well-known/jwks.json`—auditors never see the secret `mnd_` bearer handle:
+
+    ```bash
+    npx @sibylline-labs/mandate verify ./mandate-stamp.json \
+      --jwks https://api.sibylline.group/.well-known/jwks.json
+    ```
+
+    ```text title="Example output"
+    OK  mandate-use+jws stamp verified (kid=mnd-es256-2026-q4)
+    root_id:      01J9X8K3M4N5P6Q7R8S9T0V1W2
+    scope:        mandate:payments:spend?currency=GBP&max=1200&rail=crossmint
+    ```
+  </Step>
+</Steps>
+
+<Aside type="tip" title="Sweeping overdue holds on self-hosted ledgers">
+  `ledger.reserve()` sweeps overdue holds opportunistically, up to `100` (`SPEND_HOLD_SWEEP_MAX`) per call. If a root accumulates a long backlog of abandoned holds, schedule an alarm from `ledger.nextExpiry()` that calls `ledger.expire()` until it returns no further expired holds so new purchases never hit spurious `cap_exceeded` refusals.
+</Aside>
+
+## Next steps
+
+- Understand overlapping multi-scope caps and synchronous store invariants in [Caps, Holds & Payment Threat Model](/mandate/payments/concepts/spend-caps-and-holds).
+- Stress-test concurrent double-spend across 10,000 seeded schedules in the [Mandate Attack Lab](/mandate/attack-lab).
+- Inspect every spend-hold error code in [Card & Payment Errors](/mandate/payments/reference/errors) and the [Mandate API Explorer](/mandate-api).
