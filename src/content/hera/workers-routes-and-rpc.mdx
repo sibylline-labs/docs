@@ -483,7 +483,7 @@ When calling a plain Durable Object or Worker RPC method that returns a raw valu
 `Hera.queueConsumer` turns a `Hera.fn` handler into a resilient Cloudflare Queues consumer that decodes messages individually and settles the batch deterministically:
 
 - **Poison-pill isolation**: Messages that fail `schema` decode do **not** fail the batch; Hera logs `hera.queue.message_invalid` (paths and codes only, zero raw payload values) and hands them to your handler in `batch.invalid` so you can dead-letter or park them while processing valid messages in `batch.messages`.
-- **Producer trace links**: Bodies sent by `HeraOutbox.queueSink({ trace: true })` arrive wrapped as `{ __heraTrace: { v: 1, traceparent?, requestId? }, payload }`. `Hera.queueConsumer` unwraps the envelope before `schema` decode, sets `traceparent` and `requestId` on each message, opens its consumer span with a `SpanLink` per valid producer `traceparent`, and adopts a shared `requestId` when all traced messages carry the same one.
+- **Producer trace links**: Bodies sent by `HeraOutbox.queueSink({ trace: true })` or `Hera.queueSend(..., { trace: true })` arrive wrapped as `{ __heraTrace: { v: 1, traceparent?, requestId? }, payload }`. `Hera.queueConsumer` unwraps the envelope before `schema` decode, sets `traceparent` and `requestId` on each message, opens its consumer span with a `SpanLink` per valid producer `traceparent`, and adopts a shared `requestId` when all traced messages carry the same one.
 - **Deterministic exit settlement**:
   - Handler succeeds → `batch.ackAll()`
   - Handler fails with `HeraError` carrying `fields: { retryable: true }` → `batch.retryAll({ delaySeconds })` (using `error.retryAfter ?? retryDelaySeconds`, clamped `0`–`43200`)
@@ -522,6 +522,53 @@ export const consumeInvoiceEvents = Hera.queueConsumer({
     });
   }),
 });
+```
+
+## Sending One Message from a Worker (`Hera.queueSend`)
+
+A stateless Worker that sends one message—for example from `waitUntil`—uses `Hera.queueSend(queue, schema, body, options?)` (also exported as `queueSend` from `@sibylline-labs/hera/server` and `@sibylline-labs/hera`). It needs no Durable Object and no outbox. State that must be delivered atomically with a Durable Object write belongs in the outbox instead ([`HeraOutbox.queueSink`](/hera/durable-objects-and-outbox#cloudflare-queues-outbox-delivery-heraoutboxqueuesink)).
+
+- **Strict wire-form validation**: `Hera.queueSend` converts `body` to its JSON wire form (`JSON.parse(JSON.stringify(body))`) and decodes it strictly with `schema` (unknown keys are refused; the schema must require no decoding services). It sends that wire form with `contentType: "json"`, so a `Hera.queueConsumer` using the same schema receives what was checked.
+- **Size limit enforced before send**: Measures UTF-8 JSON bytes plus `100` bytes of queue metadata (including the trace envelope when `trace: true`) and refuses anything over `128,000` bytes before calling `queue.send`.
+- **Options (`HeraQueueSendOptions`)**: `{ trace?: boolean, delaySeconds?: number }`. `trace: true` wraps the payload in the `{ __heraTrace: { v: 1, traceparent?, requestId? }, payload }` envelope that `Hera.queueConsumer` unwraps (default `false`: sends the body bare). `delaySeconds` delays delivery.
+- **Single attempt**: Nothing retries automatically. A send inside `waitUntil` that fails is lost unless the caller handles the error.
+- **Zero body leaks**: No error ever carries the message body. A failed `queue.send` reduces the binding error to its `name` (`"unknown"` when not an `Error`).
+- **Graph edges**: `Hera.queueSend` declares no graph edge by itself—keep a `Hera.defineEventProducer` beside it for static edges.
+
+| Failure | `code` | Status | Details |
+| --- | --- | --- | --- |
+| JSON cannot carry the body, or `schema` refuses it | `invalid_request` | `400` | Value-stripped `issues` when schema decode fails |
+| Over the 128,000-byte message limit | `payload_too_large` | `413` | `fields: { bytes, limit }` |
+| `queue.send` rejected or threw | `service_unavailable` | `503` | `retryAfter: 30`, `cause: { name }` |
+
+`HeraQueueSendBinding<B>` accepts a real Cloudflare Workers `Queue` binding (`send(body, options?)` returns `Promise<unknown>`, for both `Hera.queueSend` and `Hera.queueProducer`).
+
+```ts
+import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
+import { Hera, type HeraQueueSendBinding } from "@sibylline-labs/hera";
+
+const Note = Schema.Struct({ id: Schema.String, text: Schema.String });
+
+export const notesOut = Hera.defineEventProducer({
+  queue: "notes",
+  emits: ["note.written@1"],
+});
+
+export const forwardNote = (
+  env: { readonly NOTES: HeraQueueSendBinding<unknown> },
+  ctx: { readonly waitUntil: (promise: Promise<unknown>) => void },
+  id: string,
+) =>
+  ctx.waitUntil(
+    Effect.runPromise(
+      Hera.queueSend(env.NOTES, Note, { id, text: "hello" }, { trace: true }).pipe(
+        Effect.catch((error) =>
+          Effect.logError("note.forward_failed", { code: error.code }),
+        ),
+      ),
+    ),
+  );
 ```
 
 ## Event-Flow Descriptors & Typed Producers
