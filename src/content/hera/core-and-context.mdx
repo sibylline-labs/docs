@@ -63,9 +63,9 @@ Calling `Effect.runPromise`, `Effect.runSync`, or `Effect.runFork` inside domain
 | `HeraAuthedCtx` | `HeraAuthedCtx.layer` | Extends `HeraPublicCtx` with `orgId` (`OrgId`), `actorId` (`ActorId`), `actorKind` (`"user" \| "service" \| "admin" \| "service_key" \| "internal"`), `scopes` (`ReadonlySet<string>`), `productCtx` |
 | `HeraTenantCtx` | `Hera.authedRoute`, `Hera.tenantRoute`, `TenantDurableObject.runWithTenantCtx` | `orgId`, `requestId`, `actorId` (`Option<ActorId>`), `actorKind`, `scopes`, `service`, `db` (`HeraTenantResolvedDb`), `logger` (pre-bound with `{ service, org_id }`), `scheduleDomainAlarm`, `now` |
 
-No route helper provides `HeraAuthedCtx`, and `Hera.authedRoute` refuses a handler that requires it at compile time: provide `HeraAuthedCtx.layer(...)` only for Effects you run yourself ([which context a handler gets](/hera/workers-routes-and-rpc#which-context-a-handler-gets)).
+No route helper or RPC call provides `HeraAuthedCtx`, and `Hera.authedRoute`, `Hera.rpcMethod`, and `Hera.httpRpcMethod` refuse a handler that requires it at compile time (queue consumers, workflows, and `TenantDurableObject.runWithTenantCtx` refuse it as well): provide `HeraAuthedCtx.layer(...)` only for Effects you run yourself ([which context a handler gets](/hera/workers-routes-and-rpc#which-context-a-handler-gets)).
 
-Because `Hera.publicRoute` only provides `HeraPublicCtx | HeraCtx | HeraLoggerService`, passing a function that yields `HeraTenantCtx.current` (or `HeraAuthedCtx.current`) to `Hera.publicRoute` produces a TypeScript compile error before a single test runs (`Hera.authedRoute` likewise refuses `HeraAuthedCtx.current`):
+Because `Hera.publicRoute` only provides `HeraPublicCtx | HeraCtx | HeraLoggerService`, passing a function that yields `HeraTenantCtx.current` (or `HeraAuthedCtx.current`) to `Hera.publicRoute` produces a TypeScript compile error before a single test runs (`Hera.authedRoute`, `Hera.rpcMethod`, and `Hera.httpRpcMethod` likewise refuse `HeraAuthedCtx.current`):
 
 ```ts
 import { Hera, HeraPublicCtx, HeraTenantCtx } from "@sibylline-labs/hera";
