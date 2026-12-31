@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
+import { answer, indexGraph, labGraphFromPragma, layoutScene, sceneOf, walk, type PragmaGraphJson } from "@sibylline-labs/ui/graph-lab";
 import { type Graph, isWorker, scanForLeaks, scrubGraph } from "../scripts/export-olympus-graph";
 
 const base = { schema_version: "1", generated_at: "x", transitions: [{ name: "n" }] };
@@ -53,13 +54,37 @@ describe("Olympus graph export", () => {
     }
   });
 
-  // admits: integration — the committed page is what ships; it must stay clean and cover every Worker even if the export is re-run by hand
-  test("committed graph is clean and lists the Workers", () => {
+  // admits: integration — the committed graph snapshot is what ships; it must stay clean, cover every Worker, and lay out cleanly through @sibylline-labs/ui/graph-lab
+  test("committed graph is clean, lists the Workers, and lays out cleanly in seam-map mode", () => {
     const dir = "public/pragma/olympus-graph";
     const json = readFileSync(`${dir}/graph.json`, "utf8");
     const graph = JSON.parse(json) as Graph;
     expect(scanForLeaks(json)).toEqual([]);
-    expect(scanForLeaks(readFileSync(`${dir}/graph.html`, "utf8"), "page")).toEqual([]);
     expect(graph.nodes.filter(isWorker).length).toBe(30);
+
+    const lab = labGraphFromPragma(graph as unknown as PragmaGraphJson);
+    const idx = indexGraph(lab);
+    const reach = walk(idx, { root: null, dir: "out", depth: 0, kinds: new Set(["svc"]), types: new Set(["calls", "reads"]) });
+    expect(reach).not.toBeNull();
+    expect(reach?.depth.size).toBe(30);
+    expect((reach?.edges.length ?? 0) > 100).toBe(true);
+
+    const scene = sceneOf(idx, reach!, true, new Set());
+    const layout = layoutScene(scene, "bands");
+    const columns = layout.guides.filter((g) => g.kind === "column");
+    expect(columns.length).toBeGreaterThanOrEqual(4);
+    for (const [, box] of layout.boxes) {
+      const container = columns.find(
+        (g) =>
+          box.x - box.w / 2 >= g.x - g.width / 2 - 0.5 &&
+          box.x + box.w / 2 <= g.x + g.width / 2 + 0.5 &&
+          box.y - box.h / 2 >= g.top - 0.5 &&
+          box.y + box.h / 2 <= g.bottom + 0.5,
+      );
+      expect(container).toBeDefined();
+    }
+
+    const relies = answer("relies", { idx, scene, target: null });
+    expect(relies.flatMap((s) => s.rows).length).toBeGreaterThan(0);
   });
 });
