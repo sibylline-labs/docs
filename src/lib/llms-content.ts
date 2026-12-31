@@ -37,6 +37,7 @@ export const LLMS_CURATED_HEADER = `# Sibylline Labs Documentation
 - [Off-Machine PR Verification](https://docs.sibylline.group/guides/off-machine-pr-verification)
 - [Graduated Human Review](https://docs.sibylline.group/guides/graduated-human-review)
 - [Replace Polling With Push Events](https://docs.sibylline.group/guides/replace-polling-with-push-events)
+- [Event-Driven Agent Workflows](https://docs.sibylline.group/guides/event-driven-agent-workflows)
 - [Stop Decisions From Rotting](https://docs.sibylline.group/guides/stop-rotting-decisions)
 - [Zero-Secret Firecracker Sandboxes](https://docs.sibylline.group/guides/zero-secret-cloud-sandboxes)
 - [Mandate Payments (Flagship Pre-Scheme Agentic Payments)](https://docs.sibylline.group/mandate/payments)
