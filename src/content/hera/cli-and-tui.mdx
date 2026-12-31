@@ -12,7 +12,7 @@ Because `./cli` imports only `./core` and Node/Bun host builtins (`node:child_pr
 
 ## Granular `/cli/*` Subpaths
 
-A binary that only needs part of the CLI runtime (or wants `--help` and shell completion to pay zero `effect` startup cost) can import the five granular CLI subpaths directly instead of loading the full `@sibylline-labs/hera/cli` barrel:
+A binary that only needs part of the CLI runtime (or wants `--help`, shell completion, and start-up pools to pay zero `effect` startup cost) can import the six granular CLI subpaths directly instead of loading the full `@sibylline-labs/hera/cli` barrel:
 
 | Subpath | Ambient Types | Exports |
 | --- | --- | --- |
@@ -20,6 +20,7 @@ A binary that only needs part of the CLI runtime (or wants `--help` and shell co
 | `@sibylline-labs/hera/cli/errors` | `@types/node` / `bun-types` | `ErisError`, `ErisErrorClass`, `failureLines`, `renderFailureBlock`, `scrubFreeText`, `registerTokenPrefixes`, `TokenPrefix`, `ScrubClass`, `resolveErisHome` |
 | `@sibylline-labs/hera/cli/fs` | `@types/node` / `bun-types` | `DirLock`, `withDirLock`, `AtomicPairWriter`, `stagePair`, `writePair`, `writePairEffect`, `writeFileAtomic` |
 | `@sibylline-labs/hera/cli/process` | `@types/node` / `bun-types` | `Runner`, `defaultRunner`, `psSnapshot`, `subtree`, `signalTree`, `buildChildEnv` |
+| `@sibylline-labs/hera/cli/pool` | `@types/node` / `bun-types` (zero `effect`) | `runPool`, `resolveConcurrency`, `resolveDeadlineMs`, `DEFAULT_POOL_CONCURRENCY`, `MAX_POOL_CONCURRENCY`, `DEFAULT_POOL_DEADLINE_MS`, `PoolConcurrencyOptions`, `PoolDeadlineOptions` |
 | `@sibylline-labs/hera/cli/runtime` | `@types/node` / `bun-types` | `verb`, `program`, `runProgram`, `handler`, `extensionHooks`, `on`, `hook`, `HeraCliCtx`, `forEachBounded` |
 
 ## Single-Declaration CLI Host (`HeraCli.program` & `/cli/manifest`)
@@ -233,6 +234,30 @@ Spawning child tools in Node/Bun with naive `spawn` often orphans grand-child co
 ### Bounded Concurrent Pools (`HeraCli.forEachBounded`)
 
 When validating dozens of config files or probing multiple services in parallel, `HeraCli.forEachBounded(items, worker, options?)` bounds concurrency (`DEFAULT_POOL_CONCURRENCY`, capped at `MAX_POOL_CONCURRENCY`) under a shared deadline (`resolveDeadlineMs` / `deadlineEnvVar`) and returns structured per-item outcomes (`BoundedPoolValidateReport`).
+
+#### A pool on the start-up path (`runPool`)
+
+`forEachBounded` is an Effect, so importing it loads `effect`. A module loaded on every start of your CLI can import `runPool` from `@sibylline-labs/hera/cli/pool` instead (also re-exported on `HeraCli.runPool` and `@sibylline-labs/hera/cli`). The subpath loads only its own small sibling files and no package.
+
+- **Concurrency & ordering**: `runPool(items, worker, options?)` runs at most `concurrency` Promise workers at a time and returns answers in input order (`Promise<Array<A>>`). It accepts the same `PoolConcurrencyOptions` as `forEachBounded`: `concurrency`, `envVar`, `defaultConcurrency` (default `8`), and `maxConcurrency` (default `64`), resolved by the shared `resolveConcurrency`.
+- **Failure behavior**: The first worker to reject rejects the pool with its own error and starts no further items. Because a Promise cannot be interrupted, workers already running carry on and their answers are dropped.
+- **When to use `forEachBounded`**: For a pool deadline, fiber interruption, or a report of every item's outcome (`BoundedPoolValidateReport`), use `forEachBounded`.
+
+```ts
+import { runPool } from "@sibylline-labs/hera/cli/pool";
+
+declare const packageDirs: ReadonlyArray<string>;
+declare function readVersion(dir: string): Promise<string>;
+
+export const versions = await runPool(
+  packageDirs,
+  (dir) => readVersion(dir),
+  {
+    envVar: "TOOL_CONCURRENCY",
+    defaultConcurrency: 4,
+  },
+);
+```
 
 ## Crash-Safe Filesystem Primitives (`writeFileAtomic`, `AtomicPairWriter`, `DirLock`)
 
