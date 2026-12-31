@@ -322,6 +322,61 @@ export const StreamCompletionsRoute = Hera.publicRoute({
 });
 ```
 
+### Streaming Replies (`HeraHttp.stream`)
+
+`HeraHttp.request` reads the whole body under one deadline, which suits JSON API calls. For an event stream, long poll, or HTTP proxy, `HeraHttp.stream(options)` returns `Effect.Effect<Response, RateLimitedError | HeraHttpError>` with the live `Response` once its headers arrive. The body streams chunk by chunk with no size cap.
+
+| Option | Behavior |
+| --- | --- |
+| `url`, `method`, `headers`, `fetch`, `nowMs` | Same as `HeraHttp.request` |
+| `body` | Same as `HeraHttp.request`, or a `ReadableStream<Uint8Array>` sent with `duplex: "half"` |
+| `headerTimeoutMs` | Deadline from call to accepted reply (default `10_000` ms). Covers connect, headers, and a refused reply's error body, never the live body |
+| `idleTimeoutMs` | Longest wait for the next chunk while a read is waiting (default `60_000` ms). Does not run while no read is pending (`highWaterMark: 0`), so a slow reader never trips it. On Bun, Bun's five-minute body timeout is disabled (`timeout: false`) so `idleTimeoutMs` governs |
+| `signal` | Aborting ends the exchange at any point; a live body fails with `signal.reason` |
+| `redirect` | `"refuse"`, `"error"`, and `"manual"` all fail a `3xx` (or `opaqueredirect`) with `RedirectRefused`; by default the runtime follows redirects |
+| `relay` | Proxy mode: returns every status from `200` up live and leaves `3xx` unfollowed regardless of `redirect` (status `0` `opaqueredirect` still fails with `RedirectRefused`). Sets `decompress: false` on Bun so bytes arrive as sent; on other runtimes drop `content-encoding` and `content-length` before forwarding. Hop-by-hop headers are always yours to drop |
+| `unix` | Bun only: unix socket path to connect to. When `fetch` is omitted on other runtimes, fails with `NetworkError` before sending anything; with a custom `fetch`, passes `unix` through |
+
+Key contracts:
+- **Before the body**: Fails like `HeraHttp.request` (`Timeout` with slug `http-timeout`, `NetworkError`, `RedirectRefused`, `HttpStatusError` with error body capped at 64 KiB and `1xx` closed immediately, or `RateLimitedError`). Never retries. An aborted `signal` fails with `NetworkError` whose `cause` is `signal.reason`.
+- **During the body**: Failures reach whoever reads `response.body` — a silent upstream fails with `HeraHttpError` (`reason: "Timeout"`, slug `http-idle-timeout`), a cut connection fails with `NetworkError`, and an aborted `signal` fails with `signal.reason`.
+- **Deadline validation**: Either deadline outside integer `1`–`2147483647` throws a `RangeError` defect.
+- **Reply ownership**: Read the body to its end, cancel it, or abort `signal` to release the connection. Interrupting the Effect stops the exchange only until it has returned.
+
+```ts
+import * as Effect from "effect/Effect";
+import { HeraHttp } from "@sibylline-labs/hera";
+
+export async function* readEvents(
+  socketPath: string,
+  signal: AbortSignal,
+): AsyncGenerator<string> {
+  const response = await Effect.runPromise(
+    HeraHttp.stream({
+      url: "http://daemon/events",
+      unix: socketPath,
+      headerTimeoutMs: 2_000,
+      idleTimeoutMs: 45_000,
+      signal,
+    }),
+  );
+  const reader = response.body?.getReader();
+  if (!reader) return;
+  const decoder = new TextDecoder();
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      yield decoder.decode(value, { stream: true });
+    }
+  } finally {
+    reader.releaseLock();
+  }
+}
+```
+
+A public Worker route can return the live `Response` directly — see [Streaming from a public door](/hera/workers-routes-and-rpc#streaming-from-a-public-door).
+
 ### `HeraOAuth2` Token Lifecycle Client
 
 `HeraOAuth2.client({ tokenUrl, revokeUrl, clientId, clientSecret })` wraps authorization-code exchange (`exchangeCode`), token rotation (`refresh`), and RFC 7009 revocation (`revoke`).

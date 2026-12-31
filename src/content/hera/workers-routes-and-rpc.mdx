@@ -185,6 +185,17 @@ Missing credentials fail `403` (`slug: "authority-credential-missing"`), verifie
 - **Server-Sent Events (`HeraHttp.sse`)**: Returning `HeraHttp.sse(source, options?)` streams `200 text/event-stream; charset=utf-8` (`cache-control: no-store`) with data frames, idle keepalives, an optional terminal sentinel (`[DONE]`), static error frames, and `disconnect: request.signal` cancellation while stamping `x-request-id` (see [Functions, Context & HTTP](/hera/core-and-context#server-sent-events-herahttpsse)).
 - **WebSocket `101` upgrades**: Returning a `Response` with `status: 101` or a non-null `webSocket` passes the runtime `Response` through untouched so `workerd` preserves the upgraded socket.
 
+#### Streaming from a public door
+
+`Hera.publicRoute`, `Hera.router`, and `Hera.createWorker` public doors pass a `Response` body through without reading it, so each chunk reaches the client as it is written. Status and `content-type` stay as set; the boundary adds `x-request-id`, and `cache-control: no-store` when none is set.
+
+| Caller | Return |
+| --- | --- |
+| HTTP client behind a `"public"` door (SSE, long download, proxy) | A streaming `Response`:<ul><li><code>HeraHttp.sse(...)</code></li><li>a <a href="/hera/core-and-context#streaming-replies-herahttpstream"><code>HeraHttp.stream</code></a> reply</li><li><code>new Response(readable)</code></li></ul> |
+| Another Worker over a service binding's RPC | A buffered `HttpRpcReply` from `Hera.httpRpcMethod` — it holds the whole body, so an endless stream never answers. A raw streaming `Response` over RPC hits `cloudflare/workerd#8674` |
+
+On Workers, a client disconnect does not cancel the response body; it aborts `request.signal` when the `enable_request_signal` compatibility flag is set. Pass `request.signal` as `disconnect` to `HeraHttp.sse` or `signal` to `HeraHttp.stream` so upstream work stops too. Failures after headers are sent cannot become `application/problem+json`: the client sees the body break off, or `HeraHttp.sse`'s error frame.
+
 ### In-Fiber `onDefect` Correlation
 
 `Hera.publicRoute` and `Hera.authedRoute` accept an `onDefect` callback on either the route spec or invoke options (`route.handle(request, { layer, onDefect, telemetry, trace })` and `Hera.router(routes)(request, { ... })`). `onDefect` (`invokeOptions?.onDefect ?? spec.onDefect`) runs inside the calling fiber before the route span and context layers exit—including on synchronous handler throws, `resolveAuth` / `authority` defects, fiber interrupts, uncatalogued errors, and invoke `layer` construction defects—and fires at most once per request (never on catalogued `HeraError` / `HeraSchemaError` / `HeraConfigError` failures or composed `.toEffect` calls). `.sync` log lines written from `onDefect` carry the request's `request_id`, `org_id` (when present), `actor_id` (when present), `trace_id`, and `span_id`, and export through `HeraTelemetry` when `telemetry` is set. Any throw inside `onDefect` is trapped so the boundary still returns `503 internal_unavailable` (`application/problem+json`) and preserves the route span's error status.
