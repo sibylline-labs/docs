@@ -210,6 +210,31 @@ export const resolveIngestBatch = Hera.fn("Ingest.batch")(function* () {
 });
 ```
 
+### Whole-Number Env Values (`HeraConfig.positiveInt`, `HeraConfig.positiveSecondsMs`)
+
+A concurrency cap or timeout in an env var is not a secret and always has a code default. `HeraConfig.positiveInt(raw, fallback)` parses `raw` as a number when it is a positive whole number written in ASCII digits (leading zeros are accepted, so `"008"` returns `8`), and returns `fallback` for anything else: unset, empty, zero, a sign, a decimal point, an exponent, hex, whitespace, a trailing newline, non-ASCII digits, or a value past `Number.MAX_SAFE_INTEGER`. Nothing is trimmed, so a typo never turns a bound into zero, `NaN`, or `Infinity`.
+
+`HeraConfig.positiveSecondsMs(raw, fallbackSeconds)` applies the same rule to a value in whole seconds and returns milliseconds; `fallbackSeconds` is in seconds too, and a value whose millisecond product passes `Number.MAX_SAFE_INTEGER` falls back to `fallbackSeconds * 1_000`.
+
+- Both functions take the env value itself (`string | undefined`) and return a plain `number`. They import nothing and never throw.
+- Neither reports that a value was refused, and `fallback` / `fallbackSeconds` is returned unchecked.
+- Neither sets an upper limit: apply your own `Math.min` when a large value would do harm, such as a JavaScript timer delay past `2,147,483,647` ms.
+
+```ts
+import { HeraConfig } from "@sibylline-labs/hera/config";
+
+declare const env: {
+  readonly BATCH_CONCURRENCY?: string;
+  readonly BATCH_TIMEOUT_SECONDS?: string;
+};
+
+export const concurrency = HeraConfig.positiveInt(env.BATCH_CONCURRENCY, 8);
+export const timeoutMs = HeraConfig.positiveSecondsMs(
+  env.BATCH_TIMEOUT_SECONDS,
+  60,
+); // 60_000 when unset or invalid
+```
+
 ## Dynamic Per-Tenant Feature Flags (`./flags`)
 
 `@sibylline-labs/hera/flags` evaluates per-organization feature flags over the **OpenFeature Remote Evaluation Protocol (OFREP)** (`POST {base}/v1/ofrep/v1/evaluate/flags`).
