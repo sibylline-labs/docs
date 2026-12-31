@@ -75,6 +75,37 @@ Constructing or reading a `TenantDurableObject` or `KeyedDurableObject` that has
   - `hasSqlTable(storage.sql, name)` probes `sqlite_master` directly without creating storage.
   - `hasSqlTableTx(db | tx, name)` runs as a `SyncEffect` inside `transactSync` so it reads the exact same transaction snapshot as surrounding statements.
 
+### A Constructor That Throws
+
+Hera guards a Durable Object's `ctx.waitUntil` automatically: a rejected promise is caught and logged as `hera.worker.wait_until_rejected` with `entrypoint: "do.waitUntil"`, `defect_name`, `exception_fingerprint`, and the object's own log fields (see [Telemetry & Authority](/hera/telemetry-and-authority#wiring-heratelemetry-and-heraworker)). The `waitUntil` imported from `cloudflare:workers` does not go through `ctx`, so it is not guarded.
+
+Hera does **not** guard a Durable Object's constructor. What your constructor throws reaches the caller of the stub with its raw message, on every call until a construction succeeds, and Hera logs nothing. The base constructor cannot catch it, because subclass code runs after `super()` has returned.
+
+Keep work that can fail out of the constructor and run it in the method that needs it. If it must run in the constructor, catch the error and throw one with a fixed message:
+
+```ts
+import { Hera } from "@sibylline-labs/hera";
+
+interface Env {
+  readonly ROOM_LIMITS: string;
+}
+
+declare const parseLimits: (raw: string) => { readonly maxMembers: number };
+
+export class LimitedRoom extends Hera.TenantDurableObject<Env> {
+  readonly limits: { readonly maxMembers: number };
+
+  constructor(ctx: DurableObjectState, env: Env) {
+    super(ctx, env, { service: "limited-room" });
+    try {
+      this.limits = parseLimits(env.ROOM_LIMITS);
+    } catch {
+      throw new Error("ROOM_LIMITS is not valid");
+    }
+  }
+}
+```
+
 ### A `blockConcurrencyWhile` Callback That Rejects
 
 Hera guards a Durable Object's `ctx.blockConcurrencyWhile` automatically. A callback that rejects makes the platform reset the object, whether called in a method or in your constructor. Hera logs it once as `hera.entry.defect` with `entrypoint: "do.blockConcurrencyWhile"`, `defect_name`, `exception_fingerprint`, and the object's own log fields. Both the caller and the runtime's exception record receive the fixed message of `HeraBoundaryDefect`, not your error's text.
