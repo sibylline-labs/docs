@@ -104,6 +104,13 @@ Keep an active PR agent quiet during routine bot chatter and draft pushes, then 
     ```
 
     ```text title="Example output"
+    event 5111
+    gh.pull_request_review submitted · gh:pr:acme/api#42 · linear:issue:PAY-12
+    actor: trust=ours actor=priya actor_kind=human · at 2026-12-31T11:09:18Z
+    facts: review_state=changes_requested
+    link: https://github.com/acme/api/pull/42#pullrequestreview-9042
+    ack when handled: eris bus ack 5111
+
     event 5112
     ci.run failed · ci:run:ci-run-881 · gh:pr:acme/api#42 · linear:issue:PAY-12
     actor: trust=ours actor=ci · at 2026-12-31T11:10:41Z
@@ -113,8 +120,8 @@ Keep an active PR agent quiet during routine bot chatter and draft pushes, then 
     ```
 
     ```sh
-    # Acknowledge after pushing the fix commit
-    eris bus ack 5112
+    # Acknowledge both wakes after addressing the review and pushing the fix commit
+    eris bus ack 5111 5112
     ```
 
     Pair this loop with [Off-machine PR verification](/guides/off-machine-pr-verification) so every wake checks commit-pinned gate receipts before merging.
@@ -226,7 +233,7 @@ When a parent PR merges into `main`, automatically wake downstream agents workin
     ```sh
     eris bus subscribe --from-now 'gh:repo:acme/api' \
       --type gh.pull_request \
-      --where action=closed,merged=true
+      --where 'action=closed&merged=true'
     ```
   </Step>
 
