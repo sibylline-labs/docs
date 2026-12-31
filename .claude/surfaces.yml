@@ -1,0 +1,32 @@
+# Tier-1 surfaces for the per-change posture check. A one-way change that touches one of these
+# paths needs a passing adversarial review before it merges.
+#
+# `src/lib/mandate-*` has no match when no lab module exists: it is registered so that the change
+# that adds one is reviewed.
+
+surfaces:
+  public-labs:
+    paths:
+      - "src/pages/mandate/**"
+      - "src/pages/pragma/**"
+      - "src/lib/mandate-*/**"
+      - "src/lib/pragma-*/**"
+      - "public/mandate/**"
+      - "public/pragma/**"
+      - "ast-grep/**"
+      - "sgconfig.yml"
+    severity_floor: low
+    one_way_unlock:
+      merge:
+        - adversarial-review
+    description: |
+      Interactive pages that make a security claim to the public: a visitor signs, tampers and
+      verifies, and takes the result as evidence about the SDK.
+
+      Load-bearing: every signature, proof and policy result on a page comes from the published
+      SDK, never from code written for the page. A lab that ships its own verifier demonstrates
+      nothing, and one that ships a testing fake shows the fake's behaviour. The rules under
+      `ast-grep/` hold the parts a linter can see and own the allowlists, so they belong to the
+      surface. A review looks for the rest: curve arithmetic with no crypto API, a verdict that is
+      computed but ignored, a claim the page does not demonstrate, and whether the exempt SDK
+      bundle in `public/mandate/playground/` matches the published source.
