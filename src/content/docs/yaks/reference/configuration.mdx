@@ -96,7 +96,7 @@ Instead of hand-maintained repo-to-label regexes, Yaks routes founding issues us
 
 | Route | Audience | What you can do |
 |---|---|---|
-| `/yak` | All members | Headline 7-day received, pending, failed, and last-filed issue counts; parked-intake banner; top 5 clusters. |
+| `/yak` | All members | Headline 7-day received, pending, and failed counts; parked-intake banner; searchable list of clusters reported in the last 7 days; filing destination and last-filed issue. |
 | `/yak/activity` | All members | Rank deduplicated clusters over 7 or 30 days; inspect stacked daily intake charts by verb over 7, 30, or 90 days. |
 | `/yak/clusters/<id>` | All members (Retry: admin) | View cluster canonical summary, active Linear issue, sightings history, and failed observations pinned to the top with inline **Retry**. |
 | `/yak/reports/<id>` | All members (Error & Retry: admin) | View scrubbed `body` and `evidence` (for 30 days after delivery), attempts counter, admin-only Linear error diagnostic, and **Retry**. |
