@@ -42,7 +42,13 @@ See [Telemetry & Authority](/hera/telemetry-and-authority) for full `HeraTelemet
 
 Each route builder works in two modes:
 1. **HTTP Boundary Spec (`Hera.publicRoute(spec)`, `Hera.authedRoute(spec)`)**: Validates HTTP method, caps body size (`maxBodyBytes`), decodes `params`, `query`, `headers`, and `body` via value-stripping `HeraSchema`, enforces auth/scopes/principal kinds (and optional `authority`), provides the scoped context layer, and converts returns or failures into `Response` objects.
-2. **Compile-Time Capability Gate (`Hera.publicRoute(effect)`, `Hera.tenantRoute(effect)`)**: Constrains an Effect's `R` channel without wrapping an HTTP `Request`, ensuring sub-handlers never require more authority than their enclosing route provides.
+2. **Compile-Time Capability Gate (`Hera.publicRoute(effect)`, `Hera.tenantRoute(effect)`)**: Constrains an Effect's `R` channel without wrapping an HTTP `Request`, ensuring sub-handlers never require more authority than their enclosing route provides. `Hera.tenantRoute` has no `spec` form.
+
+### Which Context a Handler Gets
+
+- **`Hera.publicRoute`** provides `HeraPublicCtx` and `HeraCtx`: nobody is identified.
+- **`Hera.authedRoute`** provides `HeraTenantCtx`. A request that resolves no tenant answers `401`, so the handler never sees a caller without one. Gate its Effects with `Hera.tenantRoute`.
+- **No route helper provides `HeraAuthedCtx`** (a caller and organisation without `db` or `scheduleDomainAlarm`). A handler has it only when you provide `HeraAuthedCtx.layer(...)` yourself, via the invoke option `layer` or in a test. A route handler that asks for it without one still type-checks and answers `503 internal_unavailable`, so read `HeraTenantCtx` in route handlers.
 
 ```ts
 import * as Effect from "effect/Effect";
@@ -100,6 +106,46 @@ export const CreateSubscriptionRoute = Hera.authedRoute({
       })(),
     ),
 });
+```
+
+### Resolving the Caller (`resolveAuth`)
+
+`resolveAuth` identifies the caller for `Hera.authedRoute`. Its type, `HeraAuthResolver`, is exported from `@sibylline-labs/hera/routes`:
+
+```ts
+import type * as Effect from "effect/Effect";
+import type { AnyHeraDefinedError, HeraCtxShape, HeraError, HeraTenantCtxShape } from "@sibylline-labs/hera";
+
+type HeraAuthResolver = (request: Request, ctx: HeraCtxShape) =>
+  | HeraTenantCtxShape | null | undefined
+  | Promise<HeraTenantCtxShape | null | undefined>
+  | Effect.Effect<HeraTenantCtxShape | null | undefined, HeraError | AnyHeraDefinedError>;
+```
+
+`ctx` carries the `requestId` and `service` of the call. Return the caller's tenant (`requestId`, `service`, `orgId`, and `actorId` as an `Option`, with optional `actorKind`, `scopes`, `db`, `logger`, `scheduleDomainAlarm`, and `now`). Returning `null` or `undefined` answers `401 unauthorized`, and a failed Effect answers its own error. A `tenant` in the invoke options wins over `resolveAuth`; with neither, the route takes an ambient `HeraTenantCtx`.
+
+```ts
+import * as Option from "effect/Option";
+import { ActorId, decodeUnknownSync, OrgId } from "@sibylline-labs/hera/schema";
+import type { HeraAuthResolver } from "@sibylline-labs/hera/routes";
+
+// Your own check of the credential: a signature or a session lookup.
+declare const verifyToken: (
+  authorization: string | null,
+) => Promise<{ readonly org: string; readonly actor: string } | null>;
+
+export const resolveAuth: HeraAuthResolver = async (request, base) => {
+  const claims = await verifyToken(request.headers.get("authorization"));
+  if (claims === null) return null;
+  return {
+    requestId: base.requestId,
+    service: base.service,
+    orgId: decodeUnknownSync(OrgId)(claims.org),
+    actorId: Option.some(decodeUnknownSync(ActorId)(claims.actor)),
+    actorKind: "user",
+    scopes: ["subscriptions:write"],
+  };
+};
 ```
 
 ### Authority-Guarded Routes (`Hera.authedRoute({ authority })`)
@@ -422,7 +468,13 @@ Write each descriptor as one object literal of string literals: Pragma reads it 
 
 ## External Doors
 
-A door is one way into a Worker from outside it: an API, a webhook, an OAuth callback. State it once, in code, and Pragma `0.8.0` minted `srn:entrypoint:<service>/<door>` with no pragma comment (Pragma `1.0.0-alpha1` uses [`defineDoor` / `doorRouter`](/pragma/pragmas#inbound-doors) and `srn:door:<service>/<door>`). Requires `@sibylline-labs/hera` 0.2.5 or later.
+<Aside type="caution" title="Use defineDoor for new code">
+  `Hera.defineEntrypoint` is the legacy route descriptor, documented here for code that already uses it. Pragma `2.0` does not read it, and `Hera.router` / `Hera.prefixRouter`'s `door` option accepts only this legacy descriptor. For new code, declare doors with `defineDoor` ([Typed Boundary Primitives (v1)](/hera/v1-boundaries#inbound-doors) / [inbound doors](/pragma/pragmas#inbound-doors)).
+
+  The `srn:entrypoint:`, `srn:service:`, and `srn:contract:` forms below are legacy Pragma `0.x` SRNs. The current forms are `srn:door:<service>/<door>` and `srn:svc:<service>` ([flat 8-scheme SRN grammar](/hera/v1-boundaries#flat-8-scheme-srn-grammar)).
+</Aside>
+
+A door is one way into a Worker from outside it: an API, a webhook, an OAuth callback. State it once, in code, and Pragma `0.8.0` minted `srn:entrypoint:<service>/<door>` with no pragma comment (Pragma `2.0` uses [`defineDoor` / `doorRouter`](/pragma/pragmas#inbound-doors) and `srn:door:<service>/<door>`). Requires `@sibylline-labs/hera` 0.2.5 or later.
 
 ```ts
 import { Hera } from "@sibylline-labs/hera";
@@ -452,10 +504,10 @@ export const gateway = Hera.prefixRouter(rows, {
 - **`door` option on `Hera.router` and `Hera.prefixRouter`**: metadata only. The router carries it as `.door`; dispatch does not change and nothing is authorized from it.
 - **Module-level constants**: when routes are built inside a per-request closure, put the descriptor on a module-level `const` so Pragma can read it.
 
-Pragma `0.8.0` `lint` failed a public Worker that declared no door (`entry-undeclared`), a door without `auth` or `principals`, an unjustified `kind: none`, and a `delegated` door whose verifier declared no concrete door, and `check` failed `auth-weakened`, `principal-widened` and `delegated-dangling` against the base ref. For Pragma `1.0.0-alpha1`, see [inbound doors in the syntax reference](/pragma/pragmas#inbound-doors) and the [error reference](/pragma/cli-and-errors#gate-findings).
+Pragma `0.8.0` `lint` failed a public Worker that declared no door (`entry-undeclared`), a door without `auth` or `principals`, an unjustified `kind: none`, and a `delegated` door whose verifier declared no concrete door, and `check` failed `auth-weakened`, `principal-widened` and `delegated-dangling` against the base ref. For Pragma `2.0`, see [inbound doors in the syntax reference](/pragma/pragmas#inbound-doors) and the [error reference](/pragma/cli-and-errors#gate-findings).
 
 <Aside type="note" title="Typed boundary primitives (v1)">
-  For the additive typed boundary primitives (`defineObject`, `defineEnvelope` with `srn:wire:`, `defineTransition`/`verifier`, `defineDoor`/`doorRouter`/`queueDoor`, and `defineClient`/cast-free `bffClient`/`rpcBoundary`/`queueClient`), see [Typed Boundary Primitives (v1)](/hera/v1-boundaries). Existing `Hera.defineEntrypoint`, `Hera.defineEventProducer`, `Hera.defineEventConsumer`, and `Hera.queueProducer` exports remain unchanged.
+  For the typed boundary primitives (`defineObject`, `defineEnvelope` with `srn:wire:`, `defineTransition`/`verifier`, `defineDoor`/`doorRouter`/`queueDoor`, and `defineClient`/cast-free `bffClient`/`rpcBoundary`/`queueClient`), see [Typed Boundary Primitives (v1)](/hera/v1-boundaries). Legacy `Hera.defineEntrypoint` and existing `Hera.defineEventProducer`, `Hera.defineEventConsumer`, and `Hera.queueProducer` exports remain unchanged.
 </Aside>
 
 ---

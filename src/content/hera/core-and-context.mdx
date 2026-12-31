@@ -63,6 +63,8 @@ Calling `Effect.runPromise`, `Effect.runSync`, or `Effect.runFork` inside domain
 | `HeraAuthedCtx` | `HeraAuthedCtx.layer` | Extends `HeraPublicCtx` with `orgId` (`OrgId`), `actorId` (`ActorId`), `actorKind` (`"user" \| "service" \| "admin" \| "service_key" \| "internal"`), `scopes` (`ReadonlySet<string>`), `productCtx` |
 | `HeraTenantCtx` | `Hera.authedRoute`, `Hera.tenantRoute`, `TenantDurableObject.runWithTenantCtx` | `orgId`, `requestId`, `actorId` (`Option<ActorId>`), `actorKind`, `scopes`, `service`, `db` (`HeraTenantResolvedDb`), `logger` (pre-bound with `{ service, org_id }`), `scheduleDomainAlarm`, `now` |
 
+No route helper provides `HeraAuthedCtx` on its own: a handler has it only when you provide `HeraAuthedCtx.layer(...)` yourself ([which context a handler gets](/hera/workers-routes-and-rpc#which-context-a-handler-gets)).
+
 Because `Hera.publicRoute` only provides `HeraPublicCtx | HeraCtx | HeraLoggerService`, passing a function that yields `HeraTenantCtx.current` (or `HeraAuthedCtx.current`) to `Hera.publicRoute` produces a TypeScript compile error before a single test runs:
 
 ```ts
@@ -233,7 +235,7 @@ export const CallbackRoute = Hera.publicRoute({
   method: "POST",
   path: "/oauth/device/decision",
   handler: ({ request }) =>
-    Effect.gen(function* () {
+    Hera.fn("Device.callback")(function* () {
       if (request.headers.get("origin") !== "https://app.acme.example") {
         return yield* HeraError.forbidden("Invalid origin", { code: "origin_denied" });
       }
@@ -248,7 +250,7 @@ export const CallbackRoute = Hera.publicRoute({
         ),
       );
       return { userCode: String(form["user_code"] ?? "") };
-    }),
+    })(),
 });
 ```
 
@@ -369,6 +371,7 @@ export const getOrgPlanTier = (orgId: string, projectSlug: string) =>
 ```ts
 import * as Effect from "effect/Effect";
 import * as Redacted from "effect/Redacted";
+import { Hera } from "@sibylline-labs/hera";
 import { HeraObjectStore } from "@sibylline-labs/hera/object-store";
 
 export const writeSnapshotOnce = (
@@ -377,7 +380,7 @@ export const writeSnapshotOnce = (
   payload: Uint8Array,
   expectedEtag: string,
 ) =>
-  Effect.gen(function* () {
+  Hera.fn("Snapshots.writeOnce")(function* () {
     const credentials = yield* HeraObjectStore.credentialsFromApiToken({
       apiToken: Redacted.make(apiToken),
       accountId,
@@ -401,7 +404,7 @@ export const writeSnapshotOnce = (
     });
 
     return updated.etag;
-  });
+  })();
 ```
 
 ## Deterministic OpenAPI 3.1.0 Generation (`./openapi`)

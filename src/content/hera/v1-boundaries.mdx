@@ -9,7 +9,7 @@ sidebar:
 `@sibylline-labs/hera/v1` and `@sibylline-labs/hera/v1/descriptors` add typed boundary primitives for object state machines (`entry` vs `minted`), wire envelopes (`srn:wire:`), anchored verifiers, unified inbound doors, and outbound clients with zero bundle overhead on descriptor imports.
 
 <Aside type="note" title="Additive alongside existing exports">
-  Both subpaths are additive alongside `Hera.defineEntrypoint`, `Hera.defineEventProducer`, `Hera.defineEventConsumer`, `Hera.queueProducer`, `Hera.router`, and `Hera.rpcClient`, which remain unchanged.
+  Both subpaths sit alongside `Hera.defineEventProducer`, `Hera.defineEventConsumer`, `Hera.queueProducer`, `Hera.router`, and `Hera.rpcClient`, which remain unchanged, and the legacy `Hera.defineEntrypoint` descriptor (kept for existing code; Pragma `2.0` does not read it).
 </Aside>
 
 - **`@sibylline-labs/hera/v1/descriptors`**: pure TypeScript with zero runtime `effect` imports, zero server imports, and zero ambient runtime types — safe for browser bundles and shared packages.
@@ -17,7 +17,7 @@ sidebar:
 
 ## Flat 8-Scheme SRN Grammar
 
-Eight flat SRN schemes identify services, doors, resources, typed objects, wire envelopes, secrets, flags, and config. Deployment environment rides as an `env` dimension rather than an SRN segment. `V1_SRN_MAX_LENGTH` caps parsed SRNs at `256` characters.
+Eight flat SRN schemes identify services, doors, resources, typed objects, wire envelopes, secrets, flags, and config. Deployment environment rides as an `env` dimension rather than an SRN segment. `V1_SRN_MAX_LENGTH` caps parsed SRNs at `256` characters. **This is the current SRN grammar.**
 
 | Scheme | Format | Role |
 | --- | --- | --- |
@@ -29,6 +29,11 @@ Eight flat SRN schemes identify services, doors, resources, typed objects, wire 
 | `secret` | `srn:secret:<owner>/<name>` | Cryptographic root of trust or credential |
 | `flag` | `srn:flag:<owner>/<name>` | Runtime boolean gate or rollout dial |
 | `config` | `srn:config:<owner>/<name>` | Plain runtime configuration |
+
+Two other SRN forms appear in Hera and are not this grammar:
+
+- `srn:entrypoint:`, `srn:service:`, and `srn:contract:` are legacy Pragma `0.x` forms, used by [`Hera.defineEntrypoint`](/hera/workers-routes-and-rpc#external-doors).
+- [`HeraSchema.Srn`](/hera/schema-config-and-flags#built-in--custom-branded-ids) validates a runtime resource name (`srn:sibylline:<service>:<env>:<kind>:<id>`). It rejects the `svc`, `door`, `res`, `obj`, and `wire` schemes above.
 
 Helper constructors in `@sibylline-labs/hera/v1/descriptors` build each scheme (`svcSrn`, `doorSrn`, `resSrn`, `queueResSrn`, `cronResSrn`, `objSrn`, `wireSrn`, `secretSrn`, `flagSrn`, `configSrn`), alongside predicates (`isWireSrnV1`, `isQueueResSrn`, `isCronResSrn`, `isPublicWebResSrn`) and `parseSrnV1`.
 
@@ -142,7 +147,7 @@ export const verifySession = verifier(verifyTransition, (input: Presented) =>
 
 ## Inbound Doors (`defineDoor`, `doorRouter`, `queueDoor`)
 
-`defineDoor` is a pure `(d) => d` descriptor covering public HTTP doors, webhooks, service bindings, split WebSocket doors (`via: "https"` upgrade minting a lease plus `via: "ws"` frames), cron/alarm doors (`exposure: "cron"`, `via: "cron"`), opaque HTTP passthroughs (`OPAQUE_HTTP_RAW_SRN`), and queue consumers (`exposure: "queue"`, `via: "queue:pull"`).
+`defineDoor` is a pure `(d) => d` descriptor covering public HTTP doors, webhooks, service bindings, split WebSocket doors (`via: "https"` upgrade minting a lease plus `via: "ws"` frames), cron/alarm doors (`exposure: "cron"`, `via: "cron"`), opaque HTTP passthroughs (`OPAQUE_HTTP_RAW_SRN`), and queue consumers (`exposure: "queue"`, `via: "queue:pull"`). **This is the door declaration for new code**; [`Hera.defineEntrypoint`](/hera/workers-routes-and-rpc#external-doors) is the legacy route descriptor, which Pragma `2.0` does not read.
 
 - **`doorRouter(door, routes, options?)`**: binds a validated, frozen `DoorSpec` (`.door`) to `Hera.router` with optional `prefix`, `notFound`, `methodNotAllowed`, and `telemetry`. `trace` defaults to `"internal"` for `exposure: "binding"` doors and `"external"` for `"public"` / `"webhook"` doors.
 - **`queueDoor({ door, decode?, handle, onInvalid?, retryDelaySeconds?, logger?, telemetry? })`**: binds a frozen queue `DoorSpec` (`.door`) over `queueConsumer`, validates `QueueWireMessage` payloads against `door.accepts` (`"undeclared_object"`) and `door.envelope` (`"envelope_mismatch"`, failing closed if the envelope is missing or mismatched), decodes with Effect `Schema.Top` or a sync/Effect decoder (`"decode_failed"`), and fails closed (`400 bad_request` → batch retry/DLQ) whenever `onInvalid` is omitted.
