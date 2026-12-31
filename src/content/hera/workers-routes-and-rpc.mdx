@@ -292,6 +292,51 @@ export const ingestLinearEvent = Hera.fn("Webhooks.ingestLinear")(function* (
 });
 ```
 
+### A Token in the URL (`HeraMac`)
+
+Some senders can neither sign a body nor add a header, so the URL you give them is their only credential. `HeraMac` (exported from `@sibylline-labs/hera` and `@sibylline-labs/hera/core`) creates and verifies that token as an HMAC-SHA-256 over a message you build, encoded as 43 characters of unpadded base64url.
+
+- **`HeraMac.sign(key, message)`**: Returns `Effect.Effect<string, HeraError>` with the token. `key` (`HeraMacKey`) is a `string`, a `Keyring`, or either one wrapped in `Redacted`, read the same way as `HeraWebhook` reads one secret: a string loses one trailing `\r?\n` line ending, and an empty string is unset. A `Keyring` signs under its current version. `message` is a `string` (signed as UTF-8 bytes) or a `Uint8Array`.
+- **`HeraMac.verify(key, message, token)`**: Returns `Effect.Effect<boolean, HeraError>`. Digests are compared only by WebCrypto `crypto.subtle.verify` (constant-time). Every key of a `Keyring` is checked with no early exit so timing does not reveal which version matched; a token signed under any version passes until you drop that key. A truncated, padded, newline-ended, or respelled token is refused before any crypto runs (the decoder requires 32 bytes and an exact base64url round-trip).
+- **Unset key fails closed**: An unset or empty key fails both `sign` and `verify` with `503 secret_unconfigured` before inspecting the token, so a missing secret never signs and never masquerades as a wrong token (`401`). A fault in the runtime's crypto becomes a defect without forwarding runtime error text.
+
+```ts
+import type * as Redacted from "effect/Redacted";
+import { Hera, HeraError, HeraMac, type Keyring } from "@sibylline-labs/hera";
+
+type HookKeys = Redacted.Redacted<Keyring>;
+
+const hookMessage = (orgId: string, generation: number) => `alert-hook@1:${orgId}:${generation}`;
+
+export const hookPath = Hera.fn("Hooks.path")(function* (
+  keys: HookKeys,
+  orgId: string,
+  generation: number,
+) {
+  const token = yield* HeraMac.sign(keys, hookMessage(orgId, generation));
+  return `/v1/hooks/${orgId}/${token}`;
+});
+
+export const checkHook = Hera.fn("Hooks.check")(function* (
+  keys: HookKeys,
+  orgId: string,
+  generation: number,
+  token: string,
+) {
+  if (!(yield* HeraMac.verify(keys, hookMessage(orgId, generation), token))) {
+    return yield* HeraError.unauthorized();
+  }
+});
+```
+
+What you put in `message` determines what the token authorizes:
+
+- Prefix it with a name and version for this purpose so a token cannot be replayed against another endpoint sharing the same key.
+- Include every field the token grants (such as the org ID), joined with a delimiter none of those fields can contain.
+- Tokens do not expire on their own. Include a stored generation number and increment it to revoke, or include an expiry timestamp and check it yourself.
+
+Whoever holds the URL holds the credential—keep the path out of your logs. Whenever the sender can sign the request body, use `HeraWebhook.verifyHmac` instead.
+
 ## Typed Worker & Durable Object RPC (`./rpc`)
 
 Cloudflare Workers RPC (`WorkerEntrypoint` and Durable Object methods) uses Structured Clone, which strips custom prototype chains and turns unhandled exceptions into opaque remote errors. `@sibylline-labs/hera/rpc` wraps both sides in a Structured-Clone-safe `HeraRpcResult<A>` envelope (`{ ok: true, value }` or `{ ok: false, status, code, error, message, ... }`):
