@@ -1,0 +1,72 @@
+# A hand-written signature or passkey verifier on a public page proves nothing about the SDK it
+# demonstrates. Labs call `@sibylline-labs/mandate`; they do not reimplement it.
+#
+# To allow one narrow call, such as handing an authenticator's public key to the SDK, put this on
+# the line above it. `scripts/ci.ts` rejects a directive with no rule id or no reason:
+#   // ast-grep-ignore: no-hand-rolled-crypto -- <why the SDK cannot do this>
+#
+# Not seen: curve arithmetic with no crypto API, a wrapper imported from another module, and MDX.
+id: no-hand-rolled-crypto
+language: typescript
+severity: error
+message: >-
+  Hand-rolled cryptography in deployed code. Sign and verify through `@sibylline-labs/mandate`.
+files:
+  - src/**
+  - public/**
+ignores:
+  # Built from the SDK's own source; its functions are the SDK's.
+  - public/mandate/playground/playground.js
+rule:
+  any:
+    # SubtleCrypto, by any route: `crypto.subtle`, `crypto["subtle"]`, `{ subtle } = crypto`, or its type.
+    - any:
+        - kind: property_identifier
+        - kind: shorthand_property_identifier_pattern
+      regex: '^subtle$'
+    - kind: string
+      regex: '^["'']subtle["'']$'
+      inside:
+        kind: subscript_expression
+    - any:
+        - kind: identifier
+        - kind: type_identifier
+      regex: '^SubtleCrypto$'
+    # Parsing a passkey assertion by hand.
+    - any:
+        - kind: string
+        - kind: template_string
+      regex: '^["''`]webauthn\.(get|create)["''`]$'
+    # Node's signing API. Hashes, random values and constant-time compares are not verification.
+    - any:
+        - kind: import_specifier
+        - kind: export_specifier
+      has:
+        field: name
+        regex: '^(webcrypto|subtle|sign|verify|createSign|createVerify|createHmac|createPublicKey|createPrivateKey|generateKeyPair|generateKeyPairSync)$'
+      inside:
+        stopBy: end
+        any:
+          - kind: import_statement
+          - kind: export_statement
+        has:
+          field: source
+          regex: '^["''](node:)?crypto["'']$'
+    - any:
+        - kind: namespace_import
+        - kind: identifier
+          inside:
+            kind: import_clause
+      inside:
+        stopBy: end
+        kind: import_statement
+        has:
+          field: source
+          regex: '^["''](node:)?crypto["'']$'
+    - matches: module-specifier
+      regex: '^["''`](node:)?crypto["''`]$'
+      inside:
+        kind: arguments
+    # Signature and WebAuthn verification libraries, by package name or CDN URL.
+    - matches: module-specifier
+      regex: '["''`/:](@noble/(curves|secp256k1|ed25519|p256)|@peculiar/webcrypto|@simplewebauthn/server|@oslojs/(webauthn|crypto)|elliptic|fido2-lib|jose|jsrsasign|node-forge|tweetnacl)(@[^/"''`]*)?(/[^"''`]*)?["''`]$'

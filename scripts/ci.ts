@@ -51,11 +51,29 @@ async function runCheckCli(ctx: Context): Promise<GateOutput> {
   return run(ctx, [process.execPath, "run", "check:cli", "--", "--eris-dir", erisDir]);
 }
 
+const DOCUMENTED_IGNORE = /ast-grep-ignore: [a-z][a-z-]*(?:, [a-z][a-z-]*)* -- \S.{9}/;
+
+/** The lines that carry an `ast-grep-ignore` directive with no rule id or no reason after ` -- `. */
+export function undocumentedIgnores(lines: readonly string[]): readonly string[] {
+  return lines.filter((line) => line.includes("ast-grep-ignore") && !DOCUMENTED_IGNORE.test(line));
+}
+
+async function runAstGrep(ctx: Context): Promise<GateOutput> {
+  const lint = await run(ctx, [process.execPath, "run", "lint:ast-grep"]);
+  // A bare directive also hides itself from every rule, so the directives are read as text.
+  const grep = await run(ctx, ["git", "grep", "--untracked", "-n", "ast-grep-ignore", "--", "src", "public", ":!*.mdx"]);
+  if (grep.exitCode > 1) return { exitCode: 1, text: lint.text + grep.text };
+  const undocumented = undocumentedIgnores(grep.text.split("\n"));
+  const problems = undocumented.map((line) => `ast-grep: write 'ast-grep-ignore: <rule-id> -- <reason>' at ${line}\n`);
+  return { exitCode: lint.exitCode || (problems.length > 0 ? 1 : 0), text: lint.text + problems.join("") };
+}
+
 const GATES = {
   scrub: (ctx) => run(ctx, [process.execPath, "run", "scrub"]),
   "check-cli": (ctx) => runCheckCli(ctx),
   test: (ctx) => run(ctx, [process.execPath, "run", "test"]),
   typecheck: (ctx) => run(ctx, [process.execPath, "run", "typecheck"]),
+  "ast-grep": (ctx) => runAstGrep(ctx),
   "pragma-lint": (ctx) => run(ctx, [process.execPath, "run", "lint:pragma"]),
   build: (ctx) => run(ctx, [process.execPath, "run", "build"]),
   "check-nimbus": (ctx) => run(ctx, [process.execPath, "run", "check:nimbus"]),

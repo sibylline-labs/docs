@@ -1,0 +1,29 @@
+id: no-unsafe-lab-markup
+valid:
+  - |
+    ---
+    import { createHash } from "node:crypto";
+    ---
+    <a href="/hera/testing">A subtle point about WebCrypto: verify it</a>
+  - <script>crypto.getRandomValues(new Uint8Array(1)); import("/lab.js");</script>
+invalid:
+  - |
+    ---
+    import { verify } from "node:crypto";
+    ---
+    <p>Lab</p>
+  - |
+    ---
+    import { createSoftAuthenticator } from "@sibylline-labs/mandate/testing";
+    ---
+    <p>Lab</p>
+  - |
+    ---
+    import nodeCrypto from "node:crypto";
+    ---
+    <p>Lab</p>
+  - <script>crypto.subtle.verify(alg, key, sig, data);</script>
+  - <script>const { subtle } = crypto;</script>
+  - <script>if (clientData.type !== "webauthn.get") throw new Error("type");</script>
+  - <script src="https://esm.sh/jose@5"></script>
+  - <script>import "@sibylline-labs/mandate/testing";</script>
