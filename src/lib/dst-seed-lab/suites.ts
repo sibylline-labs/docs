@@ -1,12 +1,17 @@
 import type { DstSuite } from "@sibylline-labs/hera/dst";
+import { createSpendLedger } from "@sibylline-labs/mandate";
+import { simulatedSpendStore } from "./ledger-store";
 
 /**
  * Two small suites for the seed lab. Each has a `fixed` switch: the unfixed handler checks and writes
  * across a suspension (or pays before it records), the fixed one decides and records in one slice.
+ * The Mandate race's fixed arm is the published SDK's spend ledger, not a model of it.
  */
 
 export const SPEND_CAP_PENCE = 10_000;
 const SPEND_PENCE = 4_000;
+/** Epoch seconds far past any simulated clock: this race is about the cap, not expiry. */
+const MANDATE_EXPIRY = 4_102_444_800;
 
 interface SpendMessage {
   readonly op: "spend";
@@ -23,19 +28,24 @@ export function spendCapSuite(fixed: boolean): DstSuite<SpendMessage, undefined,
         message: { op: "spend", pence: SPEND_PENCE } as const,
       })),
     boot: () => undefined,
-    *handle({ storage, step }, { pence }) {
+    *handle({ storage, step, now }, { pence }) {
       if (fixed) {
-        // One slice: the cap check, the write and the idempotency record happen with no suspension between.
-        const answer = storage.transactionSync(() => {
-          if (storage.get(`paid:${step}`) !== undefined) return "replayed";
-          const spent = storage.get<number>("spent") ?? 0;
-          if (spent + pence > SPEND_CAP_PENCE) return "refused";
-          storage.put("spent", spent + pence);
-          storage.put(`paid:${step}`, true);
-          return "ok";
+        // The Mandate SDK's ledger: the cap check and the hold are one transaction, and the step is the idempotency key.
+        const ledger = createSpendLedger({ store: simulatedSpendStore(storage), now: () => Math.floor(now() / 1000), newId: () => `hold-${step}` });
+        const key = `step-${step}`;
+        if (ledger.findHold("root", key)?.status === "captured") return "replayed";
+        const held = ledger.reserve({
+          plan: { scope: "spend", amount: pence, exp: MANDATE_EXPIRY, budgets: [{ mandate_id: "root", scope: "cap", max: SPEND_CAP_PENCE }] },
+          idempotency_key: key,
         });
-        yield;
-        return answer;
+        if (held._tag === "refused") return held.code;
+        yield; // the rail call, keyed by the hold, so a retry after a crash repeats it without charging again
+        const captured = ledger.capture({ hold_id: held.hold.hold_id });
+        if (captured._tag === "refused") return captured.code;
+        if (captured.replayed) return "replayed";
+        // No suspension since the capture, so both writes land or neither does.
+        storage.put("spent", (storage.get<number>("spent") ?? 0) + pence);
+        return "ok";
       }
       const spent = storage.get<number>("spent") ?? 0;
       if (spent + pence > SPEND_CAP_PENCE) return "refused";
@@ -47,6 +57,13 @@ export function spendCapSuite(fixed: boolean): DstSuite<SpendMessage, undefined,
       "spend stays within the cap": ({ node }) => {
         const spent = node().storage.get<number>("spent") ?? 0;
         return spent <= SPEND_CAP_PENCE || `spent ${spent} pence against a cap of ${SPEND_CAP_PENCE}`;
+      },
+    },
+    settled: {
+      "every accepted payment is recorded": ({ node, replies }) => {
+        const accepted = replies.filter((r) => r.status === "ok" && r.value === "ok").length * SPEND_PENCE;
+        const spent = node().storage.get<number>("spent") ?? 0;
+        return accepted <= spent || `accepted ${accepted} pence but recorded ${spent}`;
       },
     },
   };

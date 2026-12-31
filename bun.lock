@@ -14,6 +14,8 @@
         "@resvg/resvg-js": "^2.6.2",
         "@scalar/openapi-parser": "0.28.12",
         "@sibylline-labs/hera": "0.4.1",
+        "@sibylline-labs/mandate": "0.4.0",
+        "@sibylline-labs/mandate-payments": "0.4.0",
         "@sibylline-labs/pragma": "2.0.0-alpha7",
         "@sibylline-labs/ui": "^0.5.5",
         "astro": "7.3.3",
@@ -457,6 +459,10 @@
     "@shuding/opentype.js": ["@shuding/opentype.js@1.4.0-beta.0", "", { "dependencies": { "fflate": "^0.7.3", "string.prototype.codepointat": "^0.2.1" }, "bin": { "ot": "bin/ot" } }, "sha512-3NgmNyH3l/Hv6EvsWJbsvpcpUba6R8IREQ83nH83cyakCw7uM1arZKNfHwv1Wz6jgqrF/j4x5ELvR6PnK9nTcA=="],
 
     "@sibylline-labs/hera": ["@sibylline-labs/hera@0.4.1", "", { "dependencies": { "effect": "^4.0.0" }, "peerDependencies": { "@earendil-works/chord": "1.4.0", "@earendil-works/pi-ai": "1.4.0", "@earendil-works/pi-durable": "1.4.0", "@earendil-works/pi-telemetry": "1.4.0", "agents": "0.30.1" }, "optionalPeers": ["@earendil-works/chord", "@earendil-works/pi-ai", "@earendil-works/pi-durable", "@earendil-works/pi-telemetry", "agents"] }, "sha512-yluhNQ9H038EJJhcIknyiRmM+DAU2acwQsKt/FmjxCMl07jQsuG6eST0qzz9bcH3WYvRp5t8DI0SbYhpzBn2Mg=="],
+
+    "@sibylline-labs/mandate": ["@sibylline-labs/mandate@0.4.0", "", { "peerDependencies": { "@sibylline-labs/mandate": "^0.4.0" }, "bin": { "mandate": "dist/cli/bin.js" } }, "sha512-8RtTKooVsB7jLUbLOHyQf67Wrtknmg48fKNQgcq0uLtfM0lhP5lVK7BAQaRVManhQsD5sV41wkYafpnkcchi7w=="],
+
+    "@sibylline-labs/mandate-payments": ["@sibylline-labs/mandate-payments@0.4.0", "", { "peerDependencies": { "@sibylline-labs/mandate": "^0.4.0" } }, "sha512-YeWNXNx8TjmqEiboKU3dZn0fRv/0paZMyu3GsWQWsa0aGJEuC5uWqCycyi0+yX77fuQPoLiyaOtiDOO7Ly0ZHA=="],
 
     "@sibylline-labs/pragma": ["@sibylline-labs/pragma@2.0.0-alpha7", "", { "dependencies": { "effect": "4.2.1", "yaml": "2.9.1", "zod": "^3.23.0" }, "bin": { "pragma": "bin/pragma.ts", "pragma-v1": "bin/pragma.ts" } }, "sha512-vUjYArli+hdnzSRkSbOKFwCQEd4IZ5dyXIIxCRXpJOmTx09OSYgM/KPDbICROIvXAWgkqHI+3HiTS60Ip8g9gg=="],
 
