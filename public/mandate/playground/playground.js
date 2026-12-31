@@ -134,17 +134,7 @@ function readDerInteger(der, offset) {
     return null;
   return { value: trimmed, nextOffset: end };
 }
-function derToP1363(sig, options) {
-  const allowRaw = options?.allowRawP1363 ?? true;
-  if (allowRaw && sig.length === 64) {
-    const r = sig.subarray(0, 32);
-    const s = sig.subarray(32, 64);
-    if (isAllZero(r) || isAllZero(s))
-      return null;
-    const copy = new Uint8Array(new ArrayBuffer(64));
-    copy.set(sig);
-    return copy;
-  }
+function parseDerSignature(sig) {
   if (sig.length < 8 || sig[0] !== 48)
     return null;
   const seqLen = sig[1];
@@ -160,6 +150,16 @@ function derToP1363(sig, options) {
   out.set(r.value, 32 - r.value.length);
   out.set(s.value, 64 - s.value.length);
   return out;
+}
+function derToP1363(sig, options) {
+  const parsed = parseDerSignature(sig);
+  if (parsed !== null || options?.allowRawP1363 !== true || sig.length !== 64)
+    return parsed;
+  if (isAllZero(sig.subarray(0, 32)) || isAllZero(sig.subarray(32, 64)))
+    return null;
+  const copy = new Uint8Array(new ArrayBuffer(64));
+  copy.set(sig);
+  return copy;
 }
 function encodeDerInteger(limb) {
   let start = 0;
@@ -299,6 +299,8 @@ function parseCompactJws(raw, maxLength = DEFAULT_MAX_JWS_LENGTH) {
   }
   if (!isRecord2(header) || !isRecord2(payload) || typeof header.alg !== "string")
     return null;
+  if (header.crit !== undefined)
+    return null;
   if (header.typ !== undefined && typeof header.typ !== "string")
     return null;
   if (header.kid !== undefined && typeof header.kid !== "string")
@@ -416,9 +418,9 @@ async function verifyWebAuthnAssertion(assertion, publicKeyJwk, options) {
   if (rawSig === null) {
     return { ok: false, code: "invalid_signature", detail: "WebAuthn signature is not valid base64url" };
   }
-  const sigP1363 = derToP1363(rawSig, { allowRawP1363: options.allowRawP1363 ?? true });
+  const sigP1363 = derToP1363(rawSig, { allowRawP1363: options.allowRawP1363 ?? false });
   if (sigP1363 === null) {
-    return { ok: false, code: "invalid_signature", detail: "Invalid ASN.1 DER / P1363 ECDSA signature" };
+    return { ok: false, code: "invalid_signature", detail: "Signature is not a valid ASN.1 DER ECDSA P-256 signature" };
   }
   const clientDataHash = await sha256(clientDataBytes);
   const signedData = new Uint8Array(new ArrayBuffer(authData.length + clientDataHash.length));
@@ -927,11 +929,67 @@ function canonicalRootRequestBytes(request) {
 function rootRequestDigest(request) {
   return sha256Base64Url(canonicalRootRequestBytes(request));
 }
+// packages/core/src/core/claims/closed.ts
+function closedKeys(keys) {
+  return new Set(Object.keys(keys));
+}
+function hasOnlyKeys(value, allowed) {
+  return Object.keys(value).every((key) => allowed.has(key));
+}
+var PUBLIC_JWK_KEYS = closedKeys({
+  kty: true,
+  crv: true,
+  x: true,
+  y: true,
+  kid: true,
+  alg: true,
+  use: true
+});
+var PROOF_JWS_HEADER_KEYS = new Set(["alg", "typ", "kid"]);
+
 // packages/core/src/core/claims/validate.ts
 var DIGEST_RE = /^[A-Za-z0-9_-]{43}$/;
 var SESSION_RE = /^[A-Za-z0-9_:.-]{1,128}$/;
 var MEMBER_RE = /^[A-Za-z0-9_:.-]{1,128}$/;
 var MAX_NUMERIC_DATE = 253402300799;
+var MEMBER_KEYS = closedKeys({ _tag: true, member_id: true });
+var SESSION_KEYS = closedKeys({ _tag: true, session_id: true });
+var CNF_KEYS = closedKeys({ jwk: true });
+var ASSERTION_KEYS = closedKeys({
+  credential_id: true,
+  client_data_json: true,
+  authenticator_data: true,
+  signature: true,
+  user_handle: true
+});
+var ROOT_REQUEST_KEYS = closedKeys({
+  request_id: true,
+  iat: true,
+  exp: true,
+  max_depth: true,
+  max_uses: true,
+  scopes: true,
+  principal: true,
+  cnf: true
+});
+var REQUEST_TERMS_KEYS = closedKeys({ exp: true, max_depth: true, max_uses: true, scopes: true });
+var CHILD_TERMS_KEYS = closedKeys({
+  exp: true,
+  max_depth: true,
+  max_uses: true,
+  scopes: true,
+  principal: true
+});
+var STAMP_KEYS = closedKeys({
+  id: true,
+  use_id: true,
+  root_id: true,
+  scope: true,
+  chain_digest: true,
+  attestation: true,
+  _tag: true,
+  used_at: true
+});
 var isRecord4 = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
 var isMandateDigest = (v) => typeof v === "string" && DIGEST_RE.test(v);
 var isMandateSessionId = (v) => typeof v === "string" && SESSION_RE.test(v);
@@ -942,18 +1000,18 @@ function isMandateScopeList(v) {
   return Array.isArray(v) && v.length >= 1 && v.length <= MANDATE_MAX_SCOPES && v.every((item) => isCanonicalScope(item));
 }
 function isMandateMemberPrincipal(v) {
-  return isRecord4(v) && v._tag === "member" && typeof v.member_id === "string" && MEMBER_RE.test(v.member_id);
+  return isRecord4(v) && hasOnlyKeys(v, MEMBER_KEYS) && v._tag === "member" && typeof v.member_id === "string" && MEMBER_RE.test(v.member_id);
 }
 function isMandatePrincipal(v) {
   if (isMandateMemberPrincipal(v))
     return true;
-  return isRecord4(v) && v._tag === "session" && isMandateSessionId(v.session_id);
+  return isRecord4(v) && hasOnlyKeys(v, SESSION_KEYS) && v._tag === "session" && isMandateSessionId(v.session_id);
 }
 function isMandateCnf(v) {
-  return isRecord4(v) && isP256PublicJwk(v.jwk);
+  return isRecord4(v) && hasOnlyKeys(v, CNF_KEYS) && isRecord4(v.jwk) && hasOnlyKeys(v.jwk, PUBLIC_JWK_KEYS) && isP256PublicJwk(v.jwk);
 }
 function isMandateRootRequest(v) {
-  if (!isRecord4(v))
+  if (!isRecord4(v) || !hasOnlyKeys(v, ROOT_REQUEST_KEYS))
     return false;
   if (typeof v.request_id !== "string" || v.request_id.length === 0 || v.request_id.length > 128 || !isNumericDate(v.iat) || !isNumericDate(v.exp) || !isMaxDepth(v.max_depth) || !isMaxUses(v.max_uses) || !isMandateScopeList(v.scopes) || !isMandateMemberPrincipal(v.principal)) {
     return false;
@@ -966,10 +1024,51 @@ function isMandateRootRequest(v) {
 var MANDATE_OFFLINE_PROOF_VERSION = "mandate-proof@1";
 var MANDATE_LEGACY_PROOF_VERSION = "mandate-offline-proof@1";
 var MANDATE_LINK_JWS_TYP = "mandate-link+jws";
+// packages/core/src/core/offline/keys.ts
+var PROOF_KEYS = closedKeys({ version: true, root: true, links: true });
+var ROOT_KEYS = closedKeys({ request: true, public_key_jwk: true, webauthn: true });
+var OFFLINE_WEBAUTHN_KEYS = closedKeys({
+  rpId: true,
+  credentialId: true,
+  authenticatorData: true,
+  clientDataJSON: true,
+  signature: true
+});
+var LINK_KEYS = closedKeys({
+  parent_digest: true,
+  iat: true,
+  exp: true,
+  max_depth: true,
+  max_uses: true,
+  scopes: true,
+  cnf: true,
+  principal: true
+});
+var ATTENUATE_TERMS_KEYS = closedKeys({
+  scopes: true,
+  exp: true,
+  max_depth: true,
+  max_uses: true,
+  cnf: true,
+  principal: true,
+  iat: true
+});
+var BUNDLE_KEYS = closedKeys({ version: true, root: true, child_attestation: true });
+var LEGACY_ROOT_KEYS = closedKeys({
+  payload: true,
+  statement_sha256: true,
+  public_key_jwk: true,
+  webauthn: true
+});
+var CHILD_KEYS = closedKeys({
+  jws: true,
+  public_key_jwk: true
+});
+
 // packages/core/src/core/offline/verify.ts
 var isRecord5 = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
 function parseLinkPayload(raw) {
-  if (!isMandateDigest(raw.parent_digest) || !isNumericDate(raw.iat) || !isNumericDate(raw.exp) || !isMaxDepth(raw.max_depth) || !isMaxUses(raw.max_uses) || !isMandateScopeList(raw.scopes)) {
+  if (!hasOnlyKeys(raw, LINK_KEYS) || !isMandateDigest(raw.parent_digest) || !isNumericDate(raw.iat) || !isNumericDate(raw.exp) || !isMaxDepth(raw.max_depth) || !isMaxUses(raw.max_uses) || !isMandateScopeList(raw.scopes)) {
     return null;
   }
   if (raw.cnf !== undefined && !isMandateCnf(raw.cnf))
@@ -1013,8 +1112,11 @@ async function verifyOfflineProof(proof, options = {}) {
   if (!isRecord5(root) || !Array.isArray(linksRaw)) {
     return fail("structure", "invalid_structure", "Missing root object or links array");
   }
+  if (!hasOnlyKeys(proof, PROOF_KEYS) || !hasOnlyKeys(root, ROOT_KEYS)) {
+    return fail("structure", "invalid_structure", "Undeclared key on the proof or root object");
+  }
   if (!isMandateRootRequest(root.request)) {
-    return fail("root.request", "invalid_structure", "Malformed root.request claims");
+    return fail("root.request", "invalid_structure", "Malformed or undeclared root.request claims");
   }
   if (root.request.iat > root.request.exp) {
     return fail("root.timestamps", "invalid_structure", "root.request.iat exceeds exp");
@@ -1023,8 +1125,12 @@ async function verifyOfflineProof(proof, options = {}) {
     return fail("root.webauthn", "invalid_structure", "Missing root.webauthn assertion");
   }
   const wa = root.webauthn;
-  if (typeof wa.credentialId !== "string" || typeof wa.authenticatorData !== "string" || typeof wa.clientDataJSON !== "string" || typeof wa.signature !== "string" || wa.rpId !== undefined && typeof wa.rpId !== "string") {
-    return fail("root.webauthn", "invalid_structure", "Malformed root.webauthn fields");
+  if (!hasOnlyKeys(wa, OFFLINE_WEBAUTHN_KEYS) || typeof wa.credentialId !== "string" || typeof wa.authenticatorData !== "string" || typeof wa.clientDataJSON !== "string" || typeof wa.signature !== "string" || wa.rpId !== undefined && typeof wa.rpId !== "string") {
+    return fail("root.webauthn", "invalid_structure", "Malformed or undeclared root.webauthn fields");
+  }
+  const rootJwk = root.public_key_jwk;
+  if (isRecord5(rootJwk) && isP256PublicJwk(rootJwk) && !hasOnlyKeys(rootJwk, PUBLIC_JWK_KEYS)) {
+    return fail("root.public_key_jwk", "invalid_structure", "Undeclared member on root.public_key_jwk");
   }
   const narrowsCtx = {
     registry: options.registry ?? MANDATE_REGISTRY,
@@ -1081,9 +1187,9 @@ async function verifyOfflineProof(proof, options = {}) {
     if (!jwsResult.ok) {
       return fail(hop, jwsResult.code, jwsResult.detail);
     }
-    const link = parseLinkPayload(jwsResult.payload);
+    const link = hasOnlyKeys(jwsResult.header, PROOF_JWS_HEADER_KEYS) ? parseLinkPayload(jwsResult.payload) : null;
     if (link === null || link.iat > link.exp) {
-      return fail(hop, "invalid_structure", "Malformed delegation link payload");
+      return fail(hop, "invalid_structure", "Malformed or undeclared delegation link claims");
     }
     if (link.parent_digest !== parentDigest) {
       return fail(hop, "chain_link_broken", "Link parent_digest does not match parent canonical digest");
@@ -1143,6 +1249,9 @@ async function verifyOfflineProof(proof, options = {}) {
 }
 // packages/core/src/core/offline/attenuate.ts
 async function attenuateOfflineProof(parentProof, parentPrivateKey, terms, options = {}) {
+  if (!hasOnlyKeys({ ...terms }, ATTENUATE_TERMS_KEYS)) {
+    return { ok: false, code: "invalid_structure", detail: "Undeclared key on the child terms" };
+  }
   const verified = await verifyOfflineProof(parentProof, options);
   if (!verified.ok) {
     return { ok: false, code: verified.code, detail: verified.detail };
@@ -1244,6 +1353,9 @@ async function verifyAttestationBundle(bundle, options = {}) {
   if (!isRecord6(root) || !isRecord6(root.payload) || !isRecord6(root.webauthn) || !isRecord6(root.public_key_jwk)) {
     return fail("root.structure", "invalid_structure", "Missing root.payload, root.webauthn, or root.public_key_jwk");
   }
+  if (!hasOnlyKeys(bundle, BUNDLE_KEYS) || !hasOnlyKeys(root, LEGACY_ROOT_KEYS) || !hasOnlyKeys(root.webauthn, OFFLINE_WEBAUTHN_KEYS) || isP256PublicJwk(root.public_key_jwk) && !hasOnlyKeys(root.public_key_jwk, PUBLIC_JWK_KEYS)) {
+    return fail("root.structure", "invalid_structure", "Undeclared key on the bundle, root, or root.webauthn");
+  }
   const computedHash = await sha256(canonicalJson(root.payload));
   const computedHex = hexEncode(computedHash);
   if (root.statement_sha256 !== computedHex) {
@@ -1272,6 +1384,9 @@ async function verifyAttestationBundle(bundle, options = {}) {
     const child = bundle.child_attestation;
     if (!isRecord6(child) || typeof child.jws !== "string" || !isRecord6(child.public_key_jwk)) {
       return fail("child.structure", "invalid_structure", "Missing child_attestation.jws or public_key_jwk");
+    }
+    if (!hasOnlyKeys(child, CHILD_KEYS) || isP256PublicJwk(child.public_key_jwk) && !hasOnlyKeys(child.public_key_jwk, PUBLIC_JWK_KEYS)) {
+      return fail("child.structure", "invalid_structure", "Undeclared key on child_attestation");
     }
     const jwsRes = await verifyCompactEs256Jws(child.jws, child.public_key_jwk);
     if (!jwsRes.ok) {
@@ -1325,9 +1440,7 @@ function createMemoryReplayStore(options = {}) {
         pruneExpired(now);
       }
       if (entries.size >= maxEntries) {
-        const oldest = entries.keys().next();
-        if (!oldest.done)
-          entries.delete(oldest.value);
+        return false;
       }
       entries.set(jti, expiresAt);
       return true;
@@ -1503,22 +1616,20 @@ async function signHttpRequest(request, proof, leafPrivateKey, options = {}) {
 // packages/core/src/core/http/verify.ts
 var METHOD_RE2 = /^[A-Z]{2,16}$/;
 var JTI_RE = /^[A-Za-z0-9._:-]{1,128}$/;
-var ALLOWED_POP_KEYS = new Set([
-  "v",
-  "method",
-  "origin",
-  "path",
-  "query",
-  "body_sha256",
-  "iat",
-  "jti",
-  "chain_digest"
-]);
+var ALLOWED_POP_KEYS = closedKeys({
+  v: true,
+  method: true,
+  origin: true,
+  path: true,
+  query: true,
+  body_sha256: true,
+  iat: true,
+  jti: true,
+  chain_digest: true
+});
 function parsePopPayload(raw) {
-  for (const key of Object.keys(raw)) {
-    if (!ALLOWED_POP_KEYS.has(key))
-      return null;
-  }
+  if (!hasOnlyKeys(raw, ALLOWED_POP_KEYS))
+    return null;
   if (raw.v !== MANDATE_POP_VERSION)
     return null;
   if (typeof raw.method !== "string" || !METHOD_RE2.test(raw.method))
@@ -1615,7 +1726,7 @@ async function verifyHttpRequest(request, options = {}) {
     const code = jwsResult.code === "invalid_signature" ? "pop_invalid_signature" : jwsResult.code === "invalid_public_key" ? "invalid_public_key" : "invalid_pop";
     return fail("pop.signature", code, jwsResult.detail);
   }
-  const pop = parsePopPayload(jwsResult.payload);
+  const pop = hasOnlyKeys(jwsResult.header, PROOF_JWS_HEADER_KEYS) ? parsePopPayload(jwsResult.payload) : null;
   if (pop === null) {
     return fail("pop.payload", "invalid_pop", "Malformed mandate-pop+jws payload claims");
   }
@@ -1682,10 +1793,10 @@ async function verifyHttpRequest(request, options = {}) {
     pass("http.scope", `covered by ${coveredBy}`);
   }
   if (options.replayStore !== undefined) {
-    const replayExpiresAt = pop.iat + maxAge + maxSkew;
+    const replayExpiresAt = pop.iat + maxAge + maxSkew + 1;
     const accepted = await options.replayStore.consume(pop.jti, replayExpiresAt, now);
     if (!accepted) {
-      return fail("pop.replay", "pop_replayed", "PoP jti nonce was already consumed");
+      return fail("pop.replay", "pop_replayed", "PoP jti nonce was already consumed, or the replay store is full");
     }
     pass("pop.replay", `jti=${pop.jti} recorded until ${replayExpiresAt}`);
   }
