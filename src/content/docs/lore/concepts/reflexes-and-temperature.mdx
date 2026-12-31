@@ -68,8 +68,8 @@ Alongside durable Team Lore cards, **Moments** preserve the verbatim human lines
 
 - **Always `chatham_house`:** never served or recalled in external Slack channels.
 - **Automatic 90-day expiry:** moments older than 90 days are pruned on write and excluded on every read.
-- **Deterministic sensitivity exclusion:** before storage, a non-LLM filter drops any line whose quote or context touches HR, disciplinary action, legal disputes, salaries/compensation, or medical/health topics—plus trivial lines under 8 non-emoji characters.
-- **Opt-in CLI sharing:** local moments extracted from coding sessions (`lore moments --extract --apply`) remain strictly on your machine unless you pass `lore sync --share-moments` for a single run. The host stamps speaker attribution from your verified member token so nobody can attribute a quote to someone else.
+- **Deterministic sensitivity exclusion:** before storage, a non-LLM filter collapses whitespace so multi-space, tab, or newline splits cannot bypass checks, drops any line whose quote or context touches HR, disciplinary action, legal disputes, salaries/compensation, or medical/health topics—plus trivial lines under 8 non-emoji characters—and trims scrubbed quotes and context to `400` and `300` characters.
+- **Opt-in CLI sharing:** local moments extracted from coding sessions (`lore moments --extract --apply`) remain strictly on your machine unless you pass `lore sync --share-moments` for a single run. When you opt into hosted collective dreaming (`lore dream --apply --share-excerpts`), each run can also keep up to `10` verbatim episodic moments from your chat transcript excerpts (attributed solely to the verified member token that submitted each excerpt, never exposed to the dreaming model, and subject to the same sensitivity and 90-day rules). In both paths, the host stamps speaker attribution from your verified member token so nobody can attribute a quote to someone else.
 
 ## Next steps
 

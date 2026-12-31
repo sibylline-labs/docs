@@ -69,7 +69,7 @@ All keys are optional. A repository may commit shared defaults in `lore.team.jso
 |---|---|---|
 | `GET` / `POST /v1/lore/sync` | Human member token | Pull incremental changes (`since_decision_id`, up to `500`/page) and push up to `50` items, `500` decisions, and `50` manifests (`4 MiB` max). |
 | `GET /v1/lore/reflexes` | Member or service token | Serve confirmed, non-Chatham `operational` reflexes (no embeddings). |
-| `POST /v1/lore/harvest` | Human member token | Submit up to `100` stripped excerpts (`4,000` chars each) and optional admin `notices` (`50` max, `2,000` chars each) within a `2 MiB` body cap. |
+| `POST /v1/lore/harvest` | Human member token | Submit up to `100` stripped excerpts (`4,000` chars each) and optional admin `notices` (`50` max, `2,000` chars each) within a `2 MiB` body cap. Chat transcript excerpts can yield up to `10` verbatim episodic moments per dream run, attributed to the verified submitting member. |
 | `GET /v1/lore/dreams` | Human member token | Read the latest collective dream run summary and up to `100` open proposals. |
 | `POST /v1/lore/dreams/proposals` | Org admin member token | Accept or dismiss (`"accept"` / `"dismiss"`) an open dream proposal by `id`. |
 | `GET /v1/lore/ambient/shadow-digest` | Human member token | Read up to `30` days (`500` rows) of text-free ambient Slack decisions and counterfactual shadow actions. |
