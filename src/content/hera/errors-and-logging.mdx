@@ -78,11 +78,33 @@ export const ensureFreshKey = Hera.fn("Payments.ensureFreshKey")(function* (
 });
 ```
 
+#### Fields that stay in process (`internal`)
+
+Every declared field reaches the caller on both wires. List a field in `internal` when it carries text the caller must not read, such as a caught error's message:
+
+```ts
+import * as Schema from "effect/Schema";
+import { HeraError } from "@sibylline-labs/hera";
+
+export class ImportFailedError extends HeraError.define("ImportFailedError", {
+  code: "internal_error",
+  fields: { step: Schema.String, reason: Schema.String },
+  internal: ["reason"],
+}) {}
+```
+
+`error.reason` still reads on the instance, and `error.internalFields` returns `{ reason }` (or `undefined` when no internal field is set). The RPC envelope, the `application/problem+json` body, and `toJSON()` carry `step` alone. A logger writes internal fields only under `errorMessages: "scrubbed"`, as `error.internal` (scrubbed and not truncated; see [Automatic Redaction Rules & Never-Throw Contract](#automatic-redaction-rules--never-throw-contract)).
+
+A name that is not a declared field is a type error, and so are `requestId`, `retryAfter`, `retry_after`, and `retryable` (which Hera reads itself), as well as any field on a widened `Fields` record whose keys are not known statically.
+
+Hera's four Durable Object storage errors—`HeraSqlError`, `HeraMigrationError`, `SyncTxAsyncViolationError`, and `TenantIdentityError`—declare `internal: ["reason"]` so SQLite's own text (which names tables and columns) never reaches HTTP or RPC replies.
+
 ### Per-Service Domain Registries (`HeraError.codes`)
 
 Services frequently need domain-specific error codes (such as `invoice_locked` or OAuth RFC 8628 `slow_down`) without polluting the global `HERA_ERROR_CATALOG`. `HeraError.codes(service, spec)` builds a validated domain code registry:
 
 - Enforces `lower_snake_case` keys and forbids collisions with `HERA_ERROR_CATALOG` or template suffixes (`_unconfigured`, `_invalid_config`, `_unavailable`) at both compile time and module init.
+- `define(tag, { code, publicMessage?, fields?, internal? })` also accepts `internal` to keep declared fields in process, with the same restrictions as `HeraError.define`.
 - Preserves the custom `code`, `status`, and `fields` across `Hera.rpcMethod` → `Hera.rpcClient` hops when the caller passes `codes: [BillingCodes]` to `rpcClient` (unknown codes fail safely to `503 <service>_unavailable`).
 
 ```ts
@@ -148,7 +170,7 @@ Responses carry:
 ### Wire Sanitization Guarantees
 
 1. **`type` and `code` parity**: `type` is always `urn:hera:error:<code>`, and `code` is included as a top-level extension member so clients can branch cleanly on `problem.code`.
-2. **Sanitized extension `fields`**: Custom `fields` from `HeraError.define` or `HeraError.codes` are scrubbed by `sanitizeErrorFields`—stripping reserved RFC 7807 keys and any secret-like property names (`secret`, `token`, `password`, `authorization`, `cookie`, `api_key`, `private_key`)—before appearing under `fields` and at the top level.
+2. **Sanitized extension `fields` & `internal` omission**: Custom `fields` from `HeraError.define` or `HeraError.codes` are scrubbed by `sanitizeErrorFields`—stripping reserved RFC 7807 keys and any secret-like property names (`secret`, `token`, `password`, `authorization`, `cookie`, `api_key`, `private_key`)—before appearing under `fields` and at the top level. Any field named in `internal` is omitted from the RPC envelope, the `application/problem+json` body, and `toJSON()`; Hera's storage errors keep `reason` internal so a failed statement returns `500 internal_error` without SQLite's text.
 3. **Retryable `503` semantics**: Setting `retryAfter` or `fields: { retryable: true }` on `HeraError.serviceUnavailable` signals downstream callers (`Hera.rpcClient`, `Hera.queueConsumer`, and HTTP clients) when backoff-and-retry is safe.
 4. **Closed `503` defect boundary**: Any unhandled defect (`Effect.die` or thrown exception) is logged internally with only its safe class name and answered on the wire as a generic `503 internal_unavailable` problem document—never leaking stack traces or SQL text. On `Hera.publicRoute` and `Hera.authedRoute` (including via `Hera.router`), `onDefect` runs inside the calling fiber before the route span and context layers exit, and any throw from `onDefect` is trapped so the boundary still returns `503 internal_unavailable`.
 
@@ -175,7 +197,7 @@ export const billingLog = createHeraLogger({
   fields: { component: "invoicing" }, // Pinned; call-site metadata cannot overwrite it
   secretKeys: /iban|routing_number|dek/i,
   secretShapes: [/invsec_[A-Za-z0-9_-]{24,}/],
-  errorMessages: "scrubbed", // Scrubs credential patterns from Error.message, then truncates to 300 chars
+  errorMessages: "scrubbed", // Scrubs credential patterns from Error.message (truncated to 300 chars) and writes error.internal (scrubbed, not truncated)
 });
 
 export const logInvoiceCreated = Hera.fn("Billing.logCreated")(function* (
@@ -201,7 +223,7 @@ Every field key and value passes through Hera's scrubber before serialization:
 | `Redacted<T>` | `"[REDACTED]"` |
 | Credential-named keys (`authorization`, `api_key`, `client_secret`, `password`, `cookie`, `private_key`, `key_hash`, plus custom `secretKeys`) | Value replaced with `"[REDACTED]"` |
 | Inline credential tokens (`Bearer <token>`, `sib_<ULID>_<secret>`, `lin_<kind>_<secret>`, 64+ hex strings, plus `GITLEAKS_SHAPES` when enabled) | Matched token replaced in place with `"[REDACTED]"` while surrounding prose stays intact |
-| `Error` / `HeraError` instances | `{ name, code, message: "[REDACTED]" }` by default; under `errorMessages: "scrubbed"`, `message` is scrubbed whole *before* truncating to `ERROR_MESSAGE_LIMIT` (`300` chars) so a split token prefix can never leak |
+| `Error` / `HeraError` instances | `{ name, code, message: "[REDACTED]" }` by default (omitting `internal` fields); under `errorMessages: "scrubbed"`, `message` is scrubbed whole *before* truncating to `ERROR_MESSAGE_LIMIT` (`300` chars) so a split token prefix can never leak, and any `HeraError.define` fields named `internal` are written as `error.internal` (scrubbed the same way and not truncated) |
 | Circular references or depth `> 8` | `"[CIRCULAR]"` / `"[TRUNCATED]"` |
 
 `GITLEAKS_SHAPES` and `GITLEAKS_RULES` are exported directly from `@sibylline-labs/hera/logger`—covering GitHub, AWS, GCP, Anthropic, OpenAI, Slack, Stripe, GitLab, npm, SendGrid, Hugging Face, JWTs, and PEM private keys while leaving 40-char Git SHAs untouched.
