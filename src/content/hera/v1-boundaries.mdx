@@ -246,6 +246,7 @@ Outbound wrappers validate and freeze their descriptors on `.client`:
   - **Curried phantom envelope**: `bffClient<typeof MyEnv>()({ ... })` (omits runtime `envelope`, locks `send` to `MyEnv`).
   - **Direct without runtime `envelope`**: `bffClient({ ..., calls: (send) => ({ m: () => send<Payload, typeof MyEnv>(...) }) })` (omits runtime `envelope` while enforcing one uniform `srn:wire:` envelope across `calls`).
   - **Direct with runtime `envelope`**: `bffClient({ ..., envelope: MyEnv | MyEnv.id })` (attaches the resolved `srn:wire:` to `.client.envelope`).
+  - For a portal pass-through that returns the upstream `Response` unchanged with every `Set-Cookie` (such as `/api/auth/*`), use [`Hera.bffPassthrough`](/hera/workers-routes-and-rpc#portal-pass-through-over-a-service-binding-herabffpassthrough) instead.
 - **`rpcBoundary(spec, getBinding, options?)`**: wraps `Hera.rpcClient` and exposes the frozen `ClientSpec` on `.client`, deriving the default service slug from `spec.to`.
 - **`queueClient(spec)`**: typed queue producer targeting `srn:res:cloudflare/queue/...`. Rejects undeclared object SRNs at compile time and fails closed at runtime with `400 bad_request` before calling `binding.send`, sending `{ obj, envelope?, payload }` (`QueueWireMessage`).
 
