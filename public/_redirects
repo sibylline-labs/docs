@@ -1,0 +1,193 @@
+# Permanent 301 redirects for legacy documentation URLs removed or moved in commit 30d7afc.
+# Cloudflare Workers Static Assets matches source paths literally (exact match),
+# so each legacy route lists both its slashless and trailing-slash form.
+# Destinations include a trailing slash to match Astro directory index.html routes
+# and avoid an extra 307 from auto-trailing-slash.
+
+# Top-level
+/architecture /security/topology/ 301
+/architecture/ /security/topology/ 301
+/rfcs /guides/ 301
+/rfcs/ /guides/ 301
+
+# Event Bus
+/bus/channels-and-duck /guides/fleet-coordination-channels-and-duck/ 301
+/bus/channels-and-duck/ /guides/fleet-coordination-channels-and-duck/ 301
+/bus/events-reference /bus/reference/events-catalog/ 301
+/bus/events-reference/ /bus/reference/events-catalog/ 301
+/bus/executor-quickstart /bus/quickstart/ 301
+/bus/executor-quickstart/ /bus/quickstart/ 301
+/bus/ingest-and-webhooks /bus/reference/webhooks/ 301
+/bus/ingest-and-webhooks/ /bus/reference/webhooks/ 301
+
+# Demeter -> Cloud Agents
+/demeter /cloud-agents/ 301
+/demeter/ /cloud-agents/ 301
+/demeter/cli-reference /cloud-agents/reference/cli/ 301
+/demeter/cli-reference/ /cloud-agents/reference/cli/ 301
+/demeter/quickstart /cloud-agents/quickstart/ 301
+/demeter/quickstart/ /cloud-agents/quickstart/ 301
+/demeter/runs-and-attach /guides/event-triggered-cloud-runs/ 301
+/demeter/runs-and-attach/ /guides/event-triggered-cloud-runs/ 301
+/demeter/security-and-egress /cloud-agents/concepts/zero-secret-egress/ 301
+/demeter/security-and-egress/ /cloud-agents/concepts/zero-secret-egress/ 301
+/demeter/triggers-and-templates /cloud-agents/reference/triggers-and-templates/ 301
+/demeter/triggers-and-templates/ /cloud-agents/reference/triggers-and-templates/ 301
+
+# OpenCode Teleport -> Cloud Agents
+/teleport /cloud-agents/ 301
+/teleport/ /cloud-agents/ 301
+/teleport/byo-server /cloud-agents/reference/byo-server/ 301
+/teleport/byo-server/ /cloud-agents/reference/byo-server/ 301
+/teleport/cli-and-security /cloud-agents/reference/cli/ 301
+/teleport/cli-and-security/ /cloud-agents/reference/cli/ 301
+/teleport/quickstart /guides/teleport-live-worktree/ 301
+/teleport/quickstart/ /guides/teleport-live-worktree/ 301
+/teleport/sibylline-cloud /guides/zero-secret-cloud-sandboxes/ 301
+/teleport/sibylline-cloud/ /guides/zero-secret-cloud-sandboxes/ 301
+
+# Plutus -> Formal Gates
+/plutus /gates/concepts/autonomy-rungs-and-surfaces/ 301
+/plutus/ /gates/concepts/autonomy-rungs-and-surfaces/ 301
+/plutus/cli-reference /gates/reference/cli/ 301
+/plutus/cli-reference/ /gates/reference/cli/ 301
+/plutus/quickstart /gates/quickstart/ 301
+/plutus/quickstart/ /gates/quickstart/ 301
+
+# Horsemen -> Formal Gates
+/horsemen /gates/concepts/autonomy-rungs-and-surfaces/ 301
+/horsemen/ /gates/concepts/autonomy-rungs-and-surfaces/ 301
+/horsemen/setup-and-conventions /gates/concepts/autonomy-rungs-and-surfaces/ 301
+/horsemen/setup-and-conventions/ /gates/concepts/autonomy-rungs-and-surfaces/ 301
+
+# Eris CLI
+/eris/acp /guides/eris-dual-cockpit-workbench/ 301
+/eris/acp/ /guides/eris-dual-cockpit-workbench/ 301
+/eris/advisor /eris/reference/commands/ 301
+/eris/advisor/ /eris/reference/commands/ 301
+/eris/agent-skills /mcp/reference/skills-catalog/ 301
+/eris/agent-skills/ /mcp/reference/skills-catalog/ 301
+/eris/commands /eris/reference/commands/ 301
+/eris/commands/ /eris/reference/commands/ 301
+/eris/dual-cockpit /guides/eris-dual-cockpit-workbench/ 301
+/eris/dual-cockpit/ /guides/eris-dual-cockpit-workbench/ 301
+/eris/errors /eris/reference/errors/ 301
+/eris/errors/ /eris/reference/errors/ 301
+/eris/installation /eris/quickstart/ 301
+/eris/installation/ /eris/quickstart/ 301
+/eris/output-and-exit-codes /eris/reference/errors/ 301
+/eris/output-and-exit-codes/ /eris/reference/errors/ 301
+/eris/packages /eris/concepts/plugin-architecture/ 301
+/eris/packages/ /eris/concepts/plugin-architecture/ 301
+/eris/tpm-audit /guides/eris-workspace-health-and-ci/ 301
+/eris/tpm-audit/ /guides/eris-workspace-health-and-ci/ 301
+/eris/workbench /guides/eris-dual-cockpit-workbench/ 301
+/eris/workbench/ /guides/eris-dual-cockpit-workbench/ 301
+
+# Formal Gates
+/gates/cli-reference /gates/reference/cli/ 301
+/gates/cli-reference/ /gates/reference/cli/ 301
+/gates/dash /gates/reference/receipts-and-doctrine/ 301
+/gates/dash/ /gates/reference/receipts-and-doctrine/ 301
+/gates/doctrine /gates/concepts/doctrines-and-floors/ 301
+/gates/doctrine/ /gates/concepts/doctrines-and-floors/ 301
+/gates/github-action /gates/reference/gates-yaml/ 301
+/gates/github-action/ /gates/reference/gates-yaml/ 301
+/gates/harness /mcp/reference/skills-catalog/ 301
+/gates/harness/ /mcp/reference/skills-catalog/ 301
+/gates/mandate-and-asks /gates/reference/receipts-and-doctrine/ 301
+/gates/mandate-and-asks/ /gates/reference/receipts-and-doctrine/ 301
+/gates/pricing /platform/pricing/ 301
+/gates/pricing/ /platform/pricing/ 301
+/gates/receipts-and-surfaces /gates/reference/receipts-and-doctrine/ 301
+/gates/receipts-and-surfaces/ /gates/reference/receipts-and-doctrine/ 301
+
+# Ambient Lore
+/lore/ambient-slack-and-posture /lore/reference/slack-posture/ 301
+/lore/ambient-slack-and-posture/ /lore/reference/slack-posture/ 301
+/lore/dash-and-integrations /lore/reference/slack-posture/ 301
+/lore/dash-and-integrations/ /lore/reference/slack-posture/ 301
+/lore/moments-and-sync /lore/reference/cli/ 301
+/lore/moments-and-sync/ /lore/reference/cli/ 301
+
+# Olympus MCP
+/mcp/hal-code-mode /mcp/concepts/hal-steering/ 301
+/mcp/hal-code-mode/ /mcp/concepts/hal-steering/ 301
+/mcp/lazy-auth-and-oauth /mcp/concepts/lazy-auth-oauth/ 301
+/mcp/lazy-auth-and-oauth/ /mcp/concepts/lazy-auth-oauth/ 301
+/mcp/skills-catalog /mcp/reference/skills-catalog/ 301
+/mcp/skills-catalog/ /mcp/reference/skills-catalog/ 301
+
+# Platform
+/platform / 301
+/platform/ / 301
+/platform/authentication-and-tokens /platform/auth/ 301
+/platform/authentication-and-tokens/ /platform/auth/ 301
+/platform/billing-and-trials /platform/pricing/ 301
+/platform/billing-and-trials/ /platform/pricing/ 301
+/platform/organizations-and-multi-org /platform/organizations/ 301
+/platform/organizations-and-multi-org/ /platform/organizations/ 301
+/platform/quickstart /quickstart/ 301
+/platform/quickstart/ /quickstart/ 301
+/platform/security-and-privacy /security/data-protection/ 301
+/platform/security-and-privacy/ /security/data-protection/ 301
+/platform/support /security/disclosure/ 301
+/platform/support/ /security/disclosure/ 301
+
+# Socrates
+/socrates/cli-reference /socrates/reference/cli/ 301
+/socrates/cli-reference/ /socrates/reference/cli/ 301
+/socrates/consulting /guides/stop-rotting-decisions/ 301
+/socrates/consulting/ /guides/stop-rotting-decisions/ 301
+/socrates/harmonize-and-conflicts /socrates/concepts/canon-and-rubric/ 301
+/socrates/harmonize-and-conflicts/ /socrates/concepts/canon-and-rubric/ 301
+/socrates/living-docs-and-canon /socrates/reference/living-docs-schema/ 301
+/socrates/living-docs-and-canon/ /socrates/reference/living-docs-schema/ 301
+/socrates/rubric-and-classification /socrates/concepts/canon-and-rubric/ 301
+/socrates/rubric-and-classification/ /socrates/concepts/canon-and-rubric/ 301
+/socrates/settings-and-inference /socrates/reference/cli/ 301
+/socrates/settings-and-inference/ /socrates/reference/cli/ 301
+/socrates/troubleshooting /socrates/reference/troubleshooting/ 301
+/socrates/troubleshooting/ /socrates/reference/troubleshooting/ 301
+
+# Eris Yaks
+/yaks/agent-integration /guides/capture-friction-mid-run/ 301
+/yaks/agent-integration/ /guides/capture-friction-mid-run/ 301
+/yaks/cli-reference /yaks/reference/cli/ 301
+/yaks/cli-reference/ /yaks/reference/cli/ 301
+/yaks/concepts /yaks/concepts/clustering-and-redaction/ 301
+/yaks/concepts/ /yaks/concepts/clustering-and-redaction/ 301
+/yaks/configuration-and-dash /yaks/reference/configuration/ 301
+/yaks/configuration-and-dash/ /yaks/reference/configuration/ 301
+/yaks/troubleshooting /yaks/reference/troubleshooting/ 301
+/yaks/troubleshooting/ /yaks/reference/troubleshooting/ 301
+
+# Pragma
+/pragma/agent-skill /agent-setup/ 301
+/pragma/agent-skill/ /agent-setup/ 301
+/pragma/boundaries /pragma/concepts/boundaries-and-gates/ 301
+/pragma/boundaries/ /pragma/concepts/boundaries-and-gates/ 301
+/pragma/cli-and-errors /pragma/reference/cli-and-errors/ 301
+/pragma/cli-and-errors/ /pragma/reference/cli-and-errors/ 301
+/pragma/graph-and-dash /pragma/guides/code-derived-architecture-graph/ 301
+/pragma/graph-and-dash/ /pragma/guides/code-derived-architecture-graph/ 301
+/pragma/pragmas /pragma/reference/pragmas-syntax/ 301
+/pragma/pragmas/ /pragma/reference/pragmas-syntax/ 301
+
+# Mandate
+/mandate/errors /mandate/reference/errors/ 301
+/mandate/errors/ /mandate/reference/errors/ 301
+/mandate/executor-and-mcp /mandate/reference/sdk-and-middleware/ 301
+/mandate/executor-and-mcp/ /mandate/reference/sdk-and-middleware/ 301
+/mandate/http-edge /mandate/concepts/tiers-and-pop/ 301
+/mandate/http-edge/ /mandate/concepts/tiers-and-pop/ 301
+/mandate/mandate-pay /mandate/guides/chain-revocation-and-payments/ 301
+/mandate/mandate-pay/ /mandate/guides/chain-revocation-and-payments/ 301
+/mandate/narrows-lattice /mandate/concepts/narrows-lattice/ 301
+/mandate/narrows-lattice/ /mandate/concepts/narrows-lattice/ 301
+/mandate/openapi /mandate-api/ 301
+/mandate/openapi/ /mandate-api/ 301
+/mandate/security /mandate/concepts/tiers-and-pop/ 301
+/mandate/security/ /mandate/concepts/tiers-and-pop/ 301
+/mandate/tiers /mandate/concepts/tiers-and-pop/ 301
+/mandate/tiers/ /mandate/concepts/tiers-and-pop/ 301
