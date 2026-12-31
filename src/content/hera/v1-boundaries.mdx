@@ -318,3 +318,132 @@ export const eventsProducer = queueClient({
   in: ["srn:obj:acme/event#ingested@1"],
 });
 ```
+
+## A Worker From Its `pragma.ts` (`Hera.createWorker`)
+
+`Hera.createWorker(service, handlers, options?)` reads a `@sibylline-labs/pragma` 2.0 `defineService(...)` value and wires the Worker from it. Doors, clients, and Durable Objects stay declared once in `pragma.ts` so no second file repeats them. Import `createWorker` and `verifiedOrg` from `@sibylline-labs/hera` or `@sibylline-labs/hera/server`.
+
+```ts
+// apps/orders/src/index.ts
+import { WorkerEntrypoint } from "cloudflare:workers";
+import { Hera } from "@sibylline-labs/hera";
+import { defineObject, verifier } from "@sibylline-labs/hera/v1";
+import service from "../pragma";
+import { readOrgToken } from "./org-token";
+
+export const Caller = defineObject({
+  id: "srn:obj:acme-orders/caller",
+  states: {
+    presented: { kind: "entry" },
+    verified: { kind: "minted", owner: "acme-orders", terminal: true },
+  },
+});
+
+const callerOrg = Hera.verifiedOrg(
+  verifier(
+    {
+      name: "Orders.callerOrg",
+      from: ["srn:obj:acme-orders/caller#presented"],
+      to: "srn:obj:acme-orders/caller#verified",
+      anchor: "srn:secret:acme-orders/org-token-key",
+    },
+    (env: Env, token: string) => readOrgToken(env.ORG_TOKEN_KEY, token),
+  ),
+);
+
+const orders = Hera.createWorker<Env>()(
+  service,
+  {
+    rpc: (ctx, input: { readonly id: string }) =>
+      Hera.fn("orders.total")(function* () {
+        const tenant = yield* ctx.tenantDo("OrdersTenant");
+        const total = yield* Hera.rpcClient(tenant).total(input.id);
+        yield* ctx.clients.ledger.record(input.id, total);
+        return total;
+      })(),
+  },
+  { clients: { ledger: (env: Env) => Hera.rpcClient(env.LEDGER) } },
+);
+
+export class OrdersEntrypoint extends WorkerEntrypoint<Env> {
+  total(token: string, id: string) {
+    const { env } = this;
+    return Hera.rpcMethod({
+      name: "total",
+      service: "orders",
+      handler: Hera.fn("orders.entry")(function* () {
+        const org = yield* callerOrg(env, token);
+        return yield* orders.dispatch("rpc", { env, org }, { id });
+      }),
+    })();
+  }
+}
+
+export default orders;
+```
+
+- **Handlers** have one key per door in the spec. A missing or extra key fails to compile and throws `TypeError` at construction for callers TypeScript did not check. Annotate a handler's `input`; the spec does not state its type. A door reached through several operations takes [a map of named handlers](#a-door-with-several-methods).
+- **`ctx.clients`** holds every declared client built by the Worker. `options.clients` takes one factory per client and is required whenever the Worker calls any declared client. Annotate each factory's `env` parameter so TypeScript types the bag from the factories. A client called only by an owned Durable Object [takes no factory](#a-client-only-a-durable-object-calls-durableobjectclients). Clients are built lazily on first read, once per dispatch.
+- **`ctx.tenantDo(binding)`** returns the stub for `org:<OrgId>` in the jurisdiction declared by the spec. It refuses bindings the spec does not own (`forbidden`), services whose tenant key pattern is not `org:<ulid>` (`forbidden`), and owned bindings absent from `env` (`durable_object_unavailable`).
+- **`org`** is a `HeraVerifiedOrg` proving this Worker verified the caller. A bare `OrgId` fails to compile and is refused at runtime (`invalid_subject`) before the handler runs; proofs do not cross RPC or queues. Obtain one from `Hera.verifiedOrg(verifier(...))` (reading `orgId` from the verified credential, never from caller input) or from `ctx.verifiedOrg` inside a `Hera.authedRoute` with `resolveAuth`. Handlers read the plain `OrgId` as `ctx.org`.
+- **`null`** means the invocation has no org (`ctx.org` is `null`). It is accepted on doors whose `exposure` is `"cron"`, `"queue"`, `"public"`, or `"webhook"`, on services declaring no `tenant`, or on Workers built with [`singleTenant`](#a-worker-with-no-org-singletenant). On any other door it fails to compile and is refused with `invalid_subject`. `ctx.tenantDo` always refuses `null`.
+- **`open`** never waives the org requirement. A door declaring `open` must also state its `exposure`, or compilation fails and construction throws `TypeError`.
+- **`dispatch`** returns an Effect; run it inside `Hera.rpcMethod` or a Hera route so the boundary owns execution, envelopes, and telemetry. The default export answers `404` on `fetch`.
+- `createWorker(service, handlers, options?)` types `env` as `Cloudflare.Env`; `createWorker<Env>()(service, handlers, options?)` supplies another type. The spec is matched structurally, so Hera carries no runtime dependency on Pragma.
+
+### A Door With Several Methods
+
+When one door admits callers to several operations, pass a map of named handlers (`HeraDoorMethods`) and pass `method` in the `dispatch` invocation:
+
+```ts
+const tickets = Hera.createWorker<Env>()(service, {
+  desk: {
+    issue: (ctx, order: Order) => issue(ctx, order),
+    verify: (ctx, barcode: string) => verify(ctx, barcode),
+  },
+  sweep: (ctx) => sweep(ctx.env),
+});
+
+tickets.dispatch("desk", { env, org, method: "verify" }, barcode);
+tickets.dispatch("sweep", { env, org: null });
+```
+
+- Each method has its own input and reply, and `dispatch` infers both from `method`. A methods door requires `method`; a single-handler door rejects it.
+- The org rule belongs to the door. Every method enforces the same proof, and no method can opt out.
+- An unknown or inherited method name returns `not_found` before any handler runs. An empty map, or a handler entry that is neither a function nor a map of functions, throws `TypeError` at construction.
+- The span is named `<service>.<door>.<method>` and wraps the entire operation. Only names that exist on the door enter the span name.
+- TypeScript infers `ctx` on each method. If a method shares a name with a member of `Function.prototype` (such as `call`), annotate its context parameter as `HeraDoorContext<Env, Clients>`.
+
+### A Client Only a Durable Object Calls (`durableObjectClients`)
+
+`pragma.ts` declares every client of the service, including clients that only an owned Durable Object calls. List those clients under the binding of the object that calls them (`HeraDurableObjectClients`) instead of writing unused Worker factories:
+
+```ts
+const worker = Hera.createWorker<Env>()(service, handlers, {
+  clients: { mail: (env: Env) => Hera.rpcClient(env.MAIL) },
+  durableObjectClients: { TicketLedger: ["payments", "signing"] },
+});
+```
+
+- Listed clients require no factory and are omitted from `ctx.clients`. Every other declared client still needs a factory. When all declared clients are listed, omit `clients` entirely.
+- Each binding must be owned by the spec and each client key must be declared by it. Unowned bindings, undeclared keys, and keys that also have a factory fail to compile and throw `TypeError` at construction.
+- Write lists inline or `as const`. An array of unknown length or an option whose type may be `undefined` exempts nothing at compile time.
+- `durableObjectClients` passes nothing to the Durable Object, which still constructs its clients from its own `env`. `pragma lint` continues to report a listed client that no source file calls (`arch-declaration-stale`).
+
+### A Worker With No Org (`singleTenant`)
+
+Workers that serve one operator and have no org—even when their archetype requires `tenant` in `pragma.ts`—declare `singleTenant` with a reason instead of inventing an org:
+
+```ts
+const kiosk = Hera.createWorker<Env>()(
+  service,
+  { search: (ctx, query: Query) => search(ctx.env.KioskStore.getByName("kiosk"), query) },
+  { singleTenant: { because: "Each deployment serves one operator, and its callers have no org." } },
+);
+
+kiosk.dispatch("search", { env, org: null }, query);
+```
+
+- `singleTenant` applies to the whole Worker: every door accepts `org: null` only, and a `HeraVerifiedOrg` fails to compile and is refused (`invalid_subject`).
+- `because` is required and non-blank; otherwise construction throws `TypeError`. A `singleTenant` option whose type may be `undefined` does not opt in.
+- `ctx.tenantDo` always refuses. Reach Durable Objects by a fixed name through `ctx.env`, never by a caller-supplied org id.
