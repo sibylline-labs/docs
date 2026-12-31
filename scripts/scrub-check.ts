@@ -15,7 +15,7 @@ export interface ScrubFinding {
   match: string;
 }
 
-const SCAN_ROOTS = ["src", "skills", "public", "test", "astro.config.ts", "dist"];
+const SCAN_ROOTS = ["src", "skills", "public", "eval", "test", "astro.config.ts", "dist"];
 // Tests whose fixtures must contain a denied string to prove a scrubber catches it.
 const SKIP_FILES = new Set<string>(["test/export-olympus-graph.test.ts", "test/scrub-check.test.ts"]);
 const TEXT_EXTENSIONS = new Set([".md", ".mdx", ".ts", ".tsx", ".astro", ".json", ".jsonc", ".yaml", ".yml", ".html", ".txt", ".xml", ".css", ".js", ".mjs"]);

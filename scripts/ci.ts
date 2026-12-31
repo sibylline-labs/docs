@@ -70,6 +70,7 @@ async function runAstGrep(ctx: Context): Promise<GateOutput> {
 
 const GATES = {
   scrub: (ctx) => run(ctx, [process.execPath, "run", "scrub"]),
+  "audit-docs": (ctx) => run(ctx, [process.execPath, "run", "audit:docs", "--", "--check"]),
   "check-cli": (ctx) => runCheckCli(ctx),
   test: (ctx) => run(ctx, [process.execPath, "run", "test"]),
   typecheck: (ctx) => run(ctx, [process.execPath, "run", "typecheck"]),

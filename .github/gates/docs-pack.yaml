@@ -4,6 +4,9 @@ checks:
   - id: docs/scrub-check
     kind: shell
     command: ["bun", "scripts/scrub-check.ts"]
+  - id: docs/structural-audit
+    kind: shell
+    command: ["bun", "scripts/audit-docs.ts", "--check"]
   - id: docs/public-cli-parity
     kind: shell
     command: ["bun", "scripts/check-public-cli-commands.ts", "--eris-dir", ".eris-public"]

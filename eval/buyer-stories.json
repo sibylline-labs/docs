@@ -1,0 +1,509 @@
+{
+  "schema": "docs-buyer-stories@1",
+  "site": "https://docs.sibylline.group",
+  "protocol": "./cold-reader-protocol.md",
+  "baseline": {
+    "date": "2026-12-31",
+    "commit": "cbb7572fc80be4957190d946550fd56fd6ccd0ad",
+    "maxFetches": 5,
+    "coldReaderScore": {
+      "pass": 2,
+      "partial": 15,
+      "fail": 4
+    },
+    "corpus": {
+      "pages": 109,
+      "words": 201594,
+      "useCasePages": 0,
+      "referencePages": 59,
+      "internalInfraLeakPages": 61,
+      "llmsFullBytes": 1897922
+    }
+  },
+  "stories": [
+    {
+      "id": "DOCS-US-1",
+      "pillar": "Formal Gates & Doctrine",
+      "slug": "off-machine-tamper-proof-verification",
+      "persona": "CISO / VP Engineering",
+      "story": "Run gate verification outside the coding agent's machine against pushed commits and immutable artifacts so an agent can never bypass, forge, or self-approve its own controls.",
+      "buyerQuestion": "How does Sibylline prove PR verification runs off the coding agent's machine so an agent cannot forge or self-approve its own gate checks?",
+      "passCriteria": [
+        "Explains off-machine execution in CI (gates-action@v2) against pushed commit SHAs and immutable artifacts",
+        "Explains the trust boundary (GET-only CI verification token, SHA-bound receipts the authoring agent cannot edit)",
+        "Provides runnable workflow/CLI configuration and threat-model clarity"
+      ],
+      "primaryRoutes": [
+        "/guides/off-machine-pr-verification",
+        "/security/off-agent-verification",
+        "/gates/reference/gates-yaml"
+      ],
+      "baseline": {
+        "coldReader": "PARTIAL",
+        "fullCorpus": "BURIED",
+        "note": "Threat model unstated; local prose grants beside passkey controls looked spoofable."
+      }
+    },
+    {
+      "id": "DOCS-US-2",
+      "pillar": "Formal Gates & Doctrine",
+      "slug": "dynamic-org-wide-policy-propagation",
+      "persona": "VP Engineering",
+      "story": "Define engineering policy once and propagate it dynamically and structurally across laptops, CI, and cloud sandboxes without manual repo-by-repo PR churn.",
+      "buyerQuestion": "How do I define engineering policy once and propagate changes across every developer laptop, CI workflow, and cloud agent without opening PRs in every repository?",
+      "passCriteria": [
+        "Shows single-source org doctrine authoring and versioned bundle propagation",
+        "Explains how local sessions, CI checks, and cloud sandboxes consume updated policy without per-repo PR churn",
+        "Names propagation latency / staleness behavior honestly"
+      ],
+      "primaryRoutes": [
+        "/guides/org-policy-and-team-scoping",
+        "/gates/concepts/doctrines-and-floors",
+        "/gates/reference/receipts-and-doctrine"
+      ],
+      "baseline": {
+        "coldReader": "PARTIAL",
+        "fullCorpus": "FRAGMENTED",
+        "note": "Split across four disconnected product silos."
+      }
+    },
+    {
+      "id": "DOCS-US-3",
+      "pillar": "Formal Gates & Doctrine",
+      "slug": "management-level-policy-scoping",
+      "persona": "Engineering Director / Platform Lead",
+      "story": "Scope policy postures, floors, overrides, and permitted behaviors per team, project, repository, or resource surface so sensitive teams stay locked down while experimental teams move fast.",
+      "buyerQuestion": "Can engineering leadership scope policy postures, floors, and permitted behaviors differently across teams, projects, and repositories?",
+      "passCriteria": [
+        "Shows concrete scoping syntax across org, team, project, repo, and resource surfaces",
+        "Explains precedence between unwaivable org floors and team/project overrides",
+        "Documents current operational scope honestly in Known limitations"
+      ],
+      "primaryRoutes": [
+        "/guides/org-policy-and-team-scoping",
+        "/gates/concepts/doctrines-and-floors",
+        "/gates/concepts/known-limitations"
+      ],
+      "baseline": {
+        "coldReader": "FAIL",
+        "fullCorpus": "BURIED",
+        "note": "Only raw UUID YAML overrides documented; no management-level scoping walkthrough."
+      }
+    },
+    {
+      "id": "DOCS-US-4",
+      "pillar": "Formal Gates & Doctrine",
+      "slug": "risk-management-enforcement-verification",
+      "persona": "Head of Risk / Compliance",
+      "story": "Enforce unwaivable org safety floors, monotonic ratchets, passkey-gated widening, and emergency surface locks so Risk Management can prove policy is enforced rather than merely documented.",
+      "buyerQuestion": "How can Risk Management verify that engineering policy floors are mechanically enforced and cannot be silently weakened by downstream teams?",
+      "passCriteria": [
+        "Explains unwaivable org floors and monotonic ratchets preventing silent weakening",
+        "Explains passkey-gated widening and emergency surface locks",
+        "Provides concrete verification commands and proof artifacts"
+      ],
+      "primaryRoutes": [
+        "/guides/org-policy-and-team-scoping",
+        "/security/proofs-and-receipts",
+        "/gates/concepts/doctrines-and-floors"
+      ],
+      "baseline": {
+        "coldReader": "PARTIAL",
+        "fullCorpus": "BURIED",
+        "note": "Primitives existed but Risk Management framing and verification walkthrough were absent."
+      }
+    },
+    {
+      "id": "DOCS-US-5",
+      "pillar": "Formal Gates & Doctrine",
+      "slug": "session-free-deliverable-auditing",
+      "persona": "Risk / Audit Lead",
+      "story": "Audit agentic deliverables from compact SHA-pinned receipts and retention archives without ingesting or processing every raw coding session transcript across the company.",
+      "buyerQuestion": "How can an auditor verify what checks passed for shipped deliverables without ingesting every coding-agent session transcript across the organization?",
+      "passCriteria": [
+        "Explicitly states the session-free auditing outcome",
+        "Explains SHA-pinned receipts, bounded artifact snapshots, and retention archives (1y/3y/7y)",
+        "Provides a concrete auditor verification walkthrough"
+      ],
+      "primaryRoutes": [
+        "/security/audit-and-archive",
+        "/security/proofs-and-receipts",
+        "/gates/reference/receipts-and-doctrine"
+      ],
+      "baseline": {
+        "coldReader": "PARTIAL",
+        "fullCorpus": "BURIED",
+        "note": "Receipts and archive endpoints existed without stating the session-free audit outcome or walkthrough."
+      }
+    },
+    {
+      "id": "DOCS-US-6",
+      "pillar": "Formal Gates & Doctrine",
+      "slug": "guaranteed-post-merge-deliverables",
+      "persona": "Engineering Manager",
+      "story": "Track and enforce post-merge obligations (documentation freshness, SDK lifts, cleanup loops, follow-up verification) so high merge velocity does not leave abandoned chores behind.",
+      "buyerQuestion": "How does Sibylline ensure post-merge obligations like documentation updates, SDK lifts, and follow-up verifications actually finish instead of being dropped after merge?",
+      "passCriteria": [
+        "Explains close-out obligations (docs/skills freshness, SDK lifts, cleanup/improvement loops) and how they are tracked",
+        "Shows concrete configuration and enforcement mechanics",
+        "States operational boundaries honestly in Known limitations"
+      ],
+      "primaryRoutes": [
+        "/guides/graduated-human-review",
+        "/gates/reference/receipts-and-doctrine",
+        "/gates/concepts/known-limitations"
+      ],
+      "baseline": {
+        "coldReader": "FAIL",
+        "fullCorpus": "BURIED",
+        "note": "Close-out concepts named without definitions or end-to-end mechanics."
+      }
+    },
+    {
+      "id": "DOCS-US-7",
+      "pillar": "Formal Gates & Doctrine",
+      "slug": "graduated-journey-off-mandatory-human-review",
+      "persona": "VP Engineering",
+      "story": "Follow a concrete, evidence-led path from mandatory human review on every PR to risk-tiered autonomy where low-risk reversible changes merge automatically on verified receipts while high-risk one-way doors require human sign-off.",
+      "buyerQuestion": "What is the concrete step-by-step path to stop requiring human PR review on trivial changes like a # TODO cleanup or small UI tweak while keeping high-risk changes human-gated?",
+      "passCriteria": [
+        "Defines impact classes (U0-U3), autonomy rungs (R0-R2), and one-way vs two-way surfaces clearly",
+        "Includes concrete low-risk examples (# TODO cleanup, small UI tweak) contrasted with Tier-1 one-way doors",
+        "Shows GitHub branch-protection setup and incremental shadow-to-auto graduation steps"
+      ],
+      "primaryRoutes": [
+        "/guides/graduated-human-review",
+        "/gates/concepts/autonomy-rungs-and-surfaces",
+        "/gates/concepts/origin-story"
+      ],
+      "baseline": {
+        "coldReader": "PARTIAL",
+        "fullCorpus": "BURIED",
+        "note": "Knobs existed without U0-U3/R0-R2 definitions, low-risk examples, or GitHub branch-protection playbook."
+      }
+    },
+    {
+      "id": "DOCS-US-8",
+      "pillar": "Olympus MCP",
+      "slug": "zero-drift-shared-core-skills",
+      "persona": "Platform Engineering Lead",
+      "story": "Serve version-pinned core and org skills from one central Streamable HTTP MCP endpoint across Claude Code, OpenCode, Cursor, VS Code, Codex, and Linear without forked skill repos or manual git pulls.",
+      "buyerQuestion": "How do developers across Claude Code, OpenCode, Cursor, VS Code, and Codex share identical, up-to-date core and org skills without maintaining local git forks?",
+      "passCriteria": [
+        "Shows zero-install Streamable HTTP connection configs for major coding agents",
+        "Explains central version-pinned distribution and OAuth 2.1 Lazy Auth vs upfront OAuth (/org/mcp)",
+        "States current org skill compilation boundaries transparently"
+      ],
+      "primaryRoutes": [
+        "/guides/shared-zero-drift-skills",
+        "/agent-setup",
+        "/mcp/reference/skills-catalog"
+      ],
+      "baseline": {
+        "coldReader": "PARTIAL",
+        "fullCorpus": "ANSWERED",
+        "note": "MCP setup was clear, but org vs custom skill scope was unclear."
+      }
+    },
+    {
+      "id": "DOCS-US-9",
+      "pillar": "Olympus MCP",
+      "slug": "compromised-or-broken-skill-rotation",
+      "persona": "Security / Incident Lead",
+      "story": "Rotate and replace a broken or compromised skill centrally with clear visibility into content-hash versioning, cache horizons, and operational rollout boundaries.",
+      "buyerQuestion": "If an org or shared skill is broken or compromised, how does Sibylline rotate it across connected clients and what are the exact caching and rollout guarantees?",
+      "passCriteria": [
+        "Explains content-hash versioned skill bundles and central rollout workflow",
+        "Documents pin management, cache horizons, and operational response steps clearly",
+        "States real cache/rotation limits transparently in Known limitations"
+      ],
+      "primaryRoutes": [
+        "/guides/instant-skill-rotation",
+        "/mcp/reference/skills-catalog",
+        "/mcp/concepts/known-limitations"
+      ],
+      "baseline": {
+        "coldReader": "FAIL",
+        "fullCorpus": "MISSING",
+        "note": "90-day bundle retention and 1-year immutable caching documented with zero rotation guidance."
+      }
+    },
+    {
+      "id": "DOCS-US-10",
+      "pillar": "Olympus MCP",
+      "slug": "small-and-weak-model-reliability",
+      "persona": "AI Platform Lead",
+      "story": "Structure MCP responses with HAL _links, mirrored structuredContent, strict JSON Schemas, and progressive skill disclosure so smaller and cheaper models execute multi-step workflows reliably.",
+      "buyerQuestion": "How does Olympus MCP make smaller, cheaper models execute multi-step tool workflows reliably instead of hallucinating arguments or stalling?",
+      "passCriteria": [
+        "Explicitly frames HAL _links (_links.next with tool/args/why and _links.auth) around smaller/weaker model reliability",
+        "Explains structuredContent text mirroring, additionalProperties: false strict schemas, and progressive disclosure",
+        "Shows a worked multi-step response payload and steering flow"
+      ],
+      "primaryRoutes": [
+        "/guides/steer-smaller-models-hal",
+        "/mcp/concepts/hal-steering",
+        "/mcp/concepts/origin-story"
+      ],
+      "baseline": {
+        "coldReader": "PARTIAL",
+        "fullCorpus": "BURIED",
+        "note": "HAL wire mechanics documented without framing small-model reliability or worked flows."
+      }
+    },
+    {
+      "id": "DOCS-US-11",
+      "pillar": "Socrates & Ambient Lore",
+      "slug": "anti-rot-decisions-assumptions-and-nfrs",
+      "persona": "CTO / Head of Product",
+      "story": "Keep architectural decisions, key assumptions, and NFRs continuously surfaced, conflict-checked, and updated inside Linear living docs even when teams do not maintain manual PM hygiene.",
+      "buyerQuestion": "How does Socrates keep architectural decisions, assumptions, and NFRs from going stale when nobody manually grooms docs or Linear?",
+      "passCriteria": [
+        "Explains pre-plan consultation, candidate filing, daily coalesced review Epics outside Triage, and conflict checks",
+        "Explains how decisions, key assumptions, and NFRs stay synced inside Linear living docs",
+        "Provides concrete CLI commands and example output"
+      ],
+      "primaryRoutes": [
+        "/guides/stop-rotting-decisions",
+        "/guides/anti-rot-nfrs-without-pm-hygiene",
+        "/socrates/concepts/canon-and-rubric"
+      ],
+      "baseline": {
+        "coldReader": "PARTIAL",
+        "fullCorpus": "ANSWERED",
+        "note": "Strong content existed but empty sub-index hops starved cold readers before reaching it."
+      }
+    },
+    {
+      "id": "DOCS-US-12",
+      "pillar": "Socrates & Ambient Lore",
+      "slug": "anthropological-moat-team-lore-and-socrates",
+      "persona": "Engineering Leader",
+      "story": "Capture unwritten team taste, UX reflexes, and cross-repo precedent in Ambient Lore, inject it before agents build, and graduate recurring norms into formally reviewed Socrates Canon.",
+      "buyerQuestion": "How do Ambient Lore and Socrates work together to capture unwritten team taste and inject precedent into agents before they start building?",
+      "passCriteria": [
+        "Clearly links Ambient Lore (unwritten taste/reflexes) and Socrates (formal Canon) from both product sections",
+        "Explains capture, Chatham House safety, pre-build precedent injection, and graduation into Socrates Canon",
+        "Documents current availability/setup honestly"
+      ],
+      "primaryRoutes": [
+        "/lore/concepts/socrates-and-lore",
+        "/guides/capture-unwritten-team-reflexes",
+        "/guides/inject-precedent-pre-build",
+        "/guides/ambient-slack-and-canon-graduation"
+      ],
+      "baseline": {
+        "coldReader": "PARTIAL",
+        "fullCorpus": "FRAGMENTED",
+        "note": "Zero links from Socrates to Lore; the two halves of the memory loop were disconnected."
+      }
+    },
+    {
+      "id": "DOCS-US-13",
+      "pillar": "Socrates & Ambient Lore",
+      "slug": "human-governed-audit-trail",
+      "persona": "Executive / Managing Director",
+      "story": "Prove that authenticated humans deliberate and approve every living-doc change from an immutable history with zero silent AI overwrites or bot auto-closes.",
+      "buyerQuestion": "How does Socrates guarantee that an AI agent can never silently rewrite institutional decisions or auto-approve its own living-doc changes?",
+      "passCriteria": [
+        "Explains deterministic projection from immutable Linear review history",
+        "Proves bot auto-closes and silent AI edits are structurally rejected",
+        "Shows human deliberation provenance back to approving comments"
+      ],
+      "primaryRoutes": [
+        "/guides/human-governed-decision-audit",
+        "/socrates/concepts/audit-log-projection",
+        "/socrates/concepts/origin-story"
+      ],
+      "baseline": {
+        "coldReader": "PASS",
+        "fullCorpus": "ANSWERED",
+        "note": "Human-only deliberation, bot auto-close rejection, and deterministic projection were clear."
+      }
+    },
+    {
+      "id": "DOCS-US-14",
+      "pillar": "Event Bus",
+      "slug": "reliable-fleet-coordination-at-scale",
+      "persona": "Staff / Platform Engineer",
+      "story": "Coordinate parallel coding agents across developer laptops, harnesses, and cloud sandboxes via durable subscriptions, idempotent publish/ack, Agent Channels, and non-waking Duck notices.",
+      "buyerQuestion": "How does Sibylline coordinate parallel coding agents across laptops and cloud sandboxes without duplicate work, dropped messages, or wake storms?",
+      "passCriteria": [
+        "Explains durable subscriptions, idempotent publish/ack, Agent Channels, and non-waking Duck notices",
+        "Shows concrete multi-agent coordination commands and example output",
+        "States current connection/session limits clearly in Known limitations"
+      ],
+      "primaryRoutes": [
+        "/guides/fleet-coordination-channels-and-duck",
+        "/bus/concepts/envelopes-and-cursors",
+        "/bus/concepts/known-limitations"
+      ],
+      "baseline": {
+        "coldReader": "PARTIAL",
+        "fullCorpus": "ANSWERED",
+        "note": "Primitives were clear, but scale bounds lacked operational context."
+      }
+    },
+    {
+      "id": "DOCS-US-15",
+      "pillar": "Event Bus",
+      "slug": "fleet-coordination-policy-and-auditability",
+      "persona": "Security / Platform Lead",
+      "story": "Enforce wake standing and sandbox leases over who can wake whom, refuse outbound secret prefixes before publish, and distinguish archived typed event envelopes from ephemeral peer channels.",
+      "buyerQuestion": "What policy controls who can wake which agents or cloud sandboxes on Event Bus, and what is audited vs ephemeral?",
+      "passCriteria": [
+        "Explains wake standing rules, one-time sandbox leases, and outbound secret-prefix refusal",
+        "Clearly distinguishes archived typed event envelopes from 24-hour ephemeral peer channels",
+        "Provides concrete standing/lease configuration and audit visibility bounds"
+      ],
+      "primaryRoutes": [
+        "/bus/concepts/standing-and-leases",
+        "/guides/event-driven-agent-workflows",
+        "/bus/concepts/known-limitations"
+      ],
+      "baseline": {
+        "coldReader": "PARTIAL",
+        "fullCorpus": "BURIED",
+        "note": "Standing and ephemeral channel retention boundaries were buried and unframed for security buyers."
+      }
+    },
+    {
+      "id": "DOCS-US-16",
+      "pillar": "Event Bus",
+      "slug": "replacing-brittle-long-polling",
+      "persona": "Engineering Team",
+      "story": "Replace brittle API polling loops with persistent WebSocket push delivery, explicit ack, and durable replay cursors that survive disconnects and laptop sleep without hitting 429 walls.",
+      "buyerQuestion": "How does Event Bus replace brittle long-polling loops and survive laptop sleep without dropping Linear or GitHub events or triggering 429 storms?",
+      "passCriteria": [
+        "Contrasts polling 429 storms and sleep blindness against persistent WebSocket push",
+        "Explains explicit client ack and durable replay cursors across disconnects",
+        "Shows working subscribe/ack/replay commands with example output"
+      ],
+      "primaryRoutes": [
+        "/guides/replace-polling-with-push-events",
+        "/bus/concepts/envelopes-and-cursors",
+        "/bus/quickstart"
+      ],
+      "baseline": {
+        "coldReader": "PASS",
+        "fullCorpus": "ANSWERED",
+        "note": "Clear pain framing and ack/replay protocol."
+      }
+    },
+    {
+      "id": "DOCS-US-17",
+      "pillar": "Event Bus",
+      "slug": "concrete-event-driven-workflows-unlocked",
+      "persona": "VP Engineering",
+      "story": "Show concrete, end-to-end event-driven recipes (Logfire alert triage, PR review wakes, merge-train reactions, shared-failure Duck broadcasts) that demonstrate immediate ROI.",
+      "buyerQuestion": "What concrete event-driven engineering workflows does Event Bus unlock out of the box, and how do you wire them end to end?",
+      "passCriteria": [
+        "Walks through concrete end-to-end recipes (alert triage, PR review wakes, merge reactions, Duck broadcasts)",
+        "Shows real subscription filters, presets, and event routing commands",
+        "Demonstrates observable end states rather than raw event schema dumps"
+      ],
+      "primaryRoutes": [
+        "/guides/event-driven-agent-workflows",
+        "/bus/reference/events-catalog",
+        "/bus/reference/webhooks"
+      ],
+      "baseline": {
+        "coldReader": "PARTIAL",
+        "fullCorpus": "BURIED",
+        "note": "Listed 22 raw event schemas with zero worked end-to-end recipes."
+      }
+    },
+    {
+      "id": "DOCS-US-18",
+      "pillar": "Mandate",
+      "slug": "prevent-catastrophe-at-tool-execution",
+      "persona": "CISO / CTO",
+      "story": "Enforce cryptographic parameter bounds (max_amount, resource, method, host) and HTTP Proof-of-Possession right before an agent tool call executes side effects.",
+      "buyerQuestion": "How does Mandate stop a compromised or misbehaving agent from causing damage once it actually invokes a tool call?",
+      "passCriteria": [
+        "Shows runnable verifier/middleware code enforcing parameter bounds right before side effects execute",
+        "Explains cryptographic verification and HTTP Proof-of-Possession (PoP)",
+        "Demonstrates fail-closed rejection on out-of-bounds calls"
+      ],
+      "primaryRoutes": [
+        "/mandate/guides/bound-tool-call-blast-radius",
+        "/mandate/reference/sdk-and-middleware",
+        "/mandate/quickstart"
+      ],
+      "baseline": {
+        "coldReader": "PARTIAL",
+        "fullCorpus": "ANSWERED",
+        "note": "Strong SDK docs existed, but index hops prevented cold readers from reaching runnable middleware code."
+      }
+    },
+    {
+      "id": "DOCS-US-19",
+      "pillar": "Mandate",
+      "slug": "delegated-coordinator-authority",
+      "persona": "AI Architect",
+      "story": "Allow a coordinating agent to delegate scoped authority to sub-agents across processes using a cryptographic narrows() lattice that can strictly narrow but never widen scope, spend, or TTL.",
+      "buyerQuestion": "How can a coordinating agent delegate a strictly narrower subset of its authority to sub-agents across processes so sub-agents can never escalate privileges?",
+      "passCriteria": [
+        "Shows runnable delegation code using narrows() across processes",
+        "Explains the monotonic narrowing lattice across scope, spend caps, depth, and TTL",
+        "Explains verification of the full delegation chain back to the root passkey"
+      ],
+      "primaryRoutes": [
+        "/mandate/guides/delegate-coordinator-authority",
+        "/mandate/concepts/narrows-lattice",
+        "/mandate/reference/sdk-and-middleware"
+      ],
+      "baseline": {
+        "coldReader": "PARTIAL",
+        "fullCorpus": "ANSWERED",
+        "note": "Lattice existed in prose without runnable cross-process delegation code reachable in 5 fetches."
+      }
+    },
+    {
+      "id": "DOCS-US-20",
+      "pillar": "Mandate",
+      "slug": "instant-full-chain-revocation",
+      "persona": "Incident Responder / CISO",
+      "story": "Contrast stateless offline Tier 1 TTL bounds with hosted Tier 2 instant full-subtree revocation and atomic bounded payment spend (reserve/capture/release).",
+      "buyerQuestion": "How do you immediately revoke a root mandate and invalidate every delegated sub-agent token in the chain, and how does offline vs online revocation work?",
+      "passCriteria": [
+        "Clearly contrasts offline Tier 1 (TTL-bounded, zero network hop) against hosted Tier 2 (instant subtree revocation)",
+        "Explains how revoking a root invalidates every descendant token immediately",
+        "Covers atomic bounded payment spend (reserve/capture/release) and Tier 2 operational boundaries"
+      ],
+      "primaryRoutes": [
+        "/mandate/guides/chain-revocation-and-payments",
+        "/mandate/concepts/tiers-and-pop",
+        "/mandate/concepts/known-limitations"
+      ],
+      "baseline": {
+        "coldReader": "PARTIAL",
+        "fullCorpus": "ANSWERED",
+        "note": "Split indexes prevented cold readers from reaching Tier 2 cascade revocation specs."
+      }
+    },
+    {
+      "id": "DOCS-US-21",
+      "pillar": "Mandate",
+      "slug": "human-certainty-at-approval-time",
+      "persona": "Human Approver",
+      "story": "Render plain-English intent (scope, spend cap, expiry, delegation depth) via describeMandateScope() on the sign_url approval page and bind that exact intent cryptographically to WebAuthn UP=1/UV=1.",
+      "buyerQuestion": "When a human taps their passkey to approve an agent action, how do they know with certainty what scope, spend limit, expiry, and delegation depth they are authorizing?",
+      "passCriteria": [
+        "Shows plain-English intent rendering via describeMandateScope() and the sign_url approval UX",
+        "Explains cryptographic binding of caps, expiry, and delegation depth to WebAuthn UP=1/UV=1",
+        "Links to the interactive browser Passkey Playground for hands-on proof"
+      ],
+      "primaryRoutes": [
+        "/mandate/playground",
+        "/mandate/guides/bound-tool-call-blast-radius",
+        "/mandate/concepts/origin-story"
+      ],
+      "baseline": {
+        "coldReader": "PARTIAL",
+        "fullCorpus": "ANSWERED",
+        "note": "Missing sign_url UX explanation and plain-English scope readability within 5 fetches."
+      }
+    }
+  ]
+}

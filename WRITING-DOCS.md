@@ -2,8 +2,9 @@
 
 This document is the canonical authoring contract for `docs.sibylline.group` (`sibylline-labs/docs`). Read it before authoring or editing any page.
 
-**Canonical positioning & buyer user stories (Linear):**
-[`Public Docs User Stories // Positioning`](https://linear.app/sibylline/document/public-docs-user-stories-positioning-cb4dd3751d20) (`fd695cb2-91c8-4ad4-8bd0-d11608a349fa`)
+**Canonical positioning & buyer user stories:**
+- Versioned evaluation manifest & protocol: [`eval/buyer-stories.json`](./eval/buyer-stories.json) and [`eval/cold-reader-protocol.md`](./eval/cold-reader-protocol.md)
+- Linear positioning source: [`Public Docs User Stories // Positioning`](https://linear.app/sibylline/document/public-docs-user-stories-positioning-cb4dd3751d20) (`fd695cb2-91c8-4ad4-8bd0-d11608a349fa`)
 
 ---
 
@@ -118,7 +119,31 @@ Before declaring any section complete:
 2. **Keep the public surface clean.** Zero secrets, zero private repo names (`sibylline-advisory`), zero internal tracker keys (`SKW-`, `ENG-`, `HYP-`, etc.), zero `example.com` placeholders (use `acme.dev` / `acme` / `PAY-12`).
 3. **Run the verification gates:**
    - `bun run scrub` — `0 findings`
+   - `bun run audit:docs --check` — structural IA grammar, single-line badge-free sidebar, zero internal architecture leaks, `@sibylline-labs/ui` composition, `/llms-overview.txt` byte budget (`<= 32 KiB`), and live buyer-story routes all green
    - `bun run check:cli` — every `eris` invocation verified against the public Eris CLI registry
    - `bun run typecheck` — `0 errors`
    - `bun run build` — full static build + Pagefind index green
    - `bun run check:nimbus` — `Authoring ✓ ok` (validates every MDX component and every internal link)
+
+---
+
+## 7. Structural Iteration Process (Known-Good Base)
+
+Every substantive docs iteration follows the same 5-stage loop so we improve empirically from a known-good base without IA drift or visual regression:
+
+1. **Measure the baseline first.**
+   - Run `bun run audit:docs --json` to capture corpus counts, page-tier ratios, `<Step agent>` / `Example output` coverage, and `/llms-overview.txt` byte size.
+   - Run the bounded 5-fetch cold-reader suite defined in [`eval/cold-reader-protocol.md`](./eval/cold-reader-protocol.md) against [`eval/buyer-stories.json`](./eval/buyer-stories.json). Classify every `PARTIAL` or `FAIL` explicitly as either a **Docs / IA / Discovery Gap** (fix here) or a **Product / Control-Plane Gap** (keep honest in `Known limitations` and route to the product repository).
+2. **Shape Information Architecture before rewriting copy.**
+   - Keep the 3-zone Platform sidebar in `src/sidebar.ts` (`Start Here` → 1-line reorderable `PRODUCT_BLOCKS` → bottom Architecture / Security / Threat Model / Platform / Agent Resources) and isolated top-bar docspaces (`Mandate`, `Pragma`, `Hera`, `API`).
+   - Every product block follows the 5-slot grammar: `Overview` → `Quickstart` → `3` Champion Guides → collapsed `Concepts` (`Origin Story` first, `Known limitations` last) → collapsed `Reference`.
+   - Keep every sidebar row single-line (`<= 24` chars) and badge-free. Whenever any existing URL moves or consolidates, add both slashless and trailing-slash `301` entries in `public/_redirects` (validated by `test/redirects.test.ts`).
+3. **Compose UI strictly from `@sibylline-labs/ui`.**
+   - Pull all tokens, typography classes (`.type-*`), and primitives (`Card`, `Badge`, `buttonVariants`) from `@sibylline-labs/ui`—never invent custom tokens, custom utility classes, or `rounded-full` pill buttons/badges.
+   - When running a local visual design review pass (for example with an ephemeral local annotation overlay), keep the tooling strictly local and remove it before opening a PR (`audit-docs` blocks committed dev-only review toolbars).
+4. **Author pages & keep single-fetch discovery synchronized.**
+   - Follow Section 4 blueprints and Section 5 formatting rules with zero new components.
+   - Whenever product capabilities, top guides, or routes change, update `src/lib/llms-content.ts` (which backs `/llms-overview.txt` and `/llms.txt`) and `eval/buyer-stories.json` in the same PR so external AI evaluators stay within the `<= 32 KiB` single-fetch budget with zero dead links.
+5. **Verify, ship, and re-evaluate.**
+   - Run the full pipeline (`bun scripts/ci.ts`) and ensure GitHub `docs` and `docs-policy@2` checks pass.
+   - Deploy static assets to `https://docs.sibylline.group` via `bun run deploy` (`cf deploy dist`), smoke-test key routes for HTTP 200, and re-run affected cold-reader pillars from `eval/cold-reader-protocol.md` to confirm the score delta live.
