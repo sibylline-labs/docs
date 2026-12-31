@@ -1,0 +1,66 @@
+---
+title: Caps, Holds & Payment Threat Model
+description: Understand overlapping multi-scope cap charging, synchronous store atomicity, enrolled passkey enforcement, and PCI hygiene before moving real money.
+sidebar:
+  order: 3
+  label: Caps, holds & threats
+---
+
+Payment bugs rarely come from broken AES or ECDSA primitives—they come from **where and how accounting runs**: waiting until a transaction is already inside a card scheme to check limits, letting an agent split purchases across overlapping scopes to double its budget, omitting an optional parameter to dodge a category limit, racing two checkouts past a non-atomic check, or accepting a validly signed root from an attacker's own passkey.
+
+`@sibylline-labs/mandate-payments` moves enforcement **pre-scheme** and closes each of these accounting classes structurally before any rail call fires.
+
+## The `payments:spend` Scope Model
+
+`PAYMENT_MANDATE_REGISTRY` extends `CORE_MANDATE_REGISTRY` with one canonical payment verb (`payments:spend`) so `@sibylline-labs/mandate` core remains rail-agnostic:
+
+```text
+mandate:payments:spend?currency=GBP&max=2000&mcc=5411,5499&merchant=card:411111/SHOP01&rail=crossmint
+```
+
+- **Exact integer minor units only:** Amounts are positive safe integers (`1500` for `15.00`). Floating-point floats are rejected at parse time; convert display strings with `parseMinorUnits()` and `formatMinorUnits()`.
+- **Monotonic tightening across five parameters:** Child links may lower `max` (`int <=`), narrow `currency` (`set ⊆` of `CAD`, `EUR`, `GBP`, `USD`), pin or narrow `merchant` (`ref`), shrink `mcc` (`set ⊆` of 4-digit ISO 18245 codes), or restrict `rail` (`set ⊆` of `agentcard`, `crossmint`).
+
+## Overlapping Caps & Omitted-Field Charging
+
+A single mandate hop often carries several `payments:spend` scopes—for example:
+
+- Scope A: `mandate:payments:spend?currency=USD&max=2000` (`$20.00` total)
+- Scope B: `mandate:payments:spend?currency=USD&max=1000&mcc=5411` (`$10.00` groceries)
+
+Without strict accounting rules, a clever agent could pick Scope A for every grocery purchase and spend `$20.00` at grocers despite Scope B. Mandate enforces three invariants shared identically by `planSpend()`, `PaymentGate`, and `createCardAuthorizer()`:
+
+1. **Every describing cap is charged in one atomic step:** A `$6.00` purchase at MCC `5411` matches **both** Scope A and Scope B and is charged against both simultaneously—so groceries can never exceed `$10.00` and total spend can never exceed `$20.00`.
+2. **Scope order never picks the bucket:** If any matching cap on a hop is smaller than the requested purchase, the purchase refuses with `cap_exceeded` even if a broader scope covers it. Scopes differing *only* in `max` collapse to one limit (the largest).
+3. **What a purchase leaves out still counts against it:** A purchase omitting `merchant`, `mcc`, or `rail` could land anywhere, so it is charged against every scope that names that dimension. Because `PaymentGate` rail calls do not carry an ISO 18245 `mcc`, signing a small `mcc`-scoped cap alongside a general cap limits `PaymentGate` draws too—sign `mcc` scopes exclusively for card mandates or state `merchant` explicitly.
+
+## Every Hop Charges Under Its Own Digest
+
+Each node in a delegation tree (`root`, intermediate coordinators, leaf sub-agents) is accounted under its own canonical digest whether it acts directly or delegates children.
+
+<pre class="mermaid">{`flowchart LR
+  Root["Root Digest<br/>cap = 1500 GBP"]
+  Coord["Coordinator Digest<br/>cap = 1000 GBP"]
+  SubA["Sub-Agent A<br/>cap = 800 GBP"]
+  SubB["Sub-Agent B<br/>cap = 800 GBP"]
+
+  Root --> Coord
+  Coord --> SubA
+  Coord --> SubB`}</pre>
+
+If Sub-Agent A spends `600`, **three** buckets advance atomically (`Sub-Agent A: 600/800`, `Coordinator: 600/1000`, `Root: 600/1500`). If the Coordinator then spends `500` directly, it hits `Coordinator: 600 + 500 > 1000` and fails closed with `cap_exceeded`. Online credentials carry the ancestor `claims` in `line` (checked against the grant's `chain_digest`) so deep sub-agents cannot bypass intermediate caps (`line_unverified`).
+
+## Synchronous Single-Store Atomicity
+
+`SpendLedgerStore` is intentionally **synchronous**—no `await` can sit between checking `settled + held + amount <= max` and writing the hold:
+
+- All hops of one delegation tree live in one single-writer transactional store (for example a per-root stateful edge store or single-database transaction).
+- Clocks come strictly from the ledger's host, never from an untrusted caller or edge node, and an ended hold (`captured`, `released`, `expired`, `revoked`) remains ended even if clocks skew backwards.
+- A `max_uses` counter increments on approval and stays spent if a hold later releases or lapses; **only** `abort()` (used to undo a hold that answered after `holdTimeoutMs`) returns both the money and the use.
+
+## Self-Signed Roots & PCI Hygiene
+
+- **Enrolled passkey floor (`enrolledRootKeys` / `enrolledPasskeys`):** Every offline proof carries its own `public_key_jwk`, so a valid WebAuthn signature proves *some* passkey signed—not *whose*. Both `PaymentGate` and `createCardAuthorizer()` compare the root key against your enrolled passkeys before evaluating links, expiry, or scopes, refusing strangers with `root_key_not_enrolled` (ISO 8583 `DE39: "05"`). Never pull enrolled keys from the proof itself.
+- **PCI & bearer redaction:** `redactPaymentValue()` and `redactPaymentHeaders()` mask `pan`, `number`, `cardNumber`, `cvc`, `cvv`, `cryptogram`, and `networkToken` into `{ masked: true, len, last4 }` (`last4: null` when `< 12` chars so CVCs never leak), redact Luhn-valid card runs in text, and strip `Authorization`, `X-API-Key`, `X-Mandate*`, and `mandate-claim-token` headers.
+
+See [Known limitations](/mandate/payments/concepts/known-limitations) for explicit payment-layer operational boundaries.

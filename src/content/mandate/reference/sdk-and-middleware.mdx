@@ -37,9 +37,9 @@ Always invoke the CLI via the scoped package name (`npx @sibylline-labs/mandate`
 
 ## Middleware & Payment Packages
 
+- **`@sibylline-labs/mandate-payments`** — Flagship payment-rail adapters (`createCrossmintPaymentAdapter()`, `createAgentCardPaymentAdapter()`), `PAYMENT_MANDATE_REGISTRY`, `createPaymentMandateGate()`, ISO 8583 `createCardAuthorizer()`, `createLedgerSpendHoldStore()`, and PCI redaction. See the dedicated [Payments SDK & Rails Reference](/mandate/payments/reference/sdk-and-rails).
 - **`@sibylline-labs/mandate-executor`** — `createMandateVerifier()`, `withMandateApprovals()`, and `withMandateApproval()` wrap Executor app routers, redact `mnd_` and `mct_` tokens automatically, and return structured `sign_url` denials.
 - **`@sibylline-labs/mandate-mcp`** — `createMcpMandateMiddleware()` protects MCP `tools/call` handlers and HTTP JSON-RPC fetch proxies (`wrapToolHandler()`, `wrapFetchHandler()`), stripping `X-Mandate*` headers before forwarding upstream.
-- **`@sibylline-labs/mandate-payments`** — `PAYMENT_MANDATE_REGISTRY`, `buildPaymentScope()`, `createPaymentMandateGate()`, `createLedgerSpendHoldStore()`, `createCrossmintPaymentAdapter()` (`vic` / `agentpay`), and `createAgentCardPaymentAdapter()` (`/api/v2`).
 
 ### HTTP Credential Headers
 
@@ -49,6 +49,27 @@ Always invoke the CLI via the scoped package name (`npx @sibylline-labs/mandate`
 | `X-Mandate-Pop` | Tier 1 Offline | Compact ES256 `mandate-pop+jws` (`<= 4 KiB`) | Yes |
 | `X-Mandate` | Tier 2 Online | Opaque `mnd_<orgId>_<secret>` bearer handle | Yes |
 | `X-Mandate-Session` | Tier 2 Online | Presenting agent session identifier (`<= 128` chars) | Yes |
+
+## Attack Lab CLI & Engine (`packages/lab`)
+
+The interactive [Mandate Attack Lab](/mandate/attack-lab) is backed by [`packages/lab`](https://github.com/sibylline-labs/mandate/tree/main/packages/lab) in the MIT repository (browser-safe with zero Node dependencies at the package root). Run all five AP2 v0.2 / Verifiable Intent v0.1 scenarios locally or in CI from the cloned repository:
+
+```sh
+git clone https://github.com/sibylline-labs/mandate.git
+cd mandate && bun install && bun run build:lab
+bun packages/lab/dist/cli/bin.js --seeds 1000
+```
+
+| Flag | Effect |
+| --- | --- |
+| `--scenario <id>` | Run one scenario:<ul><li><code>multi-hop-delegation</code></li><li><code>unknown-constraint</code></li><li><code>mid-checkout-revocation</code></li><li><code>unguarded-signing</code></li><li><code>concurrent-double-spend</code></li></ul> |
+| `--seed <n>` | First seed for the concurrency search (default `1`). |
+| `--seeds <n>` | Number of seeded schedules to search, up to `10000` (default `1000`). |
+| `--json` | Emit deterministic JSON trace with no timings, keys, or signatures (byte-identical for the same version and flags). |
+| <ul><li><code>--help</code></li><li><code>-h</code></li></ul> | Print usage and exit `0`. |
+| <ul><li><code>--version</code></li><li><code>-V</code></li></ul> | Print the lab version and exit `0`. |
+
+Exit codes: `0` when every upstream attack reproduces and Mandate authorizes `£0.00` outside user intent, `1` when an attack fails to reproduce or is not blocked, and `2` on invalid flags. Programmatically, import `runLab({ seed, seedCount, scenarios?, concurrencyDst? })` and `labPassed(report)` from `packages/lab`.
 
 ## Tier 2 OpenAPI 3.1 Contract
 

@@ -10,7 +10,7 @@ sidebar:
 
 Tier 1 offline proofs are ideal for short-lived, stateless checks because they require zero network calls — but by design they remain valid until `exp` and cannot enforce a shared `max_uses` or spend ceiling across independent processes. When an autonomous fleet holds spending power or irreversible write access, upgrade the exact same scope grammar to a **Tier 2 Online Authority** and **Mandate Pay** (`@sibylline-labs/mandate-payments`).
 
-<PackageManagers pkg="@sibylline-labs/mandate-payments" args="@sibylline-labs/mandate" />
+<PackageManagers pkg="@sibylline-labs/mandate @sibylline-labs/mandate-payments" />
 
 ## Tier 1 Offline vs. Tier 2 Online at a Glance
 
@@ -142,6 +142,6 @@ Tier 1 offline proofs are ideal for short-lived, stateless checks because they r
 
 ## Next steps
 
+- Explore the dedicated [Mandate Payments](/mandate/payments) section for full guides on [Crossmint & AgentCard Rails](/mandate/payments/guides/payment-rails), [JIT Card Authorization (ISO 8583)](/mandate/payments/guides/jit-card-authorization), and [Spend Holds & Cascade Revocation](/mandate/payments/guides/spend-holds-and-revocation).
 - Browse all 24 Tier 2 endpoints and schemas in the [Mandate API Explorer](/mandate-api).
-- Review every spend-hold and revocation refusal code in [Error Codes](/mandate/reference/errors).
-- Inspect `createCrossmintPaymentAdapter` and `createAgentCardPaymentAdapter` in [SDK and Middleware Reference](/mandate/reference/sdk-and-middleware).
+- Review every payment and card decline code in [Card & Payment Errors](/mandate/payments/reference/errors) and [Core Error Codes](/mandate/reference/errors).

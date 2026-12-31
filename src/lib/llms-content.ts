@@ -9,9 +9,9 @@ export const LLMS_CURATED_HEADER = `# Sibylline Labs Documentation
 
 > Infrastructure for parallel coding-agent fleets: standalone open-source developer wedges on your laptop and CI, paired with Olympus Cloud services for engineering teams.
 
-**External chat UIs & evaluators: fetch \`llms-overview.txt\` first.** It answers every core buyer, security, architecture, and workflow question in a single ~24 KB fetch before you follow deep links below.
+**External chat UIs & evaluators: fetch \`llms-overview.txt\` first.** It answers every core buyer, security, architecture, and workflow question in a single ~26 KB fetch before you follow deep links below.
 
-- [llms-overview.txt](https://docs.sibylline.group/llms-overview.txt): Single-fetch plain-English overview of the entire Sibylline stack, buyer outcomes, security model, and all 30 guides (~24 KB).
+- [llms-overview.txt](https://docs.sibylline.group/llms-overview.txt): Single-fetch plain-English overview of the entire Sibylline stack, buyer outcomes, security model, and all 33 guides (~26 KB).
 - [setup.md](https://docs.sibylline.group/setup.md): Minimal copy-paste setup instructions for Claude Code, OpenCode, Cursor, VS Code, Codex, and Linear.
 - [llms-full.txt](https://docs.sibylline.group/llms-full.txt): Complete documentation corpus in one file.
 
@@ -25,7 +25,7 @@ export const LLMS_CURATED_HEADER = `# Sibylline Labs Documentation
 - **Cloud Agents** (https://docs.sibylline.group/cloud-agents): Zero-secret Firecracker microVMs with allowlisted egress brokering, event triggers, and live dirty-worktree Teleport.
 - **Ambient Lore** (https://docs.sibylline.group/lore): Captures unwritten team taste, UX reflexes, and cross-repo precedent before agents build, graduating recurring norms into Socrates Canon.
 - **Olympus MCP** (https://docs.sibylline.group/mcp): Zero-install Streamable HTTP server (\`https://mcp.sibylline.group/mcp\`) with version-pinned shared skills, OAuth 2.1 Lazy Auth, and HAL \`_links\` small-model steering.
-- **Mandate** (https://docs.sibylline.group/mandate): MIT WebAuthn passkey authority with runtime parameter bounds, narrowing \`narrows()\` delegation chains, HTTP PoP, instant Tier 2 subtree revocation, and payment rails.
+- **Mandate** (https://docs.sibylline.group/mandate): MIT WebAuthn passkey authority that enforces **agentic payment authorization before sending down scheme** ([Mandate Payments](https://docs.sibylline.group/mandate/payments): pre-scheme \`PaymentGate\`, Crossmint, AgentCard v2, ISO 8583 JIT cards, atomic cross-rail holds) and generalises to HTTP PoP, MCP, CLI, and Executor delegation.
 - **Pragma** (https://docs.sibylline.group/pragma): MIT code-derived typed state-machine architecture graphs for TypeScript and Python with 6 static CI boundary gates and PR Mermaid diffs.
 - **Hera Framework** (https://docs.sibylline.group/hera): MIT Effect v4 runtime for Cloudflare Workers, stateful edge services, declarative state machines, outboxes, and CLIs.
 
@@ -39,6 +39,10 @@ export const LLMS_CURATED_HEADER = `# Sibylline Labs Documentation
 - [Replace Polling With Push Events](https://docs.sibylline.group/guides/replace-polling-with-push-events)
 - [Stop Decisions From Rotting](https://docs.sibylline.group/guides/stop-rotting-decisions)
 - [Zero-Secret Firecracker Sandboxes](https://docs.sibylline.group/guides/zero-secret-cloud-sandboxes)
+- [Mandate Payments (Flagship Pre-Scheme Agentic Payments)](https://docs.sibylline.group/mandate/payments)
+- [Mandate vs. AP2 & Verifiable Intent (Live Attack Lab)](https://docs.sibylline.group/mandate/payments/concepts/ap2-and-verifiable-intent)
+- [Agentic Protocol Landscape](https://docs.sibylline.group/mandate/payments/concepts/protocol-landscape)
+- [JIT Card Authorization (ISO 8583)](https://docs.sibylline.group/mandate/payments/guides/jit-card-authorization)
 - [Bound Tool-Call Blast Radius](https://docs.sibylline.group/mandate/guides/bound-tool-call-blast-radius)
 - [Steer Smaller Models With HAL](https://docs.sibylline.group/guides/steer-smaller-models-hal)
 
@@ -173,20 +177,22 @@ Root quickstart: https://docs.sibylline.group/quickstart
   - Guides: https://docs.sibylline.group/guides/teleport-live-worktree and https://docs.sibylline.group/guides/event-triggered-cloud-runs
   - Origin Story: https://docs.sibylline.group/cloud-agents/concepts/origin-story
 
-### 6. Mandate (MIT) — Runtime Tool-Call Bounds, Delegation & Human Certainty
+### 6. Mandate & Mandate Payments (MIT) — Flagship Pre-Scheme Agentic Payments & General Delegation
 
-- **Preventing catastrophe once a tool call executes**: Replace broad API bearer tokens with short-lived, cryptographically signed capabilities verified in middleware right before side effects execute—enforcing hard parameter bounds (\`max_amount\`, resource, HTTP method, host) and HTTP Proof-of-Possession (PoP) so a compromised tool call cannot exceed its ceiling.
-  - Guide: https://docs.sibylline.group/mandate/guides/bound-tool-call-blast-radius
-  - SDK & middleware: https://docs.sibylline.group/mandate/reference/sdk-and-middleware
-- **Delegated coordinator authority**: A coordinating agent can delegate scoped authority to sub-agents across processes using the \`narrows()\` lattice—every child mandate is cryptographically verified to be strictly narrower than (or equal to) its parent and can never widen scope, spend, or TTL.
-  - Guide: https://docs.sibylline.group/mandate/guides/delegate-coordinator-authority
-  - Lattice concepts: https://docs.sibylline.group/mandate/concepts/narrows-lattice
-- **Instant full-chain revocation & bounded payments**: Compare stateless offline **Tier 1** verification (bounded by short TTLs with zero network hop) against hosted **Tier 2** verification, which provides instant full-subtree revocation (revoking a root invalidates every descendant immediately) plus atomic bounded payment spend (\`reserve\` / \`capture\` / \`release\`).
-  - Guide: https://docs.sibylline.group/mandate/guides/chain-revocation-and-payments
-  - Tiers & PoP: https://docs.sibylline.group/mandate/concepts/tiers-and-pop
-- **Human certainty at approval time**: Before a human taps Touch ID / Face ID / hardware passkey, \`describeMandateScope()\` renders the exact scope, spend cap, expiry, and delegation depth in plain English on the \`sign_url\` approval page, cryptographically binding that exact intent to WebAuthn \`UP=1\` / \`UV=1\` presence and verification.
+- **Flagship pre-scheme agentic payments (\`@sibylline-labs/mandate-payments\`)**: Mandate's key differentiator is that it enforces passkey-rooted payment authorization **before a payment ever goes down a card scheme or rail**—unlike downstream, in-scheme proposals (AP2, Verifiable Intent, Visa VIC, Mastercard Agent Pay) that evaluate intent after a token or checkout is already in flight. Hardware WebAuthn ES256 passkeys (\`UP=1, UV=1\`), monotonic multi-hop budget attenuation (\`payments:spend\` across \`max\`, \`currency\`, \`merchant\`, \`mcc\`, \`rail\`), synchronous atomic spend holds (\`reserve\` / \`capture\` / \`release\` across every ancestor hop and every rail simultaneously), zero-dependency **Crossmint** (\`vic\` / \`agentpay\` / Agent Checkouts + RS256 JWKS) and **AgentCard \`/api/v2\`** virtual-card adapters, PCI redaction (\`redactPaymentValue\`), and cascading \`gate.revokeRoot()\` run **pre-scheme** with \`0\` upstream rail calls on every denial—plus real-time **ISO 8583:1987 JIT card authorization** (\`createCardAuthorizer()\`, \`< 10 ms\` p99 verification / \`< 100 ms\` p99 durable hold, DE39 response codes, signed \`mandate-card-receipt+jws\` receipts) at the issuer edge for defense in depth.
+  - Payments Overview: https://docs.sibylline.group/mandate/payments
+  - 5-Second Quickstart (multi-rail dry-run + Mandate Pay Executor app): https://docs.sibylline.group/mandate/payments/quickstart
+  - Guides: https://docs.sibylline.group/mandate/payments/guides/payment-rails, https://docs.sibylline.group/mandate/payments/guides/jit-card-authorization, and https://docs.sibylline.group/mandate/payments/guides/spend-holds-and-revocation
+  - Caps, holds & threat model: https://docs.sibylline.group/mandate/payments/concepts/spend-caps-and-holds
+  - Payments Reference: https://docs.sibylline.group/mandate/payments/reference/sdk-and-rails and https://docs.sibylline.group/mandate/payments/reference/errors
+- **Mandate vs. AP2 v0.2 / Verifiable Intent v0.1 & protocol landscape**: Unlike Google AP2 v0.2 and Mastercard Verifiable Intent v0.1 (both frozen on GitHub since Apr 2026 while FIDO consolidation targets mid-2027), Mandate ships pre-scheme call-time + gateway enforcement, native N-hop \`narrows()\` sub-agent delegation (VI L3 bans \`cnf\`), fail-closed unknown constraints (VI defaults to \`PERMISSIVE\` mode), Tier 2 instant cascading revocation (neither spec defines revocation; VI L1 user-key compromise exposes ~1-year lifetime), atomic spend holds against concurrent double-spend, and real WebAuthn ES256 (\`UP=1, UV=1\`) rather than server-custodial HSM keys. Mandate sits at Layer 3 (pre-scheme human authz & multi-hop attenuation) cleanly above Stripe ACP/SPT/Link, Visa VIC, Stripe/Tempo MPP, and Coinbase x402 v2, and beside RFC 9421 Web Bot Auth / Visa TAP / OAuth 2.1 / SPIFFE (and differs from Tenuo's East-West Node-only Rust/WASM warrants via WebAuthn passkeys, WYSIWYS consent, spend holds, JIT cards, and zero-dep browser/edge WebCrypto).
+  - Live Attack Lab (5 AP2/VI attacks + 9 forgeries + concurrency DST): https://docs.sibylline.group/mandate/attack-lab
+  - Technical teardown: https://docs.sibylline.group/mandate/payments/concepts/ap2-and-verifiable-intent
+  - Protocol landscape: https://docs.sibylline.group/mandate/payments/concepts/protocol-landscape
+- **General tool, HTTP, CLI & Executor delegation**: The exact same \`narrows()\` lattice, plain-English WYSIWYS approval (\`describeMandateScope()\`), HTTP Proof-of-Possession (\`X-Mandate-Pop\`), and Tier 2 subtree revocation generalise cleanly to any HTTP API, MCP \`tools/call\` handler (\`@sibylline-labs/mandate-mcp\`), Executor app (\`@sibylline-labs/mandate-executor\`), or CLI subprocess (\`mandate exec\`).
+  - Guides: https://docs.sibylline.group/mandate/guides/bound-tool-call-blast-radius, https://docs.sibylline.group/mandate/guides/delegate-coordinator-authority, and https://docs.sibylline.group/mandate/guides/chain-revocation-and-payments
   - Interactive Passkey Playground: https://docs.sibylline.group/mandate/playground
-  - Origin Story: https://docs.sibylline.group/mandate/concepts/origin-story
+  - Core SDK & Reference: https://docs.sibylline.group/mandate/reference/sdk-and-middleware and https://docs.sibylline.group/mandate/concepts/narrows-lattice
 
 ### 7. Eris CLI, Yaks, Pragma & Hera Framework
 
@@ -256,7 +262,7 @@ Full details: https://docs.sibylline.group/platform/pricing
 
 ---
 
-## Complete Guide Directory (30 Guides)
+## Complete Guide Directory (33 Guides)
 
 - **Eris CLI**:
   - https://docs.sibylline.group/guides/eris-install-and-connect
@@ -290,7 +296,11 @@ Full details: https://docs.sibylline.group/platform/pricing
   - https://docs.sibylline.group/guides/shared-zero-drift-skills
   - https://docs.sibylline.group/guides/instant-skill-rotation
   - https://docs.sibylline.group/guides/steer-smaller-models-hal
-- **Mandate**:
+- **Mandate Payments**:
+  - https://docs.sibylline.group/mandate/payments/guides/payment-rails
+  - https://docs.sibylline.group/mandate/payments/guides/jit-card-authorization
+  - https://docs.sibylline.group/mandate/payments/guides/spend-holds-and-revocation
+- **Mandate General Delegation**:
   - https://docs.sibylline.group/mandate/guides/bound-tool-call-blast-radius
   - https://docs.sibylline.group/mandate/guides/delegate-coordinator-authority
   - https://docs.sibylline.group/mandate/guides/chain-revocation-and-payments

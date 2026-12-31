@@ -1,0 +1,209 @@
+---
+title: JIT Card Authorization
+description: Approve or decline real-time ISO 8583 and webhook card purchases against passkey-signed mandates with sub-100 ms durable holds, timeout withdrawal, and signed human-readable receipts.
+sidebar:
+  order: 3
+  label: JIT card auth
+---
+
+Mandate's primary boundary runs **pre-scheme**—blocking unauthorized draws before any card or token ever enters a network (`createPaymentMandateGate()`). When you are also the **card issuer** and a card is already in the wild, your processor asks you to approve or decline each authorization in real time inside a tight `100`–`500 ms` network budget.
+
+`createCardAuthorizer()` in `@sibylline-labs/mandate-payments` extends the exact same passkey-signed Mandate policy down to your issuer authorization edge—verifying the cardholder's WebAuthn chain and reserving cumulative spend across every hop **before** you return **ISO 8583 DE39 `"00"`** to the scheme, and signing an ES256 **`mandate-card-receipt+jws`** statement a person can read and verify offline.
+
+## Real-Time Authorization Flow
+
+<pre class="mermaid">{`flowchart LR
+  Net["Card Network / Processor<br/>ISO 8583 0100 or Webhook"]
+  Auth["createCardAuthorizer()<br/>Enrolled Passkeys + narrows()<br/>< 10 ms p99"]
+  Hold["SpendHoldStore.reserve()<br/>Atomic Per-Root Ledger<br/>< 100 ms p99"]
+  Resp["Network Response + Audit<br/>DE39 (00/57/61/62/91)<br/>mandate-card-receipt+jws"]
+
+  Net -->|"Auth request"| Auth
+  Auth -->|"1. Reserve"| Hold
+  Hold -.->|"Timeout: abort()"| Auth
+  Hold -->|"2. Hold / decline"| Resp`}</pre>
+
+<Steps>
+  <Step title="Enrol the cardholder's passkey and sign a card mandate">
+    A card purchase over Visa or Mastercard carries **no HTTP Proof-of-Possession**. Store the signed `mandate-proof@1` bundle alongside the card record and always load `enrolledPasskeys` from your cardholder enrollment store—never from the proof itself.
+
+    ```ts
+    import { buildPaymentScope } from "@sibylline-labs/mandate-payments";
+
+    // Cardholder signs once with Touch ID:
+    // up to USD 50.00 cumulative at grocery merchants (ISO 18245 MCCs)
+    const scope = buildPaymentScope({
+      maxCents: 5000,
+      currency: "USD",
+      mcc: ["5411", "5499"],
+    });
+    // "mandate:payments:spend?currency=USD&max=5000&mcc=5411,5499"
+    ```
+
+    Need separate limits for multiple merchants? Sign multiple `payments:spend` scopes inside the same root mandate—each purchase is charged against **every** scope that describes it (see [Caps, Holds & Payment Threat Model](/mandate/payments/concepts/spend-caps-and-holds)).
+  </Step>
+
+  <Step title="Authorize normalized webhooks or decoded ISO 8583:1987 messages">
+    `createCardAuthorizer()` performs zero I/O on construction and accepts either a normalized processor payload or a decoded ISO 8583:1987 message (`MTI 0100`, `0101`, `0200`, or `0201` with `DE3` starting with `00`):
+
+    ```ts
+    import {
+      createCardAuthorizer,
+      createMemorySpendHoldStore,
+    } from "@sibylline-labs/mandate-payments";
+
+    const authorizer = createCardAuthorizer({
+      expectedRpId: "cards.acme.dev",
+      expectedOrigin: "https://cards.acme.dev",
+      holds: createMemorySpendHoldStore(),
+      receiptKey: { kid: "receipts-2026-q4", privateKey: receiptSigningKey },
+      holdTimeoutMs: 80,
+    });
+
+    // Option A: Normalized processor webhook
+    const decision = await authorizer.authorize({
+      proof: storedMandateForThisCard,
+      enrolledPasskeys: passkeysEnrolledByThisCardholder,
+      request: {
+        authorizationId: "auth_01J9X8K3M4N5",
+        amountCents: 1299,
+        currency: "USD",
+        mcc: "5411",
+        merchantName: "Corner Shop",
+      },
+    });
+
+    // Option B: Decoded ISO 8583:1987 message (bitmap decoding stays in your processor lib)
+    const isoDecision = await authorizer.authorize({
+      proof: storedMandateForThisCard,
+      enrolledPasskeys: passkeysEnrolledByThisCardholder,
+      request: {
+        mti: "0100",
+        fields: {
+          "3": "000000",         // Purchase (DE3 00xxxx)
+          "4": "000000001299",   // 12.99 in minor units
+          "7": "1231143000",     // Transmission date/time
+          "11": "004219",        // STAN
+          "18": "5411",          // MCC
+          "32": "411111",        // Acquirer ID
+          "42": "CORNERSHOP001", // Card acceptor ID -> card:411111/CORNERSHOP001
+          "43": "Corner Shop NYC",
+          "49": "840",           // ISO 4217 numeric -> USD
+        },
+      },
+    });
+    ```
+
+    Inspect the returned `CardAuthorizationDecision`:
+
+    ```json title="Example output"
+    {
+      "approved": true,
+      "code": "approved",
+      "responseCode": "00",
+      "detail": "Purchase approved and held",
+      "hold": {
+        "id": "auth_01J9X8K3M4N5",
+        "expiresAt": 1767796200,
+        "replayed": false
+      },
+      "statement": "Approved 12.99 USD at \"Corner Shop\" (category 5411) on 2026-12-31T14:30:00Z, within the mandate's 50.00 USD limit. Funds are held until 2027-01-07T14:30:00Z.",
+      "receipt": "eyJhbGciOiJFUzI1NiIsImtpZCI6InJlY2VpcHRzLTIwMjYtcTQiLCJ0eXAiOiJtYW5kYXRlLWNhcmQtcmVjZWlwdCtqd3MifQ...."
+    }
+    ```
+
+    Non-purchase ISO 8583 messages (refunds, cash advances, advices, or reversals) fail closed with `unsupported_transaction` (`DE39: "57"`) so you handle them explicitly outside the purchase authorizer.
+  </Step>
+
+  <Step title="Back holds with an atomic per-root durable store">
+    `createMemorySpendHoldStore()` lives in one process and resets on restart. In production, persist every root's holds in one single-writer transactional store keyed by `rootId`—backed by `createSqlSpendStore()` and `createLedgerSpendHoldStore()` (shown below using Cloudflare Workers' stateful edge storage):
+
+    ```ts
+    import { DurableObject } from "cloudflare:workers";
+    import { createSqlSpendStore } from "@sibylline-labs/mandate";
+    import {
+      createCardAuthorizer,
+      createLedgerSpendHoldStore,
+      type SpendHoldRequest,
+    } from "@sibylline-labs/mandate-payments";
+
+    export class CardHolds extends DurableObject {
+      holds = createLedgerSpendHoldStore({
+        store: createSqlSpendStore(this.ctx.storage),
+      });
+
+      reserve(request: SpendHoldRequest) {
+        return this.holds.reserve(request);
+      }
+      abort(rootId: string, authorizationId: string) {
+        return this.holds.abort(rootId, authorizationId);
+      }
+      capture(rootId: string, authorizationId: string, amountCents?: number) {
+        return this.holds.capture(rootId, authorizationId, amountCents);
+      }
+      release(rootId: string, authorizationId: string) {
+        return this.holds.release(rootId, authorizationId);
+      }
+      revokeRoot(rootId: string) {
+        this.holds.revokeRoot(rootId);
+      }
+    }
+
+    // In the Worker answering your processor webhook:
+    const holdsOf = (rootId: string) =>
+      env.CARD_HOLDS.get(env.CARD_HOLDS.idFromName(rootId));
+
+    const authorizer = createCardAuthorizer({
+      expectedRpId: "cards.acme.dev",
+      expectedOrigin: "https://cards.acme.dev",
+      receiptKey: { kid: "receipts-2026-q4", privateKey: receiptSigningKey },
+      holdTimeoutMs: 80,
+      holds: {
+        reserve: (req) => holdsOf(req.rootId).reserve(req),
+        abort: (rootId, authId) => holdsOf(rootId).abort(rootId, authId),
+      },
+      waitUntil: (work) => ctx.waitUntil(work),
+    });
+    ```
+
+    Three production safety invariants hold automatically:
+
+    - **Late-hold withdrawal:** If `holds.reserve()` answers after `holdTimeoutMs`, the authorizer has already declined (`DE39: "91"`, `hold_unavailable`) and schedules `holds.abort()` inside `waitUntil` so funds and uses are never stranded.
+    - **Network retransmission safety:** Retransmitting the exact same `authorizationId`, `chainDigest`, and `scope` returns the original hold (`replayed: true`) without reserving twice; reusing an `authorizationId` for a different purchase refuses with `hold_conflict` (`DE39: "94"`).
+    - **Idempotent settlement:** `capture()` and `release()` return `true` only for the call that performed the transition, preventing double-clearing on repeated settlement webhooks.
+  </Step>
+
+  <Step title="Verify signed receipts offline and benchmark latency" agent>
+    Every well-formed decision—approved or declined—produces a compact ES256 JWS (`typ: "mandate-card-receipt+jws"`). Merchant names are sanitized to letters, digits, and plain punctuation before signing (blocking prompt or receipt spoofing), and `verifyCardReceipt()` verifies both the signature and that `statement` matches the signed structured fields:
+
+    ```ts
+    import { verifyCardReceipt } from "@sibylline-labs/mandate-payments";
+
+    const checked = await verifyCardReceipt(decision.receipt, receiptPublicJwk);
+    if (!checked.ok) {
+      throw new Error(`Invalid card receipt: ${checked.code}`);
+    }
+    console.log(checked.receipt.response_code, checked.receipt.statement);
+    ```
+
+    To verify real latency on your own hardware, run the JIT card authorization benchmark shipped in the MIT repository (gated in CI on every pull request):
+
+    ```bash
+    git clone https://github.com/sibylline-labs/mandate.git
+    cd mandate && bun install && bun run build
+    bun run bench:card
+    ```
+
+    CI enforces **`< 10 ms` p99** for pure `verifyCardAuthorization()` verification and **`< 100 ms` p99** for end-to-end `createCardAuthorizer()` execution inside Cloudflare `workerd` with a persisted edge hold (loopback; budget your own network RTT between processor and edge).
+  </Step>
+</Steps>
+
+<Aside type="tip" title="Clearing windows and revocation order">
+  Holds default to a 7-day TTL and cap at **31 days** (`SPEND_HOLD_TTL_MAX = 2,678,400 s`). A lapsed hold can no longer be captured because its capacity may already be held for another purchase—set `holdTtlSeconds` long enough to cover your processor's clearing window. When revoking a card root (`revokeRoot()`), capture any already-cleared settlements you intend to honour first, as revocation ends all live holds.
+</Aside>
+
+## Next steps
+
+- Review every ISO 8583 field mapping and DE39 code in [Payments SDK & Rails Reference](/mandate/payments/reference/sdk-and-rails) and [Card & Payment Errors](/mandate/payments/reference/errors).
+- Understand overlapping multi-scope caps and omitted-field charging in [Caps, Holds & Payment Threat Model](/mandate/payments/concepts/spend-caps-and-holds).
+- Wire multi-rail sub-agent wallets in [Crossmint & AgentCard Rails](/mandate/payments/guides/payment-rails).

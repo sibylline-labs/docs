@@ -90,5 +90,6 @@ Every Mandate failure returns a closed snake_case `code`. Tier 2 HTTP failures s
 
 - **JWKS stamps (`MandateStampRefusal`):** `jwks_unavailable`, `malformed`, `unknown_key`, `bad_signature`, `stamp_mismatch`.
 - **Executor & MCP middleware (`EXECUTOR_DENIAL_CODES` / `MCP_DENIAL_CODES`):** `missing_mandate`, `invalid_credential`, `scope_mapping_failed`, `authority_error`, `offline_use_capacity`.
+- **Payment rails, ISO 8583 JIT card declines & Attack Lab:** See [Card & Payment Error Codes](/mandate/payments/reference/errors).
 
 See the [Mandate API Explorer](/mandate-api) for per-endpoint HTTP status codes and schemas.

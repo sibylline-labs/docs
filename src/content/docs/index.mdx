@@ -50,16 +50,16 @@ sidebar:
       <span class="mt-4 type-note font-medium text-accent">Read guide →</span>
     </Card>
 
-    <Card href="/mandate/guides/bound-tool-call-blast-radius" class="flex flex-col justify-between">
+    <Card href="/mandate/payments" class="flex flex-col justify-between">
       <div>
         <div class="flex items-center justify-between gap-2">
-          <span class="inline-flex items-center gap-2 type-note text-ink-2"><ProductMark product="mandate" class="size-4 shrink-0" /> Mandate</span>
+          <span class="inline-flex items-center gap-2 type-note text-ink-2"><ProductMark product="mandate" class="size-4 shrink-0" /> Mandate Payments</span>
           <Badge text="MIT" />
         </div>
-        <h3 class="mt-3 type-control text-ink transition-colors group-hover:text-accent">Bound tool-call blast radius with passkeys</h3>
-        <p class="mt-1.5 type-ui font-normal text-ink-2">Replace broad bearer tokens with WebAuthn-signed delegation chains that strictly narrow per sub-agent and revoke across the full subtree.</p>
+        <h3 class="mt-3 type-control text-ink transition-colors group-hover:text-accent">Enforce payment authz before it hits the scheme</h3>
+        <p class="mt-1.5 type-ui font-normal text-ink-2">Verify WebAuthn passkeys, narrow sub-agent budgets, and reserve atomic cross-rail holds upstream of Visa, Mastercard, Crossmint, and AgentCard—with 0 scheme calls on denial.</p>
       </div>
-      <span class="mt-4 type-note font-medium text-accent">Read guide →</span>
+      <span class="mt-4 type-note font-medium text-accent">Explore payments →</span>
     </Card>
 
     <Card href="/guides/stop-rotting-decisions" class="flex flex-col justify-between">
@@ -194,7 +194,7 @@ Open-source primitives you can adopt standalone—no cloud account required.
       <span class="inline-flex items-center gap-2 type-control text-ink transition-colors group-hover:text-accent"><ProductMark product="mandate" class="size-4 shrink-0" /> Mandate</span>
       <Badge text="MIT" />
     </div>
-    <p class="mt-2 type-micro text-ink-2">Passkey-rooted delegation, HTTP PoP, and bounded payment rails.</p>
+    <p class="mt-2 type-micro text-ink-2">Passkey-rooted authority for agentic payments, JIT cards, and tool delegation.</p>
   </Card>
   <Card href="/pragma">
     <div class="flex items-center justify-between gap-2">

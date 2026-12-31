@@ -46,7 +46,7 @@ Mandate separates open-standard agent capabilities from payment and workflow gov
 
 Additional built-in and custom registries:
 
-- **`PAYMENT_MANDATE_REGISTRY`** (`@sibylline-labs/mandate-payments`) — Composes `CORE_MANDATE_REGISTRY` with `payments:spend` (`max`, `currency`, `merchant`, `rail`).
+- **`PAYMENT_MANDATE_REGISTRY`** (`@sibylline-labs/mandate-payments`) — Composes `CORE_MANDATE_REGISTRY` with `payments:spend` (`max`, `currency`, `merchant`, `mcc`, `rail`). See [Payments SDK & Rails Reference](/mandate/payments/reference/sdk-and-rails).
 - **`GOVERNANCE_MANDATE_REGISTRY`** — Workflow and governance verbs (`gate:skip`, `door:signoff`, `org:configure`, `role:tpm@1..3`). High-risk verbs marked `direct_root_only: true` refuse any delegated child hop (`direct_root_only`).
 - **Custom registries** — Spread `{ ...CORE_MANDATE_REGISTRY, ...yourVerbs }` and validate once at boot with `checkMandateRegistry()`.
 

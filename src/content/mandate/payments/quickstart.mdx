@@ -1,0 +1,83 @@
+---
+title: Payments Quickstart
+description: Prove passkey-rooted sub-agent spend caps, idempotency protection, and cross-rail cascade revocation in under five seconds with zero external accounts.
+sidebar:
+  order: 1
+  label: Quickstart
+---
+
+No Crossmint, AgentCard, or cloud account is required to run the full cryptographic payment flow locally. Need the SDK reference first? Jump to [Payments SDK & Rails Reference](/mandate/payments/reference/sdk-and-rails).
+
+**End state:** A complete 9-step multi-rail agentic payment flow verified locally—covering passkey signing, widening refusal, multi-hop attenuation, `X-Mandate-Pop`, duplicate `Idempotency-Key` blocking, cumulative `cap_exceeded` refusal, 1-byte tamper rejection, cascade cancellation across Crossmint and AgentCard, and Tier 2 JWKS stamp verification.
+
+<Steps>
+  <Step title="Replay five AP2 & Verifiable Intent attacks in your browser">
+    Before installing anything, open the [Mandate Attack Lab](/mandate/attack-lab) and click **Run all**. Everything executes in pure browser WebCrypto directly against the published `@sibylline-labs/mandate` and `@sibylline-labs/mandate-payments` packages, proving `5 of 5` upstream payment failures blocked with `£0.00` authorized outside user intent.
+  </Step>
+
+  <Step title="Run the 5-second multi-rail dry-run locally" agent>
+    Clone the MIT repository, build the workspace packages once, and execute the deterministic Crossmint + AgentCard + Tier 2 dry-run:
+
+    ```bash
+    git clone https://github.com/sibylline-labs/mandate.git
+    cd mandate
+    bun install
+    bun run build
+    bun examples/payment-rails/index.mjs
+    ```
+
+    ```text title="Example output"
+    === Mandate Payment Rails Demo (Crossmint + AgentCard) ===
+
+    [1] Human signed root Mandate (WebAuthn ES256, UP=1, UV=1):
+        Scope    : mandate:payments:spend?currency=GBP&max=1500
+        Sentence : Spend up to 1500 minor units in GBP
+        Digest   : 7kP2mW9xR4vL8nQ1tY6zB3cF5dH0gJ2kM4nP6qS8uV0
+
+    [2] Widened child attempt (2500 > 1500) -> widened
+        Attenuated sub-agent A (crossmint, max=800 GBP) and sub-agent B (agentcard, max=800 GBP)
+
+    [3] Crossmint order intent created: oi_mock_1 (RS256 JWKS verified, Mandate digest in description)
+    [4a] Draw 1 (Crossmint 600 GBP, X-Mandate-Pop) -> minted cred_mock_2 (PAN/CVC redacted, cumulative=600/1500)
+    [4b] Duplicate Idempotency-Key replay -> idempotency_conflict (0 duplicate upstream calls)
+    [5] Draw 2 (AgentCard 700 GBP, X-Mandate-Pop) -> issued card_mock_1 (last4=4242, cumulative=1300/1500)
+    [6] Draw 3 (300 GBP exceeds remaining 200 GBP root cap) -> cap_exceeded (0 upstream calls)
+    [7] 1-byte tampered child proof -> invalid_signature (0 upstream calls)
+    [8a] Cascade revokeRoot() -> cancelled Crossmint oi_mock_1 & closed AgentCard card_mock_1
+    [8b] Post-revoke sub-agent draw -> revoked (0 upstream calls)
+    [9] Tier 2 online Authority spend (900 USD) -> JWKS stamp verified (kid=mandate-memory-1), cascade revoked card_mock_2
+
+    ALL PAYMENT RAILS CHECKS PASSED.
+    ```
+
+    You can also switch the same script to live sandbox or production credentials by exporting `CROSSMINT_*` and/or `AGENTCARD_*` variables and running `bun examples/payment-rails/index.mjs --mode live`—it creates real rail resources under your Mandate cap and immediately executes `gate.revokeRoot()` to clean them up.
+  </Step>
+
+  <Step title="Optional: deploy the turnkey Mandate Pay Executor app">
+    Want a full passkey approval UI, compound `brief:read` + `payments:spend` authorization, and MCP-callable payment tools for your coding agent? Deploy [`examples/mandate-pay`](https://github.com/sibylline-labs/mandate/tree/main/examples/mandate-pay) onto Local Executor or Hosted Executor Cloud with zero external accounts required:
+
+    ```bash
+    executor serve
+    executor apps create --name "mandate-pay" --files ./examples/mandate-pay
+    executor apps deploy --app <app-id> --files ./examples/mandate-pay
+    ```
+
+    Open the app in the Executor UI (`http://mandate-pay.localhost:<port>`), sign the **Compound Travel + Buy** preset (`mandate:brief:read?topic=topic:travel` + `mandate:payments:spend?currency=GBP&max=2000`) with Touch ID, derive **Child A (Brief only)** or **Child B (Spend only)** proofs, and run the built-in 4-case negative proof suite (`mandate.simulateAttack`).
+  </Step>
+</Steps>
+
+<Aside type="tip" title="Always pin enrolled passkeys before linking live payment rails">
+  Offline proofs carry their own `public_key_jwk`. In production—and before connecting live Crossmint or AgentCard credentials to Mandate Pay—always configure `offline.enrolledRootKeys` (or `enrolledPasskeys` in `createCardAuthorizer()`) from your own enrollment store so unrecognised passkeys fail closed with `root_key_not_enrolled`.
+</Aside>
+
+<CopyPrompt
+  label="Ask your coding agent to integrate @sibylline-labs/mandate-payments"
+  text="Install @sibylline-labs/mandate and @sibylline-labs/mandate-payments. Build a shared createPaymentMandateGate() pinned to enrolledRootKeys, expectedRpId, expectedOrigin, expectedRequestOrigin, and requirePop: true. Wire createCrossmintPaymentAdapter() or createAgentCardPaymentAdapter(), log only redacted outputs via redactPaymentValue(), and expose a kill switch calling gate.revokeRoot()."
+/>
+
+## Next steps
+
+- Wire production Crossmint and AgentCard adapters in [Crossmint & AgentCard Rails](/mandate/payments/guides/payment-rails).
+- Authorize live ISO 8583 or webhook card transactions in [JIT Card Authorization](/mandate/payments/guides/jit-card-authorization).
+- Enforce multi-hop Tier 2 spend holds and instant subtree revocation in [Spend Holds & Revocation](/mandate/payments/guides/spend-holds-and-revocation).
+- Compare Mandate against AP2 v0.2 and Verifiable Intent v0.1 in [AP2 & Verifiable Intent](/mandate/payments/concepts/ap2-and-verifiable-intent).

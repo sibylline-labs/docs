@@ -1,0 +1,236 @@
+---
+title: Crossmint & AgentCard Rails
+description: Gate Crossmint Agent Cards/Checkouts and AgentCard v2 virtual cards behind one passkey-rooted PaymentGate with cumulative sub-agent caps, idempotency safety, PCI redaction, and cascade cancellation.
+sidebar:
+  order: 2
+  label: Crossmint & AgentCard
+---
+
+Payment rail APIs enforce single-card or single-intent ceilings *after* a request hits their rail, so they cannot attenuate one human-signed budget across a fleet of sub-agents, enforce a shared cumulative cap across two different schemes, or stop unauthorized traffic from hitting upstream rails.
+
+`@sibylline-labs/mandate-payments` places one shared **pre-scheme `createPaymentMandateGate()`** strictly *before* **Crossmint Agent Cards / Agent Checkouts** and **AgentCard `/api/v2` virtual cards**. All cryptographic verification, revocation checks, `Idempotency-Key` reconciliation, and per-hop cumulative cap reservations run **before** any upstream rail or scheme `fetch()` fires—so every refusal dies at **`0` upstream calls**.
+
+## Shared Multi-Rail Architecture
+
+<pre class="mermaid">{`flowchart LR
+  Human["Human Passkey Root<br/>max=1500 GBP"]
+  SubA["Sub-Agent A<br/>max=800 · rail=crossmint"]
+  SubB["Sub-Agent B<br/>max=800 · rail=agentcard"]
+  Gate["Shared PaymentGate<br/>PoP · Idempotency · Cumulative Caps"]
+  CM["Crossmint API<br/>Order Intents · Checkouts"]
+  AC["AgentCard /api/v2<br/>Virtual Cards · OAuth2"]
+
+  Human -->|"narrows()"| SubA
+  Human -->|"narrows()"| SubB
+  SubA -->|"signPaymentRequest()"| Gate
+  SubB -->|"signPaymentRequest()"| Gate
+  Gate -->|"mintCredential / checkout"| CM
+  Gate -->|"issueCard / closeCard"| AC`}</pre>
+
+In the topology above, Sub-Agent A and Sub-Agent B each hold an `£8.00` (`800` minor units) child mandate, while the human root caps total spend at `£15.00` (`1500`). If Sub-Agent A draws `£6.00` on Crossmint and Sub-Agent B issues a `£7.00` virtual card on AgentCard (`£13.00` total), a subsequent `£3.00` draw from Sub-Agent A fits under its `£8.00` child cap—yet fails closed with `cap_exceeded` at the root cap with **zero upstream rail calls**.
+
+<Steps>
+  <Step title="Create one shared PaymentGate pinned to enrolled passkeys">
+    Instantiate `createPaymentMandateGate()` once and pass it to every rail adapter so all rails share one cumulative spend ledger, idempotency store, and cascade cancellation registry:
+
+    ```ts
+    import {
+      buildPaymentScope,
+      createPaymentMandateGate,
+    } from "@sibylline-labs/mandate-payments";
+    import type { P256PublicJwk } from "@sibylline-labs/mandate";
+
+    const enrolledRootKeys: ReadonlyArray<P256PublicJwk> = [
+      /* load enrolled buyer P-256 public JWKs from your account store */
+    ];
+
+    const gate = createPaymentMandateGate({
+      offline: {
+        expectedRpId: "payments.acme.dev",
+        expectedOrigin: "https://payments.acme.dev",
+        enrolledRootKeys,
+      },
+      expectedRequestOrigin: "https://pay-proxy.acme.dev",
+      requirePop: true,
+    });
+
+    // Canonical human root scope: GBP 15.00 across both rails
+    const rootScope = buildPaymentScope({
+      maxCents: 1500,
+      currency: "GBP",
+      rail: ["crossmint", "agentcard"],
+    });
+    ```
+
+    When `enrolledRootKeys` is empty or omitted, every offline and HTTP PoP credential refuses immediately with `root_key_not_enrolled`.
+  </Step>
+
+  <Step title="Wire Crossmint Agent Cards & Agent Checkouts (RS256 JWKS auth)">
+    Crossmint payment-method and order-intent endpoints verify end-user RS256 JWTs against a JWKS you publish. `@sibylline-labs/mandate-payments` includes a zero-dependency pure-WebCrypto RS256 provider (`generateRs256KeyPair()`, `createRs256JwtAuthProvider()`, `exportRs256Jwks()`):
+
+    ```ts
+    import {
+      createCrossmintPaymentAdapter,
+      createRs256JwtAuthProvider,
+      generateRs256KeyPair,
+    } from "@sibylline-labs/mandate-payments";
+
+    const rsa = await generateRs256KeyPair();
+    const buyerAuth = createRs256JwtAuthProvider({
+      issuer: "https://auth.acme.dev/mandate",
+      kid: "rs256-2026-q4",
+      privateKey: rsa.privateKey,
+      publicKey: rsa.publicKey,
+      subject: "buyer-1",
+    });
+
+    // Publish `await buyerAuth.jwks()` at your Crossmint external JWKS URL
+    const crossmint = createCrossmintPaymentAdapter({
+      gate,
+      environment: "staging", // refuses ck_production_ keys in staging
+      apiKey: process.env.CROSSMINT_API_KEY!,
+      getUserJwt: () => buyerAuth.getUserJwt(),
+    });
+    ```
+
+    Every `createOrderIntent()` call embeds the verified Mandate `chainDigest`, `rootId`, and `scope` inside Crossmint's `description` field (`<= 10,000` characters, respecting Crossmint's closed schema) and registers the active intent on `gate.stateStore`.
+
+    When minting a one-time card or network token (`vic` or `agentpay`), always pass a unique `idempotencyKey`. The gate records the key as `pending` **before** calling Crossmint, refuses duplicate replays locally with `idempotency_conflict`, and maps upstream `409 ORDER_INTENT_CREDENTIAL_ALREADY_ISSUED` to non-retryable `credential_already_issued`:
+
+    ```ts
+    const minted = await crossmint.mintCredential({
+      credential: signedPopCredential,
+      orderIntentId: created.intent.orderIntentId,
+      amountCents: 600,
+      currency: "GBP",
+      provider: "vic",
+      format: "card",
+      idempotencyKey: "order-81-draw-1",
+    });
+
+    if (!minted.ok) {
+      // Never retry `credential_already_issued` or `idempotency_conflict` blindly
+      throw new Error(`Crossmint denied (${minted.code}): ${minted.detail}`);
+    }
+
+    // Safe for structured logs: PAN & CVC are already masked
+    console.log(minted.redacted);
+    ```
+
+    For autonomous merchant checkout flows, call `crossmint.startCheckoutRun()`, poll or stream `getCheckoutRun()` / `getCheckoutMessages()`, answer forms with `submitCheckoutForm()`, and attach the Mandate-gated intent via `submitCheckoutPayment()`. Every active checkout run is tracked for automatic cancellation on revocation.
+  </Step>
+
+  <Step title="Wire AgentCard /api/v2 virtual cards (OAuth2 + async 202 funding)">
+    `createAgentCardPaymentAdapter()` handles OAuth2 client-credentials exchange (`POST /api/v2/oauth/token`) with 1-hour JWT caching, refresh skew, and single-flight deduplication out of the box:
+
+    ```ts
+    import { createAgentCardPaymentAdapter } from "@sibylline-labs/mandate-payments";
+
+    const agentCard = createAgentCardPaymentAdapter({
+      gate,
+      clientId: process.env.AGENTCARD_CLIENT_ID!,
+      clientSecret: process.env.AGENTCARD_CLIENT_SECRET!,
+      defaultUserId: "usr_acme_buyer_1",
+      defaultCurrency: "GBP",
+    });
+
+    const issued = await agentCard.issueCard({
+      credential: signedPopCredential,
+      amountCents: 700,
+      currency: "GBP",
+      type: "single_use",
+      spendingControls: {
+        perAuthorizationCents: 700,
+        allowedMccs: ["5411"],
+      },
+      idempotencyKey: "card-81-draw-2",
+    });
+
+    if (!issued.ok) {
+      throw new Error(`AgentCard denied (${issued.code}): ${issued.detail}`);
+    }
+
+    // Handle both synchronous issuance and 202 Accepted async funding
+    const card = issued.pending
+      ? await agentCard.collectPendingCard("card-81-draw-2")
+      : issued;
+    ```
+
+    When AgentCard responds `202 Accepted` (`card_funding` with `retryAfterSeconds`), the adapter holds the reservation and replays the exact `Idempotency-Key` when you call `collectPendingCard(idempotencyKey)`—never double-charging your Mandate cap.
+  </Step>
+
+  <Step title="Sign per-request HTTP PoP and redact PCI material">
+    Have each sub-agent sign its outbound payment proxy request using its own ephemeral leaf `cnf.jwk` private key via `signPaymentRequest()`:
+
+    ```ts
+    import {
+      redactPaymentHeaders,
+      redactPaymentValue,
+      signPaymentRequest,
+    } from "@sibylline-labs/mandate-payments";
+
+    const body = JSON.stringify({ amountCents: 600, currency: "GBP" });
+    const url = "https://pay-proxy.acme.dev/crossmint/mint";
+    const signed = await signPaymentRequest(
+      { method: "POST", url, body },
+      subAgentProof,
+      subAgentPrivateKey,
+    );
+
+    const credential = {
+      kind: "http_pop" as const,
+      request: new Request(url, { method: "POST", headers: signed.headers, body }),
+    };
+
+    // Strip auth/Mandate headers and mask PANs, CVCs, JWTs, and mnd_ bearers
+    const safeHeaders = redactPaymentHeaders(signed.headers);
+    const safeLog = redactPaymentValue({ credential, cardNumber: "4242..." });
+    ```
+
+    `redactPaymentValue()` replaces card numbers with `{ masked: true, len, last4 }`, forces `last4: null` whenever a sensitive value is shorter than `12` characters (so 3-digit and 4-digit CVCs never leak), strips Luhn-valid digit runs from free text, and replaces JWTs, API keys, and `mnd_`/`mct_` tokens with `"[REDACTED]"`.
+  </Step>
+
+  <Step title="Verify cascade revocation across both rails" agent>
+    Calling `gate.revokeRoot(rootId)` marks the root revoked locally, invokes Tier 2 `authority.revoke()` when configured, and cancels every registered rail resource under that root (`DELETE /order-intents/:id`, `POST /agent-checkouts/:runId/cancel`, and `POST /api/v2/cards/:card_id/close`):
+
+    ```ts
+    const cascade = await gate.revokeRoot(rootDigest);
+    console.log(JSON.stringify(cascade, null, 2));
+    ```
+
+    ```json title="Example output"
+    {
+      "rootId": "7kP2mW9xR4vL8nQ1tY6zB3cF5dH0gJ2kM4nP6qS8uV0",
+      "authorityRevoked": [],
+      "resources": [
+        {
+          "rail": "crossmint",
+          "kind": "order_intent",
+          "resourceId": "oi_01J9X8K3M4N5P6Q7R8S9",
+          "ok": true,
+          "status": 200
+        },
+        {
+          "rail": "agentcard",
+          "kind": "virtual_card",
+          "resourceId": "card_01J9X8K3M4N5P6Q7R8S9",
+          "ok": true,
+          "status": 200
+        }
+      ]
+    }
+    ```
+
+    Any subsequent draw from the root or any attenuated sub-agent fails closed with `revoked` at `0` upstream rail calls.
+  </Step>
+</Steps>
+
+<Aside type="tip" title="Production persistence for PaymentGate">
+  The default `createMemoryPaymentStateStore()` and `createMemoryIdempotencyStore()` keep state in one isolate. In multi-worker or production deployments, supply durable implementations via `stateStore` and `idempotencyStore`—or pair `PaymentGate` with a Tier 2 Online Authority and pass `line` claims as shown in [Spend Holds & Revocation](/mandate/payments/guides/spend-holds-and-revocation).
+</Aside>
+
+## Next steps
+
+- Authorize live card transactions at the issuer boundary in [JIT Card Authorization](/mandate/payments/guides/jit-card-authorization).
+- Enforce multi-hop Tier 2 spend holds across distributed workers in [Spend Holds & Revocation](/mandate/payments/guides/spend-holds-and-revocation).
+- Inspect every adapter option and error code in [Payments SDK & Rails Reference](/mandate/payments/reference/sdk-and-rails) and [Card & Payment Errors](/mandate/payments/reference/errors).

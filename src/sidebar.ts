@@ -270,9 +270,40 @@ const STANDALONE_DOCSPACE_ITEMS: SidebarConfigItem[] = [
       link("Overview", "/mandate"),
       link("Quickstart", "/mandate/quickstart"),
       link("Passkey Playground", "/mandate/playground"),
+      {
+        label: "Payments",
+        collapsed: false,
+        items: [
+          link("Overview", "/mandate/payments"),
+          link("Quickstart", "/mandate/payments/quickstart"),
+          link("Attack Lab", "/mandate/attack-lab"),
+          link("Crossmint & AgentCard", "/mandate/payments/guides/payment-rails"),
+          link("JIT card auth", "/mandate/payments/guides/jit-card-authorization"),
+          link("Spend holds & caps", "/mandate/payments/guides/spend-holds-and-revocation"),
+          {
+            label: "Concepts",
+            collapsed: false,
+            items: [
+              link("Origin Story", "/mandate/payments/concepts/origin-story"),
+              link("AP2 & Verifiable Intent", "/mandate/payments/concepts/ap2-and-verifiable-intent"),
+              link("Protocol landscape", "/mandate/payments/concepts/protocol-landscape"),
+              link("Caps, holds & threats", "/mandate/payments/concepts/spend-caps-and-holds"),
+              link("Known limitations", "/mandate/payments/concepts/known-limitations"),
+            ],
+          },
+          {
+            label: "Reference",
+            collapsed: true,
+            items: [
+              link("Payments SDK & rails", "/mandate/payments/reference/sdk-and-rails"),
+              link("Card & payment errors", "/mandate/payments/reference/errors"),
+            ],
+          },
+        ],
+      },
       link("Bound tool calls", "/mandate/guides/bound-tool-call-blast-radius"),
       link("Delegate authority", "/mandate/guides/delegate-coordinator-authority"),
-      link("Revoke & payments", "/mandate/guides/chain-revocation-and-payments"),
+      link("Chain revocation", "/mandate/guides/chain-revocation-and-payments"),
       {
         label: "Concepts",
         collapsed: true,

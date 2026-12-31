@@ -1,0 +1,71 @@
+---
+title: Protocol landscape
+description: Place Mandate's pre-scheme authorization layer cleanly above Stripe, Visa, x402, OAuth 2.1, Web Bot Auth, and Tenuo so you stop bad spend before it ever enters a scheme.
+sidebar:
+  order: 2
+  label: Protocol landscape
+---
+
+Agentic authorization and payments have stratified into **five distinct layers**. Most architecture debates stall because teams confuse **in-scheme settlement rails** (Stripe SPT, Visa VIC, x402) or edge bot-identity headers (Visa TAP, Web Bot Auth) with **pre-scheme human authorization**.
+
+Mandate owns **Layer 3 — pre-scheme human-passkey authorization and offline multi-hop attenuation**. It decides *whether an agent is allowed to enter a scheme at all*—enforcing one human-signed budget across every sub-agent and every rail **before** a card token, checkout, or HTTP `402` payment is ever sent downstream.
+
+## The Five-Layer Agentic Stack
+
+<pre class="mermaid">{`flowchart LR
+  L1["1 · Edge & Workload Identity<br/>Web Bot Auth · Visa TAP · SPIFFE"]
+  L2["2 · Transport & AS AuthZ<br/>MCP OAuth 2.1 · RAR · RFC 8693"]
+  L3["3 · Pre-Scheme Human AuthZ<br/>Sibylline Mandate (Before Scheme)"]
+  L4["4 · In-Scheme & Card Rails<br/>Stripe ACP/SPT/Link · Visa VIC"]
+  L5["5 · HTTP 402 Settlement<br/>Stripe/Tempo MPP · x402 v2"]
+
+  L1 --> L3
+  L2 --> L3
+  L3 -->|"Authorized only"| L4
+  L3 -->|"Authorized only"| L5`}</pre>
+
+## Protocol Comparison Matrix
+
+| Protocol / Standard | Layer & Enforcement Point | Offline Multi-Hop & Scope | How Mandate Relates |
+| --- | --- | --- | --- |
+| **Sibylline Mandate v1** | **Pre-scheme** human intent & delegation (hardware WebAuthn ES256 `UP=1, UV=1` + WYSIWYS), plus issuer-edge ISO 8583 JIT auth | **Yes** (`narrows()` + `cnf.jwk`, cross-rail payments, ISO 8583 cards, HTTP, MCP, CLI, Executor) | Enforces authorization *before* sending down any scheme; ships today across browsers, `workerd`, Node, and Bun with zero runtime deps. |
+| **AP2 v0.2 + Verifiable Intent v0.1** | **Downstream / in-scheme** commerce intent (donated to FIDO); issuer L1 SD-JWT + user key (server-custodial permitted) | **No** (VI L3 bans `cnf`; AP2 leaves sub-delegation out of scope; commerce-focused) | Frozen on GitHub since Apr 2026; FIDO consolidated v1 targets mid-2027. See [AP2 & Verifiable Intent](/mandate/payments/concepts/ap2-and-verifiable-intent). |
+| **Tenuo** (`draft-niyikiza-…-02`) | East-West service/tool attenuation; root issuer key + CBOR/JWS PoP warrants | **Yes** (monotone, depth `<= 64`, backend tools only; no payment rail or WebAuthn UX) | Closest peer on offline attenuation, but Rust/WASM **Node ≥ 20 only** (no browsers/edge workers) and no human passkey ceremony. |
+| **Stripe ACP / SPT & Link Agent Wallet** | **In-rail** custodial checkout & spend requests; Stripe OAuth + Link approval | **No** (1-hop, seller-bound; payments + read insights only) | **Complementary:** Mandate enforces sub-agent budgets and cross-rail caps *before* calling Stripe. |
+| **Visa Intelligent Commerce (VIC)** | **In-scheme** card-network instructions & VTS tokenization (`vacp/v2`); Visa Payment Passkey | **No** (1-hop, Visa-hosted; Visa card rails only) | **Complementary:** Mandate enforces authority *above and before* Visa rails (and integrates via Crossmint `vic` and ISO 8583 JIT auth). |
+| **Stripe / Tempo MPP & Coinbase x402 v2** | HTTP `402` machine settlement (`WWW-Authenticate: Payment` / `PAYMENT-SIGNATURE`) | **No** (explicitly delegates intent & budget governance upward) | **Complementary:** Mandate authorizes *whether* an agent may spend before `402` settles the invoice. |
+| **Cloudflare Web Bot Auth & Visa TAP** | RFC 9421 bot identity at CDN/merchant edge; operator Ed25519 / Visa Directory JWKS | **No** (identity signal only; zero user-signed scope) | **Complementary:** Proves *which operator runs the bot*; Mandate proves *what the human authorized*. |
+| **MCP OAuth 2.1, RAR, RFC 8693, SPIFFE/WIMSE** | Central-AS API access & workload identity; OAuth AS / trust-domain CA | **No** (every hop hits AS; MCP forbids token transit) | **Complementary:** Identifies user/workload; Mandate adds offline multi-hop narrowing and biometric WYSIWYS without AS round-trips. |
+
+## Why In-Scheme Layers Don't Replace Pre-Scheme Mandate
+
+### Stripe (ACP / SPT, Link Agent Wallet) and Visa (VIC)
+Stripe and Visa own merchant settlement, card tokenization, and network rails. Shared Payment Tokens (`Stripe-Version: 2026-09-30.preview`), Link `spendRequests`, and Visa `vacp/v2` purchase instructions are all **in-rail, 1-hop grants**—they run *after* your agent enters that vendor's rail, bind one payment method to one merchant or card token, and cannot see spend occurring on any other scheme. Run Mandate **before** them so unauthorized, widened, or over-cap draws never enter the scheme (`0` upstream rail calls) and one human budget covers every rail underneath.
+
+### HTTP 402 Settlement Rails (Stripe / Tempo MPP & Coinbase x402 v2)
+Both MPP (`WWW-Authenticate: Payment`) and x402 v2 (`PAYMENT-REQUIRED` / `PAYMENT-SIGNATURE`) standardize how a paid HTTP or MCP endpoint challenges and settles a request. x402 v2 explicitly places client budget management, session handling, and multi-hop delegation out of scope, and MPP ships composable identity hooks specifically so upper-layer authorization protocols govern who is allowed to pay. Pair Mandate's pre-scheme spend gate in front of `fetch()` to bound agent spend across both fiat and stablecoin `402` rails.
+
+### Edge Bot Identity & OAuth 2.1 / MCP / RAR / WIMSE
+- **RFC 9421 Web Bot Auth & Visa TAP** answer *"which verified platform operates this agent?"* (Visa's own TAP docs state verbatim: *"A verified signature is an identity signal"*). They carry zero user-signed scope or spend attenuation.
+- **MCP Authorization (`2026-07-28`) & OAuth 2.1 + RAR (RFC 9396) + Token Exchange (RFC 8693)** rely on a central Authorization Server on every hop, and MCP explicitly forbids servers from forwarding tokens onward.
+- **SPIFFE / IETF WIMSE** solves workload identity (`spiffe://` SVIDs) for backend services, not biometric human approval of a specific agent action.
+
+At an edge gateway, compose all three cleanly: **Web Bot Auth / TAP** for operator reputation, **OAuth / SPIFFE** for account or workload identity, and **Mandate (`PaymentGate` / `verifyHttpRequest()`)** for biometrically verified, pre-scheme user intent.
+
+### Tenuo (`draft-niyikiza-oauth-attenuating-agent-tokens`)
+Tenuo is the closest architectural peer on offline monotonic capability chains (formalized warrant invariants for East-West service-to-service tool calls). Mandate differs on four deliberate engineering choices:
+
+- **Hardware human root + WYSIWYS:** Mandate anchors every chain in a browser/platform WebAuthn passkey (`UP=1, UV=1`) signing deterministic plain-English sentences (`describeMandateScope()`), rather than an abstract issuer key.
+- **Zero-dependency browser + edge runtime:** `@sibylline-labs/mandate` and `@sibylline-labs/mandate-payments` run in pure WebCrypto across browsers, Cloudflare `workerd`, Node, and Bun (`"dependencies": {}`), whereas `@tenuo/core` wraps a Rust/WASM binary restricted to Node.js `>= 20`.
+- **Pre-scheme atomic spend holds & JIT card auth:** Mandate pairs offline Tier 1 proofs with an optional Tier 2 Online Authority (`revoke()` subtree cascade + `reserve`/`capture`/`release` holds), multi-rail payment adapters, and a real-time ISO 8583 card authorizer.
+- **Closed 6-type grammar:** Trading arbitrary Datalog/expression complexity for a total `narrows()` lattice guarantees every scope renders unambiguously to a human before Touch ID signing.
+
+<Aside type="tip" title="Composing Mandate above your existing rails">
+  You do not need to rip out OAuth, Cloudflare Web Bot Auth, Stripe, Crossmint, or Visa to adopt Mandate. Drop `createPaymentMandateGate()` strictly *before* your rail adapters—or `createCardAuthorizer()` at your issuer authorization edge—keeping your settlement rails untouched underneath.
+</Aside>
+
+## Next steps
+
+- Inspect the five concrete gaps in [Mandate vs. AP2 & Verifiable Intent](/mandate/payments/concepts/ap2-and-verifiable-intent) or replay them live in the [Attack Lab](/mandate/attack-lab).
+- Wire pre-scheme Crossmint & AgentCard enforcement in [Crossmint & AgentCard Rails](/mandate/payments/guides/payment-rails).
+- Study the 6-type partial order in [The `narrows()` Lattice](/mandate/concepts/narrows-lattice).
