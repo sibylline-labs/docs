@@ -48,7 +48,7 @@ Each route builder works in two modes:
 
 - **`Hera.publicRoute`** provides `HeraPublicCtx` and `HeraCtx`: nobody is identified.
 - **`Hera.authedRoute`** provides `HeraTenantCtx`. A request that resolves no tenant answers `401`, so the handler never sees a caller without one. Gate its Effects with `Hera.tenantRoute`.
-- **No route helper provides `HeraAuthedCtx`** (a caller and organisation without `db` or `scheduleDomainAlarm`). A handler has it only when you provide `HeraAuthedCtx.layer(...)` yourself, via the invoke option `layer` or in a test. A route handler that asks for it without one still type-checks and answers `503 internal_unavailable`, so read `HeraTenantCtx` in route handlers.
+- **No route helper provides `HeraAuthedCtx`** (a caller and organisation without `db` or `scheduleDomainAlarm`), and an `authedRoute` handler that requires it does not compile, even with `HeraAuthedCtx.layer(...)` as the invoke option `layer`: read the same ids from `HeraTenantCtx` or the handler's `ctx` argument. `HeraAuthedCtx.layer(...)` is for Effects you run yourself.
 
 ```ts
 import * as Effect from "effect/Effect";
