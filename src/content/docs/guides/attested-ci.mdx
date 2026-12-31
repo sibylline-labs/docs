@@ -1,0 +1,267 @@
+---
+title: Attested CI
+description: Skip unchanged CI test suites safely by verifying inputs-addressed, out-of-agent signed attestations with fail-closed policy floors and ungrindable audit sampling.
+sidebar:
+  order: 10
+  label: Attested CI
+---
+
+<Badge text="Preview" variant="warning" />
+
+<Aside type="note" title="Active preview">
+  The signed `gate-attestation@3`, `gate-inputs@1`, and `gate-env@1` wire contract and cross-kernel verification proof are merged in `sibylline-labs/gates-action`. The `gates plan` / `--skip-attested` CLI flags, GitHub Actions matrix outputs, and hosted Olympus lookup endpoints shown below reflect the locked contract currently rolling out across milestones.
+</Aside>
+
+Agent-heavy engineering teams hit a predictable wall: sandboxes and developers already run full test suites while iterating, push a branch or rebase onto `main`, and centralized CI burns minutes re-running identical suites over unchanged inputs. Yet handing a coding agent a signing key so it can vouch for its own test runs is **security theatre**—an agent that controls its own test environment and signing key can skip assertions, attest a dirty tree, or reward-hack `verdict: "pass"`.
+
+**Attested CI** pushes cryptographic test-result trust down the execution chain without letting agents self-attest, by composing three primitives:
+
+1. **Inputs-addressed suites (`inputs_sha` + `env_digest`).** Hash the check definition, locale-independent sorted `(path, mode, blob_sha)` input triples (auto-expanding JS/TS workspace transitive dependencies and lockfile), and normalized runtime/platform profile (`linux-x64`, exact runtime versions, allowlisted env). Rebases and unrelated package edits never bust unchanged suites; a 1-byte edit to any transitive input does.
+2. **Out-of-agent signer boundaries (Mandate + Cloud Agents).** Signing keys never enter an unisolated agent process or microVM. Trust tier (`tier-a`, `tier-b`, `tier-c`, or `tier-d`) is derived strictly from verified cryptographic provenance—never from an untrusted field in the payload.
+3. **Fail-closed selective skip + ungrindable audit sampling.** Centralized CI runs a ~5 s preflight (`gates plan` or `gates eval --skip-attested`), verifies ES256 JWS signatures, Mandate chains, and revocation status, skips verified suites, and emits a reduced GitHub Actions matrix for misses plus randomly sampled audit re-runs.
+
+Attested CI works **zero-SaaS first** in `sibylline-labs/gates-action` (`contents: read` only, fork-PR safe, zero account or token) using offline `mandate-proof@1` chains and GitHub Actions artifacts. Upgrading to **Olympus Cloud** adds the cross-PR and cross-rebase distributed cache, instant Mandate revocation, and out-of-VM **Tier-A** auto-attestation in Cloud Agents.
+
+<pre class="mermaid">{`flowchart LR
+  subgraph Signers["Out-of-Agent Signers"]
+    TA["Tier A · Cloud Agents<br/>Out-of-VM control plane"]
+    TB["Tier B · OIDC / Admin<br/>Pinned workflow or Mandate"]
+    TC["Tier C · Local Passkey<br/>Short-TTL mandate-proof@1"]
+  end
+
+  Wire["gate-attestation@3<br/>inputs_sha + env_digest<br/>ES256 JWS"]
+  Preflight["5 s CI Preflight<br/>gates plan / --skip-attested<br/>Verify + Audit Sample"]
+  Matrix["Reduced CI Matrix<br/>Run misses &amp; sampled only"]
+
+  TA --> Wire
+  TB --> Wire
+  TC --> Wire
+  Wire -->|"Zero-SaaS artifact<br/>or Olympus lookup"| Preflight
+  Preflight --> Matrix`}</pre>
+
+## Zero-SaaS quickstart in GitHub Actions
+
+Start with zero Olympus account and zero secrets. You declare what files and runtimes each check depends on, opt suites into `accept_attestation` in `gates.yaml`, and split GitHub Actions into a 5-second `plan` job feeding a reduced `strategy.matrix`.
+
+<Steps>
+  <Step title="Declare check inputs in your check-pack@1 file">
+    Add an `inputs:` block to any shell check you want to content-address. `workspace_package` automatically expands transitive workspace package dependencies plus the lockfile; `paths` adds explicit shared globs. Unknown keys and empty file lists fail closed so a typo can never silently match every commit:
+
+    ```yaml title=".github/gates/ci-pack.yaml"
+    schema: check-pack@1
+    pack: acme-ci@1
+    checks:
+      - id: unit/payments
+        kind: shell
+        run: bun test packages/payments/test
+        inputs:
+          workspace_package: packages/payments
+          paths:
+            - packages/shared/src/money-*.ts
+          env_profile:
+            runtime: [bun, node]
+            os_arch: linux-x64
+            env_allowlist: [TZ, NODE_ENV]
+    ```
+  </Step>
+
+  <Step title="Opt checks into accept_attestation in gates.yaml">
+    Every check defaults to `no_skip: true`. Opt suites in explicitly with a minimum trust tier, maximum attestation age, and audit re-run rate, while keeping Tier-1 surfaces hard-locked to full CI execution:
+
+    ```yaml title="gates.yaml"
+    schema: gates-policy@2
+    packs:
+      - .github/gates/ci-pack.yaml
+    rules:
+      - id: unit-suites
+        when:
+          paths: ["packages/**"]
+        require:
+          - check: unit/payments
+            accept_attestation:
+              min_tier: tier-b
+              max_age_seconds: 604800
+              sample_rerun_rate: 0.05
+
+      - id: tier1-surfaces
+        when:
+          surface: [auth, secrets, migrations, signing, billing]
+        require:
+          - check: security/auth-e2e
+            accept_attestation:
+              no_skip: true
+    ```
+  </Step>
+
+  <Step title="Wire the two-job plan and matrix workflow">
+    Run `sibylline-labs/gates-action@v2` in `mode: plan` as a lightweight preflight job using GitHub Actions artifacts (requires only `contents: read` and works safely on fork pull requests). When `run-matrix` is empty, the downstream shard job never boots a runner:
+
+    ```yaml title=".github/workflows/ci.yml"
+    name: ci
+
+    on:
+      pull_request:
+
+    permissions:
+      contents: read
+
+    jobs:
+      plan:
+        runs-on: ubuntu-latest
+        outputs:
+          run-matrix: ${{ steps.plan.outputs.run-matrix }}
+          skipped-checks: ${{ steps.plan.outputs.skipped-checks }}
+          sampled-checks: ${{ steps.plan.outputs.sampled-checks }}
+          plan-sha: ${{ steps.plan.outputs.plan-sha }}
+        steps:
+          - uses: actions/checkout@v4
+            with:
+              fetch-depth: 0
+          - uses: actions/download-artifact@v4
+            continue-on-error: true
+            with:
+              name: gate-attestations
+              path: .gates/in
+          - uses: sibylline-labs/gates-action@v2
+            id: plan
+            with:
+              policy: gates.yaml
+              mode: plan
+              attestations-in: .gates/in
+
+      test:
+        needs: plan
+        if: needs.plan.outputs.run-matrix != '[]'
+        runs-on: ubuntu-latest
+        strategy:
+          fail-fast: false
+          matrix:
+            check: ${{ fromJson(needs.plan.outputs.run-matrix) }}
+        steps:
+          - uses: actions/checkout@v4
+            with:
+              fetch-depth: 0
+          - uses: sibylline-labs/gates-action@v2
+            with:
+              policy: gates.yaml
+              check: ${{ matrix.check }}
+              attestations-out: .gates/out/${{ matrix.check }}.json
+    ```
+  </Step>
+
+  <Step title="Sign a bundle and inspect the skip plan" agent>
+    Sign a clean check run with a delegated ES256 key (`gate-attestation@3` / `gate-attestation-bundle@3`) and inspect what CI will skip or execute before pushing:
+
+    ```sh
+    gates eval \
+      --policy gates.yaml \
+      --sign-key .gates/signer.jwk \
+      --out .gates/att.json
+
+    gates plan \
+      --policy gates.yaml \
+      --attestations-in .gates/att.json \
+      --explain
+    ```
+
+    ```text title="Example output"
+    check               decision  tier     reason
+    unit/payments       SKIP      tier-b   attested (a344555c -> inputs_sha match)
+    unit/ledger         RUN       -        inputs_sha_mismatch (1 file changed)
+      changed: packages/ledger/src/balance.ts
+    security/auth-e2e   RUN       -        no_skip_policy (tier-1 surface)
+    plan-sha: 9b4e7c6a5f0123456789abcdef0123456789abcd
+    ```
+  </Step>
+</Steps>
+
+## Trust model and why this is not security theatre
+
+The `runner_class` tier is **never** trusted from the attestation JSON alone. The verifier derives the earned tier directly from the cryptographic credential and pinned trust roots, and refuses any mismatch.
+
+| Tier (`runner_class`) | Who holds the signing key | How it is verified | Default skip ceiling |
+|---|---|---|---|
+| **Tier A** `tier-a:hermetic-sandbox` | Cloud Agents control plane outside the microVM—the agent process never sees the keyring | <ul><li>Compact ES256 JWS (`typ: "gate-attestation+jws"`)</li><li>Verified against org JWKS (`/.well-known/jwks.json`)</li><li>Binds `iss`, `org_id`, and `demeter_run_id`</li></ul> | Eligible for any opted-in check (max age `7d`) |
+| **Tier B** `tier-b:oidc-runner` | Ephemeral non-exportable WebCrypto ES256 key bound to GitHub OIDC (`aud` = JWK thumbprint URI) or an admin-delegated `ci:attest?tier=tier-b` Mandate | <ul><li>Verified OIDC `job_workflow_ref` pinned to a protected branch/tag and trusted event (`push`, `schedule`, `workflow_dispatch`)</li><li>Or verified admin-rooted Mandate chain</li></ul> | Eligible for suites opted in at `min_tier: tier-b` (max age `7d`) |
+| **Tier C** `tier-c:local-delegated` | Short-lived (`<= 8h` offline chain TTL) dev or harness key rooted in a human WebAuthn passkey `mandate-proof@1` (`ci:attest?tier=tier-c`) | <ul><li>Pure-WebCrypto WebAuthn + ES256 Mandate chain against pinned `enrolledRootKeys`</li><li>Live revocation check on hosted lookup</li></ul> | Low-risk suites only (max age `24h`); **unconditionally refused on Tier-1 surfaces** (`auth`, `secrets`, `migrations`, `signing`, `billing`) |
+| **Tier D** (unsigned / `gate-attestation@2`) | None (or any failed verification) | Content-digest only (`evidence_sha` / `attestation_sha`) | **Never skips CI** (observability only) |
+
+### Six adversarial traps closed by construction
+
+1. **`git status --porcelain` is bypassable.** Empirical adversarial testing proved `git status --porcelain` misses **6 of 8** working-tree tampering techniques—including `git update-index --assume-unchanged`, `.git/info/exclude`, local git config overrides, and timestamp restoration. Attested CI verifies working-tree file contents and modes directly against `HEAD` (`dirty_tree` fails closed and refuses to sign or skip), and Tier-A verifies from a clean checkout outside the agent sandbox.
+2. **Git file modes (`chmod -x`) are hashed.** `inputs_sha` hashes canonical JSON over UTF-16 code-unit sorted `(path, mode, blob_sha)` triples (`100644`, `100755`, `120000`) rather than locale-dependent sorting. Stripping an executable bit or swapping a symlink immediately busts the cache, and empty input sets are refused outright.
+3. **PR-mutable workflows and OIDC token theft are blocked.** On `pull_request`, GitHub OIDC emits `job_workflow_ref` pointing at `refs/pull/<n>/merge`. Tier-B pins exact `owner/repo/.github/workflows/<file>.yml@refs/heads/<protected>` references with `ref_protected == "true"` and trusted events (`push`, `schedule`, `workflow_dispatch`), so a PR editing `.github/workflows/` can never forge Tier-B. Simultaneously, `env_allowlist` refuses `ACTIONS_ID_TOKEN_REQUEST_*` so an untrusted check subprocess can never mint an OIDC token itself.
+4. **Branded, runtime-minted skip tokens eliminate TOCTOU.** Every untrusted record is deep-cloned before async WebCrypto verification awaits, and only the verifier can mint deep-frozen, private-registry-tracked `VerifiedSignedAttestation` and `AttestedSkip` tokens (enforced statically via `ast-grep`).
+5. **Audit sampling cannot be ground locally.** When `sample_rerun_rate > 0`, the deterministic coin flip computes `HMAC-SHA256(ci_seed, check_id || inputs_sha || subject_sha)` using unpredictable CI run entropy (`GITHUB_RUN_ID` + `GITHUB_RUN_ATTEMPT` + optional repository secret `GATES_AUDIT_SEED`)—never `subject_sha` alone—so an attacker cannot grind commit timestamps to dodge audit re-runs. Any audit disagreement fails CI and emits a high-severity `gates.attestation_audit_mismatch@1` alert.
+6. **Cache outages degrade to running tests—never false skips, never broken merges.** If the hosted lookup endpoint returns `503`, `429`, `402`, or times out, `gates plan` and `gates eval --skip-attested` log a warning on `stderr`, treat every check as a miss, and run the full suite normally (pass `--require-cache` only if you want strict fail-closed behavior on cache errors).
+
+<Aside type="tip" title="Observed cross-kernel proof (sibylline-labs/gates-action run 53029833189)">
+  - **Cross-host digest parity across 3 Linux kernels:** A Demeter Archil microVM (`6.18.39`), self-hosted `sib-8vcpu` (`6.12.114+`), and GitHub-hosted `ubuntu-latest` (`7.0.0-1024-azure`) produced byte-identical `inputs_sha` and `env_digest` values across pinned commits, no-op rebases, and unrelated package edits—and busted immediately on a 1-byte edit to an imported file.
+  - **Self-hosted GitHub OIDC latency:** `150 ms` token request and `191 ms` verification (`runner_environment: self-hosted`).
+  - **Live two-job skip loop:** Unchanged and unrelated commits skipped cleanly; a 1-byte imported edit (`inputs_sha_mismatch`), tampered signature (`signature_invalid`), dirty working tree, and `--assume-unchanged` hidden edit (`dirty_tree`) all forced full re-execution.
+</Aside>
+
+## Hosted upgrade: Olympus Cloud + Cloud Agents
+
+Zero-SaaS mode passes attestations via files or GitHub Actions artifacts inside a single workflow lineage. Connecting **Olympus Cloud** unlocks three capabilities that local artifacts cannot provide:
+
+- **Cross-PR and cross-rebase distributed cache.** Publish verified `gate-attestation@3` bundles to `POST /v1/gates/attestations` (`gates:attest` scope; dual-compatible with `gate-attestation@2` stored as Tier-D) and resolve up to 100 targets per preflight via `POST /v1/gates/attestations/lookup` (`gates:read` scope). Every hit is verified server-side and returned as a complete signed `@3` record so CI re-verifies end to end for defense in depth.
+- **Instant Mandate revocation.** Hosted lookups check live Mandate revocation status on every request with zero cross-request revocation cache. Delegated signers carry the canonical regional scope (using `:` for the pack major version):
+
+  ```text
+  sr:us:mandate:ci:attest?pack=acme-ci:1&repo=acme/payments-api&tier=tier-b
+  ```
+
+  Revoking a compromised laptop or runner Mandate via `POST /v1/mandates/:id/revoke` causes the very next CI preflight to return `signer_revoked` and re-run every affected suite.
+- **Out-of-VM Tier-A auto-attestation in Cloud Agents.** When repository opt-in `attest_on_complete` is enabled on [Cloud Agents](/cloud-agents), the Demeter control plane fences and quiesces the sandbox after the agent finishes, executes check packs on clean `HEAD` from outside the microVM, signs `attestation_sha` with the org's ES256 keyring in the control plane (never mounted inside the VM), and uploads the Tier-A bundle to Formal Gates. If upload fails, Cloud Agents logs a warning and still pushes the PR cleanly.
+
+## Debugging cache misses (`gates plan --explain`)
+
+Whenever a suite re-runs instead of skipping, run `gates plan --explain` (or expand the `$GITHUB_STEP_SUMMARY` details block in GitHub Actions) to inspect the exact machine-readable reason slug and changed file list.
+
+<Steps>
+  <Step title="Inspect per-check cache misses and changed paths" agent>
+    ```sh
+    gates plan --policy gates.yaml --explain
+    ```
+
+    ```text title="Example output"
+    check               decision  tier     reason
+    unit/payments       RUN       -        inputs_sha_mismatch (2 files changed)
+      changed: packages/payments/src/refund.ts
+      changed: packages/shared/src/money-round.ts
+    unit/webhooks       RUN       -        sampled_audit (rate=0.05)
+    unit/billing        SKIP      tier-a   attested (7d4e2a9c · demeter)
+    ```
+  </Step>
+</Steps>
+
+| Reason slug | What triggered the miss | How to resolve |
+|---|---|---|
+| `inputs_sha_mismatch` | One or more declared files, transitive workspace packages, lockfile entries, file modes (`chmod`), or the check command itself changed. | Expected when code or inputs change; inspect the printed `changed:` paths if unexpected. |
+| `env_digest_mismatch` | Normalized `os_arch`, exact declared runtime version (`bun`, `node`), or an `env_allowlist` variable differed between signer and CI. | Align runtime versions across sandbox and CI runners, or check unset (`null`) vs empty (`""`) env vars. |
+| `tier_too_low` | Attestation verified cleanly, but its earned `verified_tier` is below the rule's `min_tier` (or a `tier-c` record hit a Tier-1 surface). | Re-run from a Tier-A sandbox or Tier-B pinned workflow, or adjust `min_tier` on non-Tier-1 rules. |
+| `signature_invalid` | Compact ES256 JWS failed verification, claims did not match the record digests, or the payload was tampered with. | Re-sign from a clean trusted runner; treat repeated mismatches on a branch as an integrity signal. |
+| `signer_untrusted` | Signing key is not in the pinned issuer JWKS, OIDC workflow is not on a pinned protected ref/event, or Mandate root is unenrolled. | Pin the exact issuer JWKS, protected workflow ref, or enrolled Mandate root key in policy. |
+| `signer_revoked` | The delegated `ci:attest` Mandate chain was revoked on Olympus. | Expected after incident revocation; re-run suites under a newly delegated signer or Tier-A sandbox. |
+| `expired` | Attestation exceeded `expires_at`, the rule's `max_age_seconds`, or the hard tier ceiling (`7d` Tier-A/B, `24h` Tier-C, `8h` offline Mandate). | Re-run and publish a fresh attestation. |
+| `sampled_audit` | Check was selected for ungrindable random audit re-execution under `sample_rerun_rate`. | Normal verification behavior; if the re-run disagrees with the signed `pass`, investigate flake or tampering immediately. |
+| `dirty_tree` | Working tree contents or file modes differed from `HEAD` (including `--assume-unchanged` or excluded edits). | Commit or discard all local edits on a clean checkout before signing. |
+| `no_skip_policy` | Check has no `accept_attestation` block or explicitly sets `no_skip: true`. | Expected for Tier-1 surfaces (`auth`, `secrets`, `migrations`, `signing`, `billing`). |
+| `not_attested` | No matching attestation exists in `--attestations-in` or the hosted Olympus cache. | Normal cold miss on the first run for a new `(check_id, inputs_sha, env_digest)`. |
+| `verdict_not_pass` | Matching signed record exists, but its verdict is not `pass`. | Fix the failing check and re-run; non-passing attestations never skip CI. |
+| `check_mismatch` | Signed record named a different `check_id` or `pack` than the requested target. | Confirm the attestation bundle matches the policy's declared `pack` and `check_id`. |
+
+## How to confirm it is working
+
+1. Run the two-job workflow on an unchanged commit or no-op rebase and confirm `$GITHUB_STEP_SUMMARY` reports `SKIP` for opted-in suites while downstream matrix shards do not boot.
+2. Edit 1 byte in a transitive workspace file—or run `chmod -x` on an input script—and confirm `gates plan --explain` flips to `RUN` with `inputs_sha_mismatch` and prints the exact changed path.
+3. Tamper with one byte of an attestation bundle (or test a `--assume-unchanged` working-tree edit) and confirm CI fails closed and forces full execution with `signature_invalid` or `dirty_tree`.
+4. With hosted Olympus enabled, revoke a delegated `ci:attest` Mandate via `POST /v1/mandates/:id/revoke` and verify the very next preflight reports `signer_revoked`.
+
+## Next steps
+
+- Lock down off-machine merge receipts and session-free compliance archives in [Off-machine PR verification](/guides/off-machine-pr-verification).
+- Enforce passkey-gated policy widening and team-level safety floors in [Org policy & team scoping](/guides/org-policy-and-team-scoping).
+- Execute untrusted agent code in hardware-isolated microVMs with [Zero-secret Firecracker sandboxes](/guides/zero-secret-cloud-sandboxes).
+- Learn how passkey-rooted delegation and instant subtree revocation work in [Mandate](/mandate).

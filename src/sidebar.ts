@@ -92,6 +92,7 @@ export const PRODUCT_BLOCKS: SidebarConfigItem[] = [
       link("Off-machine gates", "/guides/off-machine-pr-verification"),
       link("Team policy scope", "/guides/org-policy-and-team-scoping"),
       link("Graduated review", "/guides/graduated-human-review"),
+      link("Attested CI", "/guides/attested-ci"),
     ],
     concepts: [
       link("Origin Story", "/gates/concepts/origin-story"),
