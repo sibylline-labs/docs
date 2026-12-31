@@ -228,7 +228,61 @@ Spawning child tools in Node/Bun with naive `spawn` often orphans grand-child co
 - Invokes executables directly as `(cmd, args)` **without a shell**, preventing shell-injection bugs.
 - Builds a clean child environment via `buildChildEnv`.
 - Snapshots descendant PIDs (`psSnapshot`, `subtree`) on timeout or Effect fiber interruption and escalates `SIGTERM` → grace period (`killGraceMs`) → `SIGKILL` (`signalTree`) across the entire process tree.
-- Resolves timed-out commands cleanly with `{ timedOut: true, exitCode: 124, stdout, stderr }` so callers can inspect partial output before deciding how to fail.
+- Reports a child killed by signal `n` from `run` and `runPromise` with `{ exitCode: 128 + n, signal }` (for example, `137` and `"SIGKILL"`), where earlier releases returned `exitCode: 1` with no `signal`. Callers checking `exitCode === 1` for a killed child should update that check.
+- Resolves timed-out commands cleanly with `{ timedOut: true, exitCode: 124, stdout, stderr }` and interrupted commands with `exitCode: 130` (neither sets `signal`) so callers can inspect partial output before deciding how to fail.
+
+| Mode | Child's stdio | Waits | Deadline and teardown | Returns |
+| --- | --- | --- | --- | --- |
+| `run` / `runPromise` | piped and captured | yes | `timeoutMs`; stops the whole tree on timeout, interrupt, or signal to the CLI | `{ exitCode, signal?, stdout, stderr, timedOut, ... }` |
+| `spawnDetached` | none | no | none: the child outlives the CLI | `{ pid }` |
+| `runInteractive` | the CLI's own | yes | no deadline; stops the child on interrupt or signal to the CLI | `{ exitCode, signal? }` |
+
+#### Wrapping a build or test run (`runInteractive` and `ownGroup`)
+
+By default, `runInteractive` keeps the child in the CLI's process group so logins, editors, and TUIs stay in the terminal's foreground; a descendant whose own parent has exited is then out of reach of tree teardown. Pass `ownGroup: true` (on `InteractiveSpec`, default `false`) when wrapping a user's build or test run so the child starts in a session and process group of its own and stopping it ends the entire group:
+
+```ts
+import { HeraCli, fn } from "@sibylline-labs/hera/cli";
+
+export const build = fn("Build.run")(function* () {
+  const runner = yield* HeraCli.Runner;
+  const { exitCode } = yield* runner.runInteractive({
+    cmd: "make",
+    args: ["all"],
+    ownGroup: true,
+  });
+  return exitCode;
+});
+```
+
+- **Same stdio**: The child still reads and writes the CLI's stdin, stdout, and stderr (whether a terminal or a pipe).
+- **Signal forwarding**: `Ctrl-C` (`SIGINT`) and `Ctrl-\` (`SIGQUIT`) reach only the CLI, which passes them on to the child's process group; the CLI keeps running and returns the child's exit status. A signal arriving after the child ended belongs to the CLI with no `100 ms` wait.
+- **Leave `ownGroup` off for logins, editors, and TUIs**: The child cannot open `/dev/tty` (needed by `ssh` and `sudo` prompts), and `Ctrl-Z` and window-size changes do not reach it.
+- **Natural exit & Windows**: A child that exits by itself leaves its background processes running. On Windows, `ownGroup` has no effect.
+
+`HeraCli.verb`'s `run()` and `HeraCli.program(...).run(argv)` return only the CLI's own exit codes (`0`–`3` and `124`). To exit with a wrapped command's code, capture it and assign `process.exitCode` after the run:
+
+```ts
+import { HeraCli, fn } from "@sibylline-labs/hera/cli";
+
+let wrapped = 0;
+
+const buildVerb = HeraCli.verb({
+  name: "tool build",
+  handler: () =>
+    fn("Tool.build")(function* () {
+      const runner = yield* HeraCli.Runner;
+      const child = yield* runner.runInteractive({
+        cmd: "make",
+        args: ["all"],
+        ownGroup: true,
+      });
+      wrapped = child.exitCode;
+    })(),
+});
+
+process.exitCode = (await buildVerb.run()) || wrapped;
+```
 
 ### Bounded Concurrent Pools (`HeraCli.forEachBounded`)
 
