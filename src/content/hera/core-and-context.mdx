@@ -171,6 +171,40 @@ export const originFor = (configured: string): URL | undefined =>
   Result.getOrUndefined(HeraHttp.bearerOrigin(configured));
 ```
 
+### Logfire SQL Query (`HeraHttp.logfireQuery`)
+
+`logfireQuery(options)` (exported from `@sibylline-labs/hera/http`, `@sibylline-labs/hera/core`, and the root barrel as both `logfireQuery` and `HeraHttp.logfireQuery`) runs one SQL query against Logfire's `GET /v1/query` with a read key and answers the column-major `{ columns: [{ name, values }] }` reply as `Array<HeraLogfireRow>` (`Record<string, unknown>`).
+
+```ts
+import * as Redacted from "effect/Redacted";
+import { HeraHttp } from "@sibylline-labs/hera";
+
+export const recentServices = (readKey: string) =>
+  HeraHttp.logfireQuery({
+    base: "https://logfire-us.pydantic.dev",
+    token: Redacted.make(readKey),
+    sql: "SELECT DISTINCT service_name FROM records",
+    minTimestamp: new Date("2026-01-01T00:00:00Z"),
+    limit: 100,
+  });
+```
+
+| Option | Notes |
+| --- | --- |
+| `base` | Required Logfire API base for the key's region (no default). Trailing slashes are stripped before `/v1/query`. Refused before sending if [`bearerOrigin`](#bearer-origin-check-herahttpbearerorigin) rejects it. |
+| `token` | `Redacted.Redacted<string>` read key for one Logfire project, sent as `Authorization: Bearer …`. |
+| `sql` | Sent verbatim in the query string — escape values you interpolate and keep secrets out of it. |
+| `minTimestamp` | Lower time bound (`Date`), sent as ISO 8601 `min_timestamp`. |
+| `maxTimestamp?` | Optional upper time bound (`Date`), sent as ISO 8601 `max_timestamp`. |
+| `limit?` | Optional row cap. Logfire applies its own default when omitted. |
+| `timeoutMs?` | Whole-exchange deadline in milliseconds (default `10_000`). |
+| `maxBytes?` | Maximum reply size in bytes (default `2_000_000`). A larger reply fails instead of truncating. |
+| `fetch?` | Optional `fetch` implementation for tests or custom runtimes. |
+
+- **No retries or redirects**: Sends one `GET` with `redirect: "manual"`. Any `3xx` redirect fails closed.
+- **Strict column pivot**: Returns `[]` for `columns: []`. Columns with unequal lengths or repeated names fail instead of padding or dropping values.
+- **Secret-safe failures**: Every failure—including transport errors, non-2xx statuses, redirects, oversized replies, invalid dates, illegal header characters, malformed shapes, and runtime defects—becomes a single `HeraError` (`upstream_error`, `502`) with no `cause`, so the key, SQL, and reply body are never exposed.
+
 ### Idempotent Creates & Complete Pagination (`createOnce`, `connectionPages`)
 
 Two GraphQL/HTTP helpers prevent split-brain writes and silent partial reads:
