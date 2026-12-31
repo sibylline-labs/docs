@@ -1,0 +1,201 @@
+---
+title: Install and connect Eris
+description: Get every developer and coding agent authenticated to the right org with zero shared secrets or drift.
+sidebar:
+  order: 1
+  label: Install & connect Eris
+---
+
+Teams onboarding coding agents across multiple repositories usually hit the same setup friction: stale `.env` files, personal tokens pasted across machines, wrong-org accidents, and out-of-date prompt instructions.
+
+This walkthrough installs `@sibylline-labs/eris`, enables zero-latency shell completions, authenticates your machine, binds multi-org repositories fail-closed, connects Linear, GitHub, and Slack, and installs version-matched agent skills—so humans and coding agents share one verified setup from day one.
+
+<pre class="mermaid">{`flowchart LR
+  Entry["eris CLI<br/>Isolated Bun"] --> Env["1. ERIS_ORG"]
+  Env -->|"unset"| Repo["2. eris.config.ts<br/>or eris.yaml"]
+  Repo -->|"unset"| Default["3. ~/.eris/yaks.json<br/>default org (0600)"]
+  Default --> Guard["HTTPS Guard<br/>Fail closed"]
+  Guard --> API["Sibylline Workspace<br/>Linear · GitHub · Slack"]`}</pre>
+
+## Prerequisites
+
+- **[Bun](https://bun.sh) `>= 1.4.4`** on your `PATH` (required by the npm distribution; verify with `bun --version`).
+- A Sibylline organization account (org admin role is needed only for Step 5's workspace-wide Linear and GitHub connections).
+
+<Steps>
+  <Step title="Install @sibylline-labs/eris">
+    Choose global installation (recommended for interactive shells, coding agents, and Linear Workbench), ephemeral execution for CI, or a standalone native binary built from source:
+
+    <Tabs syncKey="eris-install">
+      <TabItem label="Global via Bun (recommended)">
+        ```sh
+        bun add -g @sibylline-labs/eris@latest
+        eris --version
+        ```
+      </TabItem>
+      <TabItem label="Ephemeral (bunx / npx)">
+        ```sh
+        bunx @sibylline-labs/eris@latest --version
+        npx @sibylline-labs/eris@latest --version
+        ```
+      </TabItem>
+      <TabItem label="Standalone binary from source">
+        ```sh
+        git clone https://github.com/sibylline-labs/eris && cd eris
+        bun install --frozen-lockfile
+        bun scripts/build.ts
+        ./eris --version
+        ```
+      </TabItem>
+    </Tabs>
+
+    ```text title="Example output"
+    eris v0.3.17 (sibylline-labs/eris)
+    ```
+
+    Every invocation starts via `bun --no-env-file --config=/dev/null`, so ambient `.env` files in your working directory never bleed into `eris`. Check upgrade instructions anytime with `eris update` (or `eris update --check` on standalone compiled binaries).
+  </Step>
+
+  <Step title="Enable zero-latency shell completions">
+    Generate static completions for Zsh or Bash. Pressing `<TAB>` completes command groups, subcommands, and flags locally without spawning `eris` or touching the network:
+
+    <Tabs syncKey="shell-completion">
+      <TabItem label="Zsh">
+        ```sh
+        echo 'source <(eris completion zsh)' >> ~/.zshrc
+        source <(eris completion zsh)
+        ```
+      </TabItem>
+      <TabItem label="Bash">
+        ```sh
+        echo 'source <(eris completion bash)' >> ~/.bashrc
+        source <(eris completion bash)
+        ```
+      </TabItem>
+    </Tabs>
+  </Step>
+
+  <Step title="Sign in with browser device flow">
+    Run `eris login` and approve the short verification code in your browser (pass `--no-browser` on headless machines). Eris writes your `sib_` token atomically to `~/.eris/yaks.json` with mode `0600` and pulls your organization's active doctrine into `~/.eris/doctrine/<orgId>/`:
+
+    ```sh
+    eris login
+    eris whoami
+    ```
+
+    ```text title="Example output"
+    org: 01J8ACME000000000000000000 (default)
+    why: this machine's default org
+    token: ~/.eris/yaks.json
+    url: https://api.sibylline.group
+    role: owner
+    linear: disconnected
+    entitlements: bus active, yaks active, socrates active
+    ```
+
+    Need to work across multiple organizations on one laptop? Switch organizations in your browser and run `eris login` again. Each org's token is stored under its own key in `~/.eris/yaks.json`—never overwriting your default org.
+  </Step>
+
+  <Step title="Pin multi-org repositories">
+    Commit either a typed `eris.config.ts` or an `eris.yaml` at the root of each repository so every engineer and coding agent inside that directory automatically targets the owning organization:
+
+    <CodeGroup titles={["eris.config.ts", "eris.yaml"]}>
+    ```ts
+    import { defineConfig } from "@sibylline-labs/eris/config";
+
+    export default defineConfig({
+      repo: { org: "01J8ACME000000000000000000" },
+    });
+    ```
+
+    ```yaml
+    repo:
+      org: 01J8ACME000000000000000000
+    ```
+    </CodeGroup>
+
+    Eris parses `eris.config.ts` statically without executing it, and fails closed with [`org-not-signed-in`](/eris/reference/errors#org-not-signed-in) if a developer enters a pinned repo without signing in to that org. Never place both `eris.config.ts` and `eris.yaml` in the same directory.
+  </Step>
+
+  <Step title="Connect Linear, GitHub, and Slack">
+    Org admins link Linear and GitHub once for the entire workspace; each member links their own Slack account when answering interactive asks:
+
+    ```sh
+    # Connect your organization's Linear workspace (org admin)
+    eris org connect-linear
+
+    # Bind your GitHub organization (org admin + GitHub org owner)
+    eris org connect-github --account acme
+
+    # Inspect the bound GitHub installation
+    eris org github
+
+    # Link your personal Slack account using the one-time URL from Slack
+    eris slack link https://api.sibylline.group/slack/link/tok_01acme --confirm
+    ```
+
+    ```text title="Example output"
+    account: acme (Organization)
+    installation_id: 48291034
+    status: connected
+    ```
+
+    Inspect active organization members or invite teammates anytime with `eris org members` and `eris org invites`.
+  </Step>
+
+  <Step title="Install version-matched agent skills" agent>
+    Install the bundled playbooks that teach Claude Code, OpenCode, Cursor, and Codex how to operate Eris cleanly, plus your organization's managed skills repository if configured:
+
+    ```sh
+    eris skills install
+    eris org-skills install
+    ```
+
+    ```text title="Example output"
+    installed 6 skills into ~/.agents/skills/ (linked into ~/.claude/skills/)
+    ```
+
+    If you author custom skills for your team, validate them against their contract before pushing with `eris skills lint`.
+  </Step>
+</Steps>
+
+## How to confirm it's working
+
+Run `eris doctor` and `eris whoami --json` inside a pinned repository to verify token permissions, org resolution, integrations, and machine parity in one pass:
+
+```sh
+eris doctor
+eris whoami --json
+```
+
+```text title="Example output"
+pass  local  install.token-file-mode   ~/.eris/yaks.json is mode 0600
+pass  local  install.update-available  eris is the latest release
+pass  acme   auth.whoami               signed in as owner (repo.org)
+pass  acme   org.linear                Linear workspace connected
+pass  acme   org.github                GitHub org acme connected
+
+5 pass, 0 warn, 0 fail
+```
+
+If `eris doctor` flags loose permissions on `~/.eris/yaks.json`, run `eris doctor --fix` to tighten the file mode to `0600` automatically.
+
+## Next steps
+
+<CardGrid>
+  <LinkCard
+    title="Eris Quickstart"
+    description="Verify human + agent --json parity and send your first vendor yak in 3 minutes."
+    href="/eris/quickstart"
+  />
+  <LinkCard
+    title="Dual cockpit & Workbench"
+    description="Register Eris ACP agents with Linear Workbench alongside your terminal."
+    href="/guides/eris-dual-cockpit-workbench"
+  />
+  <LinkCard
+    title="Configuration reference"
+    description="Full environment variable table, local state layout, and org precedence rules."
+    href="/eris/reference/configuration"
+  />
+</CardGrid>

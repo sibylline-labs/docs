@@ -1,0 +1,68 @@
+---
+title: Boundaries and Gates
+description: Enforce six deterministic static gates and directory-level pragma.ts rules over every snapshot and pull request.
+sidebar:
+  order: 7
+  label: Boundaries & Gates
+---
+
+Pragma evaluates six static gates directly over the graph derived from your source and `pragma.ts` files. Five gates run on a single repository snapshot (`pragma lint`), and the sixth — **`G-Posture`** — compares a base graph against head (`pragma check` and `pragma diff`) to prevent security regressions across pull requests.
+
+## Snapshot Gates vs. Base-to-Head Posture
+
+<pre class="mermaid">{`flowchart LR
+  Head["PR Head Source<br/>& pragma.ts"]
+  Base["Base Git Ref<br/>or Saved Graph JSON"]
+  Snap["pragma lint<br/>Boundary · Mint · Trust<br/>Contract · Coherence"]
+  Posture["pragma check / diff<br/>G-Posture Monotonicity"]
+  Verdict["Exit 0 (Clean)<br/>or Exit 1 (Blocked)"]
+
+  Head --> Snap --> Verdict
+  Head --> Posture --> Verdict
+  Base --> Posture`}</pre>
+
+No separate policy DSL is required: your boundary declarations and directory archetypes *are* the policy.
+
+## The Six Static Gates
+
+| Gate | Invariant Enforced | Blocking Slugs |
+| --- | --- | --- |
+| **`G-Boundary`** | Every outbound call or queue send uses a declared client; boundary types resolve to `@pragma:obj` / `@pragma:wire`; `via` and `exposure` agree with Worker config. | <ul><li><code>boundary-raw-transport</code></li><li><code>boundary-type-missing</code></li><li><code>obj-type-unresolvable</code></li><li><code>via-config-mismatch</code></li></ul> |
+| **`G-Mint`** | Only the owning service mints a `minted` state, always with a non-null trust anchor; external `srn:res:` leaves carry a valid static `probe`. | <ul><li><code>mint-owner-violation</code></li><li><code>mint-unanchored</code></li><li><code>anchor-unprobed</code></li><li><code>anchor-probe-invalid</code></li></ul> |
+| **`G-Trust`** | Every path from a `public` or `webhook` door to a non-open internal target or `public-web` carries a trust anchor; `independent` states resist self-forgery. | <ul><li><code>trust-unanchored-path</code></li><li><code>trust-anchor-unobserved</code></li><li><code>trust-self-forgeable</code></li></ul> |
+| **`G-Contract`** | Caller inputs, outputs, `@ver` versions, and wire envelopes match the target door across sync, queue, and pinned cross-repo hops. | <ul><li><code>contract-target-missing</code></li><li><code>contract-in-mismatch</code></li><li><code>contract-out-mismatch</code></li><li><code>contract-version-mismatch</code></li><li><code>contract-envelope-mismatch</code></li><li><code>contract-pin-unmeasured</code> (<code>--strict</code>)</li></ul> |
+| **`G-Posture`** | Between base and head: no lost anchor, no widened state, no removed guard, no new unanchored path, and no unjustified `open` declaration. | <ul><li><code>posture-trust-lost</code></li><li><code>posture-state-widened</code></li><li><code>posture-guard-removed</code></li><li><code>posture-new-unanchored-path</code></li><li><code>posture-open-unjustified</code></li></ul> |
+| **`G-Coherence`** | No orphaned non-terminal minted states; every `derived_from` config parameter is read via `@pragma:key`; anchor environments match service environments. | <ul><li><code>obj-state-orphaned</code></li><li><code>derived-param-missing</code></li><li><code>env-anchor-mismatch</code></li></ul> |
+
+`posture-exposure-widened` is emitted as an advisory warning when a door becomes newly reachable (for example `binding` → `public`, becoming `open`, or adding a new `public`/`webhook` door). It appears in the PR diff for human review and never blocks `pragma check`.
+
+## How `G-Posture` Enforces Monotonicity
+
+When you run `pragma check --base origin/main`, Pragma checks out the base ref into a temporary detached worktree inside `.git/`, assembles both graphs with identical options, and compares every edge and door:
+
+- **No silent anchor loss:** Dropping a required `allOf` leaf or replacing an external anchor with a self-forgeable estate secret fails with `posture-trust-lost`.
+- **No state widening:** Changing a door from `Session#verified@1` to `Session#raw@1`, moving backward along `defineObject.order`, or dropping a `minted` requirement without a `minted` replacement fails with `posture-state-widened`.
+- **No guard removal:** Removing a declared feature-flag guard (`srn:flag:...`) fails with `posture-guard-removed`.
+- **No unjustified `open`:** Marking a door or client `open` without a non-empty static `open.because` string (up to 512 characters) fails with `posture-open-unjustified`.
+
+## External Anchor Probes & Observations
+
+External trust anchors (`srn:res:...` not held in estate custody) must carry a `probe` matching one of four closed prefixes (`anchor-probe-invalid` otherwise):
+
+- `deploy:<substrate>/<resource>`
+- `infra:<check>`
+- `https://<url>` (loopback `http://127.0.0.1`, `localhost`, or `[::1]` allowed for local dev/test)
+- `eth_call:<chain>:<addr>:<calldata>[:<expectedPrefix>]`
+
+Supply live verification results through `pragma.observations.json` (or `--observations <file>`). Each entry records `observed`, `env` (matching `/^[a-z0-9][a-z0-9._-]{0,63}$/`), and optional freshness metadata (`observed_at`, `ttl_seconds` defaulting to `86400` on `https:` and `eth_call:`, `stale`, `deploy_sha`). Observations are **environment-monotonic**: a `dev` observation never satisfies a `prod` service (`env-anchor-mismatch`), and expired observations fail closed.
+
+## Directory Rules (`pragma.ts`) & Property Packs
+
+Alongside source primitives, cascading `pragma.ts` files enforce architectural constraints per directory:
+
+- `defineEstate({ name, packs })` at the repo root registers shared archetypes and property packs: **`ArchPropertyPack`** (`@sibylline-labs/pragma/arch`: `EdgeGateway`, `OrgPlane`, `DomainWorker`, `IngestWorker`, `Bff`, `LiquidZone`, `OrgTenant`) and **`FinancePropertyPack`** (`@sibylline-labs/pragma/finance`: `FinancialWorker`, `PciVaultWorker`, `LiquidAdapter`).
+- `defineService("<name>", { archetype, ... })` assigns a directory subtree to a service and its archetype rules.
+- `defineZone("<name>", { ... })` adds stricter limits to a nested directory — inner zones can only tighten constraints, never relax them.
+- Inline overrides use `// @pragma-allow <slug>: <reason>` (`# @pragma-allow ...` in Python). Standard archetypes default to `overrides: { mode: "warn-and-log" }`; zones and all `FinancePropertyPack` archetypes default to `overrides: { mode: "deny" }`.
+
+Test real boundary violations interactively in the [Compromise Lab](/pragma/compromise-lab), review declaration syntax in [Pragmas Syntax Reference](/pragma/reference/pragmas-syntax), or look up every error slug in the [CLI and Error Reference](/pragma/reference/cli-and-errors).

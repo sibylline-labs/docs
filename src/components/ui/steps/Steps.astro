@@ -41,7 +41,15 @@ const steps = stepMode ? content.slice(firstStep) : content;
   .steps {
     --_start: var(--steps-start, 1);
     --_marker: 1.75rem;
+    --_agent-lane: 0rem;
     margin: 1.5rem 0;
+  }
+
+  /* When any step carries the agent indicator, reserve a clean left lane so the
+     unboxed agent icon sits directly to the left of the number badge while every
+     number badge and connector stays aligned in one straight vertical column. */
+  .steps:has([data-agent="true"]) {
+    --_agent-lane: 1.5rem;
   }
 
   .steps > :global(ol) {
@@ -60,18 +68,71 @@ const steps = stepMode ? content.slice(firstStep) : content;
     /* Cancel the prose li margin — step rhythm comes from padding. */
     margin: 0;
     padding-block: 0 1.5rem;
-    padding-inline: calc(var(--_marker) + 0.75rem) 0;
+    padding-inline: calc(var(--_agent-lane) + var(--_marker) + 0.75rem) 0;
   }
 
   .steps > :global(ol > li:last-child) {
     padding-bottom: 0;
   }
 
+  /* Unboxed agent icon to the left of the number badge, with hover/focus tooltip. */
+  .steps :global(.nb-step-agent) {
+    position: absolute;
+    inset-inline-start: 0;
+    top: 0;
+    top: max(0px, calc((1lh - var(--_marker)) / 2));
+    width: 1.25rem;
+    height: var(--_marker);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--color-accent);
+    cursor: help;
+    z-index: 2;
+    border-radius: var(--radius-xs);
+  }
+
+  .steps :global(.nb-step-agent:hover),
+  .steps :global(.nb-step-agent:focus-visible) {
+    color: var(--color-ink);
+  }
+
+  .steps :global(.nb-step-agent-tip) {
+    position: absolute;
+    inset-inline-start: 0;
+    bottom: calc(100% + 0.375rem);
+    width: 16rem;
+    padding: 0.5rem 0.625rem;
+    border-radius: var(--radius-md);
+    border: 1px solid var(--color-hairline-strong);
+    background: var(--color-panel);
+    color: var(--color-ink);
+    box-shadow: var(--elevation-panel);
+    font-family: var(--font-sans);
+    font-size: var(--text-micro);
+    font-weight: 400;
+    line-height: 1.4;
+    text-align: start;
+    pointer-events: none;
+    opacity: 0;
+    transform: translateY(2px);
+    transition:
+      opacity var(--time-press) ease-out,
+      transform var(--time-press) ease-out;
+    z-index: 30;
+  }
+
+  .steps :global(.nb-step-agent:hover .nb-step-agent-tip),
+  .steps :global(.nb-step-agent:focus-visible .nb-step-agent-tip) {
+    opacity: 1;
+    transform: translateY(0);
+  }
+
   /* Number marker, centred on the first line of text. */
   .steps > :global(ol > li)::before {
     content: counter(step);
     position: absolute;
-    inset-inline-start: 0;
+    inset-inline-start: var(--_agent-lane);
     top: 0;
     top: max(0px, calc((1lh - var(--_marker)) / 2));
     width: var(--_marker);
@@ -92,7 +153,7 @@ const steps = stepMode ? content.slice(firstStep) : content;
   .steps > :global(ol > li:not(:last-child))::after {
     content: "";
     position: absolute;
-    inset-inline-start: calc(var(--_marker) / 2 - 0.75px);
+    inset-inline-start: calc(var(--_agent-lane) + var(--_marker) / 2 - 0.75px);
     top: var(--_marker);
     top: calc(max(0px, (1lh - var(--_marker)) / 2) + var(--_marker));
     bottom: 0;

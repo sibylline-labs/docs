@@ -1,0 +1,108 @@
+---
+title: Authentication & Sign-In
+description: Adopt Sibylline with GitHub or Linear—no passwords, no forced Linear migration, and resource-pinned OAuth 2.1 for MCP clients.
+sidebar:
+  order: 0
+  label: Authentication
+---
+
+Olympus has **no passwords**. Developers and administrators authenticate through **GitHub**, **Linear**, or both linked onto one member identity across three surfaces: the Dash web portal, the `eris` CLI device flow, and OAuth 2.1 for MCP clients.
+
+## Authentication Flows at a Glance
+
+<pre class="mermaid">{`flowchart LR
+  Browser["Dash Web Portal<br/>GitHub or Linear OAuth<br/>HttpOnly Cookie + Origin Check"]
+  CLI["eris CLI (eris login)<br/>RFC 8628 Device Code<br/>Strict 0600 ~/.eris/yaks.json"]
+  MCP["MCP Clients (/mcp & /org/mcp)<br/>OAuth 2.1 + Mandatory PKCE S256<br/>RFC 8707 Resource-Pinned"]
+  Id["Olympus Identity Plane (US)<br/>Uncached SHA-256 Verification<br/>Live Role & Org Resolution"]
+
+  Browser -->|"1. Browser sign-in"| Id
+  CLI -->|"2. Approve code in Dash"| Id
+  MCP -->|"3. Lazy Auth or direct OAuth"| Id`}</pre>
+
+## Multi-Provider Sign-In: GitHub & Linear
+
+Teams can start with **GitHub alone** and add a Linear workspace only if and when they adopt Linear-backed products:
+
+| Sign-In Anchor | Requires Linear? | Products Available |
+| --- | --- | --- |
+| **GitHub** (personal or team org) | **No** | <ul><li>Accounts & Organization controls</li><li>[Event Bus](/bus) (GA)</li><li>[Mandate](/mandate) (Early Access)</li><li>[Ambient Lore](/lore) (Early Access)</li></ul> |
+| **Linear** (1:1 workspace org) | **Yes** | All products, including: <ul><li>[Eris Yaks](/yaks)</li><li>[Socrates](/socrates)</li><li>[Formal Gates](/gates)</li><li>[Cloud Agents](/cloud-agents)</li><li>[Pragma / Multi-Tenant Graph](/pragma)</li></ul> |
+
+GitHub-created organizations invite teammates by GitHub username (`@login`). Olympus resolves `@login` to an **immutable numeric GitHub user ID** and matches invite acceptance strictly on that numeric ID—never on mutable usernames or email addresses. Invites expire after **`7` days**, allow at most one pending invite per user per organization, and cap at **`100`** live pending invites.
+
+## CLI Device Code Login (`eris login`)
+
+Developers authenticate their terminal using the RFC 8628 device authorization flow—no API keys are copy-pasted through chat or shell history:
+
+```bash
+eris login
+```
+
+1. `eris` requests a short-lived device code (`10`-minute TTL) and prints a verification URL for `https://dash.sibylline.group`.
+2. You sign in with GitHub or Linear in your browser and approve the device.
+3. `eris` saves the minted `sib_<orgId>_<secret>` user token to `~/.eris/yaks.json` with strict **`0600`** permissions (`~/.eris` at `0700`).
+4. Before any org-bound command opens a socket, `eris` enforces HTTPS (`login-url-refused` on non-loopback `http:`) and refuses `~/.eris/yaks.json` if group- or world-read bits are set (`yak-config-permissive`).
+
+Verify your active identity, organization, and selection reason at any time:
+
+```bash
+eris whoami
+```
+
+```text title="Example output"
+org:     Acme (01J9X8K3M4N5P6Q7R8S9T0V1W2)
+member:  Alex Rivera (admin)
+source:  this machine's default org
+```
+
+## OAuth 2.1 for MCP: Lazy Auth (`/mcp`) vs. Org Endpoint (`/org/mcp`)
+
+`https://mcp.sibylline.group` runs an **OAuth 2.1 Authorization Server** with mandatory **PKCE `S256`**, public-client support (CIMD or Dynamic Client Registration `sdc_`), and browser consent at `https://dash.sibylline.group/oauth/authorize`:
+
+| Endpoint | Authentication Behavior | Token Audience (`RFC 8707`) |
+| --- | --- | --- |
+| **`https://mcp.sibylline.group/mcp`** | **Lazy Auth:** Serves public skills anonymously with zero sign-in; triggers OAuth 2.1 consent automatically only when an agent invokes an authenticated org tool. | Pinned strictly to `https://mcp.sibylline.group/mcp` |
+| **`https://mcp.sibylline.group/org/mcp`** | **Always authenticated:** Requires an active OAuth 2.1 grant upfront for teams enforcing org-scoped MCP connections from first connect. | Pinned strictly to `https://mcp.sibylline.group/org/mcp` |
+
+- **No cross-surface token replay:** An MCP access token (`1`-hour lifetime) is refused on `api.sibylline.group` and refused on the other MCP path.
+- **Role-capped consent:** A `member` approving an OAuth consent screen can never mint `admin` scopes (automatically capped at `write`).
+- **Rotating refresh tokens:** Refresh tokens (`sor_`, `30`-day lifetime) rotate on every use and re-verify live member status and role (`invalid_grant` if deactivated or demoted). Replaying a rotated token revokes the entire grant immediately.
+
+See [Lazy Auth & OAuth 2.1](/mcp/concepts/lazy-auth-oauth) for full MCP client setup.
+
+## Active-Session Account Linking
+
+Engineers who use **Linear** for a company workspace and **GitHub** for personal or open-source organizations can unify both providers without duplicating credentials:
+
+- **Active browser session required:** Linking runs from Dash (**Settings**) with the provider account picker forced. **Email addresses are never used as an identity join key.**
+- **Fail-closed duplicate protection:** Linking a GitHub account already held by another member in the same organization—or adding a second GitHub user to a member who already holds one—fails closed with `409 github_already_linked`.
+- **Linear app install authority stays Linear-derived:** Accepting a GitHub invite or holding an Olympus admin grant never grants permission to install the workspace's Linear OAuth app.
+
+## Role Derivation (`admin` vs. `member`)
+
+Olympus assigns every active member one of two effective roles: `admin` or `member`.
+
+| Organization / Plan | Identity Standing | Can Create Org | Derived Role |
+| --- | --- | --- | --- |
+| **GitHub personal / team org** | Creator | Yes | `admin` |
+| **GitHub personal / team org** | Invited teammate | — | Role chosen on invite (`member` or `admin`) |
+| **Linear Paid plan** | `owner: true` or `admin: true` | Yes | `admin` |
+| **Linear Paid plan** | Regular member | No (`403 admin_required`) | `member` |
+| **Linear Free plan** | Workspace creator (first sign-in) or `owner: true` | Yes | `admin` |
+| **Linear Free plan** | Subsequent workspace users | — | `member` |
+
+An existing `admin` can promote or demote an explicit Olympus admin grant in Dash (**Members**) or via CLI:
+
+```bash
+eris org members admin grant 01J9X9A1B2C3D4E5F6G7H8J9K0
+eris org members admin revoke 01J9X9A1B2C3D4E5F6G7H8J9K0
+```
+
+`admin revoke` removes only explicit Olympus grants—attempting to demote a Linear-derived admin returns `409 role_from_linear`, and removing the last active administrator is refused with `409 last_admin`.
+
+## Related Reading
+
+- [Organizations & Multi-Org](/platform/organizations) — Member management, integrations, and fail-closed multi-org CLI routing.
+- [Tokens & OAuth 2.1](/platform/tokens) — Token anatomy, service tokens, and the full product scope matrix.
+- [Trust Boundaries](/security/trust-boundaries) — Edge SHA-256 hashing and uncached authorization.

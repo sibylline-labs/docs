@@ -1,0 +1,78 @@
+---
+title: Reflexes & Temperature
+description: How lanes, temperatures, the one-way Chatham House latch, and 90-day Moments keep internal context safe while surfacing pre-build reflexes.
+sidebar:
+  order: 1
+  label: Reflexes & Temperature
+---
+
+Every Lore card carries four structured dimensions—**lane**, **species**, **temperature**, and **curation state**—that determine when it surfaces to coding agents, whether it can leave internal channels, and how conflicts resolve across teammates.
+
+## Lanes and species
+
+Cards are classified so operational engineering habits never blur into casual team banter:
+
+| Dimension | Values | What it captures |
+|---|---|---|
+| **Lane** | <ul><li><code>product_ux</code></li><li><code>workflow_eng</code></li><li><code>anthropology_precedent</code></li><li><code>etymology_banter</code></li></ul> | Embodied UI/UX habits, engineering workflow conventions, historical scars and precedent, or house vocabulary and banter. |
+| **Species** | <ul><li><code>reflex</code></li><li><code>precedent</code></li><li><code>anthropology</code></li><li><code>etymology</code></li><li><code>banter</code></li></ul> | The structural kind of team knowledge carried by the card. |
+
+## Temperature and the Chatham House latch
+
+**Temperature** controls how coding agents and `@Dionysus` may use a card:
+
+| Temperature | How agents use it | External visibility |
+|---|---|---|
+| `operational` | Applied directly when planning, coding, reviewing, or running `lore check`. | Eligible for internal team reflex feeds (`lore reflexes`). |
+| `cultural` | Guides tone, framing, and internal communication style. | Internal team context only; omitted from code-check reflex feeds. |
+| `chatham_house` | **Comprehend-only:** informs judgment privately without attributing or quoting the source. | **Never quoted** in external Slack channels, public docs, or PRs. |
+
+<Aside type="caution" title="One-way safety latch (chatham_locked)">
+  Once a card is marked `chatham_house`, it is **permanently locked** (`chatham_locked`). No subsequent `lore sync` push can downgrade its temperature back to `cultural` or `operational`.
+</Aside>
+
+## Card lifecycle and three-way sync
+
+Cards begin as `unreviewed` proposals—from local `lore discover`, hosted collective dreaming (`lore dream --apply --share-excerpts`), or Slack bookmarks—and move through human curation (`lore swipe`) or Canon supersession:
+
+<pre class="mermaid">{`flowchart LR
+  Unreviewed["unreviewed<br/>Discover · Dream · Bookmark"]
+  Confirmed["confirmed<br/>Served in lore reflexes"]
+  Chatham["chatham_only<br/>Comprehend-only · Locked"]
+  Rejected["rejected<br/>Dropped from feeds"]
+  Graduated["graduated<br/>Promoted to Socrates"]
+  Retired["retired<br/>Optional superseded_by"]
+
+  Unreviewed -->|"Swipe confirm"| Confirmed
+  Unreviewed -->|"Swipe chatham"| Chatham
+  Unreviewed -->|"Swipe reject"| Rejected
+  Confirmed -->|"lore graduate"| Graduated
+  Confirmed -->|"Admin or Canon"| Retired`}</pre>
+
+Only **`confirmed` non-Chatham** cards are returned by `lore reflexes` and `lore check`. When teammates run `lore sync`, Lore performs a three-way merge between the last-synced `base`, `local`, and `hosted` states:
+
+- **Evidence receipts only grow** (and explicitly pruned receipts stay pruned).
+- **Team state wins curation conflicts:** if two teammates change a card's curation state since the last sync, the hosted team state wins and the conflict is reported in the sync summary.
+- **Admin authority on retirements:** org-wide `retire` and `compost` decisions—and setting a `superseded_by` replacement slug on a retired card—are accepted only from organization admins. A retired card never appears in `lore reflexes` or `lore check`.
+- **Org-bound local store:** `~/.lore/lore.db` binds to the first organization it syncs with and refuses to cross-sync into a different org (`lore_sync_refused`).
+
+## Artifact Osmosis and the sibling gap matrix
+
+Not every team reflex is spoken aloud—many are embodied in the repositories your team already ships. `lore osmosis` scans local checkouts for manifest-only structural fingerprints (`package.json`, route/component trees, theme tokens, keyboard and clipboard hooks) without ever uploading proprietary source code (`theme_lines` and `ux_snippets` stay local).
+
+`lore gaps` compares those manifests across sibling repositories on the same surface (`web_app`, `marketing_site`, `tui`, `cli`, `docs`, `api`, `sdk`) and evaluates any custom `house_traits` rules you define in `~/.lore/config.json`—such as enforcing a single CI runner pool or aligned package versions—reporting each repo as `pass` or `fail` with file-path evidence.
+
+## Episodic Moments (90-day retention)
+
+Alongside durable Team Lore cards, **Moments** preserve the verbatim human lines that give a team its shared memory—classified as `funny`, `roast`, `hot_take`, `rage`, or `quote_wall`. Every hosted moment obeys four mechanical rules:
+
+- **Always `chatham_house`:** never served or recalled in external Slack channels.
+- **Automatic 90-day expiry:** moments older than 90 days are pruned on write and excluded on every read.
+- **Deterministic sensitivity exclusion:** before storage, a non-LLM filter drops any line whose quote or context touches HR, disciplinary action, legal disputes, salaries/compensation, or medical/health topics—plus trivial lines under 8 non-emoji characters.
+- **Opt-in CLI sharing:** local moments extracted from coding sessions (`lore moments --extract --apply`) remain strictly on your machine unless you pass `lore sync --share-moments` for a single run. The host stamps speaker attribution from your verified member token so nobody can attribute a quote to someone else.
+
+## Next steps
+
+- See how Lore cards graduate into formal decisions in [Socrates vs. Ambient Lore](/lore/concepts/socrates-and-lore).
+- Inspect exact CLI flags and sync rules in the [CLI Reference](/lore/reference/cli).
+- Review how Slack trust zones enforce Chatham House rules in [Slack Posture Reference](/lore/reference/slack-posture).

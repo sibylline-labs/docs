@@ -1,0 +1,114 @@
+---
+title: CLI reference
+description: Control live agent subscriptions, explicit acks, channels, Duck broadcasts, sandbox leases, and event archives from the terminal.
+sidebar:
+  order: 6
+  label: CLI
+---
+
+All Event Bus commands ship under `eris bus` inside public `@sibylline-labs/eris` (Apache-2.0), alongside `eris events` for auditing archived org events. Any session command (`subscribe`, `unwatch`, `pending`, `ack`, `channel`) starts a detached local daemon automatically if none is running.
+
+Every command supports the global `--output json` (or `--json`) flag for machine-readable output.
+
+## Daemon and event subscriptions
+
+| Command | Key flags | Purpose |
+| --- | --- | --- |
+| `eris bus run` | <ul><li><code>--detach</code></li><li><code>--replace</code></li><li><code>--new-machine-id</code></li></ul> | Start or replace the local Event Bus daemon (one per bus directory; exits `0` if already running) |
+| `eris bus status` | — | Show daemon PID, version, uptime, hub connection state, attached sessions, and active patterns |
+| `eris bus subscribe` | <ul><li><code>--from-now</code></li><li><code>--backlog</code></li><li><code>--preset tpm\|tpm-intake</code></li><li><code>--where &lt;clause&gt;</code></li><li><code>--exclude &lt;clause&gt;</code></li><li><code>--type &lt;t,...&gt;</code></li><li><code>--exclude-type &lt;t,...&gt;</code></li><li><code>--session &lt;pid&gt;</code></li><li><code>--session-key &lt;key&gt;</code></li></ul> | Subscribe a session to exact subjects, prefix globs, or `!subject` exclusions with optional filter clauses |
+| `eris bus unwatch` | <ul><li><code>--all</code></li><li><code>--session &lt;pid&gt;</code></li><li><code>--session-key &lt;key&gt;</code></li></ul> | Remove subscribed patterns (or all patterns with `--all`) from a session |
+| `eris bus pending` | <ul><li><code>--channel-session &lt;id&gt;</code></li><li><code>--new</code></li><li><code>--wakes</code></li><li><code>--wait</code></li><li><code>--session &lt;pid&gt;</code></li><li><code>--session-key &lt;key&gt;</code></li></ul> | List unhandled subscribed events and, with `--channel-session`, channel messages |
+| `eris bus ack` | <ul><li><code>--all</code></li><li><code>--session &lt;pid&gt;</code></li><li><code>--session-key &lt;key&gt;</code></li><li><code>--channel-session &lt;id&gt;</code></li></ul> | Mark events (`<id>`) or channel messages (`c<seq>`) handled and advance the session cursor explicitly |
+| `eris bus pull` | <ul><li><code>--since &lt;seq\|duration&gt;</code></li><li><code>--limit &lt;1..200&gt;</code></li><li><code>--type &lt;t&gt;</code></li><li><code>--action &lt;a&gt;</code></li></ul> | Read-only fetch of recent events from the hub (no daemon, session, or cursor ack) |
+| `eris bus recent` | `--limit <1..50>` | List the newest events on the org's bus, newest first |
+| `eris bus machines` | — | List connected and offline subscriber machines with cursor lag (admins see all members) |
+| `eris bus unsubscribe` | `--member <ulid>` | Remove a stale machine cursor from the hub and close its active sockets |
+
+## Channels, Duck, notices, and leases
+
+| Command | Key flags | Purpose |
+| --- | --- | --- |
+| `eris bus bind` | <ul><li><code>--channel-session &lt;id&gt;</code></li><li><code>--runtime claude-code\|opencode\|sdk</code></li><li><code>--cwd &lt;dir&gt;</code></li><li><code>--agent &lt;name&gt;</code></li><li><code>--repo &lt;owner/name&gt;</code></li><li><code>--issue &lt;KEY&gt;</code></li><li><code>--lane &lt;slug&gt;</code></li><li><code>--caller-session &lt;id&gt;</code></li><li><code>--session &lt;pid&gt;</code></li><li><code>--session-key &lt;key&gt;</code></li></ul> | Bind a runtime session to the org's channel and work subjects (stays attached for 24h after last bind) |
+| `eris bus register` | <ul><li><code>--agent &lt;name&gt;</code></li><li><code>--lane &lt;slug&gt;</code></li><li><code>--channel-session &lt;id&gt;</code></li><li><code>--runtime claude-code\|opencode\|sdk</code></li><li><code>--cwd &lt;dir&gt;</code></li></ul> | Register the active session as a named agent role, preserved across plain rebinds |
+| `eris bus pause` | `--channel-session <id>` | Pause delivery to a bound session so another machine can take it over |
+| `eris bus resume` | `--channel-session <id>` | Resume delivery to a paused session or reclaim one held by another machine |
+| `eris bus roster` | `--active-within <dur>` | Print live fleet presence across runtimes (never starts a daemon) |
+| `eris bus send` | <ul><li><code>--to &lt;subject&gt;</code></li><li><code>--kind &lt;kind&gt;</code></li><li><code>--delivery &lt;delivery&gt;</code></li><li><code>--reply-to &lt;token&gt;</code></li><li><code>--id &lt;publish-id&gt;</code></li><li><code>--active-within &lt;dur&gt;</code></li></ul> | Publish one standing-gated channel message (`agent.nudge`, `agent.steer`, `agent.handback`, or `duck.context`) |
+| `eris bus duck` | <ul><li><code>--repo &lt;owner/name&gt;</code></li><li><code>--title &lt;title&gt;</code></li><li><code>--id &lt;publish-id&gt;</code></li><li><code>--active-within &lt;dur&gt;</code></li></ul> | Publish a strictly non-waking `duck.context` notice on `repo:<owner/name>` (4h relevance window) |
+| `eris bus notice` | <ul><li><code>--action emitted\|cleared</code></li><li><code>--tag &lt;slug&gt;</code></li><li><code>--source &lt;slug&gt;</code></li><li><code>--id &lt;delivery-id&gt;</code></li></ul> | Emit or clear a content-free `host.notice` event (`host:notice:<topic>/<host>`) |
+| `eris bus lease` | <ul><li><code>--subscribe &lt;patterns&gt;</code></li><li><code>--publish &lt;patterns&gt;</code></li><li><code>--caller &lt;session&gt;</code></li><li><code>--ttl &lt;60..86400&gt;</code></li></ul> | Mint a short-lived, subject-scoped `obl_` sandbox lease (printed once) |
+| `eris bus lease revoke` | — | Revoke `<lease-id>` immediately and close its live sockets (`1008`) |
+| `eris bus channel` | `--session <pid>` | Serve a Claude Code session's bus events as an MCP stdio channel |
+
+## Archived org events (`eris events`)
+
+External `bus-envelope@1` records are archived by UTC day beyond the live replay window. Query them with `eris events list`:
+
+| Command | Key flags | Purpose |
+| --- | --- | --- |
+| `eris events list` | <ul><li><code>--product &lt;product&gt;</code></li><li><code>--day &lt;YYYY-MM-DD&gt;</code></li><li><code>--cursor &lt;c&gt;</code></li><li><code>--limit &lt;1..500&gt;</code></li></ul> | List archived org events for a product (for example, `--product bus`) and UTC day |
+
+```sh
+# Audit archived Event Bus envelopes for a specific UTC day
+eris events list --product bus --day 2026-12-31 --limit 50 --output json
+```
+
+## Filter clause syntax and presets
+
+`eris bus subscribe` accepts conjunctive `--where` and `--exclude` clauses:
+
+- Join `<field>=<v>[,<v>…]` predicates with `&` (every predicate in the clause must match).
+- Supported fields: `type`, `action`, `actor_trust`, and any `facts.*` key (bare names such as `priority` or `actor_kind` are accepted).
+- Use `none` to match an absent or empty optional field (for example, `--where priority=1,2,none`).
+- `--exclude` supports repeated `|unless:<clause>` exemptions.
+- Values outside `bus-envelope@1`'s closed vocabularies are rejected with exit code `2`.
+
+Built-in presets expand into canonical filter terms:
+
+- **`--preset tpm`:** Keeps actionable issue, PR, CI, and `host:notice:*` signals while dropping machine comments (`gate_receipt`, `doctrine`, `close_ledger`, `claim_notice`, `deploy_wait`, `socrates_bot`, `ask_mirror`, `evidence`) unless `gate_verdict=fail,blocking`, draft PR opens, routine PR label/edit churn, and bot PR comments unless `comment_kind=train_hold` or verified `review_request=comment,reviewer`.
+- **`--preset tpm-intake`:** Applies `--preset tpm` and narrows further for project intake queues (`linear.issue` updates only on `changed=project`, `priority=1,2`, or `changed=state` into `triage`/`unstarted`/`completed`; `linear.comment` only on `review_verdict`, `handback`, unlabeled human comments, or failing gate verdicts).
+
+<Aside type="tip" title="Muting host notices on TPM presets">
+  Both `--preset tpm` and `--preset tpm-intake` include `host:notice:*` by default. Mute them on a quiet session with `'!host:notice:*'` or `--exclude-type host.notice`.
+</Aside>
+
+## Standalone open-source CLI (`@sibylline-labs/agent-bus`)
+
+For scripts or custom runtimes outside `@sibylline-labs/eris`, the MIT-licensed [`@sibylline-labs/agent-bus`](https://github.com/sibylline-labs/agent-bus) package provides a zero-dependency WebSocket client and `listen` CLI with a local `FileCursorStore`:
+
+```sh
+export AGENT_BUS_TOKEN="<your-sib-token>"
+
+npx @sibylline-labs/agent-bus listen \
+  --machine dev-laptop-1 \
+  --store ./.agent-bus/cursor.json \
+  --pattern 'executor:*' \
+  --pattern 'gh:pr:acme/api#*'
+```
+
+## Quick examples
+
+```sh
+# Subscribe a coordinator session with the tpm preset and skip backlog
+eris bus subscribe --from-now --preset tpm \
+  'linear:issue:*' \
+  'gh:pr:acme/api#*'
+
+# Inspect sessions active in the last 30 minutes
+eris bus roster --active-within 30m
+
+# Publish an idempotent operator nudge to a live issue session
+eris bus send \
+  --to issue:PAY-42 \
+  --kind agent.nudge \
+  --delivery queue \
+  --id nudge-pay-42-rebase \
+  "Rebase on main after PR #418 merged"
+
+# Mint a 1-hour sandbox lease limited to one repo
+eris bus lease \
+  --subscribe repo:acme/api \
+  --publish repo:acme/api \
+  --ttl 3600
+```

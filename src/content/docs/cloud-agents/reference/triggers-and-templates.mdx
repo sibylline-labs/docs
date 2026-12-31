@@ -1,0 +1,91 @@
+---
+title: Triggers & Templates
+description: Turn Event Bus deliveries into fast, warm-booted cloud fixes without waiting on manual pickup or cold installs.
+sidebar:
+  order: 1
+  label: Triggers & Templates
+---
+
+Pair declarative **[Event Bus](/bus)** triggers with pre-warmed repository checkpoints so routine engineering work starts inside an isolated zero-secret sandbox in seconds.
+
+## Event triggers (`eris demeter triggers`)
+
+Triggers evaluate archived [Event Bus](/bus) deliveries (`linear.issue` and `logfire.alert`) server-side and require a **human organization admin** to create or modify.
+
+### Built-in presets
+
+`--preset` populates default match filters and prompt behavior. Explicit flags override the preset's defaults.
+
+| Field | `yak-backlog-pickup` | `logfire-alert-triage` |
+|---|---|---|
+| **Default name** | `Yak backlog pickup` | `Logfire alert triage` |
+| **Event type (`--event-type`)** | `linear.issue` | `logfire.alert` |
+| **Action (`--action`)** | `create` (`state_type: "triage"`) | `fired` |
+| **Subjects (`--subject`)** | All matching issues | Pass `--project-slug <slug>` (`logfire:project:<slug>`) or `--subject <glob>` |
+| **Any label (`--label`)** | `Yak` | None |
+| **Excluded labels (`--labels-none`)** | `routine:skip` | None |
+| **Cooldown (`--cooldown-seconds`)** | `900` (`60`–`86,400`) | `900` (`60`–`86,400`) |
+| **Default run behavior** | Reads Linear issue/comments, fixes on `demeter/<run_id>/work`, runs repo gates, opens draft PR, comments back | Queries Logfire (`GET /v1/query`), inspects repo source, posts structured RCA to Linear |
+
+### Creating, updating, and toggling triggers
+
+```sh
+# 1. Yak backlog pickup (resolves label names via your team's Linear connection)
+eris demeter triggers create \
+  --repo acme/payments \
+  --preset yak-backlog-pickup \
+  --team PAY
+
+# 2. Logfire alert triage with a 30-minute per-alert cooldown
+eris demeter triggers create \
+  --repo acme/payments \
+  --preset logfire-alert-triage \
+  --project-slug acme-prod \
+  --cooldown-seconds 1800
+
+# 3. Preview an in-place update before applying
+eris demeter triggers update 01J9X8K3M4N5P6Q7R8S9T0V1W2 \
+  --cooldown-seconds 3600 \
+  --dry-run
+```
+
+- **Strict label UUID resolution:** Event Bus envelopes carry Linear label UUIDs only—never names. Passing `--team <KEY>` resolves `--label` and `--labels-none` names via your org's Linear connection and aborts (`exit 3`, `demeter-label-unresolved`) if any label is missing, ambiguous, or listed in both flags. Without `--team`, pass lowercase UUIDs directly (discover them with `eris yak discover labels --team <KEY>`).
+- **Per-subject cooldowns & redrive:** Cooldowns (`60`–`86,400`s, default `900s`) deduplicate per issue or alert subject. Bus deliveries deduplicate for `7` days, and transient start failures redrive every `5` minutes for up to `24` hours.
+- **Org-policy ownership:** Trigger runs belong to the organization (default `$5.00` budget, `45`-minute wall clock) and keep running even if an individual member departs. Organizations can configure up to `50` triggers.
+
+```sh
+eris demeter triggers list
+eris demeter triggers enable 01J9X8K3M4N5P6Q7R8S9T0V1W2
+eris demeter triggers disable 01J9X8K3M4N5P6Q7R8S9T0V1W2
+eris demeter triggers delete 01J9X8K3M4N5P6Q7R8S9T0V1W2 --yes
+```
+
+---
+
+## Warm repository templates (`eris demeter templates`)
+
+Each allowlisted repository maintains a paused Firecracker checkpoint at **`$0/hr`** compute with `opencode` V2, `bun`, `@sibylline-labs/eris`, `git`, `rg`, `ast-grep`, a shallow checkout at `/workspace/repo`, frozen dependencies, and `opencode serve` warm in memory. Runs copy-on-write fork from that checkpoint in seconds.
+
+```sh
+eris demeter templates list
+eris demeter templates warm acme/payments
+eris demeter templates refresh acme/payments
+```
+
+- **`warm` is idempotent:** Returns an existing `building` or `warm` generation rather than starting a duplicate build.
+- **`refresh` rotates with zero downtime:** Builds a fresh generation alongside the live `warm` checkpoint so concurrent runs keep forking uninterrupted (`409 template_building` if a build is already running).
+
+### Build and sealing pipeline
+
+<pre class="mermaid">{`flowchart LR
+  A["Authorize & Boot<br/>deny-all microVM"] --> B["Read-Only Grant<br/>registry + clone"]
+  B --> C["Safe Install<br/>frozen · no scripts"]
+  C --> D["Warm opencode serve<br/>port 4096"]
+  D --> E["Seal & Pause<br/>revoke grant · deny-all"]
+  E --> F["Warm Checkpoint<br/>$0/hr CoW fork"]`}</pre>
+
+- **Safe dependency installs (no repo code executed):**
+  - **JS / TS** (`bun.lock`, `bun.lockb`, `package-lock.json`, `pnpm-lock.yaml`): Verifies no symlink or workspace pattern escapes `/workspace/repo`, then runs `bun install --frozen-lockfile --ignore-scripts --no-env-file`.
+  - **Python** (`uv.lock`): Removes any committed `.venv`, verifies symlinks, and runs `uv sync --frozen --no-build --no-install-workspace --no-config` (wheels only).
+- **Sealed before pause:** The temporary read-only build grant is revoked and networking flips back to deny-all *before* pausing and committing the checkpoint—so no active run inherits registry access or build credentials.
+- **Capacity and retries:** Up to `12` live generations per organization (LRU eviction of the oldest idle `warm` template on the 13th). Transient step failures retry up to `5` times (`20`-minute step timeout), and lifecycle changes emit `demeter.template` events onto the [Event Bus](/bus).

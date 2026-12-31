@@ -1,0 +1,104 @@
+---
+title: Instant Skill Rotation
+description: Publish content-hashed skill bundles atomically so every connected agent immediately receives the latest version.
+sidebar:
+  order: 20
+  label: Instant skill rotation
+---
+
+<Badge text="Preview" variant="warning" />
+
+When a security requirement changes or a workflow skill ships a bad instruction, waiting days for engineers to pull updated skill forks across dozens of repositories leaves stale guidance running in active sessions and CI. With Olympus MCP, updating your hosted [Formal Gates](/gates) policy compiles a new content-hashed `skill://org/<bundle_sha>/...` bundle atomically so every connected editor and cloud sandbox receives the fixed version on its next read.
+
+<pre class="mermaid">{`flowchart LR
+  Push["Policy Update<br/>Dash or eris doctrine"]
+  Compile["Deterministic Compile<br/>New 12-hex bundle_sha"]
+  Manifest["Atomic Manifest Switch<br/>work · socrates · bus-filter<br/>+ repo overrides"]
+  Fleet["Local Editors &amp;<br/>Cloud Sandboxes"]
+
+  Push --> Compile --> Manifest --> Fleet`}</pre>
+
+## How versioned rollouts work
+
+Every organization skill URI embeds a 12-character hex `bundle_sha` derived from your canonical Formal Gates policy bundle:
+
+```text
+skill://org/<bundle_sha>/work/SKILL.md
+skill://org/<bundle_sha>/repo/<owner>/<repo>/work/SKILL.md
+```
+
+- **Immutable bytes per SHA:** Files under a given `bundle_sha` never mutate in place and verify their SHA-256 digest on every read, so an in-flight read never sees a half-written manifest.
+- **Atomic cutover for new discovery:** Saving a policy change emits a background compilation pass for the org default and every `repo:<owner>/<name>` override layer. If an agent queries `skills/list` or `doctrine_get` before background compilation finishes, Olympus compiles and caches the new `bundle_sha` on first read so zero agents stall.
+- **Zero-secret cloud parity:** Sandboxed runs in [Cloud Agents](/cloud-agents) pull from the exact same `bundle_sha` automatically through zero-secret egress brokering, eliminating drift between laptops and cloud runs.
+
+## Step-by-step walkthrough
+
+<Steps>
+  <Step title="Record the currently active bundle SHA" agent>
+    Ask your agent to call `doctrine_get` with `links: "next"` so you have the current `bundle_sha` before making a change (useful for auditing or rollback).
+
+    ```json title="Example output"
+    {
+      "bundle_sha": "a1b2c3d4e5f6",
+      "bundle": {
+        "active": "business-as-usual"
+      },
+      "_links": {
+        "next": {
+          "tool": "graph_query",
+          "args": {},
+          "why": "Read the org's graph before you change it."
+        }
+      }
+    }
+    ```
+  </Step>
+
+  <Step title="Push the updated policy or per-repo override">
+    Edit your organization's active posture, gate profile, loop instructions, or `overrides["repo:acme/payments-api"]` layer in **Dash** (`https://dash.sibylline.group/gates`), or push a validated policy bundle from your terminal using your [Formal Gates](/gates/reference/receipts-and-doctrine) workflow.
+
+    Saving the bundle immediately computes a new `bundle_sha` and compiles deterministic versions of `work`, `socrates`, and `bus-filter` (plus any configured repository override layers).
+  </Step>
+
+  <Step title="Verify atomic rotation on connected agents" agent>
+    In any connected editor or fresh agent session, call `doctrine_get` or `skills/list`, then read the updated `work` skill with `sibylline_guide`. The returned URI immediately advances to the new `bundle_sha`.
+
+    ```json title="Example output"
+    {
+      "uri": "skill://org/f9e8d7c6b5a4/work/SKILL.md",
+      "digest": "sha256:4e07408562bedb8b60ce05c1decfe3ad...",
+      "size": 2504,
+      "text": "---\nname: work\nmetadata:\n  bundle_sha: f9e8d7c6b5a4\n..."
+    }
+    ```
+  </Step>
+
+  <Step title="Roll back cleanly if a rollout regresses">
+    If an updated posture or stage instruction causes unexpected friction, revert the policy change in Dash (`https://dash.sibylline.group/gates`). Because superseded bundles remain retained for **90 days**, reverting restores the prior `bundle_sha` (`a1b2c3d4e5f6`) immediately without rebuilding or re-hashing.
+  </Step>
+</Steps>
+
+## Version pinning & rotation posture
+
+Choose how your agents reference skills based on the environment:
+
+| Environment | Recommended reference strategy | Why |
+|---|---|---|
+| **Interactive developer editors** | Discover dynamically via `skills/list` or `doctrine_get` at session start | Picks up every policy fix and rotated `bundle_sha` automatically with zero manual config edits. |
+| **Long-lived or automated loops** | Refresh `doctrine_get` between tasks rather than hardcoding a `bundle_sha` | Prevents a long-running loop from staying pinned to a superseded policy across tasks. |
+| **Reproducible CI / audit replays** | Record the exact `skill://org/<bundle_sha>/...` URI and `sha256:...` digest | Lets auditors prove the exact byte-for-byte instructions an agent read for a historical run. |
+
+<Aside type="tip" title="Know the retention and cache boundaries">
+  Superseded org `bundle_sha` URIs remain readable for 90 days to support rollbacks, and public catalog tags are immutable and long-lived in edge cache. Always discover the live `bundle_sha` rather than caching old URIs across sessions. See [Known limitations](/mcp/concepts/known-limitations) for the exact retention and caching rules.
+</Aside>
+
+## How to confirm it's working
+
+1. Compare `bundle_sha` from `doctrine_get` before and after your policy save—confirm the 12-hex hash changed.
+2. Open a fresh session in a second editor (or a cloud sandbox run) and confirm `skills/list` advertises the new `skill://org/<bundle_sha>/work/SKILL.md` with zero local git pulls or restarts.
+
+## Next steps
+
+- Pair live skill rotation with lean, deterministic execution on smaller models in [Steer Smaller Models with HAL](/guides/steer-smaller-models-hal).
+- Review how Formal Gates compiles postures and per-repo overrides in [Doctrines & Floors](/gates/concepts/doctrines-and-floors).
+- Check retention, immutability, and payload limits in [Known limitations](/mcp/concepts/known-limitations).

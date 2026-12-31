@@ -1,0 +1,94 @@
+---
+title: Error Codes
+description: Diagnose rejected proofs, PoP headers, spend holds, and middleware denials deterministically so agents stop retrying unauthorized calls.
+sidebar:
+  order: 10
+  label: Error Codes
+---
+
+Every Mandate failure returns a closed snake_case `code`. Tier 2 HTTP failures serialize as RFC 7807 `application/problem+json` and never echo secret `mnd_` handles, `mct_` claim tokens, or private JWK material.
+
+## Tier 1 Offline Verification (`OfflineErrorCode`)
+
+| Code | Cause | Fix |
+| --- | --- | --- |
+| `invalid_format` | Unrecognized proof `version` or unparseable top-level structure. | Supply a canonical `mandate-proof@1` JSON bundle. |
+| `invalid_structure` | Missing or malformed required fields in `root.request`, `root.webauthn`, or `links`. | Regenerate the bundle with valid required fields and non-empty scopes. |
+| `digest_mismatch` | Computed canonical digest disagrees with a supplied digest. | Re-sign the unmodified canonical JSON request. |
+| `invalid_client_data` | `clientDataJSON` is not valid base64url UTF-8 JSON. | Pass unmodified `AuthenticatorAssertionResponse.clientDataJSON`. |
+| `invalid_client_data_type` | `clientDataJSON.type` is not `"webauthn.get"`. | Sign with `navigator.credentials.get()`, not registration. |
+| `challenge_mismatch` | `clientDataJSON.challenge` differs from `SHA-256(canonicalJson(root.request))`. | Restore the exact bytes signed or re-sign. |
+| `origin_mismatch` | `clientDataJSON.origin` does not match `expectedOrigin`. | Verify against the expected origin or sign from the authorized host. |
+| `invalid_authenticator_data` | `authenticatorData` is shorter than 37 bytes or invalid base64url. | Supply unmodified WebAuthn `authenticatorData`. |
+| `user_presence_required` | WebAuthn `UP` flag bit (`0x01`) is cleared. | Re-sign with physical user presence confirmation. |
+| `user_verification_required` | WebAuthn `UV` flag bit (`0x04`) is cleared. | Request `userVerification: "required"`. |
+| `rp_id_mismatch` | `SHA-256(expectedRpId)` does not match `authenticatorData[0..32]`. | Sign under the pinned RP ID or update `expectedRpId`. |
+| `invalid_public_key` | `root.public_key_jwk` or `cnf.jwk` is not a valid P-256 public JWK. | Export a valid ES256 (`P-256`) public JWK. |
+| `invalid_signature` | ES256 P-256 verification failed on the root assertion or a child link JWS. | Confirm bytes were not altered and signing keys match. |
+| `bad_jws` | Child link is not a valid compact JWS with `typ: "mandate-link+jws"`. | Mint child links with `attenuateOfflineProof()`. |
+| `unsupported_alg` | Protected JWS header algorithm is not `"ES256"`. | Sign exclusively with ES256 (P-256) keys. |
+| `chain_link_broken` | Child `parent_digest` does not match the preceding hop's SHA-256 digest. | Rebuild the delegation chain in order from the root. |
+| `depth_exceeded` | Link count exceeds `root.max_depth` or `child.max_depth >= parent.max_depth`. | Mint a root with higher `max_depth` or delegate fewer hops. |
+| `widened` | Child scopes, `max_uses`, or `exp` widen parent bounds under `narrows()`. | Tighten child scopes, uses, and expiry within parent bounds. |
+| `expired` | Current time exceeds `exp` on the root or a child link. | Sign a fresh mandate with a valid future expiry. |
+| `not_covered` | Leaf mandate scopes do not cover `requiredScope`. | Request a mandate covering the target scope URI. |
+| `direct_root_only` | Non-delegatable scope appeared in a child link or `max_depth > 0`. | Present the direct passkey-signed root mandate without attenuation. |
+| `scope_unregistered` | Verb or parameter is absent from the active `MandateRegistry`. | Use `CORE_MANDATE_REGISTRY` or register your custom verb. |
+| `missing_cnf_jwk` | Parent or leaf hop omits `cnf.jwk`, so child links or PoP cannot verify. | Include an ephemeral `cnf.jwk` holder key on delegatable or HTTP hops. |
+| `root_key_not_enrolled` | Root passkey is not in `enrolledRootKeys` (and `allowUnenrolledRoot` is false). | Enrol the signer's P-256 public JWK in `enrolledRootKeys`. |
+| `argv_sha256_mismatch` | Subprocess canonical `argv` digest disagrees with signed `argv_sha256`. | Execute the exact approved argument vector or re-sign. |
+
+## HTTP Request Proof-of-Possession (`HttpPopErrorCode`)
+
+| Code | Cause | Fix |
+| --- | --- | --- |
+| `missing_proof` | Request omitted `X-Mandate-Proof`. | Attach a valid `mandate-proof@1` bundle in `X-Mandate-Proof`. |
+| `missing_pop` | Request carried `X-Mandate-Proof` without `X-Mandate-Pop`. | Sign the request with `signHttpRequest()` and attach `X-Mandate-Pop`. |
+| `invalid_pop` | Malformed `mandate-pop+jws`, exceeds `4 KiB`, wrong `alg`/`typ`, or invalid claims. | Mint `X-Mandate-Pop` with `signHttpRequest()`. |
+| `pop_invalid_signature` | ES256 signature failed verification under the leaf `cnf.jwk`. | Sign with the private key matching the leaf `cnf.jwk`. |
+| `pop_chain_mismatch` | PoP `chain_digest` disagrees with the `X-Mandate-Proof` bundle. | Sign the PoP against the exact proof bundle being sent. |
+| `pop_request_mismatch` | PoP `method`, `origin`, `path`, or `query` disagrees with the HTTP request. | Mint a fresh PoP bound to the exact incoming request components. |
+| `pop_body_mismatch` | PoP `body_sha256` disagrees with the request body (or omitted on non-empty body). | Hash unmodified body bytes via `signHttpRequest()`. |
+| `pop_expired` | PoP `iat` is outside `maxPopAgeSeconds` (`60 s`) or `maxClockSkewSeconds` (`30 s`). | Sign immediately before sending and sync clocks. |
+| `pop_replayed` | PoP `jti` nonce was already consumed by `ReplayStore`. | Generate a fresh unique `jti` for every HTTP request. |
+| `invalid_http_request` | Request method or URL is not a valid `http:` / `https:` URL without credentials. | Supply a valid HTTP method and absolute URL. |
+| `scope_mapping_failed` | Custom `scopeMapper` threw or returned an invalid scope URI. | Return a canonical registered scope URI or `null`. |
+
+## Tier 2 Authority, Spend Holds & Middleware
+
+### Authority & Async Request Refusals
+
+| Code | Meaning |
+| --- | --- |
+| `agent_root` | Non-human principal attempted to mint a root mandate directly (requires human passkey). |
+| `widened` | Requested child terms widen parent scopes, `max_depth`, `max_uses`, or `exp`. |
+| `mandate_out_of_path` | Presenting `session` does not match the mandate's bound holder session. |
+| `revoked` | The mandate, an ancestor, or its signer grant has been revoked. |
+| `expired` | The mandate's `exp` timestamp has passed. |
+| `not_covered` | Requested scope is not covered (`payments:spend` requires `/v1/mandates/spend/holds`, not `/use`). |
+| `exhausted` | All `max_uses` on the mandate have been spent. |
+| `unknown_mandate` | Handle hash or mandate ID does not exist in this organization. |
+| `unknown_request` | Async request ID does not exist in this organization. |
+| `request_expired` | Async request TTL elapsed before signing or claiming. |
+| `already_signed` | Async request was already signed by an eligible human signer. |
+| `already_claimed` | Async request's one-time `mct_` claim token was already redeemed. |
+| `request_rejected` | Pending async request was rejected by a human signer; stop polling immediately. |
+
+### Spend Holds (`/v1/mandates/spend/holds/*`)
+
+| Code | HTTP | Meaning |
+| --- | --- | --- |
+| `cap_exceeded` | `403` | Requested amount exceeds `max` on the presented mandate or any ancestor (`settled + held`). |
+| `invalid_spend` | `422` | Invalid integer minor-unit amount (`>= 1`), TTL (`1`–`2678400` s), or `idempotency_key`. |
+| `unknown_hold` | `404` | Presented mandate owns no hold with this ID. |
+| `hold_not_active` | `409` | Hold was already captured or released. |
+| `hold_expired` | `409` | Hold passed `expires_at` before capture and its amount returned to the cap. |
+| `capture_exceeds_hold` | `422` | Capture requested more than the hold reserved; hold stays active. |
+| `idempotency_conflict` | `409` | `idempotency_key` already names a hold for a different spend. |
+
+### JWKS Stamps & Middleware Denials
+
+- **JWKS stamps (`MandateStampRefusal`):** `jwks_unavailable`, `malformed`, `unknown_key`, `bad_signature`, `stamp_mismatch`.
+- **Executor & MCP middleware (`EXECUTOR_DENIAL_CODES` / `MCP_DENIAL_CODES`):** `missing_mandate`, `invalid_credential`, `scope_mapping_failed`, `authority_error`, `offline_use_capacity`.
+
+See the [Mandate API Explorer](/mandate-api) for per-endpoint HTTP status codes and schemas.

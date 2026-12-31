@@ -1,0 +1,71 @@
+---
+title: Canon and rubric
+description: Stop low-signal rules from drowning out real architecture by combining tiered Canon with $0 deterministic rubric@v4 scoring.
+sidebar:
+  order: 4
+  label: Canon & rubric
+---
+
+Two mechanisms keep Socrates high-signal across a growing organization: **tiered Canon** for shared house rules and `NFR-*` invariants, and a **`$0` deterministic local rubric (`rubric@v4`)** that filters implementation trivia before anything reaches a human reviewer.
+
+## Tiered Canon: Org and Team
+
+While project living documents (`1-Pager`, `Load-Bearing Decisions`, `Key Assumptions`, `Retro Findings`, `Practices`) govern one project, **Canon** holds cross-project invariants, security boundaries, and house non-functional requirements (`NFR-*`).
+
+- **Org Canon** applies to every enrolled project in your workspace.
+- **Team Canon** (optional, one per Linear team) applies only to projects owned by that team. When consulting effective Canon, agents read the project's Team Canon first, then Org Canon, then project docs—never another team's Canon.
+- **Admin-selected, live-read.** Admins bind existing Linear documents via `eris socrates settings canon --doc <doc-id>` (or `--team <key> --doc <doc-id>`). No copy-pasting or renumbering required; `consult` reads live Markdown straight from Linear.
+- **Automatic multi-project graduation.** When two or more projects independently accept the same decision, Socrates proposes graduating it to **Team Canon** (same team) or **Org Canon** (multiple teams) as a human-reviewed `needs-input` sub-issue. Canceling records a 30-day (or 3 new projects) cooldown so reviewers are never spammed.
+- **Proposal-only Canon dreaming.** Org admins can run `eris socrates dream --dry-run` (or `--apply`) to audit dormant Canon entries over a 35-day live issue-activity window and propose `retire`, `demote`, or `fold` sub-issues—never editing Canon directly.
+
+## `$0` deterministic local rubric (`rubric@v4`)
+
+Models routinely assign `90%+` confidence to trivial implementation notes—pinning lockfile versions, restating linter rules, or enshrining `"for now"` hacks. Instead of trusting LLM self-confidence, Socrates evaluates every `decision` and `practice` proposal locally at `$0` through a frozen, versioned checklist (`rubric@v4`):
+
+- **Enum facts only.** Numeric confidence scores are impossible by type; callers supply fixed string answers (`new` vs. `already-recorded`, `observed` vs. `inferred`).
+- **Offline client + server parity.** `eris socrates classify` runs locally with zero network calls; `eris socrates submit` re-scores the exact same answers on the server against your live org policy.
+- **Six mechanical text detectors.** Even if an agent submits optimistic answers, deterministic detectors scan the statement text itself so temporary hacks or linter restatements cannot slip past review.
+
+<pre class="mermaid">{`flowchart TD
+  In["Candidate Proposal"] --> Kind{"prd or conflict?"}
+  Kind -->|"Yes"| Grammar["Validate structured grammar"] --> Epic["Daily Harmonize Epic<br/>(Outside Triage)"]
+  Kind -->|"No: decision / practice"| Gates["6 Ordered Hard Gates<br/>+ 6 Mechanical Detectors"]
+  Gates -->|"already_recorded / end_condition /<br/>owning_layer / reversibility"| Reject["Reject (or --override)"]
+  Gates -->|"practice"| Prac["Write straight to Practices"]
+  Gates -->|"premise_basis=inferred<br/>(consequential)"| KA["Route to Key Assumptions"]
+  Gates -->|"Passes all gates"| Soft["Soft consequence score<br/>(>= 3 pts threshold)"]
+  Soft -->|"Meets threshold"| Epic
+  Soft -->|"0 pts"| Drop["Not load-bearing (unfiled)"]`}</pre>
+
+### Complete `rubric@v4` gate table
+
+Pass one `--answer <question>=<answer>` flag per question to `eris socrates classify` and `eris socrates submit`:
+
+| Gate (`--answer`) | Applies when | Pass vs. fire route | Mechanical detector |
+|---|---|---|---|
+| `already_recorded` | Always | <ul><li>Pass: <code>new</code></li><li>Fire: <code>already-recorded</code> → reject</li></ul> | `matches_recorded_entry` |
+| `end_condition` | Always | <ul><li>Pass: <code>none</code></li><li>Fire: <code>has-end-condition</code> → reject</li></ul> | `end_condition_wording` |
+| `owning_layer` | `premise_basis=observed` | <ul><li>Pass: <code>no-other-owner</code></li><li>Fire: <code>owned-elsewhere</code> → reject</li></ul> | `owned_elsewhere_wording` |
+| `practice` | Always | <ul><li>Pass: <code>what-the-system-is</code></li><li>Fire: <code>how-people-work</code> → <code>Practices</code></li></ul> | `practice_wording` |
+| `reversibility` | Always | <ul><li>Pass: <code>more-than-a-setting</code></li><li>Fire: <code>setting-level</code> → reject</li></ul> | <ul><li><code>flag_value_wording</code></li><li><code>dependency_pick_wording</code></li></ul> |
+| `premise_basis` | `consequence` scores `3` pts | <ul><li>Pass: <code>observed</code></li><li>Fire: <code>inferred</code> → <code>Key Assumptions</code></li></ul> | *(none)* |
+| `consequence` | Always (soft, weight `3`) | <ul><li><code>3</code> pts: breaks a rule, repo, contract, security boundary, product promise, or plan</li><li><code>0</code> pts: <code>nothing-beyond-this-change</code> → unfiled</li></ul> | *(none)* |
+
+### How `NFR-*` citations interact with `owning_layer`
+
+When a candidate cites an active Canon or House NFR row (such as `NFR-TENANT-1`):
+
+- **Redundant restatements** fire `owning_layer` and are rejected—Canon already owns the rule.
+- **Explicit deviations** (`deviating from NFR-TENANT-1`, `waiving`, `relaxing`, or `overriding`) pass through to human review as a `Conflict` sub-issue in today's `Harmonize` Epic.
+
+<Aside type="tip" title="Configurable per org, never a wall against humans">
+  The default `rubric@v4` gates are a noise filter for autonomous agents, not hard-coded law:
+  - Toggle any gate per org and preview its impact before saving: `eris socrates settings policy --gate end_condition=off --preview`.
+  - Override any rejecting gate intentionally with a human reason: `--override <gate>="<reason>"` (also bypasses the daily Epic cap).
+  - Escalate nuanced calls that do not fit enum answers directly to a human reviewer with `--unfit --hypothesis "..."`.
+</Aside>
+
+## Next steps
+
+- Apply Canon and `NFR-*` conflict checking in [Anti-rot NFRs without PM hygiene](/guides/anti-rot-nfrs-without-pm-hygiene).
+- Inspect every CLI flag in [Socrates CLI reference](/socrates/reference/cli).

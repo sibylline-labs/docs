@@ -7,12 +7,14 @@ import type { HTMLAttributes } from "astro/types";
 interface Props extends HTMLAttributes<"div"> {
   markdownUrl?: string;
   lastUpdated?: Date;
+  repoUrl?: string;
 }
 
-const { markdownUrl, lastUpdated, class: className, ...attrs } = Astro.props;
+const { markdownUrl, lastUpdated, repoUrl, class: className, ...attrs } = Astro.props;
 const resolvedMarkdownUrl = markdownUrl
   ? withBase(markdownUrl, import.meta.env.BASE_URL)
   : undefined;
+const agentSetupHref = withBase("/agent-setup", import.meta.env.BASE_URL);
 
 const baseBtn =
   "inline-flex cursor-pointer items-center gap-1.5 rounded-md bg-transparent px-2 py-1 text-muted-foreground no-underline transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2";
@@ -26,7 +28,7 @@ const formattedDate = lastUpdated
   : null;
 ---
 
-{(markdownUrl || lastUpdated || extra) && (
+{(markdownUrl || lastUpdated || extra || repoUrl) && (
   <div
     data-nb-page-actions
     data-slot="page-actions"
@@ -68,6 +70,16 @@ const formattedDate = lastUpdated
           <span class="sm:hidden" aria-hidden="true">Markdown</span>
           <span class="hidden sm:inline" aria-hidden="true">View as Markdown</span>
         </a>
+
+        <span aria-hidden="true" data-slot="page-actions-separator" class="hidden select-none text-muted-foreground/40 sm:inline">|</span>
+
+        <a
+          href={agentSetupHref}
+          class={baseBtn}
+        >
+          <Icon name="ph:robot" class="w-3.5 h-3.5" />
+          <span>Agent setup</span>
+        </a>
       </>
     )}
 
@@ -75,6 +87,23 @@ const formattedDate = lastUpdated
       <span aria-hidden="true" data-slot="page-actions-separator" class="hidden select-none text-muted-foreground/40 sm:inline">|</span>
     )}
     {extra && <Fragment set:html={extra} />}
+
+    {repoUrl && (markdownUrl || lastUpdated || extra) && (
+      <span aria-hidden="true" data-slot="page-actions-separator" class="hidden select-none text-muted-foreground/40 sm:inline">|</span>
+    )}
+    {repoUrl && (
+      <a
+        href={repoUrl}
+        target="_blank"
+        rel="noopener noreferrer"
+        aria-label="Open repository on GitHub"
+        class={baseBtn}
+      >
+        <Icon name="ph:github-logo" class="w-3.5 h-3.5" />
+        <span>GitHub</span>
+        <Icon name="ph:arrow-up-right" class="w-3 h-3 opacity-60" />
+      </a>
+    )}
   </div>
 )}
 

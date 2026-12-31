@@ -1,0 +1,162 @@
+---
+title: Troubleshooting
+description: Diagnose and resolve parked queues, auth errors, vendor-ownership guards, redaction overflows, rolling cap deferrals, and failed Linear deliveries.
+sidebar:
+  order: 2
+  label: Troubleshooting
+---
+
+Because `eris yak issue|suggest|fatal` never aborts an agent's task over environment or network failures, operational issues usually surface as a `WARN` slug on `stderr` (or `error.slug` under `--json`) with exit code `0`. Match the symptom or slug below to resolve it, or browse all CLI slugs in [Eris Errors](/eris/reference/errors).
+
+<pre class="mermaid">{`flowchart LR
+  Symptom{"Symptom or Slug"}
+  Symptom --> S1["yak-parked-unconfigured"]
+  S1 --> F1["eris yak config set --team PLAT<br/>Drains parked queue"]
+  Symptom --> S2["eris-login-required (exit 3)<br/>or 401 yak-unauthorized"]
+  S2 --> F2["eris login or export<br/>ERIS_YAKS_TOKEN + URL"]
+  Symptom --> S3["409 yak-linear-disconnected"]
+  S3 --> F3["eris org connect-linear"]
+  Symptom --> S4["Pending queue growing"]
+  S4 --> F4["Rolling cap deferral<br/>Auto-drains or raise cap"]
+  Symptom --> S5["Terminal failed status"]
+  S5 --> F5["eris yak show +<br/>eris yak retry <id>"]`}</pre>
+
+## `yak-parked-unconfigured` (`WARN`, exit `0`)
+
+**Cause:** Your observation was authenticated, scrubbed, and durably queued (`recorded: <id>`), but no organization admin has selected a target Linear team yet.
+
+**Fix:** Have a Linear workspace admin discover teams and set the destination:
+
+```sh
+eris yak discover teams
+eris yak config set --team PLAT --state Triage
+eris yak status
+```
+
+All parked observations drain into Linear automatically as soon as the destination is saved.
+
+## `eris-login-required` (exit `3`) or `yak-unauthorized` (`401`)
+
+**Cause:** Either no token exists in `~/.eris/yaks.json` or `ERIS_YAKS_TOKEN` (`eris-login-required`, which exits `3` so unauthenticated filings are never mistaken for delivered), or the stored `sib_` token was revoked, expired, or deactivated (`401 yak-unauthorized`).
+
+**Fix:**
+- On a developer machine, run `eris login` and verify with `eris yak ready`.
+- On a headless CI runner, inspect active tokens with `eris tokens ls`, mint a replacement with `eris tokens create --name ci --scope yak:write`, and export both `ERIS_YAKS_TOKEN` and `ERIS_YAKS_URL="https://api.sibylline.group"`.
+
+## `yak-url-unresolved` (`WARN`, exit `0`)
+
+**Cause:** `ERIS_YAKS_TOKEN` is exported in the environment without `ERIS_YAKS_URL`. Eris refuses to guess the endpoint host so a token minted for one environment is never sent to another.
+
+**Fix:** Export `ERIS_YAKS_URL="https://api.sibylline.group"` alongside `ERIS_YAKS_TOKEN`.
+
+## `org-not-signed-in` or `org-token-mismatch`
+
+**Cause:** The repository's `eris.yaml` pins `repo.org` (or `ERIS_ORG` is set), and either `~/.eris/yaks.json` has no login for that organization ULID or `ERIS_YAKS_TOKEN` belongs to a different org. Eris fails closed rather than filing into the wrong company's Linear.
+
+**Fix:** Run `eris whoami` to inspect org resolution, then run `eris login` against the matching workspace (or unset a stale `ERIS_ORG` / `ERIS_YAKS_TOKEN`).
+
+## `yak-config-permissive` or `yak-config-malformed`
+
+**Cause:** `~/.eris/yaks.json` has group/world permissions (must be `0600`) or invalid JSON.
+
+**Fix:** Run `chmod 600 ~/.eris/yaks.json` for permissions, or `eris login` to rewrite the file cleanly.
+
+## `yak-linear-disconnected` (`409`)
+
+**Cause:** The workspace's Linear OAuth installation is missing, uninstalled, or failed refresh. Incoming yaks stay safely parked while `discover` and `config set` exit `1`.
+
+**Fix:** Have an organization admin run `eris org connect-linear` (or click **Reconnect Linear** at `https://dash.sibylline.group/yak/settings`). Queued observations resume draining automatically.
+
+## `yak-admin-required` (`403`, exit `1`)
+
+**Cause:** `eris yak discover`, `eris yak config set`, and `eris yak retry` require an **organization admin** user token—not a service token or non-admin member login.
+
+**Fix:** Unset `ERIS_YAKS_TOKEN` if it is shadowing your admin login in `~/.eris/yaks.json`, or ask a Linear workspace admin to run the command or update `https://dash.sibylline.group/yak/settings`.
+
+## `yak-vendor-unowned` (exit `1`)
+
+**Cause:** `--vendor` was passed, but none of `--summary`, `--body`, `--evidence`, or `--repro` named `eris` (an `eris` verb or a path under `~/.eris/`). The local guard prevents repo-specific bugs from being misrouted to Sibylline's tracker.
+
+**Fix:** Drop `--vendor` if the friction belongs to your own repository's scripts, hooks, or skills. If the defect is genuinely in `eris` itself, name the failing `eris` verb or `~/.eris/` path in `--summary` or `--body`.
+
+## `yak-redaction-overflow`, field bounds, or `yak-payload-too-large`
+
+**Cause:**
+- `yak-summary-too-long` / `yak-body-too-long` / `yak-evidence-too-long` / `yak-repro-too-long` / `yak-repo-too-long` (exit `1`): Input exceeded contract limits (`200` / `4,000` / `20,000` / `2,000` / `200` chars).
+- `yak-redaction-overflow` (`WARN`, exit `0`): Raw text fit the limit, but `«redacted:<class>»` markers expanded it past the bound.
+- `yak-payload-too-large` (`WARN`, exit `0`): Total serialized JSON exceeded `256 KiB`.
+
+**Fix:** Keep `--summary` concise and move raw logs into `--evidence` (trimmed to the failing lines). Only if `yak-redaction-overflow` fired on verified non-secret prose, shorten the text or retry with `--no-redact`.
+
+## `yak-stdin-is-a-tty` or `yak-stdin-conflict` (exit `1`)
+
+**Cause:** `--body-file -` or `--evidence-file -` was passed with no piped `stdin` (`yak-stdin-is-a-tty`), or `-` was passed to both flags (`yak-stdin-conflict`).
+
+**Fix:** Pipe a heredoc for one field and pass the other inline or via file path:
+
+```sh
+eris yak issue \
+  --summary "build script fails" \
+  --evidence "exit 2" \
+  --body-file - <<'EOF'
+Detailed multi-line description piped via stdin.
+EOF
+```
+
+## `recorded: <id>` succeeded, but no new Linear issue appeared
+
+Check four possibilities:
+
+1. **Matched an existing open cluster:** Your observation was delivered as an occurrence comment on an existing `[Yak]` issue. Check `eris yak clusters` or `https://dash.sibylline.group/yak/activity`.
+2. **Rolling flood cap tripped:** Default caps (`20` new issues / `60` min, `50` comments / cluster) defer excess observations without dropping them. They drain when the window opens, or an admin can adjust caps with `eris yak config set`.
+3. **Unconfigured or disconnected Linear:** Run `eris yak status` to check `configured: yes` and `pending`.
+4. **Linear GraphQL quota backoff:** Heavy bursts automatically back off and retry.
+
+<Aside type="note" title="AI project or label-group routing fell back to defaults">
+  If a new `[Yak]` issue landed in your default project or without a component label, intelligent routing intentionally failed open (confidence below `0.65` for projects or `0.70` for label groups, `auto_route_projects` off, or no eligible open project in `started`/`planned`/`backlog` status). Verify settings with `eris yak config get`.
+</Aside>
+
+## Observation shows `failed` after 10 retries
+
+**Cause:** Linear rejected writes across 10 exponential backoff attempts (for example, a configured project, workflow state, or label was deleted in Linear).
+
+**Fix:**
+1. Inspect the cluster and observation (admins see `last_error`):
+   ```sh
+   eris yak clusters
+   eris yak show <observation-id>
+   ```
+2. Update any deleted state, project, or label with `eris yak config set`.
+3. Requeue the observation:
+   ```sh
+   eris yak retry <observation-id>
+   ```
+
+## `yak-not-entitled` (`402`, `WARN`, exit `0`)
+
+**Cause:** Your organization has `4+` active seats whose 14-day trial expired without a payment method, or a paid subscription lapsed past the `7`-day grace window. *(Workspaces with `≤ 3` active seats stay on the Always-On Free Tier forever.)*
+
+**Fix:** Have an admin update billing at `https://dash.sibylline.group/settings/billing`.
+
+---
+
+## Error & warning slug quick reference
+
+| Slug(s) | Exit | Meaning |
+|---|---|---|
+| `yak-parked-unconfigured` | `0` (`WARN`) | Queued; waiting on an admin to run `eris yak config set --team <KEY>`. |
+| `eris-login-required` | `3` | No token on machine; run `eris login`. |
+| `yak-unauthorized` | `0` (filing) / `1` (admin) | Bearer token rejected (`401`); re-authenticate. |
+| `yak-not-entitled` | `0` (`WARN`) | `4+` active seats without active billing (`402`). |
+| `yak-url-unresolved` | `0` (`WARN`) | `ERIS_YAKS_TOKEN` set without `ERIS_YAKS_URL`. |
+| <ul><li>`yak-unreachable`</li><li>`yak-timeout`</li></ul> | `0` (`WARN`) | Network unreachable or `30`s submit deadline exceeded. |
+| <ul><li>`yak-payload-too-large`</li><li>`yak-redaction-overflow`</li></ul> | `0` (`WARN`) | Serialized body over `256 KiB`, or redaction markers pushed a field over its limit. |
+| `yak-key-mismatch` | `0` (`WARN`) | Delivered, but client and server idempotency hashes differed; run `eris update`. |
+| `yak-vendor-unowned` | `1` | `--vendor` passed without naming `eris` in the report text. |
+| <ul><li>`yak-summary-required`</li><li>`yak-body-required`</li><li>`yak-positional-arg`</li></ul> | `1` | Missing `--summary`/`--body` or bare positional argument passed. |
+| <ul><li>`yak-stdin-is-a-tty`</li><li>`yak-stdin-conflict`</li></ul> | `1` | `-` passed without piped `stdin`, or `-` passed to both body and evidence. |
+| `yak-admin-required` | `1` | Admin-only subcommand (`discover`, `config set`, `retry`) called by non-admin or service token. |
+| `yak-linear-disconnected` | `1` | Linear OAuth missing or revoked (`409`); run `eris org connect-linear`. |
+| <ul><li>`yak-config-no-match`</li><li>`yak-team-not-found`</li><li>`yak-config-bad-value`</li></ul> | `1` | Config name/ID did not uniquely match `discover`, plain label passed to `--component-label-group`, or invalid boolean. |
+| <ul><li>`vendor-report-not-found`</li><li>`vendor-operator-required`</li><li>`yak-checkpoint-invalid`</li></ul> | `1` | Vendor report ID not found (`404`), non-vendor org calling `checkpoint` (`403`), or invalid checkpoint flags. |
+| <ul><li>`yak-clusters-invalid`</li><li>`yak-show-not-found`</li><li>`yak-retry-not-found`</li></ul> | `1` | Out-of-range cluster filter or unknown cluster/observation ID. |

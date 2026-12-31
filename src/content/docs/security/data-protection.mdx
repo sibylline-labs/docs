@@ -1,0 +1,87 @@
+---
+title: Data Protection
+description: Verify how Olympus protects customer metadata in transit, at rest, and in use alongside exact data retention windows.
+sidebar:
+  order: 3
+  label: Data Protection
+---
+
+Olympus minimizes sensitive data exposure by keeping source code on your machines, isolating every organization's metadata in US-pinned storage, and enforcing bounded retention windows with immediate self-serve deletion.
+
+## Protection Lifecycle
+
+<pre class="mermaid">{`flowchart LR
+  subgraph Transit["In Transit"]
+    TLS["TLS 1.2+ Mandatory<br/>CLI Refuses Cleartext HTTP"]
+  end
+
+  subgraph InUse["In Use"]
+    Edge["Edge Gateway & Services<br/>SHA-256 Hash · Header Strip<br/>Typed Log Redaction"]
+    VM["Firecracker KVM MicroVM<br/>Zero Long-Lived Secrets"]
+  end
+
+  subgraph AtRest["At Rest (US Jurisdiction)"]
+    Tenant["Isolated Per-Org Stores (US)<br/>AES-256-GCM Envelope Encryption<br/>Per-Record AAD Binding"]
+    Archive["US-Pinned Object Storage<br/>Archives & Compiled Skills"]
+  end
+
+  TLS -->|"1. Edge TLS termination"| Edge
+  Edge -->|"2. Private binding (no raw creds)"| Tenant
+  Edge -->|"3. Scoped archive write"| Archive
+  VM -->|"4. Scrubbed egress proxy"| TLS
+
+  style Transit stroke:#1a6b3c,stroke-width:2px,stroke-dasharray:5 5
+  style InUse stroke:#1a6b3c,stroke-width:2px,stroke-dasharray:5 5
+  style AtRest stroke:#8b8a87,stroke-width:2px,stroke-dasharray:5 5`}</pre>
+
+## What Never Leaves Your Device
+
+By default, the following artifacts stay strictly on developer workstations, CI runners, or your own repositories and are never uploaded to Olympus:
+
+- **Repository source trees and git history:** `@sibylline-labs/eris`, `@sibylline-labs/pragma`, and `sibylline-labs/gates-action@v2` analyze code locally or on your CI runners.
+- **Local `.env` files and provider keys:** Outbound text passes through vendored Gitleaks `v8.30.1` scanning and 13-class redaction before any socket opens (see [Local Redaction](/security/redaction)).
+- **Unshared Ambient Lore observations:** Local reflexes and session notes remain on-device unless explicitly synced or shared via opt-in flags.
+- **Coding session transcripts:** [Off-agent verification](/security/off-agent-verification) audits deliverables from compact SHA-bound receipts and digests—never by ingesting company-wide coding transcripts.
+
+## Data in Transit
+
+- **Mandatory HTTPS (TLS 1.2+):** `https://api.sibylline.group`, `https://mcp.sibylline.group`, and `https://dash.sibylline.group` require HTTPS. Before opening any socket, `eris` validates the target URL and aborts locally with `login-url-refused` if the URL uses cleartext `http:` on any non-loopback host (`localhost`, `127.0.0.1`, and `[::1]` are allowed for local development only).
+- **Hardened browser sessions:** Portal cookies are issued as `HttpOnly; Secure; SameSite=Lax`, and every mutating portal request enforces an exact `Origin === https://dash.sibylline.group` check (`403 origin_denied`).
+- **Signed vendor webhooks:** Inbound webhooks from Linear, GitHub, Logfire, and Executor are cryptographically signature-verified at dedicated ingest endpoints before enqueuing metadata envelopes.
+
+## Data at Rest & US Residency
+
+- **Physical per-organization partitioning:** Olympus does not store customer metadata in shared multi-tenant relational tables where a missing `WHERE org_id = ?` predicate could expose another tenant. Every organization receives dedicated, isolated storage pinned to the **United States (`US`) jurisdiction**, alongside US-pinned object storage for archives and compiled org skill bundles.
+- **Irreversible credential hashing:** All Olympus bearer tokens (`sib_`), OAuth 2.1 refresh tokens (`sor_`), authorization codes (`soc_`), sandbox bus leases (`obl_`), and browser session tokens are stored solely as **SHA-256 digests**.
+- **AES-256-GCM envelope encryption:** External Linear OAuth credentials and MCP Mandate custody handles are sealed with AES-256-GCM using random 12-byte IVs, per-record Associated Data (AAD), and key-wrapping isolation (see [Secret Custody](/security/secret-custody)).
+
+## Data in Use
+
+- **Zero plaintext credentials across internal hops:** The edge gateway hashes bearer tokens with SHA-256 before verifying against the identity plane and strips `Authorization`, `Cookie`, and client IP headers before invoking product services.
+- **Structured log redaction backstop:** Server-side telemetry loggers enforce typed schemas that recursively redact credential-named keys (`token`, `secret`, `key`, `authorization`, `hash`, `password`, `credential`, `cookie`, `bearer`) and secret-prefixed string shapes (`sib_`, `sor_`, `soc_`, `sibdc_`, `obl_`, `mnd_`) before export.
+- **Hardware-virtualized sandbox isolation:** Autonomous [Cloud Agents](/security/zero-secret-sandboxes) execute inside dedicated US-pinned **Firecracker KVM microVMs** with zero long-lived secrets in guest memory and a deny-by-default network firewall.
+
+## Exact Data Retention Windows
+
+Every stored artifact class in Olympus follows a documented retention bound:
+
+| Data Class | Retention Window | Deletion / Expiry Behavior |
+| --- | --- | --- |
+| **Yak observation payloads** | **`30` days** after delivery | Scrubbed payload body is purged automatically after 30 days; deduplication cluster lineage remains while the org is active. |
+| **Event Bus envelopes** | <ul><li>**`7` days** (Always-On Free Tier)</li><li>**`30` days** (Paid plans)</li></ul> | Content-free metadata envelopes (`bus-envelope@1`) expire automatically past the retention window. |
+| **Ambient Lore opt-in moments** | **`90` days** rolling window | Opt-in shared moments age out automatically; local-only notes remain under your control on device. |
+| **Formal Gates receipts & forensic archive** | <ul><li>**`30` days** (Always-On Free Tier)</li><li>Configurable **`off`**, **`1y`**, **`3y`**, or **`7y`** archive window (Paid)</li></ul> | Narrowing the archive window bounds archive downloads (`gates-billing/v1`) without silently destroying records; Linear receipt comments remain in your Linear workspace. |
+| **Cloud Agents sandboxes & metadata** | <ul><li>**`24` hours** for failed or budget-exceeded forks</li><li>**`90` days** for run and egress grant metadata</li></ul> | Automated sweep deletes expired sandboxes and metadata; immediate purge runs on org deletion. |
+| **MCP standing child mandates** | **`<= 30` days** (caller-bounded TTL) | Deleted immediately on claim, detach, grant revocation, member offboarding, refresh-token reuse, or exhaustion. |
+| **Ephemeral auth & invite records** | <ul><li>OAuth codes & device codes: **`10` minutes**</li><li>Attach tokens: **`15` minutes**</li><li>Unused dynamic OAuth clients: **`24` hours**</li><li>GitHub username invites: **`7` days**</li></ul> | Auto-expire on TTL clocks; single-use codes invalidate immediately on redemption. |
+
+<Aside type="note" title="Immediate self-serve purge">
+  Any organization administrator can delete the entire organization immediately from Dash or via `eris org delete --confirm "<Workspace>"`. Deletion revokes all credentials instantly and purges all isolated per-org stores, active sandboxes, and US archival prefixes while leaving your GitHub, Linear, and Slack data untouched. See [Audit & Archive](/security/audit-and-archive).
+</Aside>
+
+## Related Reading
+
+- [Zero-Secret Sandboxes](/security/zero-secret-sandboxes) — Firecracker microVM isolation and allowlisted egress brokering.
+- [Secret Custody](/security/secret-custody) — Hashing, AES-256-GCM envelope encryption, and token leasing rules.
+- [Local Redaction](/security/redaction) — On-device Gitleaks `v8.30.1` scanning and 13-class redaction.
+- [Audit & Archive](/security/audit-and-archive) — Forensic exports and the 30-step organization deletion lifecycle.

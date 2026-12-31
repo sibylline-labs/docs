@@ -1,0 +1,90 @@
+---
+/**
+ * HeroAgentPrompt — single clean `@sibylline-labs/ui` secondary button that
+ * copies the agent bootstrap prompt with instant feedback (no nested boxes).
+ */
+import Icon from "@cloudflare/nimbus-docs/components/Icon.astro";
+import { buttonVariants } from "@/components/ui/button/variants";
+import { cn } from "@/lib/cn";
+import type { HTMLAttributes } from "astro/types";
+
+interface Props extends HTMLAttributes<"button"> {
+  prompt?: string;
+  label?: string;
+}
+
+const DEFAULT_PROMPT =
+  "Read https://docs.sibylline.group/setup.md and set up my coding agent for Sibylline.";
+
+const {
+  prompt = DEFAULT_PROMPT,
+  label = "Copy agent prompt",
+  class: className,
+  ...attrs
+} = Astro.props;
+---
+
+<button
+  type="button"
+  data-slot="hero-agent-prompt"
+  data-nb-hero-agent-prompt
+  data-prompt={prompt}
+  class={cn(buttonVariants({ variant: "secondary", size: "base" }), className)}
+  {...attrs}
+>
+  <Icon name="ph:sparkle" class="h-4 w-4 shrink-0 text-brand group-hover:text-current" data-nb-hero-copy-icon />
+  <Icon name="ph:check" class="hidden h-4 w-4 shrink-0" data-nb-hero-check-icon />
+  <span class="grid justify-items-center" aria-live="polite">
+    <span class="col-start-1 row-start-1" data-nb-hero-idle>{label}</span>
+    <span class="invisible col-start-1 row-start-1" data-nb-hero-done>Copied!</span>
+  </span>
+  <span class="sr-only" role="status" data-nb-hero-status></span>
+</button>
+
+<script>
+  import { mount } from "@cloudflare/nimbus-docs/client";
+
+  const RESET_MS = 2000;
+
+  function initHeroAgentPrompt(btn: HTMLElement): () => void {
+    const idle = btn.querySelector<HTMLElement>("[data-nb-hero-idle]");
+    const done = btn.querySelector<HTMLElement>("[data-nb-hero-done]");
+    const copyIcon = btn.querySelector<SVGElement>("[data-nb-hero-copy-icon]");
+    const checkIcon = btn.querySelector<SVGElement>("[data-nb-hero-check-icon]");
+    const status = btn.querySelector<HTMLElement>("[data-nb-hero-status]");
+    const text = btn.dataset.prompt ?? "";
+    if (!idle || !done || !text) return () => {};
+
+    let timer: number | undefined;
+
+    function show(copied: boolean) {
+      idle!.classList.toggle("invisible", copied);
+      done!.classList.toggle("invisible", !copied);
+      copyIcon?.classList.toggle("hidden", copied);
+      checkIcon?.classList.toggle("hidden", !copied);
+      if (status) {
+        status.textContent = copied ? "Agent setup prompt copied to clipboard" : "";
+      }
+    }
+
+    async function handleClick() {
+      try {
+        await navigator.clipboard.writeText(text);
+      } catch {
+        return;
+      }
+      show(true);
+      if (timer !== undefined) window.clearTimeout(timer);
+      timer = window.setTimeout(() => show(false), RESET_MS);
+    }
+
+    btn.addEventListener("click", handleClick);
+
+    return () => {
+      if (timer !== undefined) window.clearTimeout(timer);
+      btn.removeEventListener("click", handleClick);
+    };
+  }
+
+  mount("[data-nb-hero-agent-prompt]", initHeroAgentPrompt);
+</script>

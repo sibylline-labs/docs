@@ -1,0 +1,213 @@
+---
+title: Multi-Repo Estate Graph
+description: Catch cross-repository contract drift and environment-mismatched anchors across independent services before deploy.
+sidebar:
+  order: 4
+  label: Multi-Repo Estate Graph
+---
+
+<Badge text="Preview" variant="warning" /> <Badge text="Full Lift" variant="outline" />
+
+Single-repository graphs catch intra-repo drift, but production estates span multiple repositories, deployable Workers, and cloud environments. Without cross-repo verification, an upstream billing service can bump a payload version or drop a field while downstream order callers stay green in CI — and fail only in production.
+
+Pragma solves multi-repo drift in two layers: **offline cross-repo pins (`--strict`)** for deterministic CI enforcement, and the optional **hosted Olympus Graph (`/v1/graph`)** for estate-wide aggregation, blast-radius queries, and Dash lenses.
+
+## Estate Architecture Flow
+
+<pre class="mermaid">{`flowchart LR
+  RepoA["Repo A: acme-orders<br/>defineClient (pin: v2.4.0)"]
+  RepoB["Repo B: acme-billing<br/>defineDoor (charge@1)"]
+  Pins["pragma.pins.json<br/>G-Contract --strict"]
+  Hosted["Olympus Graph API<br/>/v1/graph/ingest & observations"]
+  Dash["Dash /graph Lenses<br/>Trust · Custody · Blast Radius"]
+
+  RepoA --> Pins
+  RepoB --> Pins
+  RepoA --> Hosted
+  RepoB --> Hosted
+  Hosted --> Dash`}</pre>
+
+## Walkthrough
+
+<Steps>
+  <Step title="Pin cross-repo outbound clients">
+    Add `pin: "<ref-or-sha>"` to every client that calls a door owned by another repository:
+
+    <Tabs syncKey="pragma-lang">
+      <TabItem label="TypeScript">
+        ```ts title="apps/orders/src/billing-client.ts"
+        import { defineClient } from "@sibylline-labs/pragma";
+
+        export const billingClient = defineClient({
+          to: "srn:door:acme-billing/charge",
+          via: "https",
+          pin: "v2.4.0",
+          in: ["srn:obj:acme-orders/Order#authorized@1"],
+          out: ["srn:obj:acme-billing/Receipt#settled@1"],
+          envelope: "srn:wire:acme-billing/ApiResult@1",
+        });
+        ```
+      </TabItem>
+      <TabItem label="Python">
+        ```python title="services/orders/billing_client.py"
+        from typing import Protocol
+
+        class BillingClient(Protocol):
+            @client(
+                to="srn:door:acme-billing/charge",
+                via="https",
+                pin="v2.4.0",
+            )
+            async def charge(
+                self, order: AuthorizedOrder
+            ) -> ApiResult[SettledReceipt]: ...
+        ```
+      </TabItem>
+    </Tabs>
+
+    Pragma verifies pinned cross-repo edges against an object-scoped pin cache (`pragma.pins.json` in the scanned directory, or `--pin-cache <file>`):
+
+    - **`pinned` (reachable cached contract):** `G-Contract` checks inputs, outputs, `@ver`, and wire envelopes against the pinned remote door.
+    - **`unchanged-at-pin` (degraded remote, matching digests):** passes locally; fails closed with `contract-pin-unmeasured` under `--strict`.
+    - **`unmeasured` (degraded remote, no matching cache):** warns locally; fails closed with `contract-pin-unmeasured` under `--strict`.
+  </Step>
+
+  <Step title="Enforce --strict pin checks in CI" agent>
+    Run `pragma lint` with `--pin-cache` and `--strict` so degraded pins or version drift block the pull request:
+
+    ```bash
+    bunx pragma lint . \
+      --pin-cache pragma.pins.json \
+      --strict
+    ```
+
+    ```text title="Example output (failing version drift)"
+    [ERROR] [G-Contract/contract-version-mismatch] apps/orders/src/billing-client.ts:3 (billingClient)
+      Caller sends srn:obj:acme-orders/Order#authorized@1, but pinned door srn:door:acme-billing/charge@v2.4.0 expects @2.
+      fix: Align the @<major> version on both sides of the boundary.
+    pin [pinned] calls:srn:svc:acme-orders->srn:door:acme-billing/charge@v2.4.0: contract mismatch
+
+    Summary: 1 error(s), 0 warning(s)
+    ```
+
+    After upgrading the caller to `Order#authorized@2` and refreshing `pragma.pins.json`, re-run:
+
+    ```bash
+    bunx pragma lint . \
+      --pin-cache pragma.pins.json \
+      --strict
+    ```
+
+    ```text title="Example output (clean)"
+    pragma: clean (0 findings)
+    pin [pinned] calls:srn:svc:acme-orders->srn:door:acme-billing/charge@v2.4.0: verified
+    ```
+  </Step>
+
+  <Step title="Push per-repo graphs and observations to Olympus Graph">
+    In each repository's main-branch workflow, export the `1.0.0-alpha1` JSON graph and push it to `https://api.sibylline.group/v1/graph/ingest` with a `graph:write` token (see [Tokens & OAuth](/platform/tokens)):
+
+    ```yaml title=".github/workflows/pragma-estate.yml"
+    name: estate-graph
+    on:
+      push:
+        branches: [main]
+
+    jobs:
+      publish-graph:
+        runs-on: ubuntu-latest
+        steps:
+          - uses: actions/checkout@v4
+          - uses: oven-sh/setup-bun@v2
+          - run: bun install --frozen-lockfile
+          - name: Export and push graph
+            env:
+              GRAPH_TOKEN: ${{ secrets.OLYMPUS_GRAPH_TOKEN }}
+            run: |
+              bunx pragma graph . --format json --out graph.json
+              curl -fsS -X POST \
+                "https://api.sibylline.group/v1/graph/ingest?mode=replace" \
+                -H "Authorization: Bearer $GRAPH_TOKEN" \
+                -H "Content-Type: application/json" \
+                --data-binary @graph.json
+    ```
+
+    Record environment-tagged external anchor observations via `POST /v1/graph/observations`:
+
+    ```bash
+    curl -fsS -X POST \
+      "https://api.sibylline.group/v1/graph/observations" \
+      -H "Authorization: Bearer $GRAPH_TOKEN" \
+      -H "Content-Type: application/json" \
+      -d '{
+        "schema_version": "1.0.0-alpha1",
+        "anchors": [{
+          "srn": "srn:res:idp/jwks",
+          "observed": true,
+          "env": "prod",
+          "probe": "https://idp.acme.dev/.well-known/jwks.json",
+          "observed_at": "2026-12-30T12:00:00Z",
+          "ttl_seconds": 86400
+        }],
+        "service_envs": { "acme-billing": "prod" }
+      }'
+    ```
+
+    ```json title="Example output"
+    {
+      "schema_version": "1.0.0-alpha1",
+      "anchors_upserted": 1,
+      "env_mismatches": []
+    }
+    ```
+
+    Observations are keyed by `(srn, env)` and are **environment-monotonic**: a `dev` observation never satisfies a `prod` service, and any mismatch is reported in `env_mismatches`.
+  </Step>
+
+  <Step title="Query estate blast radius and inspect Dash lenses" agent>
+    Query the forward blast radius from any secret, object, wire envelope, or door (`depth` `1`–`12`, default `6`, requires `graph:read`):
+
+    ```bash
+    curl -fsS \
+      "https://api.sibylline.group/v1/graph/blast-radius?srn=srn:secret:acme-accounts/SESSION_HMAC_KEY&depth=6" \
+      -H "Authorization: Bearer $GRAPH_READ_TOKEN"
+    ```
+
+    ```json title="Example output"
+    {
+      "schema_version": "1.0.0-alpha1",
+      "root": "srn:secret:acme-accounts/SESSION_HMAC_KEY",
+      "direction": "forward",
+      "nodes": [
+        { "id": "srn:svc:acme-accounts", "kind": "svc", "depth": 1 },
+        { "id": "srn:door:acme-billing/charge", "kind": "door", "depth": 2 }
+      ],
+      "edges": [
+        { "id": "calls:srn:svc:acme-accounts->srn:door:acme-billing/charge" }
+      ],
+      "trust_root": {
+        "anchor": "srn:secret:acme-accounts/SESSION_HMAC_KEY",
+        "custodians": ["srn:svc:acme-accounts"],
+        "self_forgeable_edges": []
+      }
+    }
+    ```
+
+    In Dash (`https://dash.sibylline.group/graph`), use the **Trust**, **Custody**, **Surface**, **Fix first**, and **Drift** lenses to highlight every seam backed by a secret, spot self-forgeable `independent` states, and review cross-repo drift across your entire estate.
+  </Step>
+</Steps>
+
+<Aside type="tip" title="Local MIT vs. Optional Hosted Graph Pricing">
+  Every local `pragma` command and `sibylline-labs/pragma@v1` GitHub Action is **MIT open source and `$0` forever**. The optional hosted **Olympus Graph** (`Pre-GA / Early Access`) includes an Always-On Free Tier (`≤ 3` active seats, up to `3` repositories, `100` pushes/month) and scales at **`$3` / billed seat / month** for seats `#4+` (`5,000` pooled pushes per billed seat/month, `$1.00` / `10,000` overage). See [Pricing](/platform/pricing).
+</Aside>
+
+## How to Confirm It Is Working
+
+1. Run `bunx pragma lint . --pin-cache pragma.pins.json --strict` in each consumer repo and confirm `pin [pinned] ...: verified` with exit `0`.
+2. Call `GET /v1/graph/blast-radius` for a root secret and confirm every downstream service and door across repositories appears in `nodes` with `self_forgeable_edges: []`.
+
+## Next Steps
+
+- Inspect a live estate-scale production graph in the [Olympus Graph](/pragma/olympus-graph).
+- Review the full `pragma.ts` and primitive grammar in [Pragmas Syntax Reference](/pragma/reference/pragmas-syntax).
+- Look up every pin and observation error slug in [CLI and Error Reference](/pragma/reference/cli-and-errors).

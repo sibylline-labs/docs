@@ -1,0 +1,87 @@
+---
+title: Local Redaction
+description: Stop accidental secrets from leaving developer laptops with pre-socket Gitleaks scanning, 13-class redaction, and server-side backstops.
+sidebar:
+  order: 6
+  label: Local Redaction
+---
+
+Secrets should never cross a network socket—not even over TLS to your own control plane. When developers or coding agents report harness friction, capture decision evidence, or submit hand-backs, terminal traces often contain accidental API keys, `Authorization` headers, or database URIs.
+
+Every outbound text payload from `@sibylline-labs/eris` passes through an open-source, two-stage local scrubbing pipeline (`@sibylline-labs/outbound-scan`) **before a socket is opened**, backed by server-side re-redaction and log scrubbing inside Olympus Cloud.
+
+## Two-Stage Pre-Socket Pipeline
+
+<pre class="mermaid">{`flowchart LR
+  subgraph Local["Developer Machine (@sibylline-labs/eris)"]
+    Raw["Outbound Payload<br/>(Yak · Socrates · Hand-back)"]
+    GL{"1. Gitleaks v8.30.1<br/>220 Rules + Shannon Entropy"}
+    Abort["Hard Local Abort<br/>Socket Never Opened<br/>Emits { field, rule } Only"]
+    Redact["2. 13-Class Redactor<br/>Replace with «redacted:class»"]
+    Hash["3. SHA-256 Idempotency Key<br/>(Computed Post-Redaction)"]
+  end
+
+  subgraph Cloud["Olympus Cloud (Defense in Depth)"]
+    Server["Server-Side Re-Redaction<br/>+ Typed Log Scrubber<br/>+ 30-Day Payload Purge"]
+  end
+
+  Raw --> GL
+  GL -->|"High-entropy secret"| Abort
+  GL -->|"Clean"| Redact
+  Redact --> Hash
+  Hash -->|"HTTPS (TLS 1.2+)"| Server
+
+  style Local stroke:#1a6b3c,stroke-width:2px,stroke-dasharray:5 5`}</pre>
+
+### Stage 1: Non-Overridable Gitleaks Scan (`v8.30.1`)
+
+Before any outbound governance submission leaves the machine, `eris` evaluates every string leaf against **220 vendored Gitleaks `v8.30.1` rules** with Shannon entropy verification (excluding `generic-api-key`, which the overridable `assignment` class handles in Stage 2):
+
+- **Cannot be bypassed:** Passing `--no-redact` never disables Gitleaks scanning.
+- **Zero secret echo:** On a match, `eris` aborts locally before opening a network socket and reports only `{ field, rule }` so the matched credential is never echoed into terminal logs or CI output.
+- **Stored artifact guard:** When `eris gate record` attaches an optional `<= 48 KiB` text copy of a gate artifact, any file triggering local secret-scan rules omits the stored copy automatically with a `stderr` warning.
+
+### Stage 2: Deterministic 13-Class Inline Redaction
+
+For `eris yak` observations, every string field (`summary`, `body`, `evidence`, `repro`, `--repo` hints, and gathered git/process provenance) passes through **13 ordered redaction classes** from most-specific to broadest catch-all. Matches are replaced in-place with `«redacted:<class>»` **before** computing the SHA-256 idempotency key so raw secret bytes never influence deduplication keys or cross the wire:
+
+| Order | Class | What It Matches & Replaces with `«redacted:<class>»` |
+| --- | --- | --- |
+| **1** | `gcp-private-key` | JSON `"private_key": "..."` service-account private key values (preserving the JSON key and quotes) |
+| **2** | `pem` | `-----BEGIN ... PRIVATE KEY-----` PEM key blocks |
+| **3** | `jwt` | Three-segment `eyJ...` base64url JSON Web Tokens |
+| **4** | `sib-token` | Sibylline `sib_<26-char-ULID>_<43-char-base64url>` user and service bearer tokens |
+| **5** | `sibdc-code` | Sibylline `sibdc_<8-char-code>_<43-char-base64url>` device login polling codes |
+| **6** | `aws-key` | `AKIA` / `ASIA` access key IDs (re-scanned after `conn-string` for newly exposed boundaries) and `aws_secret_access_key` assignments |
+| **7** | `github-token` | GitHub tokens: <ul><li>`ghp_`</li><li>`gho_`</li><li>`ghu_`</li><li>`ghs_`</li><li>`ghr_`</li></ul> |
+| **8** | `slack-token` | Slack tokens: <ul><li>`xoxb-`</li><li>`xoxa-`</li><li>`xoxp-`</li><li>`xoxr-`</li><li>`xoxs-`</li></ul> |
+| **9** | `google-api-key` | 39-character `AIza...` Google API keys |
+| **10** | `sk-key` | Word-bounded `sk-`, `sk-ant-`, and `sk-proj-` API keys |
+| **11** | `auth-header` | HTTP `Authorization: <scheme> <credential>` headers (`Bearer`, `Basic`, `Token`, `Digest`, etc.) |
+| **12** | `conn-string` | URI connection strings containing inline credentials (`proto://user:password@host`) |
+| **13** | `assignment` | `NAME=value` or `NAME: value` pairs where `NAME` contains `SECRET`, `TOKEN`, `PASSWORD`, `PASSWD`, `PRIVATE_KEY`, `API_KEY`, `CREDENTIAL`, `ACCESS_KEY`, `CLIENT_SECRET`, `MNEMONIC`, `SEED`, `SESSION`, `COOKIE`, or `AUTH` (keeping the variable name visible; plain-word prose names for `SEED`, `SESSION`, `COOKIE`, or `AUTH` require secret-shaped values so normal text like `authorized: /pls` stays intact) |
+
+## Transparency & `--no-redact` Safeguards
+
+When redaction replaces one or more values, `eris yak` reports the redaction summary on `stderr` (for example, `2 redactions: github-token, assignment`) or in `--output json` under `redactions: { count, classes, skipped }`:
+
+- **Redaction growth overflow (`yak-redaction-overflow`):** If inserting `«redacted:<class>»` markers pushes a near-limit field past its character bound while the raw input was within bounds, `eris yak` logs a non-blocking warning and exits `0` rather than failing the agent's task.
+- **Rare false positives (`--no-redact`):** Passing `--no-redact` skips the client-side 13-class heuristic pass (emitting a `yak-no-redact` warning) for cases where prose assignment rules mangle non-secret text. It **never** disables Gitleaks `v8.30.1`, and Olympus **always** re-runs the 13-class redactor server-side before storing any observation.
+
+<Aside type="caution" title="Defense in depth, not a license to paste secrets">
+  Treat local and server-side redaction as defense in depth. Never deliberately paste live production credentials into bug reports or agent prompts—if a secret ever appears in a terminal trace, rotate it immediately at the issuing provider.
+</Aside>
+
+## Server-Side Backstops
+
+Even if a third-party HTTP client calls the API directly without `@sibylline-labs/eris`, Olympus enforces three server-side layers:
+
+1. **Ingress re-redaction & 30-day purge:** Yak ingestion always runs the 13-class redactor server-side before persisting observation data, and purges stored observation payloads automatically **`30` days** after delivery.
+2. **Typed telemetry log scrubbing:** Server-side structured loggers recursively scrub credential-named keys (`token`, `secret`, `key`, `authorization`, `hash`, `password`, `credential`, `cookie`, `bearer`) and secret-prefixed string shapes (`sib_`, `sor_`, `soc_`, `sibdc_`, `obl_`, `mnd_`) before any log or trace export.
+3. **Cloud sandbox egress scrubbing:** The [Cloud Agents egress proxy](/security/zero-secret-sandboxes) independently scrubs all outbound JSON payloads (`<= 256 KiB`) leaving sandboxes toward GitHub, Olympus, and MCP, failing closed on compressed or non-JSON bodies.
+
+## Related Reading
+
+- [Yaks Clustering & Redaction](/yaks/concepts/clustering-and-redaction) — How post-redaction fingerprinting and deduplication prevent triage floods.
+- [Data Protection](/security/data-protection) — Full transit, storage, and retention posture.
+- [Secret Custody](/security/secret-custody) — How Olympus protects stored credentials.

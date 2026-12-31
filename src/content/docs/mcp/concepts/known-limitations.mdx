@@ -1,0 +1,30 @@
+---
+title: Known limitations
+description: Build dependable agent integrations by knowing Olympus MCP skill, cache, payload, and client boundaries upfront.
+sidebar:
+  order: 3
+  label: Known limitations
+---
+
+Review these operational boundaries when wiring Olympus MCP into editors, web clients, CI pipelines, or automated loops.
+
+## Skill catalog scope, caching & retention
+
+- **Org compilation covers three core workflow skills:** Hosted policy compilation generates `work`, `socrates`, and `bus-filter` (plus per-repository override layers under `skill://org/<bundle_sha>/repo/<owner>/<repo>/...`). Custom company-specific skills and local git hooks remain in your repository's `.claude/` or editor configuration.
+- **Superseded bundle retention (90 days):** When a policy update produces a new `bundle_sha`, prior org bundles remain readable by their exact pinned URI for **90 days** before automated cleanup so policy rollbacks do not require recompiling. New `skills/list` discovery and new sessions receive the updated `bundle_sha` immediately, but there is no instant global blocklist or active-session kill switch for an already-fetched pinned URI.
+- **Immutable edge caching on public releases:** Public catalog releases (`skill://public/<release>/...`) are write-once per semver tag and served with immutable long-lived cache headers (`max-age=31536000, immutable`). Fixing a public skill publishes a new semver tag and advances `latest` rather than mutating an existing tag in place.
+- **Per-release payload bounds:** Public skill releases are capped at `2 MiB` total body, `64` skills per release, `64` files per skill, and `1 MiB` per file.
+
+## Transport, payload & rate limits
+
+- **Single-message Streamable HTTP `POST` only:** `POST /mcp` and `POST /org/mcp` reject JSON-RPC batch arrays (`-32600`), non-`POST` methods (`405`, `Allow: POST`), and request bodies larger than **`64 KiB`** (`413`). The server does not emit an SSE stream.
+- **Anonymous rate limit:** Unauthenticated requests on `/mcp` are rate-limited to `120 req/min` per IP (`429` when exceeded; `503` if rate-limit state is unavailable).
+- **Single-attempt upstream calls:** Product tool calls make one attempt without automatic retries. Upstream timeouts or `5xx` errors return `isError: true` with `{ status: 503, code: "<product>_unavailable" }`.
+
+## Auth & client caveats
+
+- **Connect-time OAuth clients require `/org/mcp`:** Clients like Linear and claude.ai (Claude Code web and mobile) save `/mcp` as no sign-in because anonymous discovery succeeds. Always configure `https://mcp.sibylline.group/org/mcp` on connect-time OAuth clients.
+- **`resources/directory/read` is not anonymous:** Listing files under a skill directory prefix always requires `gates:read`, even for `skill://public/...` prefixes.
+- **Member-only Bus tools:** `bus_subscribe` and `bus_roster` require a human member principal (`403 member_required` for service tokens). Non-admins calling `bus_roster` are pinned to their own `member_id`.
+- **Scopes vs. entitlements:** Holding an OAuth scope does not bypass an inactive organization entitlement (`402`) or a disabled early-access feature flag (`403 feature_disabled`).
+- **OpenAI / ChatGPT compatibility:** Clients matching `openai` or `chatgpt` in `User-Agent` receive HTTP `200` `isError: true` results carrying `_meta["mcp/www_authenticate"]` on protected `tools/call` requests instead of HTTP `401`/`403`.

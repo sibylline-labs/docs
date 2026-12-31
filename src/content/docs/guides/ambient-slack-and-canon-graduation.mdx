@@ -1,0 +1,130 @@
+---
+title: Ambient Slack and Canon Graduation
+description: Roll out @Dionysus safely from shadow mode to propose mode, tune channel sliders, and graduate durable reflexes into Socrates Canon.
+sidebar:
+  order: 18
+  label: Ambient Slack & Canon graduation
+---
+
+Engineering teams resist Slack bots for good reason: premature bots chatter in busy channels and leak internal context into shared partner rooms. Ambient Lore earns trust incrementally—starting every channel silent in `shadow` mode, mechanically locking external channels to silence, gating every work filing behind an active member's `:+1:`, and graduating mature habits into formal **[Socrates](/socrates)** Canon.
+
+<pre class="mermaid">{`flowchart LR
+  Shadow["1. Shadow Mode<br/>Silent · Counterfactual Digest"]
+  Propose["2. Propose Mode<br/>6 Sliders · :+1: Work Filings"]
+  Grad["3. Graduate Reflex<br/>lore graduate --submit"]
+  Canon["4. Socrates Canon<br/>Human-Approved Linear Docs"]
+  Supersede["5. Canon Supersession<br/>Retires Stale Lore Cards"]
+
+  Shadow -->|"Admin promotes"| Propose
+  Propose -->|"Proven habit"| Grad
+  Grad -->|"rubric@v4 + Epic"| Canon
+  Canon -->|"Hosted dream"| Supersede`}</pre>
+
+## Prerequisites
+
+- Ambient Lore Preview enabled for your organization and `@Dionysus` installed in your Slack workspace.
+- Organization **admin** role in `dash.sibylline.group/lore` to promote channel postures or accept dream proposals.
+- A Linear project enrolled in **[Socrates](/socrates)** (for Step 5 graduation).
+
+<Steps>
+  <Step title="Start channels in shadow mode and verify trust zones">
+    Invite `@Dionysus` into two or three active internal engineering channels (such as `#payments-eng` and `#platform`) and optionally `#oh` for your quote wall.
+
+    Open `dash.sibylline.group/lore` and inspect the **Slack channels** table on **Overview**:
+
+    - Verified internal channels display **`Internal work`** and default to **`Shadow`**.
+    - Any Slack Connect, guest-containing, or unverified channel renders as **`Shared outside`** (or **`Unverified`**) and **`Shadow · Locked`**—it can never be raised out of shadow.
+  </Step>
+  <Step title="Review the 7-day text-free shadow digest" agent>
+    After a few days of normal engineering chatter, inspect what `@Dionysus` *would have* replied to or proposed—with zero Slack message text stored in the digest:
+
+    ```sh
+    lore ambient-digest --days 7
+    ```
+
+    ```text title="Example output"
+    Ambient Slack Shadow Digest (acme · last 7 days · 4 rows):
+      2026-12-28 14:12  #payments-eng  Unprompted  shadow  would_have=precedent_save (retry-storm-backoff)  $0.0004
+      2026-12-29 09:40  #payments-eng  Unprompted  shadow  would_have=propose_work (yak)                     $0.0005
+      2026-12-30 11:05  #platform      Bookmark    siphon  would_have=none                                   $0.0000
+      2026-12-31 08:22  #payments-eng  Mention     replied would_have=none                                   $0.0018
+    ```
+
+    Even in `shadow` mode, explicit `@Dionysus` mentions still answer in-thread with grounded receipts, and `:bookmark:` reactions siphon precedent silently.
+  </Step>
+  <Step title="Promote calibrated channels to propose and tune sliders">
+    Once the shadow digest shows high-signal counterfactual hits, an organization admin raises `#payments-eng` from **`Shadow`** to **`Propose`** in Dash `/lore`.
+
+    Expand the channel row to tune its six sliders (`0–100`): **Humor**, **Sarcasm**, **Chattiness**, **Proactivity**, **Brevity**, and **Honesty** (minimum `90`). Any linked member can also adjust sliders conversationally (for example, *"Dionysus, dial down sarcasm to 30"*) or enable link-to-Backlog triage (*"Dionysus, turn on link_triage"*).
+
+    If a channel ever wants instant silence, anyone can post:
+
+    ```text
+    @Dionysus mute
+    ```
+
+    Dionysus atomically reverts the channel to `shadow` and switches off active channel modes before replying `Muted to shadow mode.`.
+  </Step>
+  <Step title="Confirm work proposals with :+1: and seat linking">
+    In `propose` mode, actionable work surfaces as a one-line thread proposal:
+
+    ```text
+    File a yak for "Staging webhook retry loop drops 429 headers"? React :+1: to file it.
+    ```
+
+    - React **`:+1:`** to confirm. If your Slack account is not yet linked, Dionysus whispers a private, one-time 10-minute link to `dash.sibylline.group/slack/link` so you can verify your Slack identity, bind your seat, and react again.
+    - The same active-member `:+1:` gate protects Linear issue filings (`link_triage`) and paid Cloud Agent runs (`@Dionysus` never starts a cloud run unilaterally, and cloud prompts never include raw Slack text).
+  </Step>
+  <Step title="Graduate durable reflexes into Socrates Canon" agent>
+    When an unwritten Lore reflex proves load-bearing across teams, preview eligible `confirmed`, `operational` candidates and promote them into **[Socrates](/socrates)**:
+
+    ```sh
+    lore graduate --limit 5
+    lore graduate --submit --project "Acme Payments" --yes
+    ```
+
+    ```text title="Example output"
+    Eligible operational cards for graduation (2):
+      1. retry-storm-backoff (conviction=24.1 · 6 receipts)
+      2. slide-over-over-modal (conviction=19.8 · 5 receipts)
+
+    Submitted 2 candidates to Socrates project "Acme Payments":
+      - retry-storm-backoff -> pending Harmonize Epic review
+      - slide-over-over-modal -> pending Harmonize Epic review
+    Marked cards as graduated in ~/.lore/lore.db.
+    ```
+
+    Chatham House and unreviewed cards are never submitted. Accepted candidates enter Socrates's normal [`rubric@v4`](/socrates/concepts/canon-and-rubric) and human-approved Linear `Harmonize` Epic workflow.
+  </Step>
+  <Step title="Keep Lore and Canon aligned when practices change">
+    Institutional memory works in reverse too. When a new Org Canon entry or admin operator notice explicitly retires an older practice, hosted collective dreaming mechanically verifies the quote and retires the stale Lore card with `superseded_by`.
+
+    For ambiguous contradictions or merge/compost suggestions:
+    - Review **Last dream** in `dash.sibylline.group/lore` (admins click **Accept** or **Dismiss**).
+    - Answer any Slack supersession thread with `:+1:` / `supersede` (admin), `amend: <new wording>`, `keep both`, or `:-1:` / `dismiss`.
+  </Step>
+</Steps>
+
+<Aside type="tip" title="Let social backoff calibrate noisy channels automatically">
+  Every uninvited `@Dionysus` post watches the room for 30 minutes (or reacts immediately to `:-1:`). A cold shoulder lowers `chattiness` by `9` and `proactivity` by `11`; a `:-1:` drops them by `12` and `16`. Positive replies nudge them back up by `+2` (auto-capped at `40`), so channels self-tune without admin babysitting.
+</Aside>
+
+## How to confirm it's working
+
+1. Confirm your channel shows `Propose` and your chosen slider values in `dash.sibylline.group/lore`.
+2. Confirm your graduated reflex landed in Socrates's review pipeline:
+
+```sh
+eris socrates status
+```
+
+```text title="Example output"
+Project: Acme Payments (enrolled)
+  Pending candidates: 2
+  Open Harmonize Epic: PAY-48 (Review due)
+```
+
+## Next steps
+
+- Compare informal reflexes against ratified Canon in **[Socrates vs. Ambient Lore](/lore/concepts/socrates-and-lore)**.
+- Inspect all trust-zone rules, thresholds, and recall controls in the **[Slack Posture & Dash Reference](/lore/reference/slack-posture)**.

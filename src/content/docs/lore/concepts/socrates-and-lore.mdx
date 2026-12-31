@@ -1,0 +1,69 @@
+---
+title: Socrates vs. Ambient Lore
+description: Keep unwritten team taste separate from ratified architectural Canon—and graduate proven reflexes cleanly into formal review.
+sidebar:
+  order: 2
+  label: Socrates vs. Ambient Lore
+---
+
+**[Socrates](/socrates)** and **Ambient Lore** are the two halves of institutional memory. Keeping them distinct prevents formal architectural records from drowning in informal banter—and prevents unwritten team taste from vanishing between sessions.
+
+- **Socrates** governs **explicit, human-ratified truth**: load-bearing architectural decisions, key assumptions, non-functional requirements (`NFR-*`), and cross-project Canon inside your Linear workspace.
+- **Ambient Lore** governs **unwritten cultural precedent**: UX reflexes, engineering habits, house idioms, war stories, and cross-repo patterns extracted from opt-in sessions, repository osmosis, and Slack.
+
+<pre class="mermaid">{`flowchart LR
+  Chat["Sessions & Slack<br/>Unwritten Habits"]
+  Lore["Ambient Lore<br/>Swiped Reflex Cards"]
+  PreBuild["Pre-Build Check<br/>lore reflexes · lore check"]
+  Rubric["Socrates rubric@v4<br/>Harmonize Epic"]
+  Canon["Org & Team Canon<br/>Living Linear Docs"]
+
+  Chat --> Lore
+  Lore --> PreBuild
+  Lore -->|"lore graduate --submit"| Rubric
+  Rubric -->|"Human approval"| Canon
+  Canon -->|"Retires conflicting card"| Lore`}</pre>
+
+## Decision matrix: where does a rule belong?
+
+Use this matrix when deciding whether something should live as a Lore reflex, graduate to Socrates Canon, or be rejected altogether:
+
+| Signal or rule | Where it belongs | Why | How agents consume it |
+|---|---|---|---|
+| *"Use slide-over sheets instead of centered modals for record editing."* | **Ambient Lore** (`product_ux` · `operational`) | Embodied UX taste that evolves quickly; cheap to adopt or waive in one line without an ADR. | Pushed pre-build via `lore reflexes` and `lore check`. |
+| *"What does 'the August retry storm' mean?"* | **Ambient Lore** (`anthropology_precedent`) | War-story context and house shorthand; needs verbatim receipts and `anti_misread` guidance, not a policy doc. | Pulled on demand via `lore lookup`. |
+| *"Inside joke from `#oh` or candid team debrief."* | **Ambient Lore** (`chatham_house`) | Sensitive internal context that must never leave internal channels or enter Linear tickets. | Comprehend-only internally; locked from external quoting. |
+| *"Every tenant table partitions by `orgId`, never `workspaceId`."* | **[Socrates](/socrates)** (`Load-Bearing Decisions` / `Canon`) | One-way architectural boundary; breaking it corrupts data across repos and requires human-audited sign-off. | Read before planning via `eris socrates consult`. |
+| *"Every public webhook handler verifies HMAC signatures and fails closed."* | **[Socrates](/socrates)** (`Org Canon` · `NFR-*`) | Non-negotiable cross-project invariant enforced in PR review and audits. | Read via `eris socrates consult`; exported as PR review criteria. |
+| *"Use `pool-*` runners in every GitHub workflow."* | **Both** (`house_traits` in Lore + `Org Canon` in Socrates) | Socrates ratifies the org-wide requirement; Lore's `lore gaps` checks every sibling repo's compliance. | Consulted in Socrates; audited per repo with `lore gaps`. |
+| *"Temporary workaround until Friday's deploy."* | **Neither** | Temporary state rots immediately. Rejected by Socrates's `end_condition` gate and swiped `reject` in Lore. | Tracked in a Linear issue, not institutional memory. |
+
+## Side-by-side comparison
+
+| Dimension | [Socrates](/socrates) | Ambient Lore |
+|---|---|---|
+| **What it governs** | <ul><li>Load-bearing decisions</li><li>Key assumptions & retros</li><li><code>NFR-*</code> Org & Team Canon</li></ul> | <ul><li>Product & UX reflexes</li><li>Engineering workflow habits</li><li>House idioms, war stories & 90-day Moments</li></ul> |
+| **Source of truth** | Living documents and daily coalesced `Harmonize` Epics inside Linear. | Local synced store (`~/.lore/lore.db`), Dash `/lore`, and ambient Slack digests. |
+| **Admission bar** | Deterministic `rubric@v4` (six hard gates + six text detectors) followed by authenticated human approval in Linear. See [Canon & rubric](/socrates/concepts/canon-and-rubric). | 5-second human swipe (`lore swipe`) over cards proposed by opt-in session excerpts, Osmosis scans, or Slack bookmarks. |
+| **Sensitivity model** | Project, team, and org scoping inside your Linear workspace. | Temperature-gated:<ul><li><code>operational</code></li><li><code>cultural</code></li><li><code>chatham_house</code> (one-way lock)</li></ul> |
+| **Agent consumption** | Pre-plan architectural consultation (`eris socrates consult`). | <ul><li>Push pre-build: <code>lore reflexes</code>, <code>lore check</code></li><li>Pull shorthand: <code>lore lookup</code></li><li>Sibling audit: <code>lore gaps</code></li></ul> |
+| **Override mechanism** | Formal supersession in a new human-reviewed Harmonize Epic. | One-line task waiver (`lore waive <slug> --reason "..."`). |
+
+## The bidirectional loop: graduation and supersession
+
+Lore and Socrates stay synchronized in both directions so teams never maintain two conflicting copies of the truth:
+
+1. **Upward graduation (Lore → Socrates):** When an informal reflex proves durable and load-bearing across multiple repositories, promote it straight into Socrates review:
+
+   ```sh
+   lore graduate --submit --project "Acme Payments"
+   ```
+
+   Only `confirmed`, `operational` cards are eligible—`chatham_house` and `unreviewed` cards stay strictly inside Lore. The submitted card enters Socrates's normal [`rubric@v4`](/socrates/concepts/canon-and-rubric) and human-approved `Harmonize` Epic workflow; once accepted, the card transitions to `graduated`.
+
+2. **Downward supersession (Canon → Lore):** When your team ratifies a new Org Canon entry (or an admin pushes an operator notice) that explicitly retires an older practice in its own words, hosted collective dreaming mechanically verifies the quote, retires the conflicting Lore card with a `superseded_by` link, and stops serving it in `lore reflexes` and `lore check`. If a contradiction is ambiguous rather than explicit, `@Dionysus` asks the team in a single Slack thread (`supersede`, `amend: ...`, `keep both`, or `dismiss`) instead of guessing.
+
+## Next steps
+
+- Walk through the end-to-end promotion flow in [Ambient Slack & Canon Graduation](/guides/ambient-slack-and-canon-graduation).
+- Learn how Socrates scores and ratifies candidates in [Canon & rubric](/socrates/concepts/canon-and-rubric).

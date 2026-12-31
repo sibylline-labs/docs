@@ -1,0 +1,147 @@
+---
+title: Chain Revocation and Mandate Pay
+description: Kill a compromised delegation tree instantly and enforce atomic cumulative spend holds before money moves.
+sidebar:
+  order: 4
+  label: Revocation & Payments
+---
+
+<Badge text="Preview" variant="warning" />
+
+Tier 1 offline proofs are ideal for short-lived, stateless checks because they require zero network calls — but by design they remain valid until `exp` and cannot enforce a shared `max_uses` or spend ceiling across independent processes. When an autonomous fleet holds spending power or irreversible write access, upgrade the exact same scope grammar to a **Tier 2 Online Authority** and **Mandate Pay** (`@sibylline-labs/mandate-payments`).
+
+<PackageManagers pkg="@sibylline-labs/mandate-payments" args="@sibylline-labs/mandate" />
+
+## Tier 1 Offline vs. Tier 2 Online at a Glance
+
+| Guarantee | Tier 1 Offline (`mandate-proof@1`) | Tier 2 Online Authority (`/v1/mandates/*`) |
+| --- | --- | --- |
+| **Revocation** | TTL-bounded (`exp`) only — keep lifetimes to 5–15 minutes | Instant root-to-leaf cascade (`POST /v1/mandates/{id}/revoke`), no passkey required |
+| **Global `max_uses`** | Local process/isolate only | Atomic ledger across all processes and ancestors (`exhausted`) |
+| **Cumulative spend** | Not enforceable across stateless nodes | Atomic `reserve` → `capture` / `release` holds across every hop (`cap_exceeded`) |
+| **Audit proof** | Self-contained `mandate-proof@1` bundle | ES256 `mandate-use+jws` stamp verified offline via `/.well-known/jwks.json` |
+
+## Subtree Revocation & Spend Hold Lifecycle
+
+<pre class="mermaid">{`flowchart LR
+  Root["Root Payment Mandate<br/>GBP 20.00 (max=2000)"]
+  SubA["Sub-Agent A<br/>max=1200 · crossmint"]
+  SubB["Sub-Agent B<br/>max=1200 · agentcard"]
+  Ledger["Tier 2 Authority / PaymentGate<br/>1. reserve() hold<br/>2. capture() or release()<br/>3. revokeRoot() cascade"]
+  Rails["Payment Rails<br/>Crossmint · AgentCard /api/v2"]
+
+  Root -->|"narrows()"| SubA
+  Root -->|"narrows()"| SubB
+  SubA --> Ledger
+  SubB --> Ledger
+  Ledger -->|"0 upstream calls on cap_exceeded"| Rails
+  Ledger -.->|"revokeRoot(): cancel checkout / close card"| Rails`}</pre>
+
+<Steps>
+  <Step title="Request async human approval and handle rejection">
+    When an agent needs a new Tier 2 root mandate, call `createRequest()`. The authority returns a browser `sign_url` for the human approver and a one-time `mct_` claim token for the agent. If the human rejects the request, `claimRequest()` returns `request_rejected` so the agent stops immediately.
+
+    ```ts
+    import { createAuthorityClient } from "@sibylline-labs/mandate";
+
+    const authority = createAuthorityClient({
+      baseUrl: "https://api.sibylline.group",
+      bearerToken: process.env.OLYMPUS_TOKEN!,
+    });
+
+    const req = await authority.createRequest({
+      scopes: [
+        "mandate:payments:spend?currency=GBP&max=2000&rail=agentcard,crossmint",
+      ],
+      max_depth: 1,
+      max_uses: 5,
+      exp: Math.floor(Date.now() / 1000) + 1800,
+    });
+
+    // Surface req.sign_url to the human approver; keep req.claim_token private
+    console.log("Approve at:", req.sign_url);
+    ```
+  </Step>
+
+  <Step title="Revoke an entire delegation chain instantly">
+    Every Tier 2 handle (`mnd_<orgId>_<secret>`) tracks its ancestry back to its root node. Calling `authority.revoke(rootId)` (`POST /v1/mandates/{id}/revoke`) immediately invalidates the root and **every attenuated descendant** with no passkey ceremony required. Departing org members automatically trigger revocation of all active subtrees they rooted.
+
+    ```ts
+    const { revoked } = await authority.revoke(rootMandateId);
+    console.log("Revoked node IDs (root + descendants):", revoked);
+    // Any sub-agent presenting a child handle now fails closed with `revoked`
+    ```
+  </Step>
+
+  <Step title="Enforce cumulative spend caps and reserve/capture/release holds">
+    `@sibylline-labs/mandate-payments` registers `PAYMENT_MANDATE_REGISTRY` with the `payments:spend` verb (`max`, `currency`, optional `merchant`, optional `rail`) while keeping core `@sibylline-labs/mandate` rail-agnostic.
+
+    ```ts
+    import { narrows } from "@sibylline-labs/mandate";
+    import {
+      PAYMENT_MANDATE_REGISTRY,
+      buildPaymentScope,
+      createCrossmintPaymentAdapter,
+      createPaymentMandateGate,
+    } from "@sibylline-labs/mandate-payments";
+
+    const rootCap = buildPaymentScope({
+      maxCents: 2000,
+      currency: "GBP",
+      rail: ["crossmint", "agentcard"],
+    });
+
+    const workerCap = buildPaymentScope({
+      maxCents: 1200,
+      currency: "GBP",
+      rail: "crossmint",
+    });
+
+    narrows([rootCap], workerCap, { registry: PAYMENT_MANDATE_REGISTRY }); // true
+
+    const gate = createPaymentMandateGate({
+      online: {
+        client: {
+          baseUrl: "https://api.sibylline.group",
+          bearerToken: process.env.OLYMPUS_TOKEN!,
+        },
+        verifyStamp: { enabled: true },
+      },
+    });
+
+    const crossmint = createCrossmintPaymentAdapter({
+      environment: "staging",
+      apiKey: process.env.CROSSMINT_API_KEY!,
+      getUserJwt: async () => mintBuyerJwt(),
+      gate,
+    });
+    ```
+
+    Spend flows through an atomic three-step hold lifecycle (`POST /v1/mandates/spend/holds`, `/{id}/capture`, `/{id}/release`, or `createSpendLedger()`):
+
+    1. **`reserve`:** Atomically reserves integer minor units against the presented mandate **and every ancestor bucket** (`settled + held <= max`) with an `idempotency_key` (default TTL `900s`, max `31` days, never past `exp`). If a root grants `GBP 20.00` and Worker A draws `GBP 12.00`, Worker B attempting `GBP 9.00` fails closed with `cap_exceeded` and **zero upstream rail calls**.
+    2. **`capture`:** Converts an active hold into settled spend (optionally for a smaller final amount, freeing the remainder) before money moves.
+    3. **`release`:** Frees the full reserved amount back to every ancestor bucket if checkout is aborted. Calling `gate.revokeRoot(rootId)` revokes the tree and cancels active Crossmint checkouts (`vic` / `agentpay`) or closes issued AgentCard `/api/v2` virtual cards automatically.
+  </Step>
+
+  <Step title="Verify a Tier 2 audit stamp offline" agent>
+    Every authorized Tier 2 use returns an ES256-signed `mandate-use+jws` attestation. Downstream audit pipelines verify that stamp offline against `/.well-known/jwks.json` — never touching the secret `mnd_` handle:
+
+    ```bash
+    npx @sibylline-labs/mandate verify ./mandate-stamp.json \
+      --jwks https://api.sibylline.group/.well-known/jwks.json
+    ```
+
+    ```text title="Example output"
+    OK  mandate-use+jws stamp verified (kid=mnd-es256-2026-q4)
+    root_id:      01J9X8K3M4N5P6Q7R8S9T0V1W2
+    scope:        mandate:payments:spend?currency=GBP&max=1200&rail=crossmint
+    ```
+  </Step>
+</Steps>
+
+## Next steps
+
+- Browse all 24 Tier 2 endpoints and schemas in the [Mandate API Explorer](/mandate-api).
+- Review every spend-hold and revocation refusal code in [Error Codes](/mandate/reference/errors).
+- Inspect `createCrossmintPaymentAdapter` and `createAgentCardPaymentAdapter` in [SDK and Middleware Reference](/mandate/reference/sdk-and-middleware).

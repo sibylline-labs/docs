@@ -1,0 +1,116 @@
+---
+title: Webhooks reference
+description: Connect GitHub, Linear, Pydantic Logfire, and Executor MCP Events into verified, content-free push streams.
+sidebar:
+  order: 8
+  label: Webhooks
+---
+
+Event Bus ingests signed webhooks from four external sources at `https://api.sibylline.group`, verifies signatures at the edge, strips untrusted body prose, deduplicates retries, and appends compact `bus-envelope@1` records to your organization's ordered stream.
+
+## Supported webhook sources
+
+| Source | Ingress path | Verification | Payload cap | Setup CLI |
+| --- | --- | --- | --- | --- |
+| **GitHub App** | `POST /v1/webhooks/github` | `X-Hub-Signature-256` HMAC-SHA256 | `1 MiB` | <ul><li><code>eris org connect-github</code></li><li><code>eris org github</code></li><li><code>eris org disconnect-github</code></li></ul> |
+| **Linear App** | `POST /v1/webhooks/linear` | `linear-signature` HMAC-SHA256 + `webhookTimestamp` (±60s) | `1 MiB` | `eris org connect-linear` |
+| **Pydantic Logfire** | `POST /v1/webhooks/logfire/:org/:token` | Per-org generation-bound capability HMAC | `256 KiB` | `eris org webhooks logfire [revoke]` |
+| **Executor MCP Events** | `POST /v1/webhooks/executor/:org/:token` | Capability URL + Standard Webhooks `whsec_` HMAC-SHA256 (±300s) | `256 KiB` | `eris org webhooks executor [rotate\|revoke\|delivery]` |
+
+---
+
+## GitHub App webhooks
+
+### 1. Bind your GitHub organization
+
+Binding a GitHub App installation requires both **Sibylline org admin** standing and **GitHub organization owner** standing (personal GitHub user accounts cannot be proven via CLI). Ensure `gh` is authenticated as an owner of the target GitHub organization, then run:
+
+```sh
+# Connect your org to a GitHub organization's App installation
+eris org connect-github --account acme
+
+# Print the install link without opening a browser
+eris org connect-github --account acme --no-browser
+
+# Inspect or unbind the connected installation
+eris org github
+eris org disconnect-github
+```
+
+Org admins can also bind or unbind the GitHub App from `https://dash.sibylline.group/settings` under **GitHub**.
+
+### 2. Link each member's GitHub account
+
+Repository visibility on `gh:*` events is enforced fail-closed per member:
+
+- Each member links their GitHub user account once at `https://dash.sibylline.group/bus` under **Your GitHub** (stores only their GitHub user ID and login—never an OAuth token).
+- Readable repository access refreshes on link, on installation changes, on delivery when stale (>1 hour), and every **6 hours**.
+- If a member has not linked GitHub—or if their cached access set exceeds the **24-hour TTL**—all `gh:*` events are withheld from their sockets while Linear, Logfire, and Executor events continue flowing.
+
+<Aside type="tip" title="Automatic Linear issue linking on PR events">
+  Event Bus extracts `linear:issue:<KEY>` subjects on GitHub PR events exclusively from the PR title—or, when absent from the title, from the head branch prefix (for example, `feat/pay-42-fix-retry` emits `linear:issue:PAY-42`). PR bodies and comment text are never parsed or stored.
+</Aside>
+
+---
+
+## Pydantic Logfire webhooks
+
+Logfire alerts authenticate against an organization-scoped, generation-bound capability URL (`POST /v1/webhooks/logfire/:org/:token`). Only an org admin can read or revoke it.
+
+```sh
+# Print the organization's current Logfire webhook URL
+eris org webhooks logfire
+
+# Structured JSON output: { url, path, generation }
+eris --output json org webhooks logfire
+
+# Immediately invalidate the current URL and issue the next generation
+eris org webhooks logfire revoke
+```
+
+1. In Pydantic Logfire, create a **Webhook** notification channel and paste the printed `https://api.sibylline.group/v1/webhooks/logfire/<org>/<token>` URL.
+2. Click **Send test message** to verify connectivity—Event Bus recognizes Logfire's test payload, returns `200 { "ok": true }`, and drops it cleanly without writing noise to your stream.
+
+**Privacy boundary:** Event Bus reads **only four fields** from Logfire payloads (`links.alert`, `n_rows`, `errors`, and `timestamp`). Alert names, descriptions, SQL queries, column names, and query result rows are never read or stored.
+
+---
+
+## Executor MCP Events webhooks (`2026-07-28`)
+
+Executor Cloud's `2026-07-28` MCP Events specification is webhook-only and has no server-side replay cursor. Connecting Executor to Event Bus gives local coding agents a durable 30-day replay log across laptop sleep.
+
+```sh
+# Print the Executor capability URL and Standard Webhooks whsec_ secret
+eris org webhooks executor
+
+# Rotate the whsec_ secret with a 5-minute dual-secret overlap on the same URL
+eris org webhooks executor rotate
+
+# Immediately invalidate both URL and secret and issue a fresh pair
+eris org webhooks executor revoke
+
+# Check the last authenticated delivery status
+eris org webhooks executor delivery
+```
+
+<Aside type="caution" title="Treat webhook URLs and whsec_ secrets as credentials">
+  Anyone holding your Logfire capability URL or your Executor URL and `whsec_` signing secret can publish signed envelopes onto your organization's bus. Keep them out of chat logs, commit messages, and shared notes.
+</Aside>
+
+- **Verification & rotation:** Every delivery checks `v1,<base64 HMAC-SHA256>` over `${webhook-id}.${webhook-timestamp}.${rawBody}` within a ±300-second replay window. During `rotate`, both the current and previous `whsec_` secrets are accepted for **5 minutes**.
+- **Automatic challenge handshake:** When Executor sends a signed `{"type":"verification","challenge":"..."}` check during `events/subscribe`, Event Bus verifies the signature and echoes `200 {"challenge":"..."}` automatically without polluting your event log.
+- **Zero-dependency auto-renewal:** Use `SubscriptionRenewer` from MIT-licensed [`@sibylline-labs/agent-bus`](https://github.com/sibylline-labs/agent-bus) to renew Executor's 7-day webhook subscriptions make-before-break 24 hours before expiry.
+
+---
+
+## Linear webhooks
+
+Linear event streaming requires **zero extra webhook setup**. Once your Linear workspace is connected via `eris org connect-linear` (or dashboard sign-in), `Issue`, `Comment`, `Document`, and `AgentSessionEvent` webhooks stream onto your organization's bus automatically.
+
+- **Deduplication:** Deduplicated on the `Linear-Delivery` header.
+- **Privacy boundary:** Issue titles, descriptions, document bodies, comment prose, and user emails are never read. Only structural facts (`state_type`, `priority`, `changed` field names, `comment_kind`, `gate_verdict`, and document container IDs) enter `bus-envelope@1`.
+
+## Next steps
+
+- Inspect all 22 emitted event types in the [Events catalog](/bus/reference/events-catalog).
+- Wire webhooks into concrete automations in [Event-driven agent workflows](/guides/event-driven-agent-workflows).

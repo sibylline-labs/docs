@@ -1,0 +1,31 @@
+---
+title: Known limitations
+description: Understand Pragma's static-analysis bounds, pin degradation behavior, and browser-entry differences before relying on a green gate.
+sidebar:
+  order: 8
+  label: Known limitations
+---
+
+Pragma prioritizes deterministic, millisecond-scale, zero-execution static analysis over whole-program symbolic evaluation. Pair Pragma's structural gates with runtime checks (such as [Mandate](/mandate) for tool-call parameter bounds) where these boundaries apply.
+
+## Static Scanning & Language Bounds
+
+- **Static literals only.** Arguments to `defineObject`, `defineEnvelope`, `defineDoor`, `defineClient`, `verifier`, `defineTransition`, and `pragma.ts` must be static literals or references to declared `srn:` constants. Dynamic spreads, computed property keys, and runtime-assembled strings fail closed with `pragma-ts-unreadable` or `pragma-ts-unresolved`.
+- **No compiler startup or code execution.** Pragma does not run `tsc`, `mypy`, or your application code. It proves declared contracts, transport boundaries, and custody edges — not business-logic correctness inside handler bodies.
+- **Dynamic code outside scanned patterns.** Code that uses `eval`, dynamic reflection, or HTTP clients constructed dynamically outside scanned transport patterns is not visible to the static graph.
+- **Nested Python Pydantic deserialization.** Direct construction of a foreign `minted` type (`Cls(...)`, `.model_validate*`, `.model_construct`, `.parse_*`, `.from_orm`, `TypeAdapter`, `cast`, `.model_copy`, `__new__`, or foreign subclassing) is blocked by `mint-owner-violation`. Indirect nested Pydantic field deserialization sits outside single-pass pure-AST scope; keep minted states at explicit boundary signatures.
+
+## Cross-Repo Pins & Observations
+
+- **Degraded pins require `--strict` to block.** When a remote repository is unreachable, a pinned client with matching cached object digests (`unchanged-at-pin`) passes locally and an unmeasured pin (`unmeasured`) emits a warning. Pass `--strict` (or `strict: "true"` in `sibylline-labs/pragma@v1`) in CI to fail closed with `contract-pin-unmeasured`.
+- **Observations are point-in-time.** `pragma.observations.json` entries on `https:` and `eth_call:` probes default to `ttl_seconds: 86400` (24 hours; no default TTL on `deploy:` or `infra:`). Expired observations fail closed rather than silently trusting stale probe results.
+
+## Browser Entry Differences
+
+- **`@sibylline-labs/pragma/browser` (`verifyVirtualRepo`)** runs only the two built-in in-memory `ast-grep` security rules (`sec-empty-secret-compare` and `sec-raw-sql-interpolation` via `IN_MEMORY_AST_GREP_RULES`) unless the host supplies external `astGrepHits`.
+- `// ast-grep-ignore` comments have no effect in browser mode; use `// @pragma-allow arch-ast-rule-violation: <reason>` where the enclosing archetype allows overrides.
+- GitHub Actions workflow checks (`verifyVirtualWorkflows` — `ci-unreviewed-tag-deploy`, `ci-unprotected-secret-workflow`, `ci-workflow-unparseable`) run via the browser entry or CI security packs, not inside `pragma lint`.
+
+## Legacy YAML Migration
+
+- Legacy YAML manifests (`pragma.yaml`, `eris.yaml`, `pragma.boundaries.yaml`) are rejected on HEAD (`yaml-manifest-deprecated`, exit `1` on `lint`/`check`, exit `2` on `graph`/`diff`). They remain accepted on `--base` refs solely so migration PRs can pass `G-Posture`.

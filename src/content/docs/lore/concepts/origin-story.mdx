@@ -1,0 +1,35 @@
+---
+title: Origin Story
+description: Why formal PRDs and static AGENTS.md files fail at unwritten team taste—and how Ambient Lore closes the gap.
+sidebar:
+  order: 0
+  label: Origin Story
+---
+
+Every high-velocity engineering team lives across an invisible valley:
+
+- To seasoned insiders, half the quality bar feels like **"well, obviously"**—use slide-over drawers instead of centered modals, wire `cmd+k` into every web app, confirm every clipboard copy with a toast, never tight-loop webhook retries, and know what *"the August retry storm"* means.
+- To a new hire or a fresh coding agent, those exact expectations feel like **"why am I only now hearing about this?"**—usually delivered as repetitive PR review comments after the code is already written.
+
+## Why the obvious workarounds break down
+
+Teams try three predictable fixes before realizing the shape of the problem is structural:
+
+1. **Cramming taste into PRDs and ADRs.** Formal decision records exist for load-bearing architectural boundaries—data models, auth invariants, service boundaries. Nobody opens a formal RFC for *"show a toast when a copy button succeeds"* or *"prefer dark mode first."* Forcing small habits through heavy review turns architecture governance into bureaucracy.
+2. **Growing a monolithic `AGENTS.md` or rule folder.** Dumping every preference, acronym, and war story into static markdown creates context bloat: every coding session pays token overhead for irrelevant rules while still missing the one reflex specific to the surface being edited. Worse, conventions evolve in Slack and code reviews far faster than anyone grooms static markdown.
+3. **Dropping a naive chatbot into Slack.** Bots that listen to chat without mechanical guardrails fail in two directions: they chatter uninvited in busy channels until engineers mute them, or they quote internal banter and half-remembered war stories inside shared customer and partner channels.
+
+## The structural insight: extract, swipe, and gate by temperature
+
+Ambient Lore treats unwritten team culture as a **living, curated signal** rather than hand-maintained prose:
+
+- **Extract from real work, never from blank pages.** Opt-in session excerpts (stripped locally of code diffs, tool outputs, and secrets), manifest-only repository scans (`lore osmosis`), and bookmarked Slack bursts propose compact `unreviewed` cards. Humans spend five seconds swiping (`lore swipe`) instead of writing essays.
+- **Activate at two speeds.** Confirmed `operational` reflexes are pushed automatically *before* an agent writes code (`lore reflexes`, `lore check`), scoped to the current brand and surface (`web_app`, `cli`, `api`, `sdk`). House vocabulary and war stories stay out of the prompt until needed, then resolve on demand via hybrid full-text and vector search (`lore lookup`) with dated verbatim receipts.
+- **Enforce privacy mechanically, not by prompt.** Every card carries a temperature (`operational`, `cultural`, or `chatham_house`). Once marked `chatham_house`, a card is permanently locked—agents comprehend it internally and never quote it externally. In Slack, `@Dionysus` derives channel trust zones live from Slack metadata, locks external or unverified channels to `shadow` silence, and backs off automatically when a room ignores or downvotes an uninvited post.
+
+## How Ambient Lore connects to the rest of the stack
+
+Ambient Lore is the informal half of Sibylline's institutional memory:
+
+- **[Socrates](/socrates)** owns explicit, human-ratified architectural truth and Canon inside Linear. When an unwritten Lore reflex proves load-bearing across teams, `lore graduate --submit` promotes it into Socrates's formal review flow—and when Org Canon explicitly retires an old habit, hosted collective dreaming marks the conflicting Lore card `superseded_by` automatically. See [Socrates vs. Ambient Lore](/lore/concepts/socrates-and-lore).
+- **[Yaks](/yaks)**, **Linear**, and **[Cloud Agents](/cloud-agents)** connect to `@Dionysus` in Slack behind active-member `:+1:` confirmation—so engineering teams can turn a Slack thread into a filed friction report, Backlog issue, or cloud run without letting a bot act unilaterally.

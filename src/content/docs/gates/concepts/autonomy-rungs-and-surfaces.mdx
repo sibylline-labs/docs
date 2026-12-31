@@ -1,0 +1,85 @@
+---
+title: Autonomy rungs, surfaces, loops & notices
+description: Tie agent autonomy to blast radius, protect Tier-1 surfaces with kill-switches, and steer governed worktree loops with live operating notices.
+sidebar:
+  order: 4
+  label: Autonomy rungs & surfaces
+---
+
+Formal Gates ties how much autonomy an agent earns directly to **blast radius and reversibility**, enforces post-merge follow-through, and keeps parallel autonomous loops aligned with live operating context.
+
+## User-impact tiers (`U0`–`U3`)
+
+Every change declares a user-impact class before closing. Once an issue is classified `U2` or `U3`, lowering it later requires an explicit human authorization grant:
+
+| Tier | Typical change | Unwaivable evidence floor |
+|---|---|---|
+| **`U0`** | Internal hygiene, copy fixes, comments, `# TODO` cleanup | No extra floor |
+| **`U1`** | Low-risk user-facing change or isolated UI tweak with a clean revert | Configured by posture, commonly:<ul><li><code>revert-path</code></li><li><code>e2e</code></li></ul> |
+| **`U2`** | Schema, API contract, billing, or multi-service behavior change | <ul><li><code>revert-path</code></li><li><code>zero-downtime</code></li><li><code>e2e</code></li></ul> |
+| **`U3`** | Security boundary, irreversible migration, or core auth/data change | <ul><li><code>revert-path</code></li><li><code>zero-downtime</code></li><li><code>e2e</code></li><li><code>rollback-rehearsal</code></li></ul> |
+
+## Autonomy rungs (`R0`–`R2`)
+
+Doctrines map user-impact tiers and door crossings onto three oversight rungs:
+
+| Rung | Oversight model | Typical fit |
+|---|---|---|
+| **`R0`** | Human approval *before* execution (`door-signoff` required) | High-risk one-way doors, locked surfaces |
+| **`R1`** | Agent executes; human reviews PR *after* | Standard feature work, `U2`, and the hard platform ceiling for `U3` |
+| **`R2`** | Automatic on green verified gates | `U0` and `U1` changes granted a lift by doctrine |
+
+The platform floor caps `U3` at `R1` and permits `lifts` only on `U0` and `U1`—high-impact changes never auto-merge.
+
+## One-way doors, protected surfaces & monotonic ratchets
+
+- **Two-way doors** are cheap to undo with a clean revert. When doctrine allows, `eris gate check --unlock merge` emits `@unlock not-needed` and spends `$0` on external review credits.
+- **One-way doors**—authentication, secrets, public wire contracts, billing, destructive migrations—cannot be cleanly reversed after merge or deploy. Doctrines require head-bound external review (`linear-review:clean` or `adversarial-review`) and human or passkey sign-off (`door-signoff`).
+- **Protected surfaces (`.claude/surfaces.yml`)** register sensitive file globs, external door graph links (`entrypoints:`), `audit_ttl` (default `30d`), `change_budget` (default `10` unlocked merges per audit), and a dedicated `ledger:` Linear issue per surface.
+- **Monotonic ratchets (`eris gate monotone`):** On every pull request, CI compares `.claude/surfaces.yml`, surface vocabularies, review checklists, and declared ratchet files against the merge-base. Tightening passes automatically; loosening fails closed with `gate-monotone-wider` unless approved by a human `surface-widen` receipt naming every widened row verbatim.
+- **Instant surface kill-switches (`eris surface`):** Operators can freeze autonomous one-way unlocks on any registered surface immediately—no PR required—using `eris surface lock <name>`, restore it with `eris surface unlock <name>`, and audit activity with `eris surface digest --since 7d`. Unreadable lock records fail closed as locked.
+
+## Close-out obligations (`policy.close`)
+
+Velocity creates debt when follow-up work stops at the merge button. Doctrines declare close-out stages under `policy.close` (`on`, `file-only`, or `off`) and enforce them through close profiles (`tpm-merge`, `next`, `terminus`):
+
+- **`docs-and-skills`** ensures docs, `README.md`, and `SKILL.md` files stay synchronized with shipped CLI verbs, routes, and contracts—verified with `launch-readiness@1` (`public-cli-parity`, `zero-internal-leak`)—or files one deduplicated follow-up issue in Linear (`file-only`).
+- **`lift-to-sdk`** flags repeated helpers across call sites that belong in a shared SDK primitive.
+- **`improvement-loop`** converts real post-merge findings into structural lint rules and tighter checks so the next autonomous merge is safer.
+
+## Governed worktree loops (Plutus / `eris loop`)
+
+<pre class="mermaid">{`flowchart LR
+  Policy["Org Doctrine & Loops<br/>~/.eris/doctrine/&lt;orgId&gt;/loops/"]
+  Notices["Horsemen Notices<br/>~/.eris/horsemen/*.md"]
+  Launch["eris loop launch<br/>Exclusive Linear Claim"]
+  Run["Rex 1.0 Window<br/>or Detached / Workbench"]
+  Receipts["Gate Receipts<br/>Auto-Renew Claim"]
+  HandBack["eris loop hand-back<br/>Gitleaks Scan -> Release"]
+
+  Policy -->|"Auto-sync bundle_sha"| Launch
+  Notices -->|"SessionStart hook"| Run
+  Launch --> Run
+  Run --> Receipts
+  Receipts -.->|"Renews lease"| Launch
+  Run --> HandBack`}</pre>
+
+**Plutus** turns org-authored markdown runbooks inside your policy bundle (`loops/<slug>.md`, up to `256 KiB` each) into managed **worktree loops** via `eris loop`:
+
+- **Rex 1.0 windows & Dual Cockpit:** By default (`--multiplexer auto`), `eris loop launch` opens each loop in a dedicated Rex 1.0 window so you can focus and inspect live with `eris loop open <ref>`, falling back to detached background sessions when Rex is absent. Sessions started from [Linear Workbench](/guides/eris-dual-cockpit-workbench) register alongside Rex loops in `eris loop status`, and `eris loop reap` protects active Workbench checkouts.
+- **Exclusive server-side claims:** Launching a loop reserves a single live claim per org and issue (`linear-issue-claimed` refuses collisions unless `--unclaimed` is passed). Every gate receipt recorded mid-loop renews the claim automatically.
+- **Stacked PRs & secret-scanned hand-backs:** Pass `--stack-on <PR>` to branch cleanly from an open sibling PR without rebasing past recorded receipts. When finished, `eris loop hand-back` scans stdin locally with vendored Gitleaks rules before releasing the claim and posting the summary to Linear.
+
+## Short-lived operating notices (Horsemen)
+
+When an upstream CI runner breaks, a deploy window freezes, or a model provider throttles quota, twenty parallel loops should not waste turns re-diagnosing the same outage.
+
+**Horsemen** is a lightweight local harness pattern for transient operational truth:
+
+- Keep dated `YYYY-MM-DD` bullets in three local files under `~/.eris/horsemen/` (`harness.md`, `repo.md`, `platform.md`), capped under roughly **`5 KB` total**.
+- A POSIX `SessionStart` hook prints only active, non-empty files into every new interactive terminal, Linear Workbench session, and parallel `eris loop` run (adding `0` tokens when all files are clear).
+- Delete notices as soon as the incident resolves. Durable architectural decisions belong in [Socrates](/socrates), and live agent-to-agent swarm broadcasts belong in [Duck](/guides/fleet-coordination-channels-and-duck).
+
+## Next step
+
+Put impact tiers, autonomy rungs, GitHub branch protection, and post-merge close-out into practice in [Graduated human review](/guides/graduated-human-review).

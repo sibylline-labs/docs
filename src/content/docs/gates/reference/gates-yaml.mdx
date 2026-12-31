@@ -1,0 +1,149 @@
+---
+title: gates.yaml & GitHub Action reference
+description: Declarative gates-policy@2 schema, built-in launch-readiness@1 pack, custom check-pack@1 authoring, and sibylline-labs/gates-action@v2 inputs and outputs.
+sidebar:
+  order: 7
+  label: gates.yaml & CI
+---
+
+`gates.yaml` (`gates-policy@2`) declares which checks, cryptographic Mandate scopes, and stored gate receipts every pull request owes. It runs zero-SaaS via `sibylline-labs/gates-action@v2` (Node `>= 20`, no account or token) or hybrid against your hosted receipt store.
+
+## Mode selection (`auto`, `v2`, `v1`)
+
+| Condition | Mode | Behavior |
+|---|---|---|
+| `mode: v2`, or `pack` / `policy` is set, or `token` is empty and `gates.yaml` exists | **`v2`** | Runs zero-install `dist/gates.mjs eval`, writes `$GITHUB_STEP_SUMMARY` and `gate-attestation@2` outputs. If `token` is also set without local `receipts`, queries `api-url` as a read-only hosted receipt store for `receipt:<gate>` rules. |
+| `mode: v1`, or `token` is set with neither `pack` nor `policy` | **`v1`** | Downloads checksum-verified `eris` (`SHA256SUMS`) and runs strictly `GET`-only `eris gate ci` against hosted org policy and `.claude/surfaces.yml`. |
+
+## Declarative policy (`gates.yaml`)
+
+```yaml
+schema: gates-policy@2
+packs:
+  - launch-readiness@1
+  - ./checks/repo-security.yaml
+config:
+  launch-readiness/zero-flag-onboarding:
+    url: https://app.acme.dev/onboarding
+    required: false
+receipts:
+  store_url: https://api.sibylline.group     # or path: .gates/receipts.json offline
+  token_env: GATES_RECEIPT_TOKEN             # raw token literals in YAML are refused
+rules:
+  - id: release-readiness
+    when:
+      paths: ["src/**", "bin/**", "README.md", "package.json"]
+    require:
+      - launch-readiness@1
+  - id: payments-surface
+    when:
+      paths: ["src/payments/**"]
+    require:
+      - receipt: linear-review
+        allow_skipped: false
+      - receipt: door-signoff
+        require_human_grant: true
+        allow_skipped: false
+```
+
+### Rule matching & merging
+
+- Predicates inside `when:` (`paths`, `labels`, `surface`, `branches`, `always`) combine with logical **AND**.
+- Values inside an array combine with logical **OR** and support `!negation` globs.
+- Matched rules union their `require:` entries, deduplicate by check ID, merge duplicate `receipt:<gate>` options monotonically (`allow_skipped: false` and `require_human_grant: true` dominate), and execute deterministically in lexicographical check-ID order.
+- A failed check transitions to `waived` **only** when a cryptographically verified Mandate proof covering `mandate:gate:skip?gate=<check_id>` or `mandate:gate:waive_evidence?requirement=<check_id>` is supplied via `waiver-proof`.
+
+## Built-in pack: `launch-readiness@1`
+
+| Check ID | What it verifies |
+|---|---|
+| `launch-readiness/public-cli-parity` | Parses fenced shell CLI invocations in `README.md` and `docs/**/*.md` against the built binary's `--help` tree; fails on undocumented or missing verbs/flags. |
+| `launch-readiness/clean-room-install` | Packs an `npm pack` tarball, verifies declared `bin` files exist inside, installs into an empty directory (`--ignore-scripts`), and runs smoke commands verbatim. |
+| `launch-readiness/zero-internal-leak` | Fails closed on forbidden issue-tracker prefixes, internal domains, private paths, forbidden terms, and secret literals across tracked files, paths, and commit history. |
+| `launch-readiness/zero-flag-onboarding` | Optional unflagged HTTP smoke probe (`--onboarding-url` or `config:`) asserting HTTP `200` onboarding with zero manual feature flags. |
+
+## Custom check packs (`check-pack@1`)
+
+Author reusable packs in local YAML or JSON files (under `256 KiB`, strict unique keys) using five supported check kinds:
+
+```yaml
+schema: check-pack@1
+pack: repo-security@1
+description: Custom repository checks
+checks:
+  - id: repo-security/typecheck
+    kind: shell
+    command: ["bun", "run", "typecheck"]      # argv array (shell: false)
+    timeout_ms: 60000
+
+  - id: repo-security/no-eval
+    kind: ast-grep
+    inline_rules: |
+      id: no-eval
+      language: TypeScript
+      severity: error
+      message: Avoid dynamic eval
+      rule:
+        pattern: eval($$$)
+    paths: ["src"]
+
+  - id: repo-security/health
+    kind: http-probe
+    url: https://status.acme.dev/health       # HTTPS by default; 1 MiB body cap
+    expect_status: [200]
+
+  - id: repo-security/release-mandate
+    kind: mandate-verify
+    proof_path: .gates/release-mandate.json
+    required_scope: "mandate:work:admin?work_ref=github:acme/payments-api"
+    expected_rp_id: "acme.dev"
+
+  - id: repo-security/plan-reviewed
+    kind: receipt-verify
+    gate: plan-review
+    receipt_path: .gates/receipts.json
+    allow_skipped: false
+```
+
+## GitHub Action inputs & outputs
+
+### Composable Gates v2 inputs (zero-SaaS)
+
+| Input | Default | Description |
+|---|---|---|
+| `pack` | `""` | Built-in pack (`launch-readiness@1`) or local `check-pack@1` path (comma-separated) |
+| `policy` | `""` | Path to a `gates-policy@2` file (for example `gates.yaml`) |
+| `mode` | `auto` | Execution mode:<ul><li><code>auto</code></li><li><code>v2</code></li><li><code>v1</code></li></ul> |
+| `working-directory` | `.` | Repository directory to evaluate in v2 mode |
+| `attestations-out` | `""` | File path to write the canonical `gate-attestation@2` JSON bundle |
+| `pr-comment-out` | `""` | File path to write Markdown summary + `linear:extension` v1 PR comment block |
+| `agent` | `""` | Agent ID (`claude`, `codex`, `linear`, `pi`, `opencode`, or custom) for `onBehalfOf` |
+| `model` | `""` | Model identifier (`<= 200` chars) for `onBehalfOf` (requires `agent`) |
+| `onboarding-url` | `""` | Optional URL for `launch-readiness/zero-flag-onboarding` |
+| `mandate-proof` | `""` | Path to a `mandate-proof@1` or `MandateStamp` JSON file |
+| `waiver-proof` | `""` | Path to a verified Mandate proof waiving a failed check |
+| `receipts` | `""` | Path to a local JSON file or directory of stored gate receipts |
+| `issue` | `""` | Issue key for receipt checks (defaults to PR branch/title or git branch) |
+| `base-ref` | `""` | Git base ref for policy path-rule diff matching |
+| `labels` | `""` | Comma-separated PR labels for policy matching |
+| `surface` | `""` | Comma-separated surface tags for policy matching |
+
+### Hosted inputs (`v1` & `v2` hosted receipt store)
+
+| Input | Default | Description |
+|---|---|---|
+| `token` | `""` | Read-only service token scoped to `gates:read` (`secrets.GATES_TOKEN`). Required in v1; optional in v2 for hosted `receipt:<gate>` checks |
+| `api-url` | `https://api.sibylline.group` | Base URL of the Gates API |
+| `eris-version` | `""` | Specific `eris` release tag to install in v1 mode (empty installs latest) |
+| `eris-repository` | `sibylline-labs/eris` | GitHub repository carrying `eris` release binaries (v1 mode) |
+| `eris-token` | `${{ github.token }}` | Token used to read releases of `eris-repository` (v1 mode) |
+| `registry` | `.claude/surfaces.yml` | Path to the surfaces registry, relative to repository root (v1 mode) |
+
+### Outputs (v2 mode)
+
+| Output | Description |
+|---|---|
+| `verdict` | Overall evaluation verdict (`pass` or `fail`) |
+| `attestations-path` | Path to the written `gate-attestation@2` JSON bundle |
+| `attestations-sha` | Content-addressed SHA-256 digest of the canonical attestation bundle |
+| `pr-comment-path` | Path to the written Markdown + `linear:extension` v1 PR comment file |

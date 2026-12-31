@@ -1,0 +1,106 @@
+---
+title: Lazy Auth & OAuth 2.1
+description: Remove upfront login friction while keeping privileged tools locked behind minimal, short-lived scopes.
+sidebar:
+  order: 1
+  label: Lazy Auth & OAuth 2.1
+---
+
+Olympus MCP separates zero-friction public discovery from strict, least-privilege organization authorization. Anonymous callers reach discovery and public skills with zero credentials on `/mcp`, while every protected tool and org skill refuses fail-closed with client-aware OAuth 2.1 challenges before any product operation runs.
+
+## Two endpoints, one catalog
+
+| Endpoint | Auth posture | Intended clients |
+|---|---|---|
+| `https://mcp.sibylline.group/mcp` | **Anonymous-first (Lazy Auth).** Discovery and public skills succeed without a token; HTTP `401` fires only on a protected tool or `skill://org/...` read, naming minimal required scopes. | <ul><li>Claude Code (terminal)</li><li>OpenCode</li><li>Cursor</li><li>VS Code</li><li>Codex</li><li>ChatGPT / OpenAI clients</li></ul> |
+| `https://mcp.sibylline.group/org/mcp` | **Auth-required alias.** Challenges every anonymous request—including `server/discover` and `initialize`—with `401` naming all 7 advertised `:read` scopes. | <ul><li>Linear</li><li>Claude Code (web and mobile)</li><li>Any client that authorizes only at connect time</li></ul> |
+
+<Aside type="note" title="Per-endpoint audience pinning (RFC 8707)">
+  Every OAuth 2.1 access token is pinned to the exact endpoint URL it was issued for (`https://mcp.sibylline.group/mcp` or `https://mcp.sibylline.group/org/mcp`). A token minted for `/mcp` is refused on `/org/mcp` and on every `api.sibylline.group` route.
+</Aside>
+
+## Anonymous `noauth` allowlist
+
+On `POST /mcp` with no `Authorization` header, only these requests are admitted:
+
+- **Discovery & liveness:** `server/discover`, `initialize`, `ping`, `tools/list`.
+- **Public catalog listing:** `resources/list` and `skills/list` (returns public skills only; org skills are never queried).
+- **Public skill reads:** `skills/get`, `resources/read`, and `sibylline_guide` when the URI parses as `skill://public/...` (or `sibylline_guide` by public `name`), plus `public_catalog`.
+
+Three fail-closed rules protect the boundary:
+
+1. **`resources/directory/read` always requires auth.** Calling it without a token returns `401` (`scope="gates:read"`), even for a `skill://public/...` prefix.
+2. **No silent downgrade on bad tokens.** If an `Authorization` header is present and fails verification (`401`, `402`, or `403`), the server refuses the request and never falls back to anonymous execution.
+3. **Anonymous flood protection.** Unauthenticated calls on `/mcp` are rate-limited per IP (`120 req/min`, returning `429` when exceeded).
+
+## Lazy Auth & OAuth 2.1 flow
+
+<pre class="mermaid">{`sequenceDiagram
+  participant Client as MCP Client
+  participant MCP as mcp.sibylline.group
+  participant Dash as dash.sibylline.group
+
+  Note over Client,MCP: 1. Anonymous discovery on /mcp
+  Client->>MCP: POST /mcp (public_catalog)
+  MCP-->>Client: 200 OK (public skills + _links.auth)
+
+  Note over Client,MCP: 2. First protected call triggers Lazy Auth
+  Client->>MCP: POST /mcp (doctrine_get, no token)
+  MCP-->>Client: 401 WWW-Authenticate (scope="gates:read")
+
+  Note over Client,Dash: 3. Discovery, PKCE S256 & consent
+  Client->>MCP: GET /.well-known/oauth-protected-resource/mcp
+  Client->>MCP: GET /oauth/authorize (PKCE S256, resource)
+  MCP-->>Dash: 302 /oauth/authorize?request=[id]
+  Dash-->>Client: 302 redirect_uri?code=soc_...
+
+  Note over Client,MCP: 4. Exchange, execute & step-up
+  Client->>MCP: POST /oauth/token (code + code_verifier)
+  MCP-->>Client: 200 { access_token: sib_..., refresh_token: sor_... }
+  Client->>MCP: POST /mcp (Bearer sib_..., doctrine_get)
+  MCP-->>Client: 200 OK (structuredContent + _links)
+  Client->>MCP: POST /mcp (socrates_consult)
+  MCP-->>Client: 403 insufficient_scope (gates:read socrates:read)`}</pre>
+
+## Client-aware refusal shapes
+
+| Condition | HTTP | Response behavior |
+|---|---|---|
+| Anonymous protected call on `/mcp` | `401` | `WWW-Authenticate` with `resource_metadata` and minimal `scope`; JSON-RPC `-32001` (`code: "unauthenticated"`). |
+| Anonymous call on `/org/mcp` | `401` | `WWW-Authenticate` naming all 7 `:read` scopes (plus any write scope of the called method) so connect-time clients consent once. |
+| Expired, revoked, or wrong-audience token | `401` | `WWW-Authenticate` with `error="invalid_token"` and JSON-RPC `-32001`. |
+| Valid token missing required scope | `403` | `WWW-Authenticate` with `error="insufficient_scope"` and the union of already-granted + newly required scopes. |
+| Inactive entitlement or no active seat | `402` | JSON-RPC `-32001` with no `WWW-Authenticate` header. |
+| OpenAI / ChatGPT client on `tools/call` | `200` | `isError: true` result carrying `_meta["mcp/www_authenticate"]` so clients that cannot intercept HTTP `401` still trigger auth. |
+
+<Aside type="tip" title="Why 403 insufficient_scope unions scopes">
+  Some clients (such as VS Code) replace their entire scope list with the `scope` parameter from a `403` challenge rather than merging it. Returning the union of previously granted and newly required scopes ensures stepping up from `gates:read` to `socrates:read` keeps both products authorized.
+</Aside>
+
+## Client identity & token lifetimes
+
+Olympus's OAuth 2.1 Authorization Server at `https://mcp.sibylline.group` supports public clients (`token_endpoint_auth_method: "none"`) through two registration paths:
+
+- **Client ID Metadata Documents (CIMD):** `client_id` is an `https://` URL on port `443` with a public hostname, fetched with redirects disabled (`5s` timeout, `16 KiB` cap) and verified byte-for-byte against the document's `client_id`.
+- **Bounded Dynamic Client Registration (`POST /oauth/register`):** Issues `sdc_` client IDs for loopback `http` redirects (with RFC 8252 port-agnostic matching for desktop IDEs) or four allowlisted web callbacks (`https://linear.app/connect/mcp/callback`, `https://claude.ai/api/mcp/auth_callback`, `https://vscode.dev/redirect`, `https://insiders.vscode.dev/redirect`). Unused registrations expire after `24` hours.
+
+| Artifact | Format | Lifetime | Revocation & security invariants |
+|---|---|---|---|
+| Authorization code | `soc_...` | `10` min | Stored hashed; PKCE `S256` mandatory; single-use; replay immediately revokes the grant and active access token. |
+| Access token | `sib_...` | `1` hr | Opaque, RFC 8707 audience-pinned, capped at the member's live org role, checked against live membership on every call. |
+| Refresh token | `sor_...` | `30` days | Rotated on every refresh; presenting an already-rotated token revokes the entire grant and access token immediately. |
+
+Members can inspect and revoke connected MCP apps anytime in **Settings → Connected apps** at `https://dash.sibylline.group/settings`.
+
+## Step-up scopes & Mandate pre-authorization
+
+Access levels expand monotonically along each product's scope ladder (`read` → `<product>:read`, `write` → `<product>:read <product>:write`, `admin` → adds `<product>:admin`). Authenticated skill discovery and `skill://org/...` reads require `gates:read`.
+
+Write tools that can widen governance rules—`gates_record` and `gates_skip`—accept an optional top-level `mandate_handle` (`mnd_...`). If a write is refused for widening policy, the tool returns `isError: true` with `_links.auth` (`kind: "mandate"`) and `_links.next` pointing to `mandate_request`, which surfaces a WebAuthn passkey `sign_url` for human approval.
+
+For unattended automations (such as Linear Automations), members with `mandate:write` on an active OAuth grant can attach a bounded **standing child mandate** in Dash Settings:
+
+- **Strict monotonic bounds:** `1`–`10,000` uses (`maxUses`), lifetime `<= 30` days, `1`–`16` scoped tools (such as `gates_skip`), and scopes strictly within the parent grant's consented scopes.
+- **Fail-closed fallback:** On exhaustion (`N+1`), expiry, revocation, or an out-of-scope call, execution falls back to the interactive WebAuthn passkey ceremony. Disconnecting the OAuth grant or revoking the standing mandate deletes its sealed custody immediately.
+
+See the full per-tool scope matrix in [Tools & Schemas Reference](/mcp/reference/tools-and-schemas).

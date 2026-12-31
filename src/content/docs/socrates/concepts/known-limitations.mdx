@@ -1,0 +1,33 @@
+---
+title: Known limitations
+description: Roll out Socrates with clear expectations by knowing its current operational bounds and non-goals before scaling org-wide.
+sidebar:
+  order: 5
+  label: Known limitations
+---
+
+This page tracks the current practical constraints and explicit non-goals of Socrates.
+
+## Linear workspace constraints
+
+- **Team-scoped Canon documents only.** Linear app tokens cannot read private or workspace-scoped documents when verifying Canon bindings; Org Canon and Team Canon documents must belong to a readable Linear team or project scope.
+- **Title length and autolink formatting.** Entry titles are capped at `80` single-line characters (and `PRD authored: <title>` must fit within `80` characters for `--kind prd`). Dotted filenames or domains (such as `` `eris.yaml` ``) must be wrapped in backticks so Linear's Markdown save pipeline does not rewrite them into link chips.
+- **Whole-document replacement API.** Linear's GraphQL API replaces an entire document body on update. Concurrent human edits made mid-flight trigger a compare-and-swap retry rather than a partial patch, so heavily edited documents may take a brief retry to settle.
+- **Label provisioning on Linear Free plans.** Linear Free workspaces restrict label groups; Socrates degrades cleanly to unlabelled review Epics and retries label provisioning daily.
+
+## Rubric and daily queue bounds
+
+- **Mechanical detectors can flag deliberate time-bounded waivers.** Phrasing such as `"until migration cutover"` fires `end_condition` by default. Teams tracking deliberate time-bounded acceptances should route pending external rulings to `Key Assumptions` (`--target ka`), pass `--override end_condition="<reason>"`, or disable `end_condition` in org policy.
+- **Rubric versions are immutable.** Historical submissions stay bound to the rubric version that scored them (`rubric@v1`–`rubric@v4`); any future gate or wording change ships as a new version.
+- **Daily Epic verbosity caps.** Depending on your org verbosity preset (`spine` `3`, `load_bearing` `8`, `considered` `15`, `chatty`/`everything` `20`), excess `decision` candidates defer automatically until `00:00 UTC` (explicit `--override` and `--kind practice` submissions bypass the cap).
+- **Hosted auto-resolve size cap.** Optional hosted `auto_resolve` handles Epics with up to `40` decided children; larger Epics fall back cleanly to CLI `eris socrates resolve <epic>`.
+
+## Optional metered inference
+
+- **Semantic contradiction checks, hosted auto-resolve, and Canon dreaming are opt-in.** Without metered inference enabled, Socrates runs its `$0` deterministic baseline (citation-based `NFR-*` Canon checks, local `rubric@v4` scoring, and deterministic CLI resolution) without blocking submissions or reviews.
+- **Unwritten team taste belongs outside Socrates.** Socrates intentionally governs formal, human-ratified architectural decisions rather than informal UX habits or Slack banter—use [Ambient Lore](/lore) for unwritten team reflexes.
+
+## Related pages
+
+- [Troubleshooting](/socrates/reference/troubleshooting) for concrete error slugs and fixes.
+- [Audit-log projection](/socrates/concepts/audit-log-projection) for freeze markers and compare-and-swap retries.

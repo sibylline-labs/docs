@@ -24,6 +24,7 @@ const { collection, showSidebar = true, sections: sectionsProp } = Astro.props;
 const currentSlug = stripBase(Astro.url.pathname, import.meta.env.BASE_URL).replace(/\/$/, "") || "/";
 const inApi = currentSlug === "/api" || currentSlug.startsWith("/api/");
 const inHera = currentSlug === "/hera" || currentSlug.startsWith("/hera/");
+const inPragma = currentSlug === "/pragma" || currentSlug.startsWith("/pragma/");
 const inMandate =
   currentSlug === "/mandate" ||
   currentSlug.startsWith("/mandate/") ||
@@ -32,24 +33,29 @@ const inMandate =
 
 const sections: SidebarSection[] = sectionsProp ?? [
   {
-    label: "Platform & Products",
+    label: "Platform",
     href: "/",
-    isActive: !inApi && !inHera && !inMandate && collection !== undefined,
-  },
-  {
-    label: "API Reference",
-    href: "/api",
-    isActive: inApi,
-  },
-  {
-    label: "Hera Framework",
-    href: "/hera",
-    isActive: inHera,
+    isActive: !inApi && !inMandate && !inPragma && !inHera && collection !== undefined,
   },
   {
     label: "Mandate",
     href: "/mandate",
     isActive: inMandate,
+  },
+  {
+    label: "Pragma",
+    href: "/pragma",
+    isActive: inPragma,
+  },
+  {
+    label: "Hera",
+    href: "/hera",
+    isActive: inHera,
+  },
+  {
+    label: "API Reference",
+    href: "/api",
+    isActive: inApi,
   },
 ];
 

@@ -1,0 +1,71 @@
+---
+title: Audit-log projection
+description: Preserve authenticated human accountability in Linear while projecting compact, tamper-evident living docs for every session.
+sidebar:
+  order: 3
+  label: Audit-log projection
+---
+
+Socrates stores no shadow documentation database. Everything lives directly inside **your own Linear workspace**, organized into two linked layers so humans keep a complete, immutable audit trail while coding agents read a compact, in-force brief before every plan.
+
+Even if you stop using Socrates, every living document, Linear Document Version History revision, review Epic, comment thread, entry ID, and provenance link stays intact in your Linear workspace.
+
+## Layer 1: Immutable review record (`Harmonize` Epics)
+
+Every one-way decision (`--kind decision`), locked PRD decision register (`--kind prd`), or cross-site contradiction (`--kind conflict`) files as a native Linear sub-issue under at most one daily **`Harmonize`** review Epic per project (`Socrates review · <Mon>-<DD>`):
+
+- **Never touches Linear Triage.** Epics file on the project's configured filing team in its lowest-position `Backlog` or `Unstarted` state and assign directly to the **project lead**.
+- **Deduplicated and bounded.** Identical `(kind, title, statement)` proposals deduplicate by SHA-256 without creating duplicate tickets; whole PRD registers batch into one `PRD authored: <Title>` sub-issue; excess proposals past the daily verbosity cap defer cleanly to `00:00 UTC`.
+- **Full deliberation stays on the sub-issue.** Reviewers debate rejected alternatives, residual risk, and wording edits right in the sub-issue's Linear comment thread before marking it `Done` (accept) or `Canceled` (reject).
+
+### Authenticated human `IssueHistory` consent
+
+Socrates never treats an automated ticket closure as architectural approval. Before applying or rejecting any sub-issue when a `Harmonize` Epic closes, Socrates inspects Linear's immutable **`IssueHistory`** (`stateChangeOf`) for that sub-issue:
+
+- **Authenticated workspace members only.** Only a `Done` or `Canceled` transition performed by an authenticated human workspace member is accepted as consent.
+- **Bot and auto-close rejection.** Transitions made by bots, apps, guests, GitHub auto-close triggers, or workflow automation rules are **rejected**—Socrates leaves the living docs untouched, carries the sub-issue over to a new `Harmonize` Epic, and posts an explanatory comment naming why it was held.
+- **Idempotent receipts.** Once resolved, Socrates posts a receipt comment on each accepted sub-issue citing its allocated entry ID (`AP-D14`) and target document URL.
+
+## Layer 2: Compact living projection
+
+Approved entries project into up to five lazily created living documents per enrolled project (`1-Pager`, `Load-Bearing Decisions`, `Key Assumptions`, `Retro Findings`, `Practices`)—each separated into `## Current`, `## Superseded`, and `## Open conflicts`:
+
+- **Never deletes history.** Superseding an entry moves its full original text intact under `## Superseded` with `superseded-by: <new-id>`. Nothing disappears from the audit trail while `## Current` stays small enough for every agent to read in seconds.
+- **Clickable provenance.** Every projected entry carries its `--source` URL and a `reviewed: [<KEY>](<url>) · approved by <Name>` back-link straight to the deliberation thread and approving human.
+- **Linear native versioning.** Linear's built-in **Document Version History** and author attribution record every document save permanently.
+
+## Append-only conflict resolution & `sourceCommentId` grounding
+
+When a `Conflict` sub-issue is marked `Done` by a human reviewer and the Epic closes, Socrates propagates the human's settled resolution across every linked site without erasing prior records:
+
+- **Append-only prose updates.** Beneath any bullet citing the conflicted entry ID in a linked Linear document (`Load-Bearing Decisions`, PRDs, `Canon`), Socrates **appends** `- Resolved on <ISSUE-KEY>: <settled text>` below the original wording rather than overwriting it.
+- **Register row updates & cross-issue comments.** Cited Markdown register rows update in place with `(resolved on <ISSUE-KEY>)`, linked Linear issues receive an idempotent cross-reference comment, and external URLs (such as GitHub PRs) are logged on the resolution receipt.
+- **Strict `sourceCommentId` grounding (optional hosted `auto_resolve`).** When an org opts into hosted `auto_resolve`, the hosted agent **never writes to Linear directly** and **never invents resolution prose**. Every `amend` or `settle` directive must cite a real human `sourceCommentId` (or the filed `Proposed resolution:` block) verified against live Linear state. Linear issue state (`Done` vs. `Canceled`) always has the final word; if no human comment or proposed resolution exists on a `Conflict`, Socrates refuses to guess and carries the sub-issue over.
+
+## Five surgical write guards on every save
+
+Linear's API replaces an entire document body on update, so Socrates **never** lets a model regenerate a whole document. Every write runs a serialized, deterministic surgical splice protected by five mechanical checks:
+
+<pre class="mermaid">{`sequenceDiagram
+  participant S as Socrates Writer (Locked)
+  participant L as Linear API
+
+  S->>L: 1. Read document (base body)
+  Note over S: Check freeze markers & truncation<br/>Splice entry / append resolution<br/>Verify no-shrink (all IDs & row keys survive)
+  S->>L: 2. Fresh read before save (CAS check)
+  Note over S: Abort & retry if a human edited mid-flight
+  S->>L: 3. Write verified document body
+  S->>L: 4. Post-write read-back check
+  Note over S: Confirm every expected ID landed cleanly`}</pre>
+
+1. **Freeze respect (`frozen`)** — Any document containing `<!-- socrates-freeze: reason -->` or a visible blockquote `> **Frozen: reason**` refuses all automated writes immediately.
+2. **Truncation guard (`truncated`)** — Partial or truncated upstream reads (`content truncated`, `(...)`, `[…]`) abort before splicing so a partial read can never clobber a document.
+3. **No-shrink invariant (`shrink`)** — Every existing entry ID (`AP-D1`, `AP-P2`) and Markdown register row key (`` | `NFR-AUTHZ-1` | ``) must survive the splice—even during supersession. Any missing ID aborts the write before touching Linear.
+4. **Canonicalized compare-and-swap (`changed-before-write`)** — A fresh read immediately before save normalizes Linear's save-time Markdown rewrites and catches genuine concurrent human edits, retrying cleanly instead of clobbering human work.
+5. **Post-write read-back verification (`verify-failed`)** — A read-back after save confirms every expected entry ID and register key landed in Linear and no unexpected IDs appeared.
+
+## Related pages
+
+- Inspect exact document formats and freeze markers in [Living docs schema](/socrates/reference/living-docs-schema).
+- Walk through an end-to-end review cycle in [Human-governed decision audit](/guides/human-governed-decision-audit).
+- See how formal audited decisions pair with unwritten team taste in [Socrates vs. Ambient Lore](/lore/concepts/socrates-and-lore).

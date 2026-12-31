@@ -3,7 +3,7 @@ title: "SQLite Durable Objects & Outbox"
 description: "Single-tenant and per-run SQLite Durable Objects, non-tenant keyed objects, lazy schema migrations, synchronous SyncTx transactions, ordered & dead-lettered transactional outboxes, durable operations, HeraStateMachine, plain-stub doors, and tenant erasure."
 sidebar:
   order: 7
-  label: "SQLite Durable Objects & Outbox"
+  label: "Durable Objects"
 ---
 
 `@sibylline-labs/hera/durable-object` (aliased at `./worker` and re-exported from `@sibylline-labs/hera`) provides `TenantDurableObject` for strict one-SQLite-database-per-organization (or per-run) isolation, `KeyedDurableObject` for non-tenant keyed coordination, `HeraStateMachine.define` for compile-time-verified SQLite row lifecycles, and `runDoor` / `runDoorSync` for traced plain-stub doors.

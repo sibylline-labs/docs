@@ -1,0 +1,56 @@
+---
+title: Tiers and Proof-of-Possession
+description: Verify routine calls offline in sub-milliseconds with holder-bound HTTP PoP, and upgrade high-stakes mutations to online revocation without rewriting guards.
+sidebar:
+  order: 7
+  label: Tiers & PoP
+---
+
+Mandate uses one canonical scope grammar and one passkey ceremony across two deployment tiers. You can adopt Tier 1 offline with zero infrastructure and upgrade individual high-risk endpoints to Tier 2 simply by swapping the verifier configuration.
+
+## Tier 1 Offline vs. Tier 2 Online
+
+| Property | Tier 1 — Offline (`mandate-proof@1`) | Tier 2 — Online Authority (`/v1/mandates/*`) |
+| --- | --- | --- |
+| **Credential** | Self-contained JSON bundle + `mandate-link+jws` chain | Opaque bearer handle (`mnd_<orgId>_<secret>`) hashed with SHA-256 at the door |
+| **Holder binding** | Ephemeral P-256 `cnf.jwk` private key per hop (`X-Mandate-Pop`) | Single-session holder lock (`holder_session`, refusing mismatches with `mandate_out_of_path`) |
+| **Network calls at verify** | **0** — pure WebCrypto (`< 1 ms`) | 1 atomic `POST /v1/mandates/use` or spend-hold call returning an ES256 `mandate-use+jws` stamp |
+| **Revocation** | Expiry (`exp`) only — use short TTLs (`5–15 min`) | Instant subtree revocation (`POST /v1/mandates/{id}/revoke`), no passkey required |
+| **Global `max_uses`** | Local process/isolate only | Atomic ledger across all processes and ancestors (`exhausted`) |
+| **Async human approval** | Human signs locally beforehand | `POST /v1/mandates/requests` returns `sign_url` + one-time `mct_` claim token |
+
+## HTTP Request Proof-of-Possession (`X-Mandate-Pop`)
+
+Without Proof-of-Possession, a proof bundle copied from proxy logs or a compromised browser tab could be replayed against another path or method until `exp`. `verifyHttpRequest()` requires two headers:
+
+1. **`X-Mandate-Proof`** (`<= 32 KiB`): the `mandate-proof@1` chain ending at the leaf's public `cnf.jwk`.
+2. **`X-Mandate-Pop`** (`<= 4 KiB`): a compact ES256 JWS (`typ: "mandate-pop+jws"`) signed by the leaf's private `cnf.jwk` binding `{ v: 1, method, origin, path, query, body_sha256?, iat, jti, chain_digest }`.
+
+<pre class="mermaid">{`sequenceDiagram
+  participant Agent as Leaf Agent<br/>(holds cnf.jwk private key)
+  participant Edge as Edge / Tool Guard<br/>(pure WebCrypto · <1 ms)
+  participant Origin as Protected API
+
+  Agent->>Edge: Request + X-Mandate-Proof + X-Mandate-Pop
+  Edge->>Edge: 1. Verify enrolled root passkey (UP=1, UV=1) & chain
+  Edge->>Edge: 2. Verify ES256 PoP under leaf cnf.jwk
+  Edge->>Edge: 3. Match chain_digest, method, origin, path, query, body_sha256
+  Edge->>Edge: 4. Check freshness (60s / 30s skew) & narrows() scope
+  Edge->>Edge: 5. ReplayStore.consume(jti, expiresAt)
+  alt Any check fails
+    Edge-->>Agent: 401/403 { error: code } (ReplayStore untouched)
+  else Verified
+    Edge->>Origin: Strip X-Mandate-* headers & forward
+  end`}</pre>
+
+Mutating any component — URL, method, query string, or body byte — invalidates the PoP check immediately (`pop_request_mismatch` or `pop_body_mismatch`). Stale `iat` timestamps fail `pop_expired` (`maxPopAgeSeconds: 60`, `maxClockSkewSeconds: 30`).
+
+<Aside type="tip" title="ReplayStore DoS resistance">
+  `ReplayStore.consume()` runs strictly **after** WebAuthn root, chain, ES256 PoP signature, request binding, freshness, and scope checks all pass. Unauthenticated traffic can never pollute or evict entries from your replay store.
+</Aside>
+
+## Tier 2 JWKS Audit Stamps
+
+After a Tier 2 authority authorizes a call, it returns an ES256-signed `mandate-use+jws` attestation referencing `/.well-known/jwks.json`. Downstream audit pipelines verify that stamp offline with `verifyMandateStamp()` — never seeing the secret `mnd_` handle.
+
+See [Off-Agent Verification](/security/off-agent-verification) and the [Mandate API Explorer](/mandate-api).

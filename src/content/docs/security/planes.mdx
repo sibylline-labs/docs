@@ -1,0 +1,63 @@
+---
+title: Control Plane vs. Data Plane
+description: Keep proprietary source code and local secrets off Sibylline infrastructure while governing every agent workflow centrally.
+sidebar:
+  order: 1
+  label: Control vs. Data Plane
+---
+
+Olympus operates strictly as a **control plane**. Source trees, git histories, unredacted build logs, local `.env` files, and production credentials remain in your execution plane (developer machines, CI runners, and customer-owned systems of record).
+
+## Separation of Responsibilities
+
+| Dimension | Data Plane (Your Machines, CI & Ephemeral Sandboxes) | Control Plane (Olympus Cloud, US) |
+| --- | --- | --- |
+| **Source code & git history** | <ul><li>Full repository checkouts on developer workstations and CI runners</li><li>Ephemeral Firecracker microVM checkouts during active Cloud Agent runs only</li></ul> | **None** — zero persistent repository mirrors, git clones, or source code indexes |
+| **Secrets & `.env` files** | <ul><li>Local `.env` files and developer credentials stay on disk</li><li>Vendored Gitleaks `v8.30.1` (220 rules) + 13-class redactor runs before any socket opens</li></ul> | <ul><li>Irreversible SHA-256 digests of Olympus tokens</li><li>AES-256-GCM envelope-encrypted external OAuth tokens</li><li>Server-side log redaction backstop</li></ul> |
+| **Static & cryptographic checks** | <ul><li>`pragma check` AST analysis runs locally and in CI</li><li>`gates-action@v2` check packs evaluate commits on your runners</li><li>Offline Mandate WebAuthn ES256 verification</li></ul> | <ul><li>Hosted organization doctrines and unwaivable impact floors</li><li>SHA-bound `gate-receipt@v2/v3` records and optional post-scan text artifact copies (`<= 48 KiB`)</li></ul> |
+| **Durable operational state** | <ul><li>Local `~/.eris/yaks.json` credentials (strict mode `0600`)</li><li>Local Ambient Lore database before opt-in sync</li></ul> | <ul><li>Isolated per-organization US-pinned storage</li><li>Member identities, roles, seats, event cursors, deduplication clusters, and compiled org skill bundles</li></ul> |
+| **Systems of record** | <ul><li>GitHub (repositories, PRs, branch protections)</li><li>Linear (issues, living docs, Canon, review Epics, receipt comments)</li><li>Slack & observability tools</li></ul> | Minimal routing, verification, and deduplication metadata required to connect your tools |
+
+## One-Way Metadata & Digest Flow
+
+<pre class="mermaid">{`flowchart LR
+  subgraph DataPlane["Data Plane (Customer-Controlled)"]
+    Repo["Source Code & Git History<br/>Local Worktrees · CI Runners"]
+    Secrets["Local .env & Provider Keys<br/>Never Sent to Olympus"]
+    Scan["Local Outbound Guard<br/>Gitleaks v8.30.1 + 13-Class Redactor"]
+    Repo --> Scan
+  end
+
+  subgraph ControlPlane["Olympus Control Plane (US)"]
+    Store["Isolated Per-Org Store<br/>SHA-256 Digests · Receipts<br/>Scrubbed Reports · Event Envelopes"]
+  end
+
+  Scan -->|"1. Scrubbed metadata & SHA-256 digests"| Store
+  Store -.->|"2. Policy, skills & content-free wakes"| DataPlane
+
+  style DataPlane stroke:#1a6b3c,stroke-width:2px,stroke-dasharray:5 5
+  style ControlPlane stroke:#8b8a87,stroke-width:2px,stroke-dasharray:5 5`}</pre>
+
+### Flow Guarantees
+
+1. **Outbound metadata only:** Only scrubbed friction reports, Socrates candidate metadata, content-free event envelopes (`bus-envelope@1`), SHA-256 artifact digests, and optional bounded post-scan text artifacts (`<= 48 KiB`) cross from the data plane into Olympus. Any file containing binary content or triggering a local secret-scan rule omits the stored copy automatically.
+2. **Policy & wakes downward:** The control plane returns compiled org skill bundles, active Formal Gates doctrines, and content-free wake envelopes (`org`, `source`, `type`, entity IDs) so agents fetch full issue or PR payloads directly from your systems of record.
+
+## Blast-Radius Analysis
+
+Separating control metadata from customer execution sharply bounds the impact of any single-plane incident:
+
+- **If the control plane were compromised:** An attacker gains **zero customer source code**, **zero plaintext `sib_` user or service tokens** (only SHA-256 hashes are stored), and **zero local developer `.env` files**. External Linear OAuth tokens are envelope-encrypted with per-organization 256-bit data-encryption keys, and Linear-free organizations hold no Linear credentials at all.
+- **If a developer laptop or cloud sandbox were compromised:** The local agent cannot self-approve off-machine [Formal Gates](/security/off-agent-verification), cannot forge a WebAuthn passkey [Mandate](/mandate), and inside a [Cloud Agents microVM](/security/zero-secret-sandboxes) holds zero long-lived LLM, GitHub, Linear, or Olympus credentials.
+- **If you leave Olympus:** Executing [self-serve organization deletion](/security/audit-and-archive#immediate-self-serve-organization-deletion) revokes every token immediately and runs a crash-resumable 30-step purge across all isolated per-org control-plane stores and US archival storage—while leaving your GitHub repositories, Linear issues, living documents, and Slack history completely intact.
+
+<Aside type="tip" title="Verify what leaves your machine">
+  Every read and submission command in `@sibylline-labs/eris` is open source under Apache-2.0. You can inspect outbound payloads locally with `--output json` or `--dry-run` (where supported) before anything reaches `https://api.sibylline.group`.
+</Aside>
+
+## Related Reading
+
+- [System Topology](/security/topology) — End-to-end network map across laptops, CI, microVMs, and Olympus.
+- [Trust Boundaries](/security/trust-boundaries) — Edge header stripping, uncached authorization, and bounded contexts.
+- [Data Protection](/security/data-protection) — Transit, storage, execution controls, and exact retention windows.
+- [Local Redaction](/security/redaction) — Pre-socket Gitleaks scanning and the 13 deterministic redaction classes.

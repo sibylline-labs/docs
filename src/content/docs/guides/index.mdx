@@ -1,0 +1,229 @@
+---
+title: Guides & use cases
+description: Pick the exact engineering failure you want to stop and walk straight to a working fix.
+sidebar:
+  label: Guides & use cases
+  order: 3
+---
+
+Every guide walks through one concrete engineering outcome end to end—complete with commands, configuration, and verification checks. Jump directly to the failure mode you want to solve below.
+
+## Agent coordination {#agent-coordination}
+
+Coordinate parallel agents across laptops, CI, and cloud sandboxes without API rate-limit storms, stale local skill forks, or weak models going off the rails.
+
+### Event Bus
+
+<CardGrid>
+  <LinkCard
+    title="Replace polling with push events"
+    description="Swap 429 retry loops and laptop-sleep blindness for durable WebSocket push delivery from Linear, GitHub, Logfire, and Executor."
+    href="/guides/replace-polling-with-push-events"
+  />
+  <LinkCard
+    title="Fleet coordination: Channels & Duck"
+    description="Coordinate parallel agent sessions with shared channels, idempotent acks, and non-waking shared-failure Duck notices."
+    href="/guides/fleet-coordination-channels-and-duck"
+  />
+  <LinkCard
+    title="Event-driven agent workflows"
+    description="Wire worked recipes for Logfire alert triage, PR review wakes, and merge-train reactions under enforceable wake policy."
+    href="/guides/event-driven-agent-workflows"
+  />
+</CardGrid>
+
+### Olympus MCP
+
+<CardGrid>
+  <LinkCard
+    title="Zero-drift shared core skills"
+    description="Serve one version-pinned skill catalog to Claude Code, OpenCode, Cursor, VS Code, Codex, and Linear with zero manual repo syncing."
+    href="/guides/shared-zero-drift-skills"
+  />
+  <LinkCard
+    title="Instant skill rotation"
+    description="Roll out updated org skill bundles centrally across connected clients without local reinstalls or stale symlinks."
+    href="/guides/instant-skill-rotation"
+  />
+  <LinkCard
+    title="Steer smaller models with HAL"
+    description="Use structured _links.next hints, strict JSON schemas, and progressive disclosure so smaller, cheaper models stay on track."
+    href="/guides/steer-smaller-models-hal"
+  />
+</CardGrid>
+
+## Memory & Canon {#memory-and-context}
+
+Keep architectural decisions, NFRs, and unwritten team taste current inside Linear and Slack so agents build like native teammates instead of literal spec readers.
+
+### Socrates
+
+<CardGrid>
+  <LinkCard
+    title="Stop decisions from rotting"
+    description="Project living architectural docs and Org Canon inside Linear from an immutable audit trail without silent AI overwrites."
+    href="/guides/stop-rotting-decisions"
+  />
+  <LinkCard
+    title="Anti-rot NFRs without PM hygiene"
+    description="Keep assumptions and non-functional requirements conflict-checked via daily coalesced review Epics—even when nobody grooms docs."
+    href="/guides/anti-rot-nfrs-without-pm-hygiene"
+  />
+  <LinkCard
+    title="Human-governed audit trail"
+    description="Prove authenticated humans deliberate and approve every living-doc change with zero bot auto-closes and comment-grounded history."
+    href="/guides/human-governed-decision-audit"
+  />
+</CardGrid>
+
+### Ambient Lore
+
+<CardGrid>
+  <LinkCard
+    title="Capture unwritten team reflexes"
+    description="Turn repeated review feedback, UX taste, and house idioms into durable cultural memory with Chatham House safety."
+    href="/guides/capture-unwritten-team-reflexes"
+  />
+  <LinkCard
+    title="Inject precedent pre-build"
+    description="Surface relevant house conventions and cross-repo precedent to coding agents before they write the first line of code."
+    href="/guides/inject-precedent-pre-build"
+  />
+  <LinkCard
+    title="Ambient Slack & Canon graduation"
+    description="Bridge informal Slack precedent directly into formally reviewed Socrates Canon so cultural knowledge compounds over time."
+    href="/guides/ambient-slack-and-canon-graduation"
+  />
+</CardGrid>
+
+## Verification & governance {#verification-and-governance}
+
+Verify pull requests outside the agent's machine, enforce org-wide safety floors, and graduate low-risk changes off mandatory human review without losing auditability.
+
+### Formal Gates
+
+<CardGrid>
+  <LinkCard
+    title="Off-machine PR verification"
+    description="Evaluate PR claims independently in CI against pushed commits with SHA-bound receipts the authoring agent cannot forge."
+    href="/guides/off-machine-pr-verification"
+  />
+  <LinkCard
+    title="Org policy & team scoping"
+    description="Define policy once, enforce unwaivable org floors and monotonic ratchets, and tune team-level postures dynamically."
+    href="/guides/org-policy-and-team-scoping"
+  />
+  <LinkCard
+    title="Graduated human review"
+    description="Let low-risk changes merge safely on verified receipts while keeping high-risk one-way doors behind human sign-off and close-out checks."
+    href="/guides/graduated-human-review"
+  />
+</CardGrid>
+
+### Pragma (MIT)
+
+<CardGrid>
+  <LinkCard
+    title="Code-derived architecture graph"
+    description="Derive a live typed state-machine architecture graph directly from annotations in TypeScript and Python code."
+    href="/pragma/guides/code-derived-architecture-graph"
+  />
+  <LinkCard
+    title="Enforce 6 static boundary gates in CI"
+    description="Catch boundary, contract, mint, posture, coherence, and trust violations statically before code ever merges."
+    href="/pragma/guides/six-static-boundary-gates"
+  />
+  <LinkCard
+    title="Multi-repo estate graph & diffs"
+    description="Track cross-repo architecture drift across services and review generated Mermaid diffs directly on pull requests."
+    href="/pragma/guides/multi-repo-estate-graph"
+  />
+</CardGrid>
+
+## Security & isolation {#security-and-isolation}
+
+Isolate untrusted agent execution from real credentials and cryptographically bound every high-impact tool call with passkey-rooted authority.
+
+### Cloud Agents
+
+<CardGrid>
+  <LinkCard
+    title="Teleport a live dirty worktree"
+    description="Move an active coding session and uncommitted local changes seamlessly between your laptop, BYO server, and cloud sandbox."
+    href="/guides/teleport-live-worktree"
+  />
+  <LinkCard
+    title="Zero-secret Firecracker sandboxes"
+    description="Execute untrusted agent code in hardware-isolated microVMs with allowlisted egress brokering and zero secrets inside the VM."
+    href="/guides/zero-secret-cloud-sandboxes"
+  />
+  <LinkCard
+    title="Event-triggered cloud runs"
+    description="Launch isolated cloud sandboxes automatically from webhooks, alerts, and tracker events with bounded budgets."
+    href="/guides/event-triggered-cloud-runs"
+  />
+</CardGrid>
+
+### Mandate (MIT)
+
+<CardGrid>
+  <LinkCard
+    title="Bound tool-call blast radius"
+    description="Enforce cryptographic parameter bounds (amount, host, method, resource) right before side effects execute—with plain-English passkey approval."
+    href="/mandate/guides/bound-tool-call-blast-radius"
+  />
+  <LinkCard
+    title="Delegate coordinator authority"
+    description="Let a coordinating agent hand sub-agents strictly narrower permissions across processes via the narrows() lattice."
+    href="/mandate/guides/delegate-coordinator-authority"
+  />
+  <LinkCard
+    title="Instant chain revocation & payments"
+    description="Revoke an entire delegation subtree immediately in Tier 2 and authorize bounded agent spend with reserve, capture, and release."
+    href="/mandate/guides/chain-revocation-and-payments"
+  />
+</CardGrid>
+
+## Tooling & telemetry {#tooling-and-telemetry}
+
+Connect developer workspaces cleanly and capture agent tooling friction before it stalls an entire engineering fleet.
+
+### Eris CLI
+
+<CardGrid>
+  <LinkCard
+    title="Install & connect a workspace"
+    description="Install @sibylline-labs/eris, sign in via browser device flow with GitHub or Linear, and verify org entitlements."
+    href="/guides/eris-install-and-connect"
+  />
+  <LinkCard
+    title="Terminal + Linear Workbench"
+    description="Pair local terminal coding sessions with Linear's local coding worker in a single dual-cockpit workflow."
+    href="/guides/eris-dual-cockpit-workbench"
+  />
+  <LinkCard
+    title="Workspace health & CI doctor"
+    description="Diagnose org bindings, authentication state, and CI readiness from one deterministic command."
+    href="/guides/eris-workspace-health-and-ci"
+  />
+</CardGrid>
+
+### Yaks
+
+<CardGrid>
+  <LinkCard
+    title="Capture friction mid-run"
+    description="Log broken hooks, stale docs, and tooling bugs in one non-blocking line with local secret redaction before egress."
+    href="/guides/capture-friction-mid-run"
+  />
+  <LinkCard
+    title="Deduplicate swarm friction"
+    description="Cluster duplicate friction reports from parallel agents into clean, weighted Linear Triage issues instead of spam."
+    href="/guides/deduplicate-swarm-triage"
+  />
+  <LinkCard
+    title="Vendor friction routing"
+    description="Route internal repository friction to your own team while sending upstream harness and CLI issues directly to Sibylline."
+    href="/guides/vendor-friction-routing"
+  />
+</CardGrid>

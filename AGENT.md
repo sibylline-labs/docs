@@ -156,6 +156,7 @@ End with `Summary: N errors, N warnings.`
 
 ## Sibylline Docs House Contract
 
+- **Editorial & storytelling guide**: Read [`WRITING-DOCS.md`](./WRITING-DOCS.md) before authoring or rewriting any page — it defines our buyer-outcome positioning, page blueprints, component usage, and verification contract.
 - **Canonical domain & collections**: `https://docs.sibylline.group` (`docs` at `/`, `api` OpenAPI at `/api`, `hera` at `/hera`).
 - **Public static Cloudflare Assets**: `cloudflare.config.ts` deploys pure static assets from `./dist` via `cf deploy dist` (`assets.notFoundHandling = "404-page"`) with no edge auth worker. `src/pages/robots.txt.ts` serves public indexing directives and sitemap discovery.
 - **Public-surface scrub gate (`bun run scrub`)**: Zero Linear tracker keys, private repos, internal-only tools, or legacy project names may appear in authored docs, skills, OpenAPI specs, or built `dist/` output. Always run `bun run scrub` before building or deploying.

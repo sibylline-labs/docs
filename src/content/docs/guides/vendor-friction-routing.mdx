@@ -1,0 +1,150 @@
+---
+title: Vendor Friction Routing
+description: Route upstream Eris CLI and harness defects straight to Sibylline with --vendor while keeping internal repo tooling bugs in your own Linear Triage.
+sidebar:
+  order: 12
+  label: Vendor friction routing
+---
+
+Not every snag an agent hits belongs in your company's Linear backlog. When a repo script, pre-commit hook, or internal skill breaks, your platform team owns the fix. When the `eris` CLI itself crashes or a file under `~/.eris/harness` misbehaves, filing it into your internal Triage stalls the bug with engineers who cannot patch the upstream binary—while filing repo-local bugs to a vendor wastes everyone's time.
+
+**`--vendor`** cleanly separates those two streams on a single CLI. Reports about `eris` route directly to Sibylline's tracker, enforce a local ownership guard so repo bugs never leak upstream, and stay trackable from your own terminal and dashboard as Sibylline posts fix-loop checkpoints.
+
+## Workspace vs. vendor routing
+
+<pre class="mermaid">{`flowchart LR
+  Agent["Agent Hits Friction"] --> Check{"Is the failing surface<br/>eris or ~/.eris/harness?"}
+  Check -->|"No: repo script, hook, doc"| WS["eris yak issue<br/>(no --vendor)"]
+  Check -->|"Yes: eris verb or harness"| Guard{"Local Guard:<br/>Text names eris?"}
+  Guard -->|"No"| Refuse["Exit 1: yak-vendor-unowned<br/>Drop --vendor or name verb"]
+  Guard -->|"Yes"| Vendor["eris yak issue --vendor<br/>Sibylline Tracker"]
+  WS --> OrgLinear["Your Linear Triage"]
+  Vendor --> Track["Track via eris yak reports,<br/>eris yak status <id> & /yak/support"]`}</pre>
+
+### Quick ownership rule
+
+| Failing surface | Pass `--vendor`? | Where it lands |
+|---|---|---|
+| <ul><li>Your repo's scripts, Makefiles, or CI workflows</li><li>Your repo's `AGENTS.md`, skills, or prompt templates</li><li>Your repo's pre-commit hooks or custom CLIs</li></ul> | **No** (default) | Your organization's Linear Triage (`route: "workspace"`). |
+| <ul><li>Any `eris` CLI subcommand, flag, or exit code</li><li>A file under `~/.eris/harness`</li></ul> | **Yes** (`--vendor`) | Sibylline's vendor tracker (`route: "vendor"`), mirrored back to your org in `eris yak reports` and `https://dash.sibylline.group/yak/support`. |
+
+To prevent accidental misrouting, the CLI enforces a local ownership check before opening a socket: `--vendor` exits `1` with `yak-vendor-unowned` unless `--summary`, `--body`, `--evidence`, or `--repro` explicitly names `eris` as a word (such as an `eris` verb or a `~/.eris/` path).
+
+## Step-by-step workflow
+
+<Steps>
+  <Step title="Confirm the failing surface belongs to eris" agent agentTip="Agents verify the binary or file path before adding --vendor so internal repo tooling issues stay in the workspace tracker.">
+    Check which binary or file produced the failure. If the failing command is an `eris` subcommand (for example `eris yak discover`) or lives under `~/.eris/harness`, `--vendor` applies. If it lives inside your repository tree, omit `--vendor`.
+
+    ```sh
+    eris --version
+    ```
+
+    ```text title="Example output"
+    0.42.0
+    ```
+  </Step>
+
+  <Step title="File the upstream defect with --vendor" agent agentTip="Agents pass --vendor on issue, suggest, or fatal and name the failing eris verb or ~/.eris/ path in the report.">
+    Add `--vendor` to `issue`, `suggest`, or `fatal`. Local 13-class secret redaction runs identically before anything leaves your machine:
+
+    ```sh
+    eris yak issue --vendor \
+      --summary "eris yak discover --team fails when team name contains spaces" \
+      --repro "eris yak discover projects --team 'Core Platform'" \
+      --body-file - <<'EOF'
+    Running `eris yak discover projects --team 'Core Platform'` returned
+    `yak-config-no-match` even though `eris yak discover teams` lists `Core Platform`.
+    Passing the team key works; spaces in the display name fail lookup.
+    EOF
+    ```
+
+    ```text title="Example output"
+    recorded: 01JC4M7Q9R8V2N6T4W0Y2B4D6E
+    ```
+
+    Save the returned observation ID (`01JC4M7Q9R8V2N6T4W0Y2B4D6E`) if you want to check its individual checkpoint timeline later.
+  </Step>
+
+  <Step title="List your organization's vendor reports" agent agentTip="Any signed-in member or agent can check the status of the organization's own --vendor reports.">
+    List up to `100` of your organization's `--vendor` submissions alongside their live Sibylline Linear issue key and workflow state:
+
+    ```sh
+    eris yak reports
+    ```
+
+    ```text title="Example output"
+    issue     state        submitted                 summary
+    PLAT-108  In Progress  2026-11-18T10:15:00.000Z  eris yak discover --team fails when team name contains spaces
+    ```
+
+    The mirror exposes only your organization's own report summaries, Linear issue links, live workflow states, and vendor checkpoints—never raw bodies, evidence, or another organization's reports.
+  </Step>
+
+  <Step title="Inspect fix-loop checkpoints and apply the release" agent agentTip="Agents inspect eris yak status <vendor-report-id> to see when a fix ships and which update command to run.">
+    Query one vendor report ID to read every milestone checkpoint (`triaged`, `fix-started`, `pr-open`, `merged`, `released`, `fixed`, or `wont-fix`):
+
+    ```sh
+    eris yak status 01JC4M7Q9R8V2N6T4W0Y2B4D6E
+    ```
+
+    ```text title="Example output"
+    summary:  eris yak discover --team fails when team name contains spaces
+    issue:    PLAT-108 (https://linear.app/issue/PLAT-108)
+    state:    Done (completed)
+
+    2026-11-18T11:02:00.000Z  triaged      Reproduced spaces in team display name lookup.
+    2026-11-18T16:45:00.000Z  pr-open      Opened PR trimming and quoting team names.
+    2026-11-19T14:20:00.000Z  fixed        Shipped in 0.42.1.
+
+    fixed in 0.42.1 — run: eris update
+    ```
+
+    When the latest checkpoint reaches `fixed`, run the upgrade command printed on the last line:
+
+    ```sh
+    eris update
+    ```
+
+    <Aside type="tip" title="Automate wake-ups with the Event Bus">
+      Every vendor checkpoint emits an IDs-only `yak.checkpoint` event onto your organization's [Event Bus](/bus) (`yak:observation:<id>`), so subscribed agents can wake automatically the moment a fix ships without polling.
+    </Aside>
+  </Step>
+</Steps>
+
+## Confirm it's working
+
+Verify that your vendor report is visible in both the CLI JSON stream and Dash:
+
+```sh
+eris --json yak status 01JC4M7Q9R8V2N6T4W0Y2B4D6E
+```
+
+```json title="Example output"
+{
+  "id": "01JC4M7Q9R8V2N6T4W0Y2B4D6E",
+  "summary": "eris yak discover --team fails when team name contains spaces",
+  "issue_identifier": "PLAT-108",
+  "issue_url": "https://linear.app/issue/PLAT-108",
+  "state": { "name": "Done", "type": "completed" },
+  "submitted_at": "2026-11-18T10:15:00.000Z",
+  "checkpoints": [
+    {
+      "id": "01JC4N2A8B9C0D1E2F3G4H5J6K",
+      "stage": "fixed",
+      "note": "Shipped in 0.42.1.",
+      "release": "0.42.1",
+      "command": "eris update",
+      "created_at": "2026-11-19T14:20:00.000Z"
+    }
+  ]
+}
+```
+
+You can also view all vendor submissions and their checkpoint timelines in the browser at `https://dash.sibylline.group/yak/support`.
+
+## Next steps
+
+- [CLI Reference](/yaks/reference/cli) — Full schemas for `eris yak reports`, `eris yak status <id>`, and `eris yak checkpoint`.
+- [Capture Friction Mid-Run](/guides/capture-friction-mid-run) — Wire `eris yak ready` into every session so agents file friction automatically.
+- [Troubleshooting](/yaks/reference/troubleshooting) — Fix `yak-vendor-unowned`, `vendor-report-not-found`, or `yak-reports-unavailable`.

@@ -1,0 +1,258 @@
+---
+/**
+ * ProductMark — canonical 24×24 vector marks for Sibylline products and foundations.
+ *
+ * Mirrors Dash's product marks (`apps/dash` in `olympus` at `origin/main`):
+ * - `yak`: exact `YAK_STROKES` from `apps/dash/src/lib/site/yak-mark.ts`
+ * - `socrates`: exact `SOCRATES_STROKES` from `apps/dash/src/lib/socrates-site/socrates-mark.ts`
+ * - `eris`: exact `ERIS_*` curves from `apps/dash/src/ds2/components/eris-mark.tsx` (`variant="icon"` scaled 120→24)
+ * - Other products: exact Lucide v1.98.0 (ISC) paths matching `apps/dash/src/components/portal/product-header.tsx`
+ *
+ * Color convention matches Dash: `eris`, `socrates`, and `yak` default to `text-brand`
+ * (forest on paper, lime on deep teal); all other products default to `text-muted-foreground`.
+ *
+ * Upstream lift candidate for `@sibylline-labs/ui` (`/Users/danmiles/Desktop/sibylline/skunkworks/ui`).
+ */
+import { cn } from "@/lib/cn";
+import type { HTMLAttributes } from "astro/types";
+
+export type ProductMarkId =
+  | "eris"
+  | "socrates"
+  | "gates"
+  | "bus"
+  | "yak"
+  | "cloud-agents"
+  | "demeter"
+  | "lore"
+  | "mcp"
+  | "mandate"
+  | "pragma"
+  | "graph"
+  | "hera";
+
+interface Props extends Omit<HTMLAttributes<"svg">, "viewBox" | "fill"> {
+  product: ProductMarkId;
+}
+
+interface StrokeSpec {
+  d: string;
+  width?: number;
+  opacity?: number;
+}
+
+interface CircleSpec {
+  cx: number;
+  cy: number;
+  r: number;
+  fill?: boolean;
+}
+
+const YAK_STROKES: readonly StrokeSpec[] = [
+  { d: "M9 10C5.4 10.2 2.8 8.2 3.2 3.8", width: 1.75 },
+  { d: "M15 10C18.6 10.2 21.2 8.2 20.8 3.8", width: 1.75 },
+  {
+    d: "M9 10C9 9 10.2 8.6 12 8.6S15 9 15 10V14.8C15 17.8 13.8 19.8 12 19.8S9 17.8 9 14.8Z",
+    width: 1.75,
+  },
+  { d: "M9 11.5L6.8 14.4M15 11.5l2.2 2.9M9.3 13.8l-1.4 3.2M14.7 13.8l1.4 3.2", width: 1.4 },
+  { d: "M10.7 13.4h.01M13.3 13.4h.01", width: 2.25 },
+];
+
+const SOCRATES_STROKES: readonly StrokeSpec[] = [
+  { d: "M4.5 4.5H19.5", width: 1.75 },
+  {
+    d: "M12 7.5H6.2C4.6 7.5 3.6 8.7 3.6 10.1C3.6 11.4 4.6 12.3 5.8 12.3C6.9 12.3 7.7 11.5 7.7 10.5",
+    width: 1.75,
+  },
+  {
+    d: "M12 7.5H17.8C19.4 7.5 20.4 8.7 20.4 10.1C20.4 11.4 19.4 12.3 18.2 12.3C17.1 12.3 16.3 11.5 16.3 10.5",
+    width: 1.75,
+  },
+  { d: "M9.4 10.4V18.6M14.6 10.4V18.6", width: 1.75 },
+  { d: "M12 11V18", width: 1.2 },
+  { d: "M6.5 20.2H17.5", width: 1.75 },
+  { d: "M5.7 10.1h.01M18.3 10.1h.01", width: 2 },
+];
+
+// Scaled from ErisMark (`variant="icon"`, 120×120 -> 24×24: cx=12, cy=12, r=15.6).
+// Kept monochrome in currentColor so paper (forest) and deep-teal (lime) registers both hold contrast.
+const ERIS_STROKES: readonly StrokeSpec[] = [
+  { d: "M12 8.1C12 12.31 12 16.68 12 20.42", width: 1.48 },
+  // Left wing
+  { d: "M11.53 12.94C9.5 7.94 5.76 5.14 1.7 5.6", width: 1.38 },
+  { d: "M1.7 5.6C2.48 8.57 4.98 10.44 8.57 11.38", width: 1.13 },
+  { d: "M11.14 13.56C8.72 9.97 5.92 7.94 3.26 8.41", width: 0.79, opacity: 0.72 },
+  { d: "M11.38 14.5C8.41 13.72 5.14 12.47 2.95 10.6", width: 1.15 },
+  { d: "M11.53 16.06C9.19 15.74 6.7 14.96 5.14 13.56", width: 1.02 },
+  { d: "M11.61 17.46C10.13 17.46 8.57 17.15 7.48 16.06", width: 0.87 },
+  // Right wing
+  { d: "M12.47 12.94C14.5 7.94 18.24 5.14 22.3 5.6", width: 1.38 },
+  { d: "M22.3 5.6C21.52 8.57 19.02 10.44 15.43 11.38", width: 1.13 },
+  { d: "M12.86 13.56C15.28 9.97 18.08 7.94 20.74 8.41", width: 0.79, opacity: 0.72 },
+  { d: "M12.62 14.5C15.59 13.72 18.86 12.47 21.05 10.6", width: 1.15 },
+  { d: "M12.47 16.06C14.81 15.74 17.3 14.96 18.86 13.56", width: 1.02 },
+  { d: "M12.39 17.46C13.87 17.46 15.43 17.15 16.52 16.06", width: 0.87 },
+];
+
+const ERIS_CIRCLES: readonly CircleSpec[] = [{ cx: 12, cy: 5.14, r: 1.44, fill: true }];
+
+// Exact Lucide v1.98.0 (ISC) icon geometry rendered at stroke-width 1.75 to match Yak/Socrates weight.
+const LUCIDE_ICONS: Record<
+  Exclude<ProductMarkId, "eris" | "socrates" | "yak">,
+  { strokes: readonly StrokeSpec[]; circles?: readonly CircleSpec[] }
+> = {
+  // ShieldCheck
+  gates: {
+    strokes: [
+      {
+        d: "M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z",
+      },
+      { d: "m9 12 2 2 4-4" },
+    ],
+  },
+  // RadioTower
+  bus: {
+    strokes: [
+      { d: "M4.9 16.1C1 12.2 1 5.8 4.9 1.9" },
+      { d: "M7.8 4.7a6.14 6.14 0 0 0-.8 7.5" },
+      { d: "M16.2 4.8c2 2 2.26 5.11.8 7.47" },
+      { d: "M19.1 1.9a9.96 9.96 0 0 1 0 14.1" },
+      { d: "M9.5 18h5" },
+      { d: "m8 22 4-11 4 11" },
+    ],
+    circles: [{ cx: 12, cy: 9, r: 2 }],
+  },
+  // Sprout
+  "cloud-agents": {
+    strokes: [
+      {
+        d: "M14 9.536V7a4 4 0 0 1 4-4h1.5a.5.5 0 0 1 .5.5V5a4 4 0 0 1-4 4 4 4 0 0 0-4 4c0 2 1 3 1 5a5 5 0 0 1-1 3",
+      },
+      { d: "M4 9a5 5 0 0 1 8 4 5 5 0 0 1-8-4" },
+      { d: "M5 21h14" },
+    ],
+  },
+  demeter: {
+    strokes: [
+      {
+        d: "M14 9.536V7a4 4 0 0 1 4-4h1.5a.5.5 0 0 1 .5.5V5a4 4 0 0 1-4 4 4 4 0 0 0-4 4c0 2 1 3 1 5a5 5 0 0 1-1 3",
+      },
+      { d: "M4 9a5 5 0 0 1 8 4 5 5 0 0 1-8-4" },
+      { d: "M5 21h14" },
+    ],
+  },
+  // ScrollText
+  lore: {
+    strokes: [
+      { d: "M15 12h-5" },
+      { d: "M15 8h-5" },
+      { d: "M19 17V5a2 2 0 0 0-2-2H4" },
+      {
+        d: "M8 21h12a2 2 0 0 0 2-2v-1a1 1 0 0 0-1-1H11a1 1 0 0 0-1 1v1a2 2 0 1 1-4 0V5a2 2 0 1 0-4 0v2a1 1 0 0 0 1 1h3",
+      },
+    ],
+  },
+  // Plug
+  mcp: {
+    strokes: [
+      { d: "M12 22v-5" },
+      { d: "M15 8V2" },
+      { d: "M17 8a1 1 0 0 1 1 1v4a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V9a1 1 0 0 1 1-1z" },
+      { d: "M9 8V2" },
+    ],
+  },
+  // Fingerprint
+  mandate: {
+    strokes: [
+      { d: "M12 10a2 2 0 0 0-2 2c0 1.02-.1 2.51-.26 4" },
+      { d: "M14 13.12c0 2.38 0 6.38-1 8.88" },
+      { d: "M17.29 21.02c.12-.6.43-2.3.5-3.02" },
+      { d: "M2 12a10 10 0 0 1 18-6" },
+      { d: "M2 16h.01" },
+      { d: "M21.8 16c.2-2 .131-5.354 0-6" },
+      { d: "M5 19.5C5.5 18 6 15 6 12a6 6 0 0 1 .34-2" },
+      { d: "M8.65 22c.21-.66.45-1.32.57-2" },
+      { d: "M9 6.8a6 6 0 0 1 9 5.2v2" },
+    ],
+  },
+  // Waypoints
+  pragma: {
+    strokes: [
+      { d: "m10.586 5.414-5.172 5.172" },
+      { d: "m18.586 13.414-5.172 5.172" },
+      { d: "M6 12h12" },
+    ],
+    circles: [
+      { cx: 12, cy: 20, r: 2 },
+      { cx: 12, cy: 4, r: 2 },
+      { cx: 20, cy: 12, r: 2 },
+      { cx: 4, cy: 12, r: 2 },
+    ],
+  },
+  graph: {
+    strokes: [
+      { d: "m10.586 5.414-5.172 5.172" },
+      { d: "m18.586 13.414-5.172 5.172" },
+      { d: "M6 12h12" },
+    ],
+    circles: [
+      { cx: 12, cy: 20, r: 2 },
+      { cx: 12, cy: 4, r: 2 },
+      { cx: 20, cy: 12, r: 2 },
+      { cx: 4, cy: 12, r: 2 },
+    ],
+  },
+  // Layers
+  hera: {
+    strokes: [
+      {
+        d: "M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83z",
+      },
+      { d: "M2 12a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 12" },
+      { d: "M2 17a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 17" },
+    ],
+  },
+};
+
+const BRAND_PRODUCTS = new Set<ProductMarkId>(["eris", "socrates", "yak"]);
+
+const { product, class: className, ...attrs } = Astro.props;
+const defaultColor = BRAND_PRODUCTS.has(product) ? "text-brand" : "text-muted-foreground";
+
+const icon =
+  product === "yak"
+    ? { strokes: YAK_STROKES, circles: [] }
+    : product === "socrates"
+      ? { strokes: SOCRATES_STROKES, circles: [] }
+      : product === "eris"
+        ? { strokes: ERIS_STROKES, circles: ERIS_CIRCLES }
+        : { strokes: LUCIDE_ICONS[product].strokes, circles: LUCIDE_ICONS[product].circles ?? [] };
+---
+
+<svg
+  aria-hidden="true"
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+  class={cn("size-4 shrink-0", defaultColor, className)}
+  data-product-mark={product}
+  {...attrs}
+>
+  {
+    icon.strokes.map((s) => (
+      <path d={s.d} stroke-width={s.width ?? 1.75} stroke-opacity={s.opacity} />
+    ))
+  }
+  {
+    icon.circles.map((c) =>
+      c.fill ? (
+        <circle cx={c.cx} cy={c.cy} r={c.r} fill="currentColor" stroke="none" />
+      ) : (
+        <circle cx={c.cx} cy={c.cy} r={c.r} stroke-width={1.75} />
+      ),
+    )
+  }
+</svg>

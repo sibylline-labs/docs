@@ -1,0 +1,233 @@
+---
+title: Six Static Boundary Gates
+description: Block raw egress, unauthorized state minting, unanchored paths, and posture regressions in CI milliseconds before human review.
+sidebar:
+  order: 3
+  label: Six Boundary Gates
+---
+
+<Badge text="Team Scale" variant="note" />
+
+When multiple engineers and coding agents ship concurrently, a single raw `fetch`, a dropped guard, or a weakened state check can silently open an unauthenticated path into an internal service. Pragma runs six deterministic static gates in CI — five on HEAD (`pragma lint`) and `G-Posture` comparing base to head (`pragma check`) — so structural regressions fail in milliseconds before a human reviewer ever opens the diff.
+
+## CI Gate Flow
+
+<pre class="mermaid">{`flowchart LR
+  PR["Pull Request<br/>Base SHA + Head SHA"]
+  Lint["pragma lint .<br/>Boundary · Mint · Trust<br/>Contract · Coherence"]
+  Check["pragma check --base<br/>G-Posture Regression Check"]
+  Diff["pragma diff --format md<br/>Sticky Mermaid PR Comment"]
+  Gate["CI Status<br/>0 = Mergeable · 1 = Blocked"]
+
+  PR --> Lint --> Gate
+  PR --> Check --> Gate
+  PR --> Diff`}</pre>
+
+## Walkthrough
+
+<Steps>
+  <Step title="Lock down directory archetypes and zones in pragma.ts">
+    Combine `ArchPropertyPack` and `FinancePropertyPack` at the repository root, and isolate untrusted code inside a `defineZone` subtree whose rules cannot be relaxed by nested files:
+
+    ```ts title="pragma.ts"
+    import { defineEstate } from "@sibylline-labs/pragma";
+    import { ArchPropertyPack } from "@sibylline-labs/pragma/arch";
+    import { FinancePropertyPack } from "@sibylline-labs/pragma/finance";
+
+    export default defineEstate({
+      name: "acme",
+      packs: [ArchPropertyPack, FinancePropertyPack],
+    });
+    ```
+
+    ```ts title="apps/payments/pragma.ts"
+    import { defineService } from "@sibylline-labs/pragma";
+
+    export default defineService("acme-payments", {
+      archetype: "FinancialWorker",
+    });
+    ```
+
+    ```ts title="apps/payments/src/adapters/pragma.ts"
+    import { defineZone } from "@sibylline-labs/pragma";
+
+    export default defineZone("merchant-adapters", {
+      archetype: "LiquidAdapter",
+    });
+    ```
+
+    `FinancialWorker` and `LiquidAdapter` both set `overrides: { mode: "deny" }`, so no inline `// @pragma-allow` comment can bypass them.
+  </Step>
+
+  <Step title="Catch real G-Boundary and G-Trust violations locally" agent>
+    Suppose a pull request adds a raw `httpx.post` in Python or routes a public door straight to an internal billing door without a verifier:
+
+    ```python title="services/orders/client.py"
+    import httpx
+
+    async def notify_billing(order_id: str):
+        return await httpx.AsyncClient().post(
+            "https://billing.acme.dev/charge",
+            json={"order_id": order_id},
+        )
+    ```
+
+    Run `pragma lint .` locally:
+
+    ```bash
+    bunx pragma lint .
+    ```
+
+    ```text title="Example output (failing)"
+    [ERROR] [G-Boundary/boundary-raw-transport] services/orders/client.py:4 (notify_billing)
+      Raw httpx call outside a declared @client boundary.
+      fix: Wrap the call in @client(...) or define_client(...) targeting a declared door.
+    [ERROR] [G-Trust/trust-unanchored-path] apps/gateway/src/routes.ts:28 (publicCharge)
+      External door srn:door:acme-gateway/charge reaches srn:door:acme-billing/charge with empty trust_anchors.
+      fix: Require a minted state from an anchored verifier, or declare open: { because }.
+
+    Summary: 2 error(s), 0 warning(s)
+    ```
+
+    Replace the raw `httpx` call with a `@client` targeting `srn:door:acme-billing/charge`, require `Session#verified@1` from your anchored `verifier`, and re-run:
+
+    ```bash
+    bunx pragma lint .
+    ```
+
+    ```text title="Example output (clean)"
+    pragma: clean (0 findings)
+    ```
+  </Step>
+
+  <Step title="Verify external anchors with pragma.observations.json" agent>
+    For external `srn:res:` trust anchors (such as an IdP JWKS endpoint or on-chain contract), record probe observations in `pragma.observations.json` and pass `--observations`:
+
+    ```json title="pragma.observations.json"
+    {
+      "anchors": [
+        {
+          "srn": "srn:res:idp/jwks",
+          "observed": true,
+          "env": "prod",
+          "probe": "https://idp.acme.dev/.well-known/jwks.json",
+          "observed_at": "2026-12-30T12:00:00Z",
+          "ttl_seconds": 86400
+        }
+      ],
+      "service_envs": {
+        "acme-payments": "prod"
+      }
+    }
+    ```
+
+    ```bash
+    bunx pragma lint . \
+      --observations pragma.observations.json \
+      --json
+    ```
+
+    ```json title="Example output"
+    {
+      "ok": true,
+      "errors": 0,
+      "warnings": 0,
+      "findings": []
+    }
+    ```
+
+    If an anchor is observed `false`, stale past `ttl_seconds`, or observed in `dev` while `acme-payments` targets `prod`, `pragma lint` fails closed with `trust-anchor-unobserved` or `env-anchor-mismatch`.
+  </Step>
+
+  <Step title="Block posture regressions in GitHub Actions">
+    Add `.github/workflows/pragma.yml` with `fetch-depth: 0` so `G-Posture` can reconstruct the base commit graph in a detached worktree inside `.git/`:
+
+    ```yaml title=".github/workflows/pragma.yml"
+    name: architecture-gates
+    on: [pull_request]
+
+    permissions:
+      contents: read
+      pull-requests: write
+
+    jobs:
+      pragma:
+        runs-on: ubuntu-latest
+        steps:
+          - uses: actions/checkout@v4
+            with:
+              fetch-depth: 0
+          - uses: oven-sh/setup-bun@v2
+          - uses: sibylline-labs/pragma@v1
+            with:
+              base-ref: ${{ github.event.pull_request.base.sha }}
+              observations: pragma.observations.json
+              strict: "true"
+              run-lint: "true"
+              run-check: "true"
+              comment: "true"
+    ```
+
+    Test the same base-to-head check locally before pushing:
+
+    ```bash
+    bunx pragma check --base origin/main --json
+    ```
+
+    ```json title="Example output (blocked regression)"
+    {
+      "status": "fail",
+      "ok": false,
+      "blocking": 1,
+      "findings": [
+        {
+          "gate": "G-Posture",
+          "slug": "posture-guard-removed",
+          "tier": "error",
+          "file": "apps/gateway/src/routes.ts",
+          "line": 42,
+          "symbol": "bffDoor",
+          "message": "Door srn:door:acme-gateway/bff removed guard srn:flag:acme-gateway/BFF_ENABLED.",
+          "fix": "Restore the guard SRN on bffDoor."
+        }
+      ]
+    }
+    ```
+
+    Restoring the guard flips `pragma check --base origin/main` back to exit `0` (`"ok": true, "blocking": 0`).
+  </Step>
+
+  <Step title="Teach your coding agents to self-check before opening PRs" agent>
+    Install the standalone Pragma Agent Skill so Claude Code, OpenCode, Cursor, and Codex declare primitives and run the gates automatically:
+
+    ```bash
+    npx skills add sibylline-labs/pragma -g
+    ```
+
+    Add a brief pointer to `AGENTS.md` or `CLAUDE.md` so fresh sessions run the exact CI commands:
+
+    ```markdown title="AGENTS.md"
+    ## Architecture Gates (Pragma)
+    Before pushing or opening a pull request, run:
+    - `bunx pragma lint .`
+    - `bunx pragma check --base origin/main`
+    Resolve every error-tier slug before reporting the task complete.
+    ```
+  </Step>
+</Steps>
+
+<Aside type="tip" title="Auditable inline overrides with @pragma-allow">
+  When an archetype uses `overrides: { mode: "warn-and-log" }`, you can document a scoped exception with `// @pragma-allow <slug>: <reason>` (`# @pragma-allow ...` in Python) on the line or the line above it. Zones and `FinancePropertyPack` archetypes default to `overrides: { mode: "deny" }`, rejecting inline suppressions outright.
+</Aside>
+
+## How to Confirm It Is Working
+
+1. Open a test PR that removes a `guards` entry or introduces a raw `fetch()` call.
+2. Confirm the `architecture-gates` check fails with exit `1`, annotates the exact line in the GitHub Files Changed view, and posts a sticky Mermaid diff comment naming the regression.
+3. Revert the violation and confirm the check turns green (`lint-errors: 0`, `boundary-findings: 0`).
+
+## Next Steps
+
+- Try breaking each gate interactively in the [Compromise Lab](/pragma/compromise-lab).
+- Scale boundary contracts across repositories in [Multi-Repo Estate Graph](/pragma/guides/multi-repo-estate-graph).
+- Review every gate slug and fix in [CLI and Error Reference](/pragma/reference/cli-and-errors).

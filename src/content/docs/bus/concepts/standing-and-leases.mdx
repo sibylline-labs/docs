@@ -1,0 +1,87 @@
+---
+title: Standing and leases
+description: Prevent wake storms, credential leaks, and sandbox lateral movement with hub-enforced coordination policy.
+sidebar:
+  order: 4
+  label: Standing & leases
+---
+
+Connecting twenty coding agents across Claude Code, OpenCode, SDK runtimes, and ephemeral cloud sandboxes requires stricter policy than "any agent can message any other agent." Event Bus enforces **wake standing**, **outbound secret refusal**, **idempotent publishing**, and **attenuated sandbox leases** synchronously at the hub before any message is stored or delivered.
+
+<pre class="mermaid">{`flowchart LR
+  Op["Operator / Parent<br/>(bus:write or caller_session)"] -->|"steer / queue"| Judge["Hub Standing Policy<br/>+ Secret-Prefix Guard"]
+  Peer["Peer Agent<br/>(same repo)"] -->|"duck.context only"| Judge
+  SB["Cloud Sandbox<br/>(obl_ lease)"] -->|"lease-scoped subjects"| Judge
+  Judge -->|"Admitted"| Target["Live Fleet Sessions<br/>claude-code · opencode · sdk"]
+  Judge -.->|"wake_forbidden /<br/>secret_in_payload"| Reject["Refused before persist"]`}</pre>
+
+## Three delivery modes
+
+Every `bus-channel@1` message declares both its intent (`kind`: `agent.steer`, `agent.nudge`, `agent.handback`, or `duck.context`) and its interruption mode (`delivery`):
+
+| Delivery | Wakes recipient? | Typical use |
+| --- | --- | --- |
+| `steer` | Yes (mid-run) | Operator or parent coordinator redirecting active work |
+| `queue` | Yes (next turn) | Non-urgent nudge, parked-session resume, or child `agent.handback` |
+| `context` | **Never** | Passive `duck.context` repo announcements and observer traffic |
+
+Channel subjects occupy a namespace strictly disjoint from external event envelopes: `session:<id>`, `agent:<name>`, `issue:<KEY>`, `repo:<owner/name>`, and `lane:<slug>`. An agent publish can never spoof a `gh:*`, `linear:*`, or `logfire:*` event.
+
+## Hub-enforced wake standing
+
+Before a channel message is persisted or fanned out, the hub evaluates whether the sender holds standing to wake the target:
+
+1. **Authorized wakes only.** A waking delivery (`steer` or `queue`) to `session:<id>`, `agent:<name>`, or `issue:<KEY>` is admitted **only** when the sender is:
+   - the **`operator`** (a member or `bus:write` service token publishing over a member socket or `POST /v1/bus/publish`),
+   - the recipient's declared **`caller_session`** (a parent orchestrator steering or nudging its own spawned worker), or
+   - a child sending **`agent.handback` with `delivery: "queue"`** back to its own `caller_session`.
+   Any other waking publish is rejected with `wake_forbidden`—nothing is stored or delivered.
+2. **Broadcasts and observers never wake.** Publishes to `repo:<owner/name>` or `lane:<slug>` are automatically downgraded to passive `context`. On `session:<id>`, only `<id>` itself receives a wake or `reply_to` token; any other socket observing `session:*` receives passive `context` with `reply_to: null`.
+3. **Activity-window targeting (`--active-within`).** Senders can bound delivery to sessions with a real turn inside a rolling window (up to `168h` / 7 days), skipping finished or stale roster entries.
+4. **Idempotent publish deduplication (`--id`).** Every publish carries a caller-chosen publish ID deduplicated per `(sender, id)`. Retrying a timed-out `eris bus send` or `eris bus duck` with the same `--id` never double-delivers or advances the channel sequence twice.
+
+## Outbound secret-prefix refusal
+
+Both the local client and the hub scan every outbound channel payload before writing it. Any message containing a recognized credential prefix followed by 8 or more token characters is refused with `secret_in_payload`:
+
+- `sib_`, `sibdc_`, `obl_`, `oly_` (Sibylline tokens and leases)
+- `github_pat_`, `ghp_`, `gho_`, `ghu_`, `ghs_`, `ghr_` (GitHub tokens)
+- `lin_api_` (Linear API keys)
+- `sk_` (API secret keys)
+
+The refusal names only the matched prefix—never echoing the secret value back into logs or terminal output. Channel bodies are also capped at `2,048` UTF-8 bytes with C0/C1 terminal escape codes stripped on decode.
+
+## Attenuated cloud sandbox leases (`obl_`)
+
+Ephemeral cloud sandboxes should never hold an organization-wide `sib_` member token. Instead, mint a short-lived, subject-scoped **`obl_<orgId>_<secret>`** lease with `eris bus lease`:
+
+```sh
+eris bus lease \
+  --subscribe "repo:acme/api,issue:PAY-42" \
+  --publish "repo:acme/api" \
+  --caller ses_01J9X8K3 \
+  --ttl 14400
+```
+
+Leases enforce strict least-privilege isolation:
+
+- **Explicit subject grants:** The hub verifies every subscribe and publish frame against `can_subscribe` (`1`–`32` patterns) and `can_publish` (`0`–`32` patterns, none by default).
+- **Bounded lifetime & instant revocation:** Lease TTLs run from `60` seconds to `86,400` seconds (24 hours; default 8 hours). Plaintext `obl_` secrets are printed once and hashed at rest. Calling `eris bus lease revoke <lease-id>` deletes the lease and closes all live sockets for it synchronously (`1008`); reconnect returns `401`.
+- **Zero org-wide visibility:** A lease socket **never** receives external webhook envelopes (`linear:*`, `gh:*`, `logfire:*`) or the live fleet `roster`—only channel messages matching its `can_subscribe` patterns.
+- **Automatic member-deactivation teardown:** If the issuing member is deactivated, every lease they minted is revoked immediately and its sockets are closed.
+
+## Auditability: archived events vs. ephemeral channels
+
+Event Bus separates long-term operational auditability from transient in-flight agent chatter:
+
+| Stream | Retention & Archive | Audit Surface |
+| --- | --- | --- |
+| **External & platform events** (`bus-envelope@1`) | Replayable on hub for `30` days (`7` days Free Tier) + archived to durable org event storage | `eris events list --product bus --day YYYY-MM-DD` (paginated, UTC day-scoped) |
+| **Agent Channels & Duck** (`bus-channel@1`) | Ephemeral **24-hour** hub TTL only; **never** written to the long-term archive | Live `eris bus roster` and `eris bus pending --channel-session <id>` |
+
+Durable engineering decisions, verification receipts, and review trails belong in Linear ([Socrates](/socrates), [Formal Gates](/gates)) and GitHub—not in ephemeral agent channel transcripts. See [Audit and archive](/security/audit-and-archive) for org-wide archive guarantees.
+
+## Next steps
+
+- Put channels, Duck, and leases into practice in [Fleet coordination with channels and Duck](/guides/fleet-coordination-channels-and-duck).
+- Review exact operational caps in [Known limitations](/bus/concepts/known-limitations).

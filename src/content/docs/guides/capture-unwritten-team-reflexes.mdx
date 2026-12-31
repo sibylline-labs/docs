@@ -1,0 +1,140 @@
+---
+title: Capture Unwritten Team Reflexes
+description: Turn opt-in agent sessions, sibling repositories, and Slack bookmarks into confirmed, team-wide reflexes in minutes without writing essays.
+sidebar:
+  order: 16
+  label: Capture unwritten team reflexes
+---
+
+Most engineering taste dies in ephemeral PR comments and Slack threads because nobody has time to write a formal document for a two-sentence habit. Every new hire—and every fresh coding-agent session—then trips over the same unwritten expectations until a senior reviewer intervenes.
+
+Ambient Lore turns those day-to-day signals into compact cards you confirm or reject in seconds, then syncs confirmed reflexes across every developer machine.
+
+<pre class="mermaid">{`flowchart LR
+  Sessions["Opt-In Sessions<br/>Claude Code · OpenCode"]
+  Repos["Sibling Repos<br/>lore osmosis"]
+  Slack["Slack Bookmarks<br/>:bookmark: · :duck: · #oh"]
+  Strip["Local Strip & Redact<br/>No Diffs · No Secrets"]
+  Dream["Discover or Hosted Dream<br/>Proposes unreviewed Cards"]
+  Swipe["5-Second Curation<br/>lore swipe → lore sync"]
+
+  Sessions --> Strip --> Dream
+  Repos --> Dream
+  Slack --> Dream
+  Dream --> Swipe`}</pre>
+
+## Prerequisites
+
+- `@sibylline-labs/lore` installed locally (`npm install --global @sibylline-labs/lore`).
+- Authenticated with `eris login` (for hosted Team Lore sync and hosted collective dreaming).
+- Optional: `GEMINI_API_KEY` set if you prefer local-only extraction instead of hosted collective dreaming.
+
+<Steps>
+  <Step title="Initialize Lore and scan your repositories" agent>
+    Create your local store (`~/.lore/lore.db`) and run manifest-only Artifact Osmosis across your local checkouts so Lore learns the structural traits your repositories already ship:
+
+    ```sh
+    lore init --yes
+    lore osmosis ~/dev --all-local
+    ```
+
+    ```text title="Example output"
+    Initialized ~/.lore/lore.db
+    Osmosis scanned 6 repos under ~/dev (brand=acme):
+      acme/payments-web    surfaces=web_app         traits=cmd-k,copy-toast,slide-over
+      acme/billing-portal  surfaces=web_app         traits=cmd-k,copy-toast
+      acme/payments-api    surfaces=api             traits=structured-errors,hmac-verify
+      acme/payments-cli    surfaces=cli             traits=json-flag,exit-codes
+    Stored 6 manifests (source lines kept local).
+    ```
+
+    Only manifest fingerprints (package names, route trees, and trait markers) are stored for sync—proprietary source code never crosses the wire.
+  </Step>
+  <Step title="Preview what leaves your machine before dreaming" agent>
+    Before sharing any session excerpts with your organization's hosted collective dream, run a dry-run preview without `--apply`:
+
+    ```sh
+    lore dream --share-excerpts
+    ```
+
+    ```text title="Example output"
+    Dry run (no network calls):
+      Unread sessions: 9 (Claude Code: 6, OpenCode: 3)
+      Stripped locally: tool calls, diffs, file contents, logs, secret tokens
+      Would send: 42 excerpts in 1 push (prompts capped at 500 chars + memory notes)
+    ```
+
+    Nothing leaves your laptop during dry-run. Before any excerpt is queued, Lore drops tool outputs, code diffs, file bodies, pasted logs, and secret-shaped tokens locally—leaving only your own prompts (truncated to `500` characters) and memory notes.
+  </Step>
+  <Step title="Submit stripped excerpts to hosted collective dreaming" agent>
+    Send the pending excerpts so patterns multiple teammates hit independently can surface together as `unreviewed` cards:
+
+    ```sh
+    lore dream --apply --share-excerpts
+    ```
+
+    ```text title="Example output"
+    Harvested to acme: accepted=42 duplicates=0 refused=0
+    Cursors advanced for 9 documents.
+    ```
+
+    If hosted collective dreaming is disabled for your organization, Lore prints `Hosted dreaming is off for this org: dreaming locally.` and falls back cleanly to local extraction with no cursor lost. To automate this nightly, register the schedule once:
+
+    ```sh
+    lore init --yes --with-schedule --share-excerpts
+    ```
+  </Step>
+  <Step title="Capture sharp precedent and moments directly in Slack">
+    Inside verified internal public channels where `@Dionysus` is present, teammates can bookmark precedent in one click without breaking flow:
+
+    - React **`:bookmark:`** on a message to siphon it into `unreviewed` Team Lore.
+    - React **`:duck:`** to capture both an `unreviewed` Lore card and a 90-day funny moment.
+    - Post candid quotes in **`#oh`** to capture `quote_wall` moments and `chatham_house` Lore silently (never quoted outside internal channels).
+  </Step>
+  <Step title="Curate the deck in under a minute and sync">
+    Open the swipe deck in your terminal (or pass `--web` for a browser deck with `cmd+k`) and pull/push team changes:
+
+    ```sh
+    lore swipe
+    lore sync --json
+    ```
+
+    ```json title="Example output"
+    {
+      "org": "acme",
+      "head": 418,
+      "pulled": { "items": 4, "decisions": 9, "manifests": 2 },
+      "pushed": { "items": 3, "decisions": 5, "manifests": 1 },
+      "conflicts": [],
+      "refused": []
+    }
+    ```
+
+    Swipe durable habits **`confirm`** (served to agents pre-build), lock sensitive context as **`chatham_only`** (permanently `chatham_locked`), and swipe noise **`reject`**. Confirmed `operational` cards reach teammates on their next `lore sync`.
+  </Step>
+</Steps>
+
+<Aside type="tip" title="Encode repo-wide house rules alongside reflexes">
+  Add a `house_traits` array to `~/.lore/config.json` (or commit a shared `lore.team.json`) to enforce structural rules across every repository—such as a required CI runner pool or aligned SDK versions. `lore osmosis` evaluates them against tracked files (`git ls-files`) and `lore gaps` flags every failing repo with file-path evidence.
+</Aside>
+
+## How to confirm it's working
+
+Verify that your newly confirmed cards appear in your repo's reflex feed and in Dash:
+
+```sh
+lore reflexes --compact
+```
+
+```text title="Example output"
+Team Lore reflexes (acme · primary=web_app · adopt or waive in 1 line):
+- [slide-over-over-modal] Slide-over sheets for detail editors: Use slide-over drawers instead of centered modals for record editing.
+- [copy-button-toast] Toast on every copy button: Confirm every clipboard copy with an inline toast and keyboard focus preserved.
+```
+
+Open `dash.sibylline.group/lore` and check the **Team Lore** tab to confirm your synced cards, lanes, temperatures, and verbatim receipts are visible to the rest of the organization.
+
+## Next steps
+
+- Put your confirmed deck to work before code is written in **[Inject Precedent Pre-Build](/guides/inject-precedent-pre-build)**.
+- Understand temperature locks and 90-day Moments in **[Reflexes & Temperature](/lore/concepts/reflexes-and-temperature)**.

@@ -1,0 +1,93 @@
+---
+title: The State-Machine Graph
+description: Model services, doors, objects, and cryptographic trust anchors as a deterministic code-derived graph instead of static boxes.
+sidebar:
+  order: 6
+  label: State-Machine Graph
+---
+
+Pragma compiles every repository into a single deterministic **`1.0.0-alpha1`** graph. Instead of loose boxes and arrows, the graph models a typed state machine: **nodes** identified by flat Sibylline Resource Names (`srn:`), **edges** representing runtime invocations (`calls`) and secret or config custody (`reads`), and **transitions** that promote untrusted data into trusted states.
+
+## Mental Model
+
+<pre class="mermaid">{`flowchart LR
+  Public["Public Door<br/>Session#raw@1"]
+  Verify["verifier<br/>verify-session"]
+  Secret["srn:secret<br/>SESSION_HMAC_KEY"]
+  Billing["Billing Door<br/>Session#verified@1"]
+
+  Public -->|"calls (unanchored)"| Verify
+  Secret -.->|"reads + anchor"| Verify
+  Verify -->|"calls (anchored)<br/>Session#verified@1"| Billing`}</pre>
+
+Every node carries `id`, `kind`, `name`, `owner`, `declarations[]` (file path, line, symbol, and primitive), and `provenance`:
+
+- **`derived`** — inferred automatically from infrastructure config (`cloudflare.config.ts` or `wrangler.*`).
+- **`authored`** — declared inline in TypeScript or Python source (`defineDoor`, `defineClient`, `@door`, `@client`).
+- **`declared`** — declared in a service's `pragma.ts` file without requiring a duplicate source wrapper.
+
+## Eight Flat SRN Schemes
+
+Every node belongs to one of eight flat schemes (at most 256 characters, no nested generics, and no environment segments inside the identifier):
+
+| Scheme | Format | Role |
+| --- | --- | --- |
+| `svc` | `srn:svc:<service>` | Deployable service or Worker |
+| `door` | `srn:door:<service>/<door>` | Inbound HTTP, RPC, queue, WebSocket, or cron boundary |
+| `res` | `srn:res:<provider>/<type>[/<id>]` | External or infrastructure resource (IdP, queue, cron, `public-web`) |
+| `obj` | `srn:obj:<owner>/<name>[#<state>][@<ver>]` | Typed payload in a specific lifecycle state |
+| `wire` | `srn:wire:<owner>/<name>[@<ver>]` | Wire envelope carrying refusal codes once |
+| `secret` | `srn:secret:<owner>/<name>` | Cryptographic key or secret credential |
+| `flag` | `srn:flag:<owner>/<name>` | Runtime feature gate or guard |
+| `config` | `srn:config:<owner>/<name>` | Plain runtime configuration parameter |
+
+## Two Forward Edge Kinds
+
+The graph has exactly two directed edge types:
+
+- **`calls` (`calls:<from>-><to>`):** A runtime invocation or queue hop carrying `via` (`binding`, `https`, `queue:push`, `queue:pull`, `ws`, `cron`), `in[]`, `out[]`, optional `envelope`, `guards`, `open`, `pin`, and a derived `trust_anchors` formula (or `null`).
+- **`reads` (`reads:<from>-><to>`):** A custody edge from a service to a `secret`, `flag`, or `config` declared with `@pragma:key`. Custody edges let Pragma distinguish secrets the estate holds itself from external roots of trust.
+
+## Entry vs. Minted Object States
+
+An `obj` node defines a finite state machine for a domain payload. Each state is either:
+
+- **`entry`** — untrusted data any service may construct (such as a raw HTTP header, an unverified webhook payload, or the reserved proxy type `srn:obj:http/raw@1`).
+- **`minted`** — trusted state owned by exactly one service (`owner`). Only the owning service may produce it, and only through a `verifier` or `defineTransition` carrying a non-null trust anchor.
+
+Three optional modifiers tighten the state machine further:
+
+- **`terminal: true`** — marks a sink state (such as `revoked` or `settled`) so `G-Coherence` does not flag it as `obj-state-orphaned`.
+- **`independent: true`** — marks a state that only an external authority can vouch for. `G-Trust` rejects any anchor formula that estate-held secrets alone could satisfy (`trust-self-forgeable`).
+- **`derived_from: ["srn:config:..."]`** — requires every participating service to read each named config parameter via `@pragma:key` (`derived-param-missing`).
+
+Declaring `order: ["raw", "verified", "revoked"]` on `defineObject` defines the partial order `G-Posture` uses to detect state widening across pull requests.
+
+## Trust-Anchor Propagation
+
+Each `verifier` attaches a boolean anchor formula built from `srn:secret:` or probed `srn:res:` leaves composed with `allOf` and `anyOf`:
+
+```ts
+export const verifySession = verifier({
+  name: "verify-session",
+  from: ["srn:obj:acme-accounts/Session#raw@1"],
+  to: "srn:obj:acme-accounts/Session#verified@1",
+  anchor: {
+    allOf: [
+      { srn: "srn:secret:acme-accounts/SESSION_HMAC_KEY" },
+      {
+        srn: "srn:res:idp/jwks",
+        probe: "https://idp.acme.dev/.well-known/jwks.json",
+      },
+    ],
+  },
+});
+```
+
+Pragma propagates these formulas forward along `calls` edges. When a public door accepts `Session#raw@1`, passes it through `verify-session`, and forwards `Session#verified@1` to `acme-billing/charge`, the downstream edge inherits the combined `allOf` formula. If any path skips the verifier and arrives with `trust_anchors: null`, `G-Trust` blocks it unless the door explicitly justifies `open: { because: "..." }`.
+
+## Wire Envelopes and Refusals
+
+Error and refusal codes belong on a `wire` envelope (`defineEnvelope` / `@pragma:wire`), not duplicated across every object state. `out[]` lists only success states, while `envelope` declares the shared transport wrapper and its `refusals: [{ code, retryable? }]`.
+
+Browse a real multi-service production graph in the [Olympus Graph](/pragma/olympus-graph), learn how the six gates evaluate this model in [Boundaries and Gates](/pragma/concepts/boundaries-and-gates), or see every declaration field in the [Pragmas Syntax Reference](/pragma/reference/pragmas-syntax).

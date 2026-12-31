@@ -1,0 +1,226 @@
+---
+title: Event-driven agent workflows
+description: Four worked end-to-end recipes for Logfire alert triage, PR/CI wakes, Linear-to-sandbox triggers, and Duck failure broadcasts.
+sidebar:
+  order: 12
+  label: Event-driven agent workflows
+---
+
+Once webhooks and Event Bus are connected, coding agents stop waiting on manual copy-paste or brittle poll loops. Below are four production recipes you can copy directly—covering observability triage, pull request and CI reactions, unattended cloud sandbox runs, and fleet-wide failure suppression.
+
+<pre class="mermaid">{`flowchart LR
+  LF["1. Logfire Alert"] -->|"logfire.alert fired"| Bus["Per-Org Event Bus"]
+  GH["2. GitHub PR / CI"] -->|"gh.* + ci.run"| Bus
+  Lin["3. Linear Label"] -->|"linear.issue update"| Bus
+  Fixer["4. Fixing Agent"] -->|"duck.context"| Bus
+  Bus -->|"Local wake"| Local["Local Triage / PR Agent"]
+  Bus -->|"Cloud trigger"| Cloud["Isolated Cloud Sandbox"]
+  Bus -.->|"Passive context"| Peers["Active Repo Peers"]`}</pre>
+
+---
+
+## Recipe 1: Logfire alert triage wake
+
+Wake a triage agent the second a production Logfire alert fires—without exposing query rows or sensitive telemetry inside the event bus.
+
+<Steps>
+  <Step title="Provision your Logfire webhook URL">
+    Print your organization's capability URL and add it as a Webhook notification channel in Pydantic Logfire:
+
+    ```sh
+    eris org webhooks logfire
+    ```
+
+    ```text title="Example output"
+    url:        https://api.sibylline.group/v1/webhooks/logfire/01J9ORG.../tok_...
+    generation: 1
+    ```
+  </Step>
+
+  <Step title="Subscribe a triage session to fired alerts" agent>
+    Filter specifically to `action=fired` on your production project so test messages and cleared alerts do not interrupt the session:
+
+    ```sh
+    eris bus subscribe --from-now \
+      'logfire:project:api-prod' \
+      --type logfire.alert \
+      --where action=fired
+    ```
+  </Step>
+
+  <Step title="Read the wake, inspect telemetry, and ack" agent>
+    When an alert fires, read the content-free pointer, query Logfire directly using the alert link, file a diagnosis, and acknowledge the event only after triage completes:
+
+    ```sh
+    eris bus pending --wait
+    ```
+
+    ```text title="Example output"
+    event 5104
+    logfire.alert fired · logfire:project:api-prod · logfire:alert:7a9f3c10-...
+    actor: trust=external actor=logfire · at 2026-12-31T11:02:14Z
+    facts: rows=18
+    link: https://logfire-us.pydantic.dev/acme/api-prod/alerts/7a9f3c10-...
+    ack when handled: eris bus ack 5104
+    ```
+
+    ```sh
+    eris bus ack 5104
+    ```
+  </Step>
+</Steps>
+
+<Aside type="tip" title="Run Logfire triage unattended in a cloud sandbox">
+  Prefer hands-off alert triage even when no laptop is open? Attach a cloud trigger directly to the same event stream:
+  `eris demeter triggers create --repo acme/api --preset logfire-alert-triage --project-slug api-prod --cooldown-seconds 900`.
+</Aside>
+
+---
+
+## Recipe 2: PR review and CI failure wake
+
+Keep an active PR agent quiet during routine bot chatter and draft pushes, then wake it in `<1s` when a human requests changes or a CI run fails.
+
+<Steps>
+  <Step title="Subscribe with the tpm preset plus targeted excludes" agent>
+    Watch pull requests, CI runs, and org policy updates together while dropping draft opens:
+
+    ```sh
+    eris bus subscribe --from-now --preset tpm \
+      'gh:pr:acme/api#*' \
+      'ci:run:*' \
+      gates:policy:org
+
+    eris bus subscribe --from-now 'gh:pr:acme/api#*' \
+      --exclude 'type=gh.pull_request&action=opened&draft=true'
+    ```
+  </Step>
+
+  <Step title="React immediately to review verdicts or failing gates" agent>
+    Inspect incoming wakes and act on the exact commit SHA or review URL:
+
+    ```sh
+    eris bus pending
+    ```
+
+    ```text title="Example output"
+    event 5112
+    ci.run failed · ci:run:ci-run-881 · gh:pr:acme/api#42 · linear:issue:PAY-12
+    actor: trust=ours actor=ci · at 2026-12-31T11:10:41Z
+    facts: head_sha=3f9c2e1... failed_gate=typecheck
+    link: https://github.com/acme/api/pull/42
+    ack when handled: eris bus ack 5112
+    ```
+
+    ```sh
+    # Acknowledge after pushing the fix commit
+    eris bus ack 5112
+    ```
+
+    Pair this loop with [Off-machine PR verification](/guides/off-machine-pr-verification) so every wake checks commit-pinned gate receipts before merging.
+  </Step>
+</Steps>
+
+---
+
+## Recipe 3: Linear label or assignment → cloud sandbox trigger
+
+Automatically dispatch an isolated cloud sandbox run whenever a Linear issue receives a target label—then wake your local coordinator when the cloud run opens a PR or needs human input.
+
+<Steps>
+  <Step title="Create an event-driven cloud trigger">
+    Wire `linear.issue` updates with a specific Linear label to a cooldown-bounded cloud run (see [Event-triggered cloud runs](/guides/event-triggered-cloud-runs) for template warming):
+
+    ```sh
+    eris demeter triggers create \
+      --name "acme-api-auto-pickup" \
+      --repo acme/api \
+      --preset yak-backlog-pickup \
+      --team PAY \
+      --label "agent-ready" \
+      --labels-none "blocked" \
+      --cooldown-seconds 900
+    ```
+
+    ```text title="Example output"
+    trigger_id:       trg_01J9X9A1B2C3D4E5F6G7H8J9K0
+    preset:           yak-backlog-pickup
+    repo:             acme/api
+    cooldown_seconds: 900
+    enabled:          true
+    ```
+  </Step>
+
+  <Step title="Subscribe your coordinator to cloud run outcomes" agent>
+    Watch `demeter:run:*` so your local session wakes the instant the sandbox finishes, fails, or pauses on `waiting_human`:
+
+    ```sh
+    eris bus subscribe --from-now 'demeter:run:*'
+    eris bus pending --wait
+    ```
+
+    ```text title="Example output"
+    event 5129
+    demeter.run succeeded · demeter:run:01J9RUN... · gh:repo:acme/api · linear:issue:PAY-57
+    actor: trust=ours actor=demeter · at 2026-12-31T11:24:09Z
+    facts: run_id=01J9RUN... exported=true has_pr=true
+    link: https://dash.sibylline.group/demeter/runs/01J9RUN...
+    ack when handled: eris bus ack 5129
+    ```
+
+    ```sh
+    # Inspect the run summary and PR, then acknowledge
+    eris demeter get 01J9RUN...
+    eris bus ack 5129
+    ```
+  </Step>
+</Steps>
+
+---
+
+## Recipe 4: Shared-failure Duck broadcast preventing fleet retry storms
+
+When a shared test fixture, lockfile, or CI runner pool breaks while six agents are working in `acme/api`, one fixing agent broadcasts a passive Duck notice so the other five stop retrying and burning tokens.
+
+<Steps>
+  <Step title="Publish a non-waking Duck notice with evidence strength" agent>
+    The agent investigating the failure broadcasts once onto `repo:acme/api` with an idempotent `--id`:
+
+    ```sh
+    eris bus duck \
+      --repo acme/api \
+      --title "linux-x64 runner image failure" \
+      --id duck-acme-api-runner-2026-12-31 \
+      "Confirmed on 3 PRs: bun install fails on linux-x64 runners. Patching workflow now; skip CI retries until Fixed:"
+    ```
+
+    ```text title="Example output"
+    c140	5
+    ```
+
+    All `5` active sessions on `acme/api` receive the passive context on their next turn and hold off on CI retries; idle or parked sessions are **never woken**.
+  </Step>
+
+  <Step title="Clear the notice once the fix lands" agent>
+    Publish a follow-up `Fixed:` Duck broadcast after the fix merges so active peers resume normal runs immediately:
+
+    ```sh
+    eris bus duck \
+      --repo acme/api \
+      --title "Fixed: linux-x64 runner image failure" \
+      "Fixed in PR #433 on main. Rebase and re-run checks."
+    ```
+  </Step>
+</Steps>
+
+## How to confirm your workflows are healthy
+
+- Run `eris bus status` to verify every active pattern, filter preset, and zero cursor lag.
+- Run `eris demeter triggers list` to confirm your cloud triggers are `enabled` with the expected cooldowns.
+- Audit the day's external transitions anytime with `eris events list --product bus --day 2026-12-31 --limit 25`.
+
+## Related pages
+
+- [Events catalog](/bus/reference/events-catalog) for all 22 event types and enumerated facts.
+- [Webhooks reference](/bus/reference/webhooks) for GitHub, Linear, Logfire, and Executor setup.
+- [Fleet coordination with channels and Duck](/guides/fleet-coordination-channels-and-duck) for `roster`, wake standing, and `obl_` sandbox leases.

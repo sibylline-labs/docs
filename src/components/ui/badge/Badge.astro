@@ -1,5 +1,6 @@
 ---
-import { variants } from "@/lib/variants";
+import { Badge as UiBadge } from "@sibylline-labs/ui";
+import { cn } from "@/lib/cn";
 import type { HTMLAttributes } from "astro/types";
 
 interface Props extends HTMLAttributes<"span"> {
@@ -9,34 +10,37 @@ interface Props extends HTMLAttributes<"span"> {
   size?: "small" | "medium" | "large";
 }
 
-const { text, variant, size, class: className, ...attrs } = Astro.props;
+const { text, variant = "default", size, class: className, ...attrs } = Astro.props;
 
-// note→info, tip→success, caution→warning: variant aliases
-const badge = variants({
-  base: "inline-flex items-center rounded-full font-medium whitespace-nowrap",
-  variants: {
-    variant: {
-      default: "bg-accent text-muted-foreground",
-      info:    "bg-info-muted text-info-foreground",
-      note:    "bg-info-muted text-info-foreground",
-      success: "bg-success-muted text-success-foreground",
-      tip:     "bg-success-muted text-success-foreground",
-      warning: "bg-warning-muted text-warning-foreground",
-      caution: "bg-warning-muted text-warning-foreground",
-      danger:  "bg-danger-muted text-danger-foreground",
-      outline: "bg-card text-foreground ring ring-border ring-inset",
-    },
-    size: {
-      // Whole-pixel heights: 20, 24 and 28.
-      small:  "px-2 py-0.5 text-xs leading-4",
-      medium: "px-2.5 py-0.5 text-[0.8125rem] leading-5",
-      large:  "px-3 py-1 text-sm leading-5",
-    },
-  },
-  defaults: { variant: "default", size: "small" },
-});
+type UiTone = "neutral" | "accent" | "ok" | "warn" | "danger";
+
+const toneMap: Record<NonNullable<Props["variant"]>, UiTone> = {
+  default: "neutral",
+  outline: "neutral",
+  info: "accent",
+  note: "accent",
+  success: "ok",
+  tip: "ok",
+  warning: "warn",
+  caution: "warn",
+  danger: "danger",
+};
+
+const tone = toneMap[variant];
+const sizeClass =
+  size === "large"
+    ? "px-2.5 py-1 type-ui"
+    : size === "medium"
+      ? "px-2 py-0.5 type-note"
+      : undefined;
 ---
 
-<span data-slot="badge" data-variant={variant ?? "default"} class={badge({ variant, size }, className)} {...attrs}>
+<UiBadge
+  tone={tone}
+  data-slot="badge"
+  data-variant={variant}
+  className={cn("whitespace-nowrap", sizeClass, className)}
+  {...(attrs as Record<string, unknown>)}
+>
   {text ?? <slot />}
-</span>
+</UiBadge>

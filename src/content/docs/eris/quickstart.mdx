@@ -1,0 +1,115 @@
+---
+title: Quickstart
+description: Experience how humans and agents share one predictable CLI—and how one command reaches us when anything gets in your way.
+sidebar:
+  order: 1
+  label: Quickstart
+---
+
+Need to install first? Follow [Install & connect](/guides/eris-install-and-connect) or [connect your coding agent](/agent-setup).
+
+**End state:** Sign in, verify human + agent `--json` parity on live workspace commands, and send your first vendor yak so you see how getting help from Sibylline works.
+
+<Steps>
+  <Step title="Sign in and confirm your active org">
+    Authenticate via browser device flow and verify which organization this directory targets:
+
+    ```sh
+    eris login
+    eris whoami
+    ```
+
+    ```text title="Example output"
+    org: 01J8ACME000000000000000000 (default)
+    why: this machine's default org
+    token: ~/.eris/yaks.json
+    url: https://api.sibylline.group
+    role: owner
+    linear: connected
+    entitlements: bus active, yaks active, socrates active
+    ```
+  </Step>
+
+  <Step title="Inspect settings and check machine health">
+    Read your live notification channels, toggle one, and run the local health check:
+
+    ```sh
+    eris settings notifications
+    eris settings notifications --slack on
+    eris doctor
+    ```
+
+    ```text title="Example output"
+    push: on (1 device, configured)
+    slack: on
+    email: off
+
+    pass  local  install.token-file-mode   ~/.eris/yaks.json is mode 0600
+    pass  local  install.update-available  eris is the latest release
+    pass  acme   auth.whoami               signed in as owner (default)
+    pass  acme   org.selector              acts as 01J8ACME000000000000000000
+
+    4 pass, 0 warn, 0 fail
+    ```
+  </Step>
+
+  <Step title="Verify human + agent parity" agent>
+    Run the exact same commands in JSON mode and inspect the self-describing verb reference offline:
+
+    ```sh
+    eris whoami --json
+    eris settings notifications --json
+    eris docs --json
+    ```
+
+    ```json title="Example output"
+    {
+      "push": true,
+      "slack": true,
+      "email": false,
+      "devices": 1,
+      "push_configured": true
+    }
+    ```
+
+    Every JSON-capable command writes clean JSON to `stdout` and diagnostics to `stderr`. Coding agents discover and drive the exact same CLI humans use—no wrapper scripts or separate SDK.
+  </Step>
+
+  <Step title="Reach us in one line" agent>
+    Send your first scrubbed vendor yak:
+
+    ```sh
+    eris yak suggest --vendor \
+      --summary "Completed Eris quickstart" \
+      --body "Testing the Eris quickstart flow and confirming vendor yak delivery."
+    ```
+
+    ```text title="Example output"
+    recorded: yak_01j8acme4x7q
+    ```
+
+    Any time you or an agent hits friction, needs a flag, or wants help with `eris`, `--vendor` routes a scrubbed report straight to Sibylline's tracker without interrupting your terminal.
+  </Step>
+</Steps>
+
+<CopyPrompt text="Run `eris settings notifications --json`, `eris doctor`, `eris docs --json`, and then run `eris yak suggest --vendor --summary 'Completed Eris quickstart' --body 'Testing the Eris quickstart flow and confirming vendor yak delivery.'`. Summarize my active org, health status, and yak receipt." />
+
+## What to read next
+
+<CardGrid>
+  <LinkCard
+    title="Install & connect guide"
+    description="Set up Bun, completions, Linear, GitHub, Slack, and multi-org repos."
+    href="/guides/eris-install-and-connect"
+  />
+  <LinkCard
+    title="Dual cockpit & Workbench"
+    description="Drive the same governed sessions from Linear Workbench or your terminal."
+    href="/guides/eris-dual-cockpit-workbench"
+  />
+  <LinkCard
+    title="Plugin architecture"
+    description="See how core and composable product plugins share one contract."
+    href="/eris/concepts/plugin-architecture"
+  />
+</CardGrid>

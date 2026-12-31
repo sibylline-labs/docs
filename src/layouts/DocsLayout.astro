@@ -18,14 +18,52 @@ import { Pagination } from "@/components/ui/pagination";
 import { ImageZoom } from "@/components/ui/image-zoom";
 import { PageActions } from "@/components/ui/page-actions";
 import ConnectMcp from "@/components/ConnectMcp.astro";
-import { capabilities } from "virtual:nimbus/agent-capabilities";
 import { Badge } from "@/components/ui/badge";
 import type { DocsPageProps } from "@cloudflare/nimbus-docs/types";
-import { getVersionStatus, getVersionAlternates, withBase } from "@cloudflare/nimbus-docs/runtime";
+import { getVersionStatus, getVersionAlternates, stripBase, withBase } from "@cloudflare/nimbus-docs/runtime";
 
-type Props = DocsPageProps & { audience?: "human" };
+type Props = DocsPageProps & { audience?: "human"; repoUrl?: string };
 
-const { title, description, sidebar, headings, breadcrumbs, prevNext, mode = "doc", banner, head = [], searchable, noindex, markdownUrl, socialImage, lastUpdated, editUrl, draft, audience, collection, entryId } = Astro.props;
+const { title, description, sidebar, headings, breadcrumbs, prevNext, mode = "doc", banner, head = [], searchable, noindex, markdownUrl, socialImage, lastUpdated, editUrl, draft, audience, repoUrl, collection, entryId } = Astro.props;
+
+const GITHUB_ORG = "https://github.com/sibylline-labs";
+
+const REPO_PREFIXES: ReadonlyArray<[prefix: string, repo: string]> = [
+  ["/eris", "eris"],
+  ["/gates", "gates-action"],
+  ["/bus", "agent-bus"],
+  ["/cloud-agents", "opencode-teleport"],
+  ["/mandate", "mandate"],
+  ["/pragma", "pragma"],
+  ["/hera", "hera"],
+];
+
+const GUIDE_REPOS: Readonly<Record<string, string>> = {
+  "/guides/off-machine-pr-verification": "gates-action",
+  "/guides/org-policy-and-team-scoping": "gates-action",
+  "/guides/graduated-human-review": "gates-action",
+  "/guides/replace-polling-with-push-events": "agent-bus",
+  "/guides/fleet-coordination-channels-and-duck": "agent-bus",
+  "/guides/event-driven-agent-workflows": "agent-bus",
+  "/guides/teleport-live-worktree": "opencode-teleport",
+};
+
+function resolveRepoUrl(pathname: string, explicit?: string): string | undefined {
+  if (explicit) return explicit;
+  const normalized = pathname.length > 1 ? pathname.replace(/\/+$/, "") : pathname;
+  const exactGuide = GUIDE_REPOS[normalized];
+  if (exactGuide) return `${GITHUB_ORG}/${exactGuide}`;
+  if (normalized.startsWith("/guides/eris-")) return `${GITHUB_ORG}/eris`;
+  for (const [prefix, repo] of REPO_PREFIXES) {
+    if (normalized === prefix || normalized.startsWith(`${prefix}/`)) {
+      return `${GITHUB_ORG}/${repo}`;
+    }
+  }
+  return undefined;
+}
+
+const currentPath = stripBase(Astro.url.pathname, import.meta.env.BASE_URL) || "/";
+const resolvedRepoUrl = resolveRepoUrl(currentPath, repoUrl);
 
 // `searchable` derives from `noindex` when omitted: a non-crawlable page is
 // by default not in the site search either. Explicit `searchable: true`
@@ -227,8 +265,8 @@ const showToc = headings !== false && (hasToc || headings.length > 0);
                     {description && (
                       <p class="text-base leading-7 sm:text-lg sm:leading-7 text-muted-foreground mt-2 mb-2 [text-wrap:pretty]">{description}</p>
                     )}
-                    <PageActions markdownUrl={markdownUrl} lastUpdated={lastUpdated} class={description ? undefined : "mt-3"}>
-                      {capabilities.mcpUrl && <ConnectMcp />}
+                    <PageActions markdownUrl={markdownUrl} lastUpdated={lastUpdated} repoUrl={resolvedRepoUrl} class={description ? undefined : "mt-3"}>
+                      <ConnectMcp />
                     </PageActions>
                     </div>
                     {hasMobileToc && (

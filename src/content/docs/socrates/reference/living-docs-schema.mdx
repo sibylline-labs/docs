@@ -1,0 +1,105 @@
+---
+title: Living docs schema
+description: Keep decision entries machine-readable, human-traceable, and compact so every session parses truth reliably.
+sidebar:
+  order: 7
+  label: Living docs schema
+---
+
+Each enrolled Linear project gets up to five living documents, created lazily on first write under `<Project Name> - <Suffix>`. Nothing is created until a project actually writes to that slot.
+
+## The five document slots
+
+| Slot | Document title | Entry ID pattern | Default sections |
+|---|---|---|---|
+| `one_pager` | `<Project> - 1-Pager` | Prose (no IDs) | <ul><li><code>## What</code></li><li><code>## Why</code></li><li><code>## Current state</code></li><li><code>## Top risks</code></li><li><code>## Out of scope</code></li></ul> |
+| `lbd` | `<Project> - Load-Bearing Decisions` | `<KEY>-D<N>` | <ul><li><code>## Current</code></li><li><code>## Superseded</code></li><li><code>## Open conflicts</code></li></ul> |
+| `ka` | `<Project> - Key Assumptions` | `<KEY>-A<N>` | <ul><li><code>## Current</code></li><li><code>## Superseded</code></li></ul> |
+| `retro` | `<Project> - Retro Findings` | `<KEY>-R<N>` | Top of document |
+| `practices` | `<Project> - Practices` | `<KEY>-P<N>` | <ul><li><code>## Current</code></li><li><code>## Superseded</code></li></ul> |
+
+`<KEY>` derives from the uppercase initials of the Linear project name (for example, `Acme Payments` becomes `AP`, so decisions read `AP-D1`, `AP-D2`, assumptions read `AP-A1`, and practices read `AP-P1`). Numbering is monotonic and reserved before writing so retries never double-allocate or skip IDs.
+
+## Entry formats
+
+Models never author freehand Markdown into living docs. Socrates renders every entry from a deterministic single-line-per-field template so parsing, deduplication, and no-shrink verification stay exact:
+
+<Tabs syncKey="socrates-entry-format">
+  <TabItem label="Decision (lbd / ka / retro)">
+    ```markdown
+    ## Current
+
+    - `AP-D14` Key tenant ledgers by orgId instead of workspaceId
+      - Key tenant ledger rows by orgId because workspaces can transfer
+        across organizations; workspaceId stays a display foreign key.
+      - scope: Acme Payments
+      - source: [PAY-42](https://linear.app/acme/issue/PAY-42)
+      - reviewed: [PAY-519](https://linear.app/acme/issue/PAY-519) · Priya
+      - 2026-NOV-11
+      - superseded-by: -
+    ```
+  </TabItem>
+  <TabItem label="Practice (practices)">
+    ```markdown
+    ## Current
+
+    - `AP-P3` Ship database migrations in their own commit
+      - Land schema migrations before application code so failed deploys
+        roll back cleanly.
+      - source: [PR #142](https://github.com/acme/payments/pull/142)
+      - 2026-NOV-11
+      - superseded-by: -
+    ```
+  </TabItem>
+  <TabItem label="Superseded">
+    ```markdown
+    ## Superseded
+
+    - `AP-D9` Key tenant ledgers by workspaceId
+      - Tenant ledger rows are partitioned by workspaceId.
+      - scope: Acme Payments
+      - source: [PRD Tenancy](https://linear.app/acme/document/prd-tenancy)
+      - 2026-AUG-04
+      - superseded-by: AP-D14
+    ```
+  </TabItem>
+  <TabItem label="Conflict resolution (append-only)">
+    ```markdown
+    - `AP-D14` Key tenant ledgers by orgId instead of workspaceId
+      - Key tenant ledger rows by orgId because workspaces can transfer
+        across organizations.
+      - Resolved on PAY-90: Retain workspaceId as a non-unique audit column
+        for billing exports only.
+    ```
+  </TabItem>
+</Tabs>
+
+## Canon formats (`NFR-*` registers and bullets)
+
+Org Canon and Team Canon documents can use either bulleted entries or Markdown register tables—Socrates parses both live without requiring renumbering:
+
+```markdown
+| ID | Requirement | Rationale |
+|---|---|---|
+| `NFR-TENANT-1` | Key tenant stores by `orgId` | Workspaces move orgs |
+| `NFR-AUTHZ-1` | Signed tokens are authz truth | Stop spoofed claims |
+```
+
+## Provisioned Linear labels
+
+Socrates provisions team-scoped labels automatically (adopting matching workspace labels when present):
+
+| Scope | Label | Applied to |
+|---|---|---|
+| Project | `Socrates › Enrolled` | Active Linear projects enrolled in Socrates |
+| Project | `Socrates › Graduated` | Read-only graduated projects (`consult` stays on; new submits refused) |
+| Issue | `Harmonize` | Parent daily review Epics only (filed outside Triage) |
+| Issue | `Socrates Type › ...` | <ul><li><code>Load-Bearing Decision</code></li><li><code>Key Assumption</code></li><li><code>PRD</code></li><li><code>Conflict</code></li><li><code>Supersession</code></li><li><code>Practice</code></li></ul> |
+| Issue | `needs-input` | `--unfit` escalations and Canon graduation proposals |
+
+## Field limits and freeze markers
+
+- **Title:** Single line, `1`–`80` characters (`PRD authored: <title>` `<= 80` chars for `--kind prd`). Wrap dotted filenames or domains (such as `` `eris.yaml` ``) in backticks.
+- **Statement:** Up to `4,000` characters carrying both the call and rationale.
+- **Source:** Any `http(s)://` provenance URL (`<= 2,048` characters).
+- **Freeze marker:** Add `<!-- socrates-freeze: reason -->` or a visible blockquote `> **Frozen: reason**` anywhere in a Linear document to lock it against automated writes.

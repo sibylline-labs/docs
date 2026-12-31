@@ -1,0 +1,184 @@
+---
+title: Graduated human review
+description: Move from mandatory human review on every PR to evidence-led automatic merges for low-risk changes while keeping Tier-1 doors human-signed and post-merge chores guaranteed.
+sidebar:
+  order: 9
+  label: Graduated human review
+---
+
+<Badge text="Preview" variant="warning" />
+
+Teams scaling coding agents hit the same wall: either senior engineers review every single pull request—including `# TODO` cleanups and one-line UI spacing tweaks—or reviews degrade into rubber stamps because there are too many diffs to read.
+
+This guide gives you a concrete, **evidence-led graduation playbook** off blanket human review, paired with **guaranteed post-merge close-out obligations** so higher velocity never leaves a wake of drifting docs or abandoned cleanups.
+
+## Autonomy rungs & user-impact classes
+
+Graduated review combines two explicit axes defined in your org doctrine:
+
+| User-impact class | Scope of change | Unwaivable evidence floor |
+|---|---|---|
+| **`U0`** | Internal hygiene: `# TODO` cleanup, dead-code removal, doc typos | None |
+| **`U1`** | Low-risk user-facing change or isolated UI tweak with a clean revert | Configured by posture, commonly:<ul><li><code>revert-path</code></li><li><code>e2e</code></li></ul> |
+| **`U2`** | Schema, API contract, billing, or multi-service behavior change | <ul><li><code>revert-path</code></li><li><code>zero-downtime</code></li><li><code>e2e</code></li></ul> |
+| **`U3`** | Security boundary, auth, secrets, or irreversible migration | <ul><li><code>revert-path</code></li><li><code>zero-downtime</code></li><li><code>e2e</code></li><li><code>rollback-rehearsal</code></li></ul> |
+
+| Autonomy rung | Oversight model | Eligible changes |
+|---|---|---|
+| **`R0`** | Human approval *before* execution (`door-signoff` required) | Locked surfaces, critical one-way doors |
+| **`R1`** | Agent executes; human reviews PR *after* | Standard feature work, `U2`, and the hard ceiling for `U3` |
+| **`R2`** | Automatic merge on green off-machine receipts | `U0` and `U1` two-way changes explicitly lifted by doctrine |
+
+<pre class="mermaid">{`flowchart LR
+  S1["Stage 1: Shadow Mode<br/>R1 everywhere · Collect receipts<br/>Measure false positives"]
+  S2["Stage 2: Lift U0 & U1<br/>U0/U1 two-way -> R2 auto-merge<br/>U2/U3 & Tier-1 -> R1/R0 human"]
+  S3["Stage 3: Branch Protection<br/>Require gates check in GitHub<br/>Drop blanket 1-reviewer rule"]
+  S4["Post-Merge Close-Out<br/>docs-and-skills · lift-to-sdk<br/>improvement-loop · close-ledger"]
+
+  S1 --> S2 --> S3 --> S4`}</pre>
+
+## Three-stage graduation playbook
+
+<Steps>
+  <Step title="Stage 1: Run shadow-mode receipts at R1 everywhere">
+    Keep GitHub's mandatory human reviewer rule turned on while enabling `sibylline-labs/gates-action@v2` and hosted receipts across your repository. Declare your Tier-1 sensitive areas in `.claude/surfaces.yml`:
+
+    ```yaml
+    surfaces:
+      auth:
+        paths: ["src/auth/**", "src/middleware/session.ts"]
+        severity_floor: high
+        one_way_unlock:
+          merge: [posture-check, linear-review:clean]
+        audit_ttl: 30d
+        change_budget: 10
+        ledger: PAY-100
+      payments:
+        paths: ["src/payments/**", "src/billing/**"]
+        severity_floor: high
+        one_way_unlock:
+          merge: [posture-check, linear-review:clean]
+        audit_ttl: 30d
+        change_budget: 10
+        ledger: PAY-101
+    ```
+
+    Run in shadow mode for 1–2 weeks and audit receipt quality and surface traffic:
+
+    ```sh
+    eris gates recent --limit 10
+    eris surface digest --since 7d
+    ```
+
+    ```text title="Example output"
+    surface   ledger   merge  deploy  effect  state
+    auth      PAY-100  1      0       0       open
+    payments  PAY-101  2      0       0       open
+    @digest   surfaces=2  locked=0  since=7d
+    ```
+  </Step>
+
+  <Step title="Stage 2: Lift U0 and U1 changes to R2 in your doctrine">
+    Once your CI checks and receipts reliably catch leaks, regressions, and surface crossings, lift **`U0`** first in `doctrine.md`, then add **`U1`** after two clean weeks. Keep `U3` capped at `R1` (enforced by the platform floor):
+
+    ```yaml
+    policy:
+      profile_default: deep
+      signoff:
+        one-way: human
+        two-way: self
+        unlock: on
+      review:
+        mechanism: adversarial-review
+        one-way: both
+      ceilings:
+        U2: R1
+        U3: R1
+      lifts:
+        U0: R2
+        U1: R2
+      user_impact:
+        U1: [revert-path, e2e]
+        U2: [revert-path, zero-downtime, e2e]
+        U3: [revert-path, zero-downtime, e2e, rollback-rehearsal]
+    ```
+
+    Here is how two concrete pull requests behave under this policy:
+
+    | Pull request example | Impact & surface | What runs | Merge decision |
+    |---|---|---|---|
+    | **Low-risk `# TODO` cleanup or small UI button spacing tweak** (`src/components/Badge.tsx`) | `U0` or `U1` · two-way · no Tier-1 surface | Off-machine `gates-action@v2` + `final-gates` (plus screenshot/e2e for `U1`); `eris gate check --unlock merge` prints `@unlock not-needed` (`$0` external review spend) | **Automatic merge (`R2`)** on green `gates` check—no human reviewer blocked |
+    | **Auth session timeout or payments webhook change** (`src/auth/session.ts` or `src/payments/webhook.ts`) | `U3` · Tier-1 one-way door | `posture-check` + head-bound `linear-review:clean` + `rollback-rehearsal` + human/passkey `door-signoff` | **Blocked until human/passkey sign-off (`R1`/`R0`)**—never auto-merged |
+  </Step>
+
+  <Step title="Stage 3: Configure GitHub branch protection and rulesets">
+    Move merge enforcement from "require 1 human approval on every PR" to "require the off-machine `gates` check on `main`":
+
+    1. Scaffold and apply the GitHub repository ruleset directly (or configure manually under **GitHub → Settings → Rules → Rulesets**):
+
+       ```sh
+       eris gates init --apply-ruleset
+       ```
+
+    2. In your `main` branch ruleset:
+       - Enable **Require status checks to pass** and add the **`gates`** job from `.github/workflows/gates.yml`.
+       - Enable **Require branches to be up to date before merging** so receipts always match the merge commit.
+       - Disable blanket **Require a pull request before merging → Required approvals: 1** on repositories governed by `gates` (keep it enabled on repos not yet onboarded).
+       - Require `gates-action@v2` + `token: ${{ secrets.GATES_TOKEN }}` so every PR touching a Tier-1 surface or `U2`/`U3` threshold fails red unless a human `door-signoff` (or Mandate-stamped receipt) is recorded for that exact head SHA.
+
+    <Aside type="tip" title="Instant emergency brake">
+      If an incident hits an auth or billing area, freeze autonomous unlocks immediately without editing GitHub rulesets: run `eris surface lock auth --reason "Investigating session incident" --authorized "Jordan asked: freeze auth"`. Every PR touching `auth` immediately requires human sign-off until you run `eris surface unlock auth`.
+    </Aside>
+  </Step>
+</Steps>
+
+## Guaranteed post-merge deliverables
+
+Auto-merging low-risk PRs only works if velocity does not leave behind stale documentation, duplicated helpers, or unverified follow-ups. Formal Gates enforces post-merge obligations through `policy.close`, close profiles, and governed cleanup loops:
+
+```yaml
+policy:
+  close:
+    docs-and-skills: on
+    lift-to-sdk: on
+    improvement-loop: on
+```
+
+| Close-out stage | What it guarantees | Modes |
+|---|---|---|
+| **`docs-and-skills`** | When a diff changes a CLI verb, route, or contract, updates the matching `docs/`, `README.md`, and `SKILL.md` files (checked by `launch-readiness/public-cli-parity` and `zero-internal-leak`)—or files a deduplicated Linear follow-up issue. | <ul><li><code>on</code></li><li><code>file-only</code></li><li><code>off</code></li></ul> |
+| **`lift-to-sdk`** | Flags repeated helper patterns across call sites that earn extraction into a shared SDK primitive instead of copy-pasted sprawl. | <ul><li><code>on</code></li><li><code>file-only</code></li><li><code>off</code></li></ul> |
+| **`improvement-loop`** | Feeds post-merge findings and review catches back into structural lint rules and checks so recurring defects cannot return. | <ul><li><code>on</code></li><li><code>file-only</code></li><li><code>off</code></li></ul> |
+| **`close-ledger` (`terminus` / `tpm-merge`)** | Verifies every required close-out receipt—including follow-up verification and any filed Linear follow-ups—before the issue transitions to closed. | Required by close profiles (`tpm-merge`, `next`, `terminus`) |
+
+### Verify close-out completion
+
+<Steps>
+  <Step title="Check close-out profile receipts" agent>
+    After merge, verify every required close-out obligation on the issue (or launch a governed follow-up loop with `eris loop launch` to close remaining chores):
+
+    ```sh
+    eris gate check --issue PAY-12 --profile tpm-merge
+    ```
+
+    ```text title="Example output"
+    improvement-loop	pass	PASS
+    lift-to-sdk	skipped	SKIPPED
+    docs-and-skills	pass	PASS
+    close-ledger	pass	PASS
+    ```
+
+    Because tightening `policy.close.docs-and-skills` is non-widening while loosening it triggers passkey approval on Mandate-enabled orgs, teams cannot silently turn off post-merge hygiene when deadlines tighten.
+  </Step>
+</Steps>
+
+## How to confirm it is working
+
+1. Open a trivial `# TODO` cleanup PR (`U0`, touching no `.claude/surfaces.yml` path) with a passing `final-gates` receipt and confirm `gates` passes green and allows merge without waiting on a human reviewer.
+2. Open a PR touching `src/auth/**` without a `linear-review` or `door-signoff` receipt and confirm `gates` fails red and blocks merge.
+3. Run `eris gate check --issue PAY-12 --profile tpm-merge` and confirm all configured `policy.close` obligations pass before closing the issue.
+
+## Next steps
+
+- Review all surface lock and ratchet primitives in [Autonomy rungs & surfaces](/gates/concepts/autonomy-rungs-and-surfaces).
+- Coordinate parallel loops during incidents with [Event Bus](/bus) and [Channels & Duck](/guides/fleet-coordination-channels-and-duck).

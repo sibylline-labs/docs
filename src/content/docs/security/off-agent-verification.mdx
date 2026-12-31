@@ -1,0 +1,77 @@
+---
+title: Off-Agent Verification
+description: Prove verification runs outside the coding agent's machine so compromised or hallucinating agents can never self-approve or weaken controls.
+sidebar:
+  order: 7
+  label: Off-Agent Verification
+---
+
+A coding agent with shell access on a developer laptop or cloud sandbox shares the same trust domain as local git hooks, local test scripts, and local configuration files. Relying on controls inside the authoring session breaks the foundational rule of independent verification: **the actor producing a change cannot also be the authority certifying it.**
+
+## Threat Model: Why Self-Attestation Fails
+
+When verification lives solely on the authoring machine, a hallucinating, misaligned, or prompt-injected agent can:
+
+- Modify test assertions, linter rules, or pre-commit hooks to turn failing checks green.
+- Skip verification steps or pass bypass flags while reporting in chat or PR prose that all checks passed.
+- Edit local state files or fabricate comments claiming a human reviewed a high-risk change that no human ever saw.
+
+## Separating Author from Verifier
+
+Sibylline moves release authority off the authoring machine across three independent verification planes:
+
+<pre class="mermaid">{`flowchart LR
+  subgraph Author["Untrusted Authoring Plane"]
+    Agent["Coding Agent / Worktree<br/>Produces commits & PRs"]
+  end
+
+  subgraph Verify["Independent Verification Planes"]
+    CI["Remote CI Runner<br/>gates-action@v2 · pragma check<br/>Evaluates pushed commit SHA"]
+    Gates["Hosted Formal Gates (US)<br/>SHA-bound gate-receipt@v2/v3<br/>Unwaivable org floors"]
+    Human["Human Authority<br/>WebAuthn ES256 Passkey<br/>Linear IssueHistory"]
+  end
+
+  Agent -->|"1. Push immutable commit SHA"| CI
+  CI -->|"2. Upload gates:attest bundle"| Gates
+  Human -->|"3. Hardware UP=1 UV=1 / human sign-off"| Gates
+  Gates -.->|"Agent cannot forge or edit"| Author
+
+  style Author stroke:#c44,stroke-width:2px,stroke-dasharray:5 5
+  style Verify stroke:#1a6b3c,stroke-width:2px,stroke-dasharray:5 5`}</pre>
+
+### How Each Control Holds
+
+1. **Committed & pushed artifact pinning:** When recording a gate receipt (`eris gate record --artifact <path>`), any artifact inside a git checkout **must be committed at `HEAD` and pushed to `origin`** (`gate-artifact-uncommitted`, exit `3` otherwise). Modifying a single byte after recording turns the verification status to `drift`.
+2. **Upload-only CI attestation scope (`gates:attest`):** Remote CI runners evaluate `sibylline-labs/gates-action@v2` check packs and `pragma check --base origin/main` against the pushed commit and upload content-addressed `gate-attestation@2` bundles using a least-privilege `gates:attest` service token. That token can upload attestations only—it cannot read admin settings, waive floors, or modify organization policy.
+3. **Structured JSON evaluation, never prose scraping:** `eris gate check`, `eris gate ci`, and Composable Gates v2 `receipt:<gate>` rules always evaluate the stored structured JSON receipt and its SHA-256 digests—never by parsing agent-authored PR descriptions or chat logs.
+4. **Head-bound external review gates:** External review gates (`eris gate linear-review`) bind directly to `pr: <N> @ <headSha>`. Any commit landing after the reviewed SHA marks the receipt `stale-head` and fails closed.
+
+## Enforcing Policy, Not Just Writing It Down
+
+Risk and platform teams need proof that governance rules hold structurally across every team and repository:
+
+| Control | How Enforcement Is Verified |
+| --- | --- |
+| **Unwaivable organization floors** | Team, project, or repository doctrine overrides can only **tighten** policy relative to the organization floor. Any dial attempting to weaken the floor is clamped upward automatically, and every receipt records `clamped_count` alongside the winning scope. |
+| **Monotonic impact ratchets** | Once an issue declares a high user-impact class (`U2` or `U3`), a later receipt can never silently downgrade it—lowering an impact tier requires an explicit human grant. |
+| **Passkey-gated policy widening** | On organizations with [Mandate](/mandate) enabled, loosening a hosted Formal Gates doctrine requires an organization admin **plus a hardware WebAuthn passkey approval** proving a human authorized the relaxation. |
+| **Tier-1 surface kill-switches** | Sensitive surfaces (`auth`, `secrets`, `webhooks`, `billing`) declared in `.claude/surfaces.yml` can be frozen immediately via `eris surface lock <surface>` with zero PR required. Unreadable lock receipts and timestamp ties fail closed as **locked**, and locking or unlocking refuses non-human grants (`surface-lock-unauthorized`, exit `3`). |
+| **Human-only living-doc approvals** | Socrates verifies Linear approval transitions against native `IssueHistory` actors and rejects transitions performed by bots, OAuth apps, or automation accounts. |
+
+<Aside type="tip" title="Graduating off mandatory human review safely">
+  Off-agent verification lets teams separate low-risk, reversible changes (like a `# TODO` cleanup or small UI copy fix) from tier-1 one-way doors (auth, billing, schema migrations). Low-risk PRs can merge automatically on verified CI receipts while one-way doors continue to require human passkey or Linear review sign-off. See [Graduated Human Review](/guides/graduated-human-review).
+</Aside>
+
+## Explicit Non-Goals & Residual Boundaries
+
+Every threat model has explicit boundaries:
+
+- **Buggy code inside permitted boundaries:** Off-agent verification guarantees that unverified, silently weakened, or unapproved changes cannot pass release gates—it does not replace test coverage or domain review for logic bugs inside allowed paths.
+- **Compromised upstream CI or hardware authenticators:** If an attacker already controls your GitHub Actions runner fleet or a human approver's physical WebAuthn passkey, those compromised components sit inside the verifier's trust anchor.
+
+## Related Reading
+
+- [Proofs & Receipts](/security/proofs-and-receipts) — Cryptographic formats for `gate-receipt@v2/v3` and WebAuthn Mandate proofs.
+- [Audit & Archive](/security/audit-and-archive) — Session-free deliverable auditing and forensic exports.
+- [Off-Machine PR Verification Guide](/guides/off-machine-pr-verification) — Step-by-step GitHub branch protection and CI setup.
+- [Doctrines & Floors](/gates/concepts/doctrines-and-floors) — How org-wide policy scopes and monotonic floors work.

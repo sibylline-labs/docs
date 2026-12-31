@@ -1,0 +1,104 @@
+---
+title: CLI Reference
+description: Launch zero-secret sandboxes, manage templates and triggers, and teleport live sessions predictably from any terminal or agent.
+sidebar:
+  order: 0
+  label: CLI Reference
+---
+
+Cloud Agents exposes two CLI surfaces: `eris demeter` (from `@sibylline-labs/eris`) for managed sandboxes, templates, triggers, and egress connectors, and `teleport` (from `@sibylline-labs/opencode-teleport`) for live dirty-worktree session mobility.
+
+## Managed sandboxes (`eris demeter`)
+
+All `eris demeter` verbs except `attach` support `--output json`. Calls make a single attempt, never retry automatically, and never follow HTTP redirects.
+
+| Command | Purpose | Principal |
+|---|---|---|
+| `connect-github` | Bind `sibylline-demeter` GitHub App and allowlist repos:<ul><li><code>status</code></li><li><code>start [--mode install&#124;authorize]</code></li><li><code>exchange --code &lt;c&gt; --state &lt;s&gt; --cookie-state &lt;s&gt; [--installation-id &lt;n&gt;]</code></li><li><code>repos &lt;owner/repo&gt;... [--yes]</code></li><li><code>unbind [--installation-id &lt;n&gt;] --yes</code></li></ul> | Human admin |
+| `templates` | Manage paused per-repo Firecracker checkpoints:<ul><li><code>list</code></li><li><code>warm &lt;owner/repo&gt;</code></li><li><code>refresh &lt;owner/repo&gt;</code></li></ul> | Human admin |
+| `triggers` | Manage [Event Bus](/bus) triggers:<ul><li><code>list</code></li><li><code>create --repo &lt;r&gt; --preset &lt;p&gt;</code></li><li><code>update &lt;triggerId&gt; [--dry-run]</code></li><li><code>enable &lt;triggerId&gt;</code></li><li><code>disable &lt;triggerId&gt;</code></li><li><code>delete &lt;triggerId&gt; --yes</code></li></ul> | Human admin |
+| `connectors` | Manage custom org egress connectors:<ul><li><code>list</code></li><li><code>get &lt;name&gt;</code></li><li><code>create &lt;name&gt;</code></li><li><code>update &lt;name&gt; [--clear &lt;field&gt;] [--dry-run] [--yes]</code></li><li><code>rotate-secret &lt;name&gt;</code></li><li><code>test &lt;name&gt; [--repo &lt;r&gt;]</code></li><li><code>delete &lt;name&gt; --yes</code></li></ul> | Human admin |
+| `run` | Dispatch a sandbox run immediately:<ul><li><code>--repo &lt;owner/repo&gt;</code></li><li><code>--prompt &lt;text&gt;</code> or <code>--issue &lt;KEY&gt;</code></li><li><code>--profile &lt;name&gt;</code></li><li><code>--budget-usd &lt;n&gt;</code> (<code>&gt; 0</code> and <code>&lt;= 100</code>, default <code>$5.00</code>)</li><li><code>--idempotency-key &lt;key&gt;</code></li></ul> | Any signed-in principal |
+| `runs` | List runs newest first (TSV or JSON):<ul><li><code>--status &lt;status&gt;</code></li><li><code>--limit &lt;1-50&gt;</code></li><li><code>--cursor &lt;cursor&gt;</code></li></ul> | Any signed-in principal |
+| `get <runId>` | Inspect one run by its 26-character ULID. | Any signed-in principal |
+| `cancel <runId>` | Cancel a live run immediately and revoke its grants. | Run owner or admin |
+| `attach <runId>` | Mint a 15-minute `dat_` token and launch `opencode --server` with `OPENCODE_PASSWORD` in child env only. Does not accept `--output`. | Human member |
+
+Valid `--status` values on `eris demeter runs`: `queued`, `forking`, `granting`, `running`, `waiting_human`, `paused`, `budget_exceeded`, `cancelled`, `settling`, `succeeded`, `failed`.
+
+### `eris demeter` exit codes and error slugs
+
+| Exit | Meaning |
+|---|---|
+| `0` | Server returned a `2xx` response matching the contract (or OpenCode exited `0` on `attach`). |
+| `1` | CLI parser rejected the invocation before any call (unknown flag, extra argument, or `--output` on `attach`). |
+| `2` | Local validation failed (`demeter-usage`); nothing sent to the server. |
+| `3` | Server refusal, network/5xx/redirect failure, label resolution error, or missing `opencode` binary (`stdout` empty). |
+
+| Slug | Exit | Cause & remediation |
+|---|---|---|
+| `eris-login-required` | `3` | HTTP `401` — run `eris login`. |
+| `demeter-usage` | `2` | Invalid local argument (bad `owner/repo`, non-ULID ID, out-of-range budget/limit/cooldown, missing `--yes`, or prompt > `32,768` chars). |
+| `demeter-entitlement-lapsed` | `3` | HTTP `402` — org entitlement inactive (`lapsed` still allows reads, `cancel`, `triggers delete`, and `connect-github unbind`). |
+| `demeter-forbidden` | `3` | HTTP `403` — insufficient principal (`admin_required`, `human_required`, `not_run_owner`, or `feature_disabled`). |
+| `demeter-refused` | `3` | Other `4xx` refusal (`repo_not_authorized`, `run_not_found`, `template_building`, `triggers_exhausted`, `attach_tokens_exhausted`). |
+| `demeter-version-conflict` | `3` | Concurrent edit detected on `connectors update`; re-run against the latest version. |
+| `demeter-rate-limited` | `3` | HTTP `429` — wait for `retry-after` and re-run. |
+| `demeter-unreachable` | `3` | Network error, `30s` timeout, `5xx`, or unexpected redirect. Check `eris demeter runs` or reuse `--idempotency-key`. |
+| `demeter-label-lookup` | `3` | `triggers create --team` could not query Linear labels; check `eris yak discover labels --team <KEY>` or pass UUIDs. |
+| `demeter-label-unresolved` | `3` | Unknown team, ambiguous/missing label name, or overlapping `--label` / `--labels-none`. Nothing created. |
+| `demeter-opencode-missing` | `3` | `opencode` not found on `PATH`; no attach password minted. |
+
+---
+
+## Session mobility (`teleport` / `/teleport`)
+
+Both `teleport` and `opencode-teleport` invoke the same binary.
+
+| Command | Purpose |
+|---|---|
+| `teleport login\|logout\|whoami` | RFC-8628 browser device sign-in (`--no-browser`, `--device <name>`), logout, and credential status for Sibylline Cloud. |
+| `teleport cloud [--session <ses_id>]` | Push live session + dirty workspace to Sibylline Cloud and auto-attach on TTY (`--bg` / `--no-attach` to detach, `--clean` for transcript only). |
+| `teleport local [runId]` | Pull the sole handed-off session + workspace back from cloud or remote server. |
+| `teleport push` | Push live session + dirty workspace to a remote server or cloud:<ul><li><code>--remote &lt;url&gt;</code></li><li><code>--remote-dir &lt;path&gt;</code></li><li><code>--transport cloud&#124;local&#124;rex&#124;rpc&#124;ssh</code></li><li><code>--ssh &lt;user@host&gt;</code></li><li><code>--attach</code></li></ul> |
+| `teleport pull [runId]` | Pull session + workspace back by cloud `<runId>` or `--session <ses_id>` (`--force` to override `workspace_diverged`). |
+| `teleport attach [runId]` | Attach local OpenCode V2 client to a cloud run or remote session (`--dry-run` to print command without running). |
+| `teleport offload` | Batch-offload active local sessions in the background (`--all-active` or repeatable `--session <ses_id>`). |
+| `teleport fleet push\|status\|pull` | Lift a lead session and its bus-launched child sessions to Cloud together (`--fleet <flt_id>`, `--dry-run`). |
+| `teleport status` | Show local git branch, HEAD, dirty count, and `.git/teleport-leases.json` leases (`--json`). |
+
+### Slash commands and environment variables
+
+Inside OpenCode V2 with `@sibylline-labs/opencode-teleport` loaded: `/teleport status`, `/teleport push`, `/teleport cloud`, `/teleport pull`, and `/teleport local`.
+
+| Environment variable | Fallback for |
+|---|---|
+| `OPENCODE_SERVER_URL` | `--server <url>` (auto-discovers `service.json` by default) |
+| `OPENCODE_SERVER_PASSWORD` | `--password <pw>` (local server origin only) |
+| `TELEPORT_REMOTE_URL` | `--remote <url>` |
+| `TELEPORT_REMOTE_PASSWORD` | `--remote-password <pw>` (remote server origin only) |
+| `TELEPORT_REMOTE_DIR` | `--remote-dir <path>` |
+| `TELEPORT_TRANSPORT` | `--transport <cloud\|local\|rex\|rpc\|ssh>` |
+| `TELEPORT_SSH` | `--ssh <user@host>` |
+| `TELEPORT_CLOUD_URL` | `--url` / `--cloud-url` (default `https://api.sibylline.group`) |
+| `TELEPORT_CLOUD_TOKEN` | Bearer token override pinned to `TELEPORT_CLOUD_URL` |
+
+### `teleport` error codes and exit codes
+
+| Error code | Exit | Cause & remediation |
+|---|---|---|
+| `invalid_arguments` / `config_missing` | `2` | Missing or invalid flag (`--session`, `--remote`, `--remote-dir`, or `runId`). |
+| `auth_required` | `2` | Missing/expired cloud login or unsafe mode on `credentials.json` (`chmod 600`). Run `teleport login`. |
+| `invalid_bundle` | `3` | Bundle failed `teleport-bundle@1` schema validation or Cloud `github.com` remote check. |
+| `secret_detected` | `4` | Fail-closed scanner flagged diff additions, untracked files, unpushed commits, branch name, or `origin` URL. Remove/rewrite and retry. |
+| `binary_file_refused` | `4` | Untracked file contains NUL bytes; commit via git or add to `.gitignore`. |
+| `size_limit_exceeded` | `4` | Exceeded git bundle (`25 MiB`), patch (`10 MiB`), untracked (`5 MiB` file / `10 MiB` total), or Cloud body (`16 MiB`) cap. |
+| `unsafe_archive_entry` | `4` | Archive contained absolute path, `..`, symlink, or special file. |
+| `entitlement_required` | `4` | Org cloud entitlement inactive (`402`). Existing runs can still be pulled with `teleport pull <run_id>`. |
+| `lease_conflict` / `lease_in_flight` | `5` | Lease already `handed_off` or `handing_off`. Run `teleport pull` or pass `--force`. |
+| `lease_handed_off` / `lease_not_handed_off` | `5` | Prompted a vacated local session, or pulled a `local_active` session without `--force`. |
+| `workspace_diverged` | `5` | Local worktree changed after handoff. Commit/stash local edits or pass `--force`. |
+| `git_error` / `patch_apply_failed` | `6` | Missing `base_sha` ancestry or patch conflict (worktree rolled back cleanly). |
+| `opencode_server_error` / `session_not_found` | `7` | `opencode serve` unreachable or `ses_...` missing on target server. |
+| `transport_error` / `auth_origin_mismatch` | `8` | Transport failed or credential origin mismatch / unexpected redirect. |
+| `auth_failed` / `cloud_run_failed` | `8` | Device login denied/expired, `403 human_required`, or cloud run failed (`export_failed` can be retried). |

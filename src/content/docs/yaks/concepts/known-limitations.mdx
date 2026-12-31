@@ -1,0 +1,36 @@
+---
+title: Known limitations
+description: Plan triage workflows and SLAs accurately by knowing Yaks delivery timing, payload bounds, retention, and scope limits upfront.
+sidebar:
+  order: 2
+  label: Known limitations
+---
+
+Review these operational boundaries when integrating Eris Yaks into agent fleets, CI runners, or Linear triage workflows.
+
+## Delivery timing, caps & retries
+
+- **Async Linear delivery (`202` receipt ≠ created issue):** An HTTP `202` receipt (`recorded: <id>`) confirms the observation is authenticated, scrubbed, and durably queued—not that a Linear issue already exists. Clustering and Linear writes run asynchronously in batches of up to `25` observations per pass.
+- **Rolling volume caps defer bursts:** By default, each workspace mints at most `20` new Linear issues per `60`-minute rolling window (`new_issue_cap` / `new_issue_window_minutes`) and posts at most `50` occurrence comments per cluster (`comments_per_cluster_cap`). Excess observations stay `pending` and drain automatically when the window opens; they are never dropped.
+- **Parked intake before setup:** Observations submitted before an admin sets a Linear team (or while Linear OAuth is disconnected) are queued as `pending` until an admin configures or reconnects Linear.
+- **Terminal failure after 10 attempts:** Transient Linear API errors retry with exponential backoff (`2m`, `4m`, `8m`, ..., up to `60m`) across `10` attempts. After the 10th failure, the observation enters terminal `failed` status and requires an org admin to fix the underlying routing/auth issue and run `eris yak retry <observation-id>` (or click **Retry** in Dash).
+
+## Replay identity & payload bounds
+
+- **Enrichment flags are excluded from replay keys:** `--repro`, `--repo`, and `--vendor` sit outside the SHA-256 `idempotency_key`. Re-running identical `--summary`, `--body`, and `--evidence` inside the same session solely to add `--repro` or `--repo` resolves as a replay (`replay: true`) and does not overwrite stored provenance. Pass them on the first call.
+- **Strict field and request limits:** `eris yak` validates character limits locally instead of truncating server-side so client and server idempotency hashes never drift:
+  - `--summary`: `1..200` chars
+  - `--body` / `--body-file`: `1..4,000` chars
+  - `--evidence` / `--evidence-file`: `<= 20,000` chars
+  - `--repro`: `<= 2,000` chars
+  - `--repo`: up to `20` hints, `<= 200` chars each
+  - Whole serialized request: `<= 256 KiB` (`262,144` bytes)
+  - Submission timeout: `30` seconds with zero automatic client retries; local provenance gathering is capped at `1.5` seconds (`500ms` per git probe).
+- **Redaction growth overflow:** Replacing a short secret token with a longer `«redacted:<class>»` marker can push a near-limit field past its maximum length, emitting a non-blocking `yak-redaction-overflow` warning (`exit 0`). Trim verbose output into `--evidence` when this occurs.
+
+## Retention, routing & non-goals
+
+- **30-day payload retention:** Delivered observation payloads (`body`, `evidence`, and `provenance`) are automatically purged 30 days after delivery (`data: null` in `eris yak show`). Cluster summaries, counts, Linear issue links, and deduplication keys remain intact.
+- **Intelligent routing scope:** Automatic project routing (`auto_route_projects`) only selects among open Linear projects (`started`, `planned`, or `backlog`) and falls back to your default project whenever confidence is below `0.65` (or `0.70` for label-group children). Cross-org `--vendor` submissions bypass workspace project routing and land directly in the vendor destination.
+- **Vendor mirror cap:** `eris yak reports` and Dash `/yak/support` display up to the `100` newest `--vendor` submissions for your organization, and never expose raw bodies or other organizations' reports.
+- **Tooling friction only:** Yaks is not a general product bug tracker or incident pager. Product defects, test failures in feature code, and customer support tickets belong in your normal Linear workflows.

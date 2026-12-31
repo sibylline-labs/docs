@@ -1,0 +1,86 @@
+---
+title: Quickstart
+description: Hand setup to your coding agent once and reach immediate, verified value in under five minutes.
+sidebar:
+  label: Quickstart
+  order: 1
+---
+
+**End state:** Your coding agent installs Sibylline, configures your organization, verifies live vendor feedback, and inspects your repository to recommend the single highest-impact product to adopt first.
+
+<Steps>
+  <Step title="Install — or point your agent at it">
+    Hand your coding agent the bootstrap prompt below so it wires Olympus MCP and installs `@sibylline-labs/eris` for you. Prefer to configure a specific client or install by hand? See [Connect your coding agent](/agent-setup) or [Install & connect](/guides/eris-install-and-connect).
+
+    <CopyPrompt
+      label="Have your agent install Sibylline"
+      text="Read https://docs.sibylline.group/setup.md, connect Olympus MCP, install @sibylline-labs/eris globally, and stop only when I need to approve the browser login code."
+    />
+  </Step>
+
+  <Step title="Let your agent configure your org" agent>
+    Once you approve the browser device code (`eris login`), your agent verifies your organization, active entitlements, and notification preferences in one pass. Prefer clicking through settings yourself? Open [dash.sibylline.group](https://dash.sibylline.group).
+
+    ```sh
+    eris whoami --json
+    ```
+
+    ```json title="Example output"
+    {
+      "org_id": "org_01acme0000",
+      "org_name": "Acme Payments",
+      "role": "owner",
+      "tier": "team",
+      "linear": { "status": "connected" },
+      "entitlements": {
+        "bus": "active",
+        "gates": "active",
+        "socrates": "active",
+        "yaks": "active"
+      }
+    }
+    ```
+
+    ```sh
+    eris settings notifications
+    ```
+
+    ```text title="Example output"
+    push   on
+    slack  on
+    email  off
+    ```
+  </Step>
+
+  <Step title="File a vendor yak and check its status" agent>
+    Confirm that you and your agents can report tooling friction to Sibylline in one non-blocking line (with local secret redaction before anything leaves your machine), then inspect its tracked status:
+
+    ```sh
+    eris yak suggest --vendor \
+      --summary "Completed Sibylline quickstart" \
+      --body "Confirming vendor yak delivery from the root quickstart."
+    eris yak reports
+    ```
+
+    ```text title="Example output"
+    recorded: yak_01j8acme9f2k
+    issue    state   submitted   summary
+    PAY-12   Triage  2026-12-31  Completed Sibylline quickstart
+    ```
+  </Step>
+
+  <Step title="Ask your agent what has the highest impact right now" agent>
+    Olympus MCP responses carry structured HAL `_links` and public skills so your agent can map our stack directly onto your repository. Ask it to inspect your codebase and recommend the single highest-impact product to turn on first:
+
+    <CopyPrompt
+      label="Ask your agent where to start"
+      text="Read https://docs.sibylline.group/llms-overview.txt (or call public_catalog and sibylline_guide on Olympus MCP), inspect this repository's current setup and pain points, and recommend the single highest-impact Sibylline product for us to turn on first—with the exact next command to run."
+    />
+  </Step>
+</Steps>
+
+## What's next
+
+- Jump into the product your agent recommended from the left rail, or browse outcome playbooks in [Guides & use cases](/guides).
+- Wire additional clients (Claude Code, OpenCode, Cursor, VS Code, Codex, Linear) in [Connect your coding agent](/agent-setup).
+- Review how your data, tokens, and sandboxes stay isolated in [Data protection](/security/data-protection).

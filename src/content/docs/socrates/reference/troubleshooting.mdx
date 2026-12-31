@@ -1,0 +1,88 @@
+---
+title: Troubleshooting
+description: Unblock enrolment, Canon bindings, rubric gates, and write-guard refusals fast so decision capture never slows shipping.
+sidebar:
+  order: 8
+  label: Troubleshooting
+---
+
+Every Socrates failure returns a deterministic diagnostic: CLI commands exit `1` with an `ERROR` / `slug:` / `fix:` block on `stderr`, and HTTP routes return RFC 7807 `application/problem+json` with `code` and `_links`. Start with `eris socrates settings health` to inspect install state, Linear OAuth scopes, outbox retries, and refused entries in one pass.
+
+<pre class="mermaid">{`flowchart LR
+  S{"Failure symptom"}
+  E1["409 socrates_canon_unset"] --> F1["Bind Canon doc:<br/>settings canon --doc ID"]
+  E2["409 not_enrolled /<br/>404 project_not_enrolled"] --> F2["Run eris socrates enrol<br/>or pass --project Name"]
+  E3["state: pending<br/>(verbosity_cap)"] --> F3["Drains at 00:00 UTC or<br/>raise --verbosity"]
+  E4["Write refusal:<br/>frozen · shrink · CAS"] --> F4["Remove freeze / fix doc;<br/>CAS retries automatically"]
+  E5["Epic did not resolve"] --> F5["Human Done transition<br/>+ close parent Epic"]
+
+  S --> E1 & E2 & E3 & E4 & E5`}</pre>
+
+## `409 socrates_canon_unset` (or `WARN socrates-doc-unavailable`)
+
+No Canon document is bound for the requested tier (Org Canon or Team Canon). Socrates never auto-creates a Canon document and never silently falls back from an unset Team Canon to Org Canon.
+
+- Bind an Org Canon: `eris socrates settings canon --doc <linear-doc-id>`
+- Bind a Team Canon: `eris socrates settings canon --team <team-key> --doc <linear-doc-id>`
+- Confirm live bindings with `eris socrates settings detail`.
+
+## `422 socrates_canon_unreadable_scope`
+
+The selected document ID does not exist or uses a workspace scope that the Linear app token cannot read. Move or recreate the document inside a readable Linear team or project scope, then bind it again.
+
+## `400 socrates_title_invalid`
+
+Titles must be a single line between `1` and `80` characters (`PRD authored: <title>` `<= 80` chars for `--kind prd`), and dotted filenames or domains (such as `` `package.json` `` or `` `eris.yaml` ``) must be wrapped in backticks so Linear does not rewrite them into link chips.
+
+## Unenrolled or graduated projects
+
+| Error code | Cause | Fix |
+|---|---|---|
+| `409 socrates_not_enrolled` | Zero Linear projects are enrolled in your workspace. | Run `eris socrates enrol "<project-name>"` and verify with `eris socrates settings enrolment`. |
+| `404 socrates_project_not_enrolled` | Multiple projects are enrolled and `--project` was omitted or mismatched. | Pass `--project "<project-name>"` using a name from `eris socrates settings enrolment`. |
+| `409 socrates_project_graduated` | Project carries `Socrates › Graduated` or is closed in Linear (read-only). | Submit to an active project, or reopen the project and restore `Socrates › Enrolled`. |
+| `409 linear_ref_ambiguous` | Project or team name matched multiple Linear objects. | Re-run with one of the explicit UUIDs listed in `candidates` / `fix:`. |
+
+## Candidate stays `pending` (`verbosity_cap`)
+
+Today's `Harmonize` Epic reached your org's daily cap (`spine` `3`, `load_bearing` `8`, `considered` `15`, `chatty`/`everything` `20`). Excess `decision` candidates defer cleanly until `00:00 UTC`—nothing is lost. Raise the cap with `eris socrates settings policy --verbosity considered`, or use `--override` for urgent human-requested exceptions.
+
+## Write-guard refusals (`refused_entries > 0`)
+
+| Refusal code | Cause | Fix |
+|---|---|---|
+| `frozen` | Target doc contains `<!-- socrates-freeze: ... -->` or `> **Frozen: ...**`. | Keep frozen for manually managed logs, or remove the marker to resume writes. |
+| `shrink` | Splice would have dropped an existing entry ID or register row key. | Fix malformed duplicate headings or bullet syntax in Linear; Socrates blocked the write safely. |
+| `truncated` | Fetched doc contained a literal truncation marker (`content truncated`, `(...)`). | Remove standalone placeholder lines from the document body. |
+| `changed-before-write` | A human edited the doc mid-flight during the compare-and-swap check. | Transient—Socrates retries automatically with exponential backoff. |
+
+## Review Epic did not resolve an entry
+
+Check that:
+
+1. An **authenticated human workspace member** (not a bot, app, guest, or GitHub auto-close rule) transitioned the sub-issue to `Done` in Linear's `IssueHistory`. Bot-closed items are rejected and carried over.
+2. The parent `Harmonize` Epic itself is closed (`409 socrates_epic_open` if still open).
+3. Any `--amend <child>=<path>` JSON targets a human-marked `Done` decision child with valid `title`, `statement`, or `target` (`lbd`, `ka`, `practices`).
+4. Re-run `eris socrates resolve <epic>`—resolution is completely idempotent.
+
+## Rubric rejected a real decision
+
+Never reword a statement to game a mechanical detector. Instead:
+
+- Route pending external rulings to `Key Assumptions` (`--target ka`).
+- Override intentionally with a human reason: `--override <gate>="<reason>"`.
+- Or disable a noisy gate org-wide after previewing impact: `eris socrates settings policy --gate <key>=off --preview`.
+
+## Canon dreaming errors (`eris socrates dream`)
+
+| Error / Slug | Cause | Fix |
+|---|---|---|
+| `409 socrates_dream_disabled` | Canon dreaming is turned off for the org. | Enable dreaming in org settings before running. |
+| `409 socrates_dream_running` | Another dream run is active. | Inspect it with `eris socrates dream --run <run-id>`. |
+| `socrates-dream-pending` | CLI waited 12 minutes; run is still executing server-side. | Resume reading with the printed `eris socrates dream --run <id>`. |
+| `socrates-dream-failed` | Daily dream budget tripped or inference disabled. | Retry next day or check inference settings. |
+
+## Further reading
+
+- [Error catalog](/eris/reference/errors) for shared CLI auth and org slugs.
+- [Known limitations](/socrates/concepts/known-limitations) for operational bounds.

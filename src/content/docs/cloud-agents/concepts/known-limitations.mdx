@@ -1,0 +1,32 @@
+---
+title: Known limitations
+description: Plan dependable cloud runs and session handoffs by knowing Cloud Agents limits on compute, payloads, and ancestry today.
+sidebar:
+  order: 3
+  label: Known limitations
+---
+
+Review these operational caps and scope boundaries before adopting Cloud Agents (Preview) in daily workflows.
+
+## Cloud sandbox compute and quotas
+
+- **Preview availability:** Managed Firecracker sandboxes are enabled per organization during Preview. If an entitlement lapses, reads (`runs`, `templates list`, `triggers list`, `connect-github status`), `cancel`, `triggers delete`, and `connect-github unbind` remain open so teams can always stop active work and revoke access.
+- **US-pinned compute:** MicroVMs run in US regions (`aws-us-east-1` / `aws-us-west-2`), sized at `2` vCPU / `4` GiB RAM.
+- **Concurrency and wall clock:** Organizations get `3` concurrent runs (early/free), `10` (paid), or `20` (internal). Runs default to a `45`-minute wall clock (maximum `4` hours) and a `$5.00` spend cap (maximum `$100.00`).
+- **Warm template capacity:** Each organization holds up to `12` live template generations (`building` + `warm`); creating a 13th evicts the least-recently-used idle `warm` template automatically.
+- **Trigger capacity:** Up to `50` event triggers per organization, with per-subject cooldowns between `60` and `86,400` seconds (default `900s`).
+- **Interactive attach tokens:** `eris demeter attach` mints a `15`-minute password strictly for human organization members (service tokens receive `403 human_required`), capped at `32` concurrent live tokens per run.
+- **Retention windows:** Runs that fail or hit `budget_exceeded` while `running` retain a paused fork for `24` hours for inspection; run and grant metadata are retained for `90` days before automatic purge.
+
+## Egress and request payload bounds
+
+- **Egress rate and inference concurrency:** Each run is limited to `120 req/min` across egress legs (template `registry` reads exempt) and `4` concurrent in-flight inference calls (`$0.25` hold each).
+- **Body size caps:** Inference request bodies cap at `8 MiB`; outbound JSON bodies on scrubbed legs (`github`, `olympus`, `mcp`) cap at `256 KiB` (`64 KiB` on `mcp`) and refuse compressed or non-JSON payloads (`400 body_unscrubbable`); Mandate-pinned org connector bodies cap at `1 MiB`; run start prompts cap at `32,768` characters (`64 KiB` JSON body).
+- **GitHub allowlist cap:** Each organization can allowlist up to `100` repositories for `sibylline-demeter` write tokens.
+
+## OpenCode Teleport bounds
+
+- **Bundle size caps:** Git bundles (`base_sha..HEAD`) cap at `25 MiB`, `worktree_patch` at `10 MiB`, untracked files at `5 MiB` per file / `10 MiB` total (configurable via `--max-untracked-bytes`), and Sibylline Cloud HTTP payloads at `16 MiB` total. Push large commits to your git remote first when exceeding these caps.
+- **Single-session handoff scope:** Each `teleport push` or `teleport cloud` transfers one explicit OpenCode V2 session (`ses_...`); spawned subagent child sessions are not bundled recursively (use `teleport fleet` to lift a coordinated lead-and-child fleet).
+- **Shared commit ancestry:** The destination repository (BYO or Cloud) must already contain `base_sha` (`git_error` otherwise).
+- **Cloud mode requirements:** Sibylline Cloud teleport requires a `github.com` `origin` remote without embedded credentials and a human member login (`teleport login`).

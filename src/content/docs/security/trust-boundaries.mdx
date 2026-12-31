@@ -1,0 +1,67 @@
+---
+title: Trust Boundaries
+description: Contain any single-component compromise by isolating every bounded context, hashing credentials at the edge, and stripping untrusted headers.
+sidebar:
+  order: 2
+  label: Trust Boundaries
+---
+
+Olympus enforces strict bounded-context isolation at every internal hop. Each platform capability owns its own isolated per-organization storage, secrets, and external integrations. No domain business logic, vendor SDK, or external HTTP egress lives in the public edge gateway.
+
+## Edge-to-Tenant Authorization Boundary
+
+<pre class="mermaid">{`flowchart LR
+  Client["Caller (CLI · CI · MCP · Dash)<br/>Authorization: Bearer sib_ULID_secret"]
+
+  subgraph Edge["Edge Trust Boundary (Zero Vendor Egress)"]
+    GW["API & MCP Gateway<br/>1. Rate limit & grammar check<br/>2. SHA-256(token)<br/>3. Strip Auth & Cookie headers"]
+  end
+
+  subgraph Identity["Identity & Tenancy Plane (US)"]
+    Org["Per-Org Identity Store<br/>Uncached synchronous verify()<br/>Cross-org ULID tamper check"]
+  end
+
+  subgraph Domain["Isolated Product Services"]
+    Prod["Target Product Service<br/>Receives verified context only"]
+  end
+
+  Client -->|"1. TLS 1.2+"| GW
+  GW -->|"2. claimedOrgId + tokenHash"| Org
+  Org -->|"3. Principal · scopes · entitlement"| GW
+  GW -->|"4. Private binding (no raw creds)"| Prod
+
+  style Edge stroke:#1a6b3c,stroke-width:2px,stroke-dasharray:5 5
+  style Identity stroke:#1a6b3c,stroke-width:2px,stroke-dasharray:5 5
+  style Domain stroke:#8b8a87,stroke-width:2px,stroke-dasharray:5 5`}</pre>
+
+### Step-by-Step Boundary Enforcement
+
+1. **Edge rate limit & grammar validation:** The public gateway enforces per-IP rate limiting (`600 req/60s` per edge location) and validates the fixed-width `sib_<26-char-ULID>_<43-char-base64url>` grammar before doing any downstream work. Malformed credentials fail immediately with `401 invalid_token`.
+2. **SHA-256 hashing before any internal hop:** The gateway computes the lowercase hex SHA-256 digest of the bearer token inside the edge isolate. Only `{ claimedOrgId, tokenHash }` crosses the internal boundary to the identity plane—plaintext credentials never cross internal RPC boundaries and never enter storage or logs.
+3. **Uncached synchronous verification & cross-org tamper check:** The identity plane performs a single uncached lookup for the claimed organization, checking token hash, revocation state, expiry, RFC 8707 resource audience (for OAuth 2.1 MCP tokens), member active status, `<product>:<access>` scope, product entitlement, and feature flags. Because there is **zero authorization caching**, revoking a token or deactivating a member takes effect on the very next request. If a caller alters the ULID prefix of another organization's token, a global hash pointer catches the mismatch and rejects the call with `401 org_mismatch`.
+4. **Header stripping across private bindings:** Before invoking the target product service over a private internal binding, the gateway deletes `Authorization`, `Cookie`, and forwarded client IP headers and passes only the verified tenant context.
+
+## Bounded-Context Isolation Rules
+
+Olympus enforces four architectural boundaries across all services:
+
+| Boundary | Structural Invariant | Failure Mode Prevented |
+| --- | --- | --- |
+| **Zero vendor egress from the edge gateway** | The public gateway only authenticates, rate-limits, and routes. It holds zero external vendor API keys and makes zero outbound calls to GitHub, Linear, Slack, or LLM providers. | Prevents an edge parsing bug from reaching external provider APIs or leaking vendor credentials. |
+| **Product-agnostic identity plane** | The identity plane owns organizations, members, roles, sessions, hashed tokens, billing state, and sealed Linear OAuth custody—zero product business logic. | Keeps authentication and tenancy auditable in one minimal surface. |
+| **Fail-closed Linear token leasing** | Only explicitly allowlisted Linear-backed services (Yaks, Socrates, Formal Gates, Linear Proxy, Graph, Cloud Agents) can lease a short-lived unsealed Linear token, bounded by per-product hourly quotas. Linear-free services (Bus, Mandate, Ambient Lore) are structurally blocked from leasing. | Ensures a Linear-free workflow or compromised non-Linear service can never access a customer's Linear workspace. |
+| **Single-source webhook ingestion** | Every external webhook provider (Linear, GitHub, Logfire, Executor) terminates in its own isolated ingest endpoint that verifies cryptographic source signatures before publishing content-free envelopes to the internal event queue. | Prevents cross-provider signature confusion or untrusted webhook payloads from reaching tenant state. |
+
+## Browser Portal & MCP Auth Boundaries
+
+- **Browser session & CSRF defense (`dash.sibylline.group`):** Browser sessions use `HttpOnly; Secure; SameSite=Lax` cookies stored server-side solely as SHA-256 digests. Every mutating portal request enforces an exact `Origin === https://dash.sibylline.group` check (`403 origin_denied` on mismatch).
+- **Resource-pinned OAuth 2.1 MCP tokens (`mcp.sibylline.group`):** MCP access tokens (`1`-hour lifetime) are RFC 8707 resource-pinned to the exact MCP endpoint URL (`/mcp` or `/org/mcp`). A token minted for `/mcp` is refused on `/org/mcp` and refused on `api.sibylline.group`.
+- **Single-use rotating refresh tokens:** MCP refresh tokens (`sor_`, `30`-day lifetime) rotate on every use; replaying an already-rotated token immediately revokes the entire OAuth grant and deletes any attached standing child mandate.
+- **Role-capped consent:** Consenting to an OAuth 2.1 MCP client can never escalate beyond the member's live organization role—a `member` approving an `admin` scope is capped at `write`, and demoting or deactivating the member invalidates the next refresh (`invalid_grant`).
+
+## Related Reading
+
+- [Zero-Secret Sandboxes](/security/zero-secret-sandboxes) — Trust boundary between untrusted Firecracker microVMs and the egress proxy.
+- [Secret Custody](/security/secret-custody) — How Olympus hashes credentials and envelope-encrypts external OAuth tokens.
+- [Tokens & OAuth 2.1](/platform/tokens) — Token anatomy, scopes, and lifecycle management.
+- [Off-Agent Verification](/security/off-agent-verification) — Why authoring agents are treated as untrusted by release gates.

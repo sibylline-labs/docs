@@ -1,0 +1,146 @@
+---
+title: Steer Smaller Models with HAL
+description: Run multi-step workflows on faster, cheaper models without sacrificing tool accuracy or completion rate.
+sidebar:
+  order: 21
+  label: Steer smaller models with HAL
+---
+
+Running every routine engineering task on your largest frontier model burns budget and adds latency. Yet when teams route multi-step workflows to smaller, faster, cheaper models, those models fail in three predictable ways:
+
+1. **Context overload:** Stuffing 15 playbooks and tool-chaining rules into one system prompt dilutes attention before the first tool call.
+2. **Schema drift:** Loose tool schemas invite hallucinated field names, invalid enums, or malformed IDs.
+3. **Lost state transitions:** After one tool call succeeds—or hits a permission refusal—the model guesses what to call next or stops prematurely.
+
+Olympus MCP solves all three at the wire layer with **HAL `_links`**, **`structuredContent` mirroring**, **strict JSON schemas (`additionalProperties: false`)**, and **progressive skill disclosure**—so you reserve frontier spend for hard architectural work while smaller models execute routine workflows reliably.
+
+<pre class="mermaid">{`flowchart LR
+  Model["Smaller / Faster Model"]
+  Cat["public_catalog<br/>(names + 1-line desc)"]
+  Guide["sibylline_guide<br/>(1 file at a time)"]
+  Walk["socrates_consult → gates_check<br/>→ doctrine_get → graph_query"]
+  Recover["isError: true<br/>_links.auth + _links.next"]
+
+  Model -->|"1. Discover"| Cat
+  Cat -->|"_links.next"| Guide
+  Guide -->|"2. Execute (links: next)"| Walk
+  Walk -.->|"On refusal"| Recover
+  Recover -->|"_links.next (mandate_request)"| Model`}</pre>
+
+## Step-by-step walkthrough
+
+<Steps>
+  <Step title="Set links: 'next' to eliminate token noise" agent>
+    Pass `links: "next"` on every tool call—or set the session header `X-Sibylline-Links: next` (or `X-Links-Mode: next`). Olympus drops decorative `self`, `docs`, and `support` links while keeping the exact two fields a smaller model needs to stay on track: `_links.next` and `_links.auth`.
+
+    ```json title="Example output"
+    {
+      "bundle_sha": "a1b2c3d4e5f6",
+      "bundle": {
+        "active": "business-as-usual"
+      },
+      "_links": {
+        "next": {
+          "tool": "graph_query",
+          "args": {},
+          "why": "Read the org's graph before you change it."
+        }
+      }
+    }
+    ```
+
+    Every response mirrors the exact same JSON object into both `structuredContent` (for code-mode harnesses) and `content[0].text` (for text-only models), so smaller models never miss links hidden inside protocol metadata.
+  </Step>
+
+  <Step title="Use progressive skill disclosure instead of mega-prompts" agent>
+    Never preload all 15 public skills into a smaller model's system prompt. Start with `public_catalog` (short names and one-line descriptions), then fetch **one** file at a time with `sibylline_guide`. When a skill spans multiple files, `sibylline_guide` emits `_links.next` pointing to the next resource file so the model reads only what the current step requires.
+
+    ```json title="Example output"
+    {
+      "uri": "skill://public/v0.2.0/formal-gates/SKILL.md",
+      "digest": "sha256:6b86b273ff34fce19d6b804eff5a3f57...",
+      "size": 1842,
+      "text": "---\nname: formal-gates\n...\n",
+      "_links": {
+        "next": {
+          "tool": "sibylline_guide",
+          "args": {
+            "uri": "skill://public/v0.2.0/formal-gates/receipts.md"
+          },
+          "why": "Read the next file in this skill."
+        }
+      }
+    }
+    ```
+  </Step>
+
+  <Step title="Walk cross-product workflows via _links.next" agent>
+    Instead of encoding tool order in prose, let the model follow `_links.next` across the built-in engineering chain:
+
+    `socrates_consult` → `gates_check` → `doctrine_get` → `graph_query` → `graph_boundaries` → `yak_file`
+
+    Ask your model to start with `socrates_consult` on project `acme-payments` with `links: "next"`. The reply immediately hands back the next tool and arguments:
+
+    ```json title="Example output"
+    {
+      "doc": "one_pager",
+      "project": "acme-payments",
+      "summary": "Ledger writes require idempotency keys.",
+      "_links": {
+        "next": {
+          "tool": "gates_check",
+          "args": {
+            "issue": "PAY-12"
+          },
+          "why": "Check recorded gate receipts for the issue."
+        }
+      }
+    }
+    ```
+
+    Because `_links.next` is typed JSON (`{ tool, args, why }`) rather than a shell string, a lightweight wrapper or code-mode harness can validate every hop against an allowlist before executing.
+  </Step>
+
+  <Step title="Rely on strict schemas and structured error recovery" agent>
+    Every Olympus MCP tool advertises concrete JSON Schema `properties`, `required` keys, and contract-derived `enum` arrays with `additionalProperties: false`. Even when a smaller model sends an unexpected field or hits a policy boundary, the server fails closed with a deterministic recovery path.
+
+    For example, if a model attempts a widening `gates_record` call without a passkey-signed Mandate, the reply returns `isError: true` with `_links.auth` and `_links.next` pointing straight to `mandate_request`—even when `links: "none"` is set:
+
+    ```json title="Example output"
+    {
+      "status": 403,
+      "code": "widened",
+      "detail": "Recording this receipt widens policy.",
+      "_links": {
+        "auth": {
+          "href": "https://mcp.sibylline.group/mcp",
+          "kind": "mandate",
+          "scopes": ["mandate:write"],
+          "why": "Open a passkey-authorized Mandate."
+        },
+        "next": {
+          "tool": "mandate_request",
+          "args": {},
+          "why": "Open a Mandate request, then retry."
+        }
+      }
+    }
+    ```
+  </Step>
+</Steps>
+
+<Aside type="tip" title="Steering is not the enforcement boundary">
+  HAL `_links` raises first-try completion rates on smaller models, but security never relies on a model obeying hints. If a smaller model ignores `_links.next` and tries to skip a required gate or widen policy, [Formal Gates](/gates) CI checks and [Mandate](/mandate) passkey verification still block the merge off-machine.
+</Aside>
+
+## How to confirm it's working
+
+1. Call `doctrine_get` with `links: "next"` and confirm `_links` contains only `next` (no `self`, `docs`, or `support`), mirrored identically in `structuredContent` and `content[0].text`.
+2. Call `doctrine_get` with an invalid mode such as `links: "minimal"` and confirm the server fails closed with JSON-RPC `-32602` rather than silently defaulting to `"full"`.
+3. Call `gates_check` with an extra unknown property (such as `extra: true`) and confirm `additionalProperties: false` rejects it with `-32602`.
+
+## Next steps
+
+- Inspect all link modes, relations, and traversal chains in [HAL Steering](/mcp/concepts/hal-steering).
+- Browse all 21 strict tool schemas and enums in [Tools & Schemas Reference](/mcp/reference/tools-and-schemas).
+- Pair small-model steering with off-machine CI checks in [Off-Machine PR Verification](/guides/off-machine-pr-verification).

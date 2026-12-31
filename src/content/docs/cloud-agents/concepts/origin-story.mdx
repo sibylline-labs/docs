@@ -1,0 +1,45 @@
+---
+title: Origin Story
+description: Stop choosing between losing coding sessions on lid-close and handing plaintext secrets to untrusted cloud code.
+sidebar:
+  order: 0
+  label: Origin Story
+---
+
+Every engineering team adopts coding agents locally first. Your repository, uncommitted diff, test runner, and terminal are already open on your laptop. Within a week of running real agent workloads, two structural walls appear.
+
+## The two walls
+
+1. **Laptop-bound sessions die mid-flight.** Long refactors, test-fix loops, and background migrations stop dead the moment you close your lid, lose Wi-Fi, or move from desk to train. Pushing a scratch WIP commit to GitHub does not save you: it drops unstaged hunks, ignores untracked scratch files, and strands the agent's live conversation history on the machine you just closed.
+2. **Generic cloud sandboxes leak plaintext secrets.** When teams move agents into remote containers or devboxes, the obvious wiring injects `GITHUB_TOKEN`, LLM API keys, and observability tokens straight into the container environment so the agent can call APIs and push branches. The moment that agent runs untrusted repository code, executes a compromised postinstall script, or hits a prompt injection in an issue comment, every secret in `env` can be exfiltrated—and a broad token can push straight to `main`.
+
+## Why common workarounds break down
+
+Teams usually try one of two patches, and both fail under real engineering load:
+
+- **Persistent SSH devboxes:** You keep sessions alive by working remotely over SSH, but the devbox becomes a long-lived pet holding your personal SSH keys, `.env` files, and broad GitHub credentials. Every autonomous run shares the same blast radius, and moving dirty work back to your laptop requires manual `rsync` or throwaway branches.
+- **Scoped container env vars:** Narrowing a token's TTL inside a container still leaves a live bearer credential inside the guest OS while arbitrary code runs. If the container has general internet egress, exfiltrating that credential takes one `curl` call.
+
+## The structural insight: separate custody from compute
+
+Cloud Agents solves both walls by refusing to put secrets where untrusted code runs—and refusing to tie a live session to a single laptop:
+
+1. **Zero-secret Firecracker microVMs:** Every cloud run executes inside an isolated microVM booted with a deny-by-default firewall and zero long-lived credentials in its environment. An external egress broker injects short-lived credentials **outside** the VM only on six allowlisted legs, enforces hard micro-USD spend caps, scrubs secret-shaped tokens from outbound JSON bodies, blocks public package registries during active runs, and restricts GitHub writes to feature-branch pushes and draft pull requests.
+2. **Lossless single-writer Teleport:** `@sibylline-labs/opencode-teleport` bundles unpushed commits, exact staged and unstaged binary diffs, non-ignored untracked files, and full OpenCode V2 conversation history into a deterministic `teleport-bundle@1` archive, runs a fail-closed secret scan before any byte leaves your machine, and transfers ownership under an atomic single-writer lease so laptop and cloud copies never diverge into split-brain edits.
+
+## Compare execution modes
+
+| Mode | Compute | Account needed | Best for |
+|---|---|---|---|
+| **BYO Teleport** | Your own `opencode serve` (`rpc`, `ssh`, or `local`) | No (MIT open source) | Moving live sessions across laptops and devboxes you already operate. |
+| **Teleport + Cloud** | Ephemeral zero-secret Firecracker microVM | Yes | Closing your laptop mid-feature and pulling finished work back cleanly. |
+| **Unattended Runs & Triggers** | Warm-forked zero-secret Firecracker microVM | Yes | [Event Bus](/bus)-driven Yak backlog pickup and Logfire alert triage. |
+
+## How Cloud Agents fits the rest of the stack
+
+Cloud Agents composes directly with the rest of Sibylline without duplicating policy or trust boundaries:
+
+- **[Event Bus](/bus)** delivers archived Linear and Logfire events straight into declarative Cloud Agents triggers with per-subject cooldowns and deduplication.
+- **[Security: Zero-Secret Sandboxes](/security/zero-secret-sandboxes)** documents the full network boundary, external token injection, and audit guarantees for security review.
+- **[Mandate](/mandate)** pins passkey-signed, request-bound cryptographic proofs onto custom organization egress connectors before vendor secrets are injected.
+- **[Formal Gates](/gates)** verifies the resulting draft pull requests off-machine in CI so autonomous code faces the exact same policy checks as human code.

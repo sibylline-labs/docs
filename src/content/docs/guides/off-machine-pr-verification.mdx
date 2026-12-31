@@ -1,0 +1,266 @@
+---
+title: Off-machine PR verification
+description: Move PR verification off the coding agent's machine and audit every merged deliverable from SHA-bound receipts without storing coding transcripts.
+sidebar:
+  order: 7
+  label: Off-machine PR verification
+---
+
+If the only proof a pull request passed comes from the coding agent's own chat summary, you do not have verification—you have self-reporting.
+
+This guide establishes a strict **off-agent threat model**: checks execute on clean CI runners with read-only credentials against pushed commits, and every merged deliverable is auditable months later from compact, SHA-pinned receipts without ingesting or storing company-wide coding transcripts.
+
+## The off-agent threat model
+
+A coding agent controls its local working tree, environment variables, and shell output. Formal Gates treats the authoring machine as **untrusted for merge approval** and separates four controls across a hard trust boundary:
+
+<pre class="mermaid">{`flowchart LR
+  subgraph Untrusted["Authoring Machine (Untrusted for Merge)"]
+    Agent["Coding Agent<br/>Writes code & pushes commits"]
+    Record["eris gate record<br/>Refuses uncommitted/unpushed files"]
+  end
+
+  subgraph Trusted["Off-Machine Verification Plane"]
+    CI["GitHub Actions Runner<br/>sibylline-labs/gates-action@v2<br/>GET-only GATES_TOKEN"]
+    Store["Hosted Receipt & Policy Store<br/>SHA-Bound Receipts · Stored Artifacts"]
+    Passkey["WebAuthn Passkey (Mandate)<br/>Cryptographic Waivers & Sign-Off"]
+  end
+
+  Audit["Risk / Compliance Auditor<br/>Session-Free Archive & Permalinks"]
+
+  Agent -->|"git push (commit SHA)"| CI
+  Record -->|"Pushed-SHA receipt"| Store
+  CI -->|"GET policy & receipts"| Store
+  Passkey -.->|"ES256 proof"| Store
+  Store --> Audit`}</pre>
+
+1. **Off-machine CI execution (`sibylline-labs/gates-action@v2`).** Policy evaluation runs on a clean CI runner against the pull request merge-base (`fetch-depth: 0`), emitting content-addressed attestations (`evidence_sha`, `attestation_sha`, `bundle_sha`) hashed from real command output—never from chat prose.
+2. **Pushed-SHA artifact pinning (`gate-artifact-uncommitted`).** Inside a git checkout, `eris gate record --artifact <path>` refuses uncommitted or unpushed files. Every recorded artifact carries `{ repo, branch, commit, path }` and its SHA-256 digest, so rebases or post-approval edits immediately surface as `drift`.
+3. **Read-only CI credentials (`gates:read`).** GitHub Actions receives a `GATES_TOKEN` scoped strictly to `gates:read`. `eris gate ci` refuses any write attempt (`gate-ci-write-refused`), so a compromised CI job cannot mint receipts or mutate policy.
+4. **Prose attribution vs. cryptographic passkey proof.** Plaintext `--authorized '<name> asked: <request>'` grants record human attribution in Linear, but are never equivalent to cryptographic authorization. Whenever a control must resist local fabrication—such as waiving a failed CI check (`--waiver-proof`), stamping a Tier-1 receipt (`--mandate`), or loosening org policy—use **Mandate** WebAuthn P-256 (`ES256`) passkeys.
+
+## Configure off-machine PR verification
+
+<Steps>
+  <Step title="Mint a read-only CI token">
+    Create a dedicated service token scoped strictly to `gates:read` and store it in your repository as secret `GATES_TOKEN` (never print or commit the token):
+
+    ```sh
+    eris tokens create --name gates-ci --scope gates:read
+    ```
+
+    ```text title="Example output"
+    id:     tok_01J9X7K2M4P6Q8R0S2T4V6W8Y0
+    name:   gates-ci
+    scopes: gates:read
+    token:  sib_... (shown once; save as GitHub Actions secret GATES_TOKEN)
+    ```
+  </Step>
+
+  <Step title="Wire sibylline-labs/gates-action@v2 in GitHub Actions">
+    Add `.github/workflows/gates.yml` combining local `gates.yaml` checks with hosted receipt verification over your read-only `GATES_TOKEN`:
+
+    ```yaml
+    name: gates
+
+    on:
+      pull_request:
+        types: [opened, synchronize, reopened, edited, ready_for_review]
+
+    permissions:
+      contents: read
+
+    jobs:
+      gates:
+        runs-on: ubuntu-latest
+        steps:
+          - uses: actions/checkout@11d5960a326750d5838078e36cf88b85af677262 # v4.4.0
+            with:
+              fetch-depth: 0
+          - uses: sibylline-labs/gates-action@v2
+            id: gates
+            with:
+              policy: gates.yaml
+              token: ${{ secrets.GATES_TOKEN }}
+              attestations-out: .gates/attestations.json
+    ```
+
+    In `gates.yaml`, require both deterministic checks and server-recorded receipts:
+
+    ```yaml
+    schema: gates-policy@2
+    packs:
+      - launch-readiness@1
+    rules:
+      - id: baseline-proof
+        when:
+          always: true
+        require:
+          - receipt:premise-gate
+          - receipt:final-gates
+      - id: payments-surface
+        when:
+          paths: ["src/payments/**"]
+        require:
+          - receipt: linear-review
+            allow_skipped: false
+          - receipt: door-signoff
+            require_human_grant: true
+            allow_skipped: false
+    ```
+  </Step>
+
+  <Step title="Pin workflow artifacts to a pushed commit SHA" agent>
+    Commit and push the artifact before recording the receipt—if the file is dirty or unpushed, `eris gate record` fails closed with `gate-artifact-uncommitted` (exit `3`):
+
+    ```sh
+    git add docs/plans/pay-12.md
+    git commit -m "docs: add implementation plan for PAY-12"
+    git push origin HEAD
+
+    eris gate record final-gates \
+      --issue PAY-12 \
+      --verdict PASS \
+      --impact U1 \
+      --artifact docs/plans/pay-12.md \
+      --test-run .gates/test-summary.txt \
+      --evidence "All 84 payments integration tests green on pushed HEAD"
+    ```
+
+    Verify the server-recorded receipt immediately using the returned comment ID:
+
+    ```sh
+    eris gate check --issue PAY-12 --gates final-gates --expect c8a1f2e0-...
+    ```
+
+    ```text title="Example output"
+    final-gates	pass	PASS
+    revert-path	pass	PASS
+    e2e	pass	PASS
+    @floor	pass	U1
+    @door	R1	U1
+    @asks	clear	0
+    ```
+  </Step>
+
+  <Step title="Verify head-bound merge unlock" agent>
+    Before merging, confirm every required receipt and external review binds to the current PR head SHA—not an older revision:
+
+    ```sh
+    eris gate check --issue PAY-12 --unlock merge --pr 42
+    ```
+
+    ```text title="Example output"
+    @review	linear-review	doctrine
+    @dispatch	linear-review	eris gate linear-review --issue PAY-12 --pr 42
+    ```
+
+    On a one-way door missing a head-bound review, run `eris gate linear-review` (posts `@linear review` at most once per head SHA and records `PASS` on `0` open findings):
+
+    ```sh
+    eris gate linear-review --issue PAY-12 --pr 42
+    ```
+
+    ```text title="Example output"
+    linear-review	PASS	9b4e7c6a5f0123456789abcdef0123456789abcd	0 open	c9d2e3f1-...
+    ```
+  </Step>
+</Steps>
+
+## Session-free deliverable auditing
+
+**Outcome:** Audit every agentic merge across your organization from compact, SHA-pinned receipts, stored artifact copies, and retention archives—**without ingesting, storing, or reading a single raw coding session transcript.**
+
+Traditional agent auditing tries to capture every prompt and terminal log across hundreds of developer machines and sandboxes. That scales poorly, leaks local workspace noise into compliance storage, and still leaves auditors guessing what actually passed at merge time.
+
+Formal Gates stores only the **deliverable proof**:
+- **Compact SHA-bound receipts** naming the exact commit, policy scope, user-impact tier, verdict, and evidence digests.
+- **Stored artifact copies (`<= 48 KiB` compressed)** so hashes remain re-verifiable even after feature branches are deleted.
+- **Configurable retention archives (`1y`, `3y`, `7y`)** returning oldest-first JSON bundles of confirmed receipts and CI attestations with exact SHA-256 digests.
+
+### Auditor walkthrough
+
+A compliance or risk lead auditing pull request `#42` (Linear issue `PAY-12`) six months after merge runs four read-only commands—never opening a coding session:
+
+<Steps>
+  <Step title="Confirm the organization's retention window">
+    ```sh
+    eris gates retention show
+    ```
+
+    ```text title="Example output"
+    retention: 3y
+    since:     2024-01-01T00:00:00Z
+    ```
+
+    Org admins set retention once with `eris gates retention set 3y` (accepts `off`, `1y`, `3y`, or `7y`).
+  </Step>
+
+  <Step title="Locate the recent receipts and CI attestations">
+    ```sh
+    eris gates recent --limit 5
+    eris gates attestations --limit 5
+    ```
+
+    ```text title="Example output"
+    sha           issue   gate           verdict  impact  recorded_at
+    7d4e2a9c1b03  PAY-12  linear-review  PASS     U1      2026-12-30T14:22:10Z
+    3f8a1c6d9e42  PAY-12  final-gates    PASS     U1      2026-12-30T14:18:04Z
+    a1b2c3d4e5f6  PAY-12  premise-gate   PASS     U1      2026-12-30T11:05:49Z
+    ```
+  </Step>
+
+  <Step title="Inspect the stored receipt and re-verify the artifact copy">
+    Fetch the exact stored receipt JSON and artifact copy by SHA (or open its permanent Dash permalink at `https://dash.sibylline.group/gates/receipt/<sha>`):
+
+    ```sh
+    eris gates show receipt 3f8a1c6d9e42
+    eris gates show artifact 8f3c2a1d9b4e...
+    ```
+
+    ```json title="Example output"
+    {
+      "issue": "PAY-12",
+      "gate": "final-gates",
+      "verdict": "PASS",
+      "impact": "U1",
+      "artifact": {
+        "repo": "acme/payments-api",
+        "commit": "9b4e7c6a5f0123456789abcdef0123456789abcd",
+        "path": "docs/plans/pay-12.md",
+        "sha256": "8f3c2a1d9b4e..."
+      },
+      "doctrine": {
+        "scope": "linear:team:11111111-2222-4333-8444-555555555555",
+        "mode": "complete",
+        "clamped_count": 0
+      }
+    }
+    ```
+  </Step>
+
+  <Step title="Export a paginated forensic archive for external review">
+    ```sh
+    eris gates archive --limit 20
+    ```
+
+    ```text title="Example output"
+    items:        14 receipts
+    attestations: 6 bundles
+    next:         cur_01J9X9M3N5P7Q9R1S3T5V7W9Y1
+    ```
+
+    Pass `--after <cursor>` to page cleanly through the entire retention window, or download a self-describing JSON bundle from Dash at `https://dash.sibylline.group/gates/settings`.
+  </Step>
+</Steps>
+
+## How to confirm it is working
+
+1. Push a commit that edits a file under `src/payments/**` without recording `linear-review` or `door-signoff` and confirm the `gates` CI check fails red on GitHub.
+2. Run `eris gate record` on an uncommitted local file and confirm it refuses locally with `gate-artifact-uncommitted`.
+3. Open `https://dash.sibylline.group/gates/receipt/<sha>` for a passing receipt and verify the commit SHA, policy scope, and stored artifact digest appear with zero session transcript attached.
+
+## Next steps
+
+- Propagate policy dynamically across teams and lock unwaivable risk floors in [Org policy & team scoping](/guides/org-policy-and-team-scoping).
+- Follow the evidence-led playbook off blanket human review in [Graduated human review](/guides/graduated-human-review).

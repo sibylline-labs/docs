@@ -1,0 +1,93 @@
+---
+title: Doctrines and floors
+description: Define engineering policy once, propagate it across laptops, CI, MCP, and sandboxes, and clamp every team override to unwaivable safety floors.
+sidebar:
+  order: 3
+  label: Doctrines & floors
+---
+
+A **doctrine** (`doctrine.md`) defines named working **postures**—such as `rapid-prototype`, `business-as-usual`, or `lock-in`—with one active posture steering how work moves from planning to merge and close-out.
+
+Each posture may include a fenced `policy:` YAML block declaring:
+
+- Which **work profile** new issues start on (`spine`, `deep`, or custom org profiles in `profiles.yaml`).
+- Which **gates** run and how strictly (`on`, `lite`, `once-at-end`, or `off`).
+- How **close-out stages** behave (`docs-and-skills`, `lift-to-sdk`, `improvement-loop` as `on`, `file-only`, or `off`).
+- Which **review mechanism** applies to pull requests and one-way doors (`adversarial-review`, `linear-review`, `both`, or `none`).
+- Which **runtime, model, and effort** roles (`tpm`, `loop`, `review`) use.
+- What **evidence** each user-impact tier owes (`revert-path`, `zero-downtime`, `e2e`, `rollback-rehearsal`).
+
+## Dynamic org-wide propagation
+
+Policy is authored once—either in **Dash** (`https://dash.sibylline.group/gates/doctrines`) or via `eris doctrine push`—and hashed into a single versioned bundle (`bundle_sha`). Every surface in your fleet consumes that same live bundle without manual repo-by-repo PRs:
+
+<pre class="mermaid">{`flowchart LR
+  Admin["Org Admin<br/>Dash or eris doctrine push"]
+  Bundle["Versioned Policy Bundle<br/>bundle_sha · doctrine · overrides · mandated"]
+  Laptop["Developer Laptops<br/>eris doctrine pull"]
+  CI["CI Runners<br/>eris gate ci · Hosted Resolve"]
+  MCP["MCP Skill Clients<br/>mcp.sibylline.group/mcp"]
+  Loops["Worktree & Cloud Loops<br/>Auto-sync on eris loop launch"]
+
+  Admin --> Bundle
+  Bundle --> Laptop
+  Bundle --> CI
+  Bundle --> MCP
+  Bundle --> Loops`}</pre>
+
+- **Developer laptops:** `eris login` runs an initial `eris doctrine pull` into `~/.eris/doctrine/<orgId>/`, verifying every file against `manifest.json` and recomputing `bundle_sha` locally. Setting `staleness` to `hard` in org settings causes the server to refuse receipt writes (`409`) from any machine still on an older `bundle_sha` until it pulls.
+- **CI runners:** `eris gate ci` ignores any local machine tree and resolves the hosted policy live on every pull request using a read-only token.
+- **MCP skills:** Hosted org skills served from `https://mcp.sibylline.group/mcp` compile directly from the org's active policy bundle.
+- **Governed loops & cloud sandboxes:** Every `eris loop launch` checks the live `bundle_sha` when reserving an issue claim and automatically pulls the latest bundle before starting the session.
+
+## Management-level scoping (`overrides.yaml`)
+
+One posture rarely fits every team. A payments or authentication service needs full pre-code and external review, while an R&D prototype or marketing site needs faster iteration.
+
+Add scoped entries in **`overrides.yaml`** to tailor postures, profiles, review mechanisms, and model routing per resource, project, team, or repository. When resolving policy for a unit of work, Formal Gates evaluates candidates from most specific to broadest and selects the **single lowest matching override** (overrides never merge across levels):
+
+1. `srn:<prefix>:<locator>` — specific resource locator
+2. `linear:project:<uuid>` — Linear project
+3. `linear:team:<uuid>` — Linear team (walking parent team ancestry from leaf to root)
+4. `repo:<owner/name>` — Git repository
+5. `org` — organization default (`doctrine.md`, `profiles.yaml`, `loops/`)
+
+Each override runs in one of two modes:
+
+- **`complete`** *(default for `linear:*`, required when setting `active`, `postures`, or `loops`)*: replaces the organization default with the scope's own postures, profiles, or loops.
+- **`layer`** *(default for `repo:` and `srn:` without `active`/`postures`/`loops`)*: overlays a partial `policy:` block onto every posture and merges `profiles` by name.
+
+Scope resolution is **fail-closed**: if an organization configures `mandated.yaml` or an applicable override and resolution cannot complete (for example, offline or unreadable issue metadata), commands stop with `doctrine-scope-unresolved` rather than silently falling back to the org default.
+
+## Unwaivable floors & passkey-gated widening
+
+Velocity overrides never weaken non-negotiable risk controls. Every resolved scope is **monotonically clamped** against two layers:
+
+1. **Immutable platform floor:**
+   - `U2` changes always owe `revert-path`, `zero-downtime`, and `e2e`.
+   - `U3` changes always owe `revert-path`, `zero-downtime`, `e2e`, and `rollback-rehearsal`, and are capped at autonomy rung `R1` (never automatic `R2`).
+   - Core gates (`final-gates`, `user-impact`) can never be set to `off`.
+   - Autonomy `lifts` apply only to `U0` and `U1`—never `all`, `U2`, or `U3`.
+   - One-way door reviews can never be set to `none`, and `signoff.waive` is rejected outright.
+2. **Org-mandated floor (`mandated.yaml`):**
+   - Admins pin extra org-wide minimums—`required_gates`, minimum `gates` or `close` modes, `signoff`, `review`, extra `user_impact` evidence, `ceilings`, `escalate_on`, and `forbid_lifts`—that no team, project, repo, or SRN override may fall below.
+   - Whenever a scope tries to drop below the org floor, resolution clamps those fields back up and records `clamped_count` on every receipt and `@scope` line in CI.
+
+### Passkey protection on policy widening
+
+Tightening policy (adding a gate, raising `docs-and-skills` from `off` to `on`, or enforcing stricter CI settings) requires only an admin session. On Mandate-enabled organizations, **any change that loosens oversight**—weakening a gate, loosening `mandated.yaml`, relaxing CI settings, or editing loop runbooks—returns `403 policy_widening_requires_passkey`.
+
+`eris doctrine push` and `eris doctrine settings set` automatically open a one-use WebAuthn passkey request, print the Dash sign URL (`https://dash.sibylline.group/mandate/requests/<id>`), wait for hardware passkey approval, and retry once. Every saved version—along with who saved it and whether it widened oversight—is recorded permanently in `eris doctrine history`.
+
+## Worked example
+
+Suppose Acme's org default uses `business-as-usual` with `U1: R2`, while `mandated.yaml` enforces `required_gates: [premise-gate, final-gates]`, `signoff.one-way: human`, and `close.docs-and-skills: on`.
+
+- **Acme Payments (`linear:team:...`, `complete` mode)** pins `profile_default: deep`, `review.one-way: both`, and `forbid_lifts` on `U1`.
+- **R&D Prototypes (`linear:project:...`, `complete` mode)** activates `rapid-prototype` with `plan-review: off` and tries to set `docs-and-skills: off`.
+- At resolution time, R&D gets `plan-review: off` for speed, while `docs-and-skills` is automatically clamped back to `on` and `final-gates` stays required—with `clamped_count: 1` stamped onto every receipt.
+
+## Next steps
+
+- Walk through configuring team overrides and verifying risk enforcement in [Org policy & team scoping](/guides/org-policy-and-team-scoping).
+- Inspect every `policy:` and `mandated.yaml` key in [Receipts & doctrine reference](/gates/reference/receipts-and-doctrine).

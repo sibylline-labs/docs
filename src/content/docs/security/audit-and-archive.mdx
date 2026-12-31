@@ -1,0 +1,115 @@
+---
+title: Audit and Archive
+description: Audit agentic deliverables without ingesting coding transcripts, export forensic archives, and delete an organization cleanly on demand.
+sidebar:
+  order: 9
+  label: Audit & Archive
+---
+
+Auditors, compliance leads, and incident responders need defensible evidence that survives expired laptop sessions, deleted feature branches, and rotated tokens—without ingesting gigabytes of raw coding agent transcripts across the company.
+
+Olympus stores compact, tamper-evident verification records in isolated US storage while keeping your Linear workspace, GitHub repositories, and Slack history authoritative.
+
+## Session-Free Deliverable Auditing
+
+You can audit any shipped deliverable from its compact SHA-pinned receipts, public keys, and native Linear history—zero agent transcripts required:
+
+<Steps>
+  <Step title="Inspect the deliverable's Dash receipt permalink">
+    Every recorded gate receipt posts a `Gate receipt` summary comment on the Linear issue and exposes permanent, read-only permalinks in Dash:
+    - `https://dash.sibylline.group/gates/receipt/<id>` — Full `gate-receipt@v2/v3` JSON, evidence digests, scope provenance (`clamped_count`), and Mandate stamp.
+    - `https://dash.sibylline.group/gates/doctrine/<id>` — Exact doctrine posture snapshot active when the receipt was recorded.
+    - `https://dash.sibylline.group/gates/review/<id>` — Machine-checked `review-report@1` breakdown.
+    - `https://dash.sibylline.group/gates/artifact/<id>` — Content-addressed gzipped artifact copy (by 64-hex SHA-256).
+  </Step>
+
+  <Step title="Re-verify digests and floors from the CLI">
+    Run `eris gate check` against the issue key to verify every stored artifact hash, inline evidence digest, user-impact floor, and open ask state:
+
+    ```bash
+    eris gate check --issue PAY-12 --profile deep
+    ```
+
+    ```text title="Example output"
+    understand-scope	pass	PASS
+    premise-gate	pass	PASS
+    plan-review	pass	PASS
+    final-gates	pass	PASS
+    revert-path	pass	U1
+    e2e	pass	U1
+    @floor	pass	U1
+    @door	R1	U1
+    @asks	clear	0
+    ```
+  </Step>
+
+  <Step title="Verify human approval provenance">
+    - **Mandate-stamped receipts (`gate-receipt@v3`):** Verify the embedded `mandate-use+jws` ES256 signature offline against `/.well-known/jwks.json` to prove a WebAuthn passkey (`UP=1`, `UV=1`) authorized the action.
+    - **Linear living-doc & review approvals:** Inspect Linear's native **Issue History** and **Document Version History**. Socrates checks `IssueHistory` actors and rejects bot or OAuth app transitions, guaranteeing an authenticated human deliberated and approved every living-doc update.
+  </Step>
+
+  <Step title="Download the forensic archive bundle">
+    Export confirmed receipts and stored `gate-attestation@2` bundles for your configured retention window (`off`, `1y`, `3y`, or `7y`) from Dash (**Settings → Export** or Gates forensic archive) as a portable `gates-billing/v1` JSON archive.
+  </Step>
+</Steps>
+
+## Linear Workspace Compliance Boundaries
+
+For organizations maintaining SOC 2 or regulated change logs inside Linear, Socrates enforces strict write boundaries:
+
+- **Enrolled projects only:** Socrates files `Harmonize` review Epics and updates living documents **only** inside Linear projects explicitly enrolled by an admin. Unenrolled compliance, legal, or HR projects are never touched.
+- **Zero destructive operations:** Socrates never deletes or archives any Linear issue, document, project, or comment.
+- **No-shrink guards & freeze locks:** Every living-doc write enforces a mechanical no-shrink guard (refusing any write that would drop an existing entry ID or register row), and any document containing `<!-- socrates-freeze: ... -->` or `> **Frozen: ...**` is hard-locked against all writes.
+- **Zero-LLM deterministic default:** When optional metered inference is disabled, **zero bytes** of your decision text, Canon rules, or Linear comments ever leave Olympus to an LLM provider.
+
+## Portable Exports & Forensic Retention
+
+Organization administrators can export portable JSON snapshots at any time—independently of or immediately prior to deletion:
+
+- **Control-plane export (`eris org delete --export > org-export.json` or Dash Settings):** Organization configuration, member identity mappings, and token metadata (never plaintext secrets or hashes).
+- **Gates forensic archive (`gates-billing/v1`):** Confirmed receipts (`items`) and stored CI attestations (`attestations`) bounded by your configured archive window (`30` days on Free Tier; `off`, `1y`, `3y`, or `7y` on paid plans). Narrowing the window bounds archive downloads without silently deleting underlying receipts.
+- **Archived event slices (`eris events list`):** Content-free event envelopes stored in US-pinned archival storage (`7` days Free Tier, `30` days paid).
+
+## Immediate Self-Serve Organization Deletion
+
+An organization `admin` can trigger **immediate, permanent deletion** at any time from Dash or the CLI. Once confirmed, deletion executes immediately and **cannot be cancelled** (there is no cancel route—cancellation requests return `405 method_not_allowed`).
+
+<pre class="mermaid">{`flowchart LR
+  Export["1. Export Data (Optional)<br/>Org JSON · Gates Archive<br/>Event Slices"]
+  Confirm["2. Admin Confirms<br/>Exact Org Display Name<br/>Dash or eris org delete"]
+  Seal["3. Immediate Seal<br/>Revoke all sib_ / sor_ / sessions<br/>Halt all writes (402 / 404)"]
+  Purge["4. 30-Step Resumable Purge<br/>Cancel Stripe · Revoke OAuth<br/>Wipe Stores · VMs · US Archives"]
+
+  Export --> Confirm --> Seal --> Purge`}</pre>
+
+<Tabs syncKey="org-deletion">
+  <TabItem label="Web Portal (Dash)">
+    1. Sign in as an `admin` at [dash.sibylline.group/settings](https://dash.sibylline.group/settings).
+    2. Open **Delete organisation**.
+    3. Download the optional control-plane JSON snapshot and Gates forensic archive (`gates-billing/v1`).
+    4. Type your organization's exact display name and confirm.
+  </TabItem>
+  <TabItem label="Eris CLI">
+    Export first, then confirm with your organization's exact case-sensitive display name:
+
+    ```bash
+    eris org delete --export > org-export.json
+    eris org delete --confirm "Acme"
+    ```
+
+    ```text title="Example output"
+    deletion scheduled for 2026-12-31T15:00:00.000Z
+    ```
+  </TabItem>
+</Tabs>
+
+### What Is Purged vs. What Remains Outside Olympus
+
+- **Purged across 30 crash-resumable steps:** Active Stripe subscriptions are cancelled; all `sib_` tokens, `sor_` refresh tokens, and browser sessions are revoked immediately; Linear OAuth access and refresh tokens are unsealed and revoked upstream at Linear; GitHub App, Logfire, and Executor webhook bindings are removed; every active Cloud Agents microVM is stopped and deleted; every isolated per-organization product store (Yaks, Socrates, Formal Gates, Bus, Mandate, Ambient Lore, Graph, Cloud Agents) is wiped; all US-pinned archival prefixes and compiled org skill bundles are deleted (with a 60-minute drain buffer for queued event retries); and the organization's identity store itself is wiped.
+- **Untouched outside Olympus:** Issues, `[Yak]` clusters, `Harmonize` Epics, living documents, PRs, and Slack messages already in your Linear, GitHub, and Slack workspaces are never deleted by Olympus. Historical Stripe invoices remain in Stripe for financial audit compliance after active subscriptions cancel.
+
+## Related Reading
+
+- [Data Protection](/security/data-protection) — Exact retention windows across every Olympus product.
+- [Proofs & Receipts](/security/proofs-and-receipts) — Cryptographic pinning formats verified during audits.
+- [Human-Governed Decision Audit](/guides/human-governed-decision-audit) — End-to-end Socrates living-doc audit workflow.

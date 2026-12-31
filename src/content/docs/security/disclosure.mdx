@@ -1,0 +1,52 @@
+---
+title: Vulnerability Disclosure
+description: Report security vulnerabilities privately with clear response SLAs, defined scope, and good-faith researcher protections.
+sidebar:
+  order: 10
+  label: Disclosure
+---
+
+We welcome responsible security research from external security researchers, customer security teams, and independent assessment firms. If you discover a potential vulnerability in Olympus Cloud, our CLI, or any open-source Sibylline package, report it privately so we can remediate it safely before public disclosure.
+
+## How to Report a Vulnerability
+
+Send suspected security findings privately to **`security@sibylline.group`**.
+
+<Aside type="caution" title="Never file security defects in public trackers">
+  Do **not** open public GitHub issues, pull requests, forum threads, or social posts for undisclosed security vulnerabilities. Private reporting protects every customer organization while a fix is prepared and deployed.
+</Aside>
+
+Include as much of the following as you can so we can reproduce and triage rapidly:
+
+- **Affected surface:** Service URL, API endpoint, or npm/GitHub package name and exact version (or commit SHA).
+- **Reproduction steps:** Minimal proof-of-concept request/response pairs, CLI invocations, or test cases demonstrating the flaw.
+- **Impact assessment:** What trust boundary, tenant isolation guarantee, or cryptographic invariant is violated.
+- **Redacted evidence:** Redact any credentials or sensitive data—**never** include real customer tokens, passkey material, or personal data in email reports.
+
+## Response & Remediation Expectations
+
+- **Initial acknowledgement:** We acknowledge every valid security report within **3 business days**.
+- **Triage & status updates:** We confirm severity, affected versions, and remediation progress directly with the reporter.
+- **Coordinated disclosure:** We work with the reporter on disclosure timing once fixes are deployed to Olympus Cloud and patched releases are published for affected open-source packages.
+
+## In-Scope Surfaces
+
+| Surface Category | Covered Targets |
+| --- | --- |
+| **Olympus Cloud services** | <ul><li>`https://api.sibylline.group` (API gateway, authentication, and product endpoints)</li><li>`https://mcp.sibylline.group` (OAuth 2.1 Authorization Server, public skills, and MCP tools)</li><li>`https://dash.sibylline.group` (Web portal session, CSRF, and consent boundaries)</li></ul> |
+| **Open-source packages (MIT & Apache-2.0)** | <ul><li>`@sibylline-labs/eris` (CLI, local Gitleaks/redaction pipeline, multi-org routing)</li><li>`@sibylline-labs/mandate*` (WebAuthn ES256 verification, `narrows()` lattice, HTTP Edge PoP)</li><li>`@sibylline-labs/pragma` (AST boundary gates and graph extraction)</li><li>`sibylline-labs/gates-action` (GitHub Actions check packs and attestations)</li><li>`@sibylline-labs/agent-bus` and `@sibylline-labs/opencode-teleport`</li><li>`@sibylline-labs/hera` (Effect v4 Worker framework)</li></ul> |
+
+## Good-Faith Rules of Engagement
+
+To keep testing safe for all customers, follow these boundaries:
+
+- **Test only your own organizations and accounts:** Create your own free Olympus organization (via GitHub or Linear sign-in) for security testing, or obtain explicit written authorization before testing any other organization.
+- **Stop immediately on cross-tenant exposure:** Do not access, modify, copy, or exfiltrate another tenant's data. If a bug inadvertently exposes another tenant's metadata, stop immediately and report the minimal evidence needed to reproduce it.
+- **No destructive availability or human-targeted testing:** Volumetric DoS/DDoS, automated credential stuffing, physical attacks, social engineering, and phishing against Sibylline staff or customers are strictly out of scope.
+- **Good-faith protection:** We will not pursue legal action against researchers who follow these rules in good faith and coordinate disclosure privately.
+
+## General Support & Privacy Contacts
+
+- **Security vulnerabilities:** `security@sibylline.group`
+- **Customer support, privacy, & procurement inquiries:** `support@sibylline.group` or `contact@sibylline.group`
+- **CLI vendor friction tracking:** Track `--vendor` yak reports directly in Dash at `https://dash.sibylline.group/yak/support`

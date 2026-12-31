@@ -1,0 +1,146 @@
+---
+title: Teleport a Live Worktree
+description: Close your laptop mid-feature without losing uncommitted code, untracked files, or active OpenCode V2 reasoning.
+sidebar:
+  order: 13
+  label: Teleport a live worktree
+---
+
+Mid-refactor when you need to close your laptop, switch machines, or hand a long test loop to the cloud? Pushing a scratch WIP commit to GitHub drops unstaged hunks, leaves untracked scratch files behind, and strands your agent's live conversation history on your desk.
+
+**OpenCode Teleport** (`@sibylline-labs/opencode-teleport`) moves your exact working state—unpushed commits (`base_sha..HEAD`), staged and unstaged binary diffs, non-ignored untracked files, and full OpenCode V2 transcript—into a zero-secret Sibylline Cloud microVM (or your own BYO devbox) under a single-writer lease, then pulls everything back cleanly when you return.
+
+## Handoff and lease flow
+
+<pre class="mermaid">{`flowchart LR
+  L1["Laptop<br/>local_active · dirty worktree"] -->|"1. Secret scan + bundle"| Lease["Lease: handed_off<br/>Local prompts blocked"]
+  Lease -->|"2. teleport cloud / push"| Remote["Cloud MicroVM or BYO<br/>0 local .env · active session"]
+  Remote -->|"3. Edits + commits"| Pull["teleport pull / local<br/>workspace_diverged check"]
+  Pull -->|"4. Restore diff + transcript"| L2["Laptop<br/>local_active · same ses_ ID"]`}</pre>
+
+Before a single byte leaves your laptop, Teleport scans diff additions, untracked files, unpushed commit history, branch names, and `origin` URLs—failing closed if it detects `.env`, `.secret.env`, `.dev-credentials`, private keys, provider tokens, or binary untracked files.
+
+## Walkthrough
+
+<Steps>
+  <Step title="Install Teleport and inspect your local workspace">
+    Install `@sibylline-labs/opencode-teleport` globally and check your current branch, dirty file count, and active leases:
+
+    ```sh
+    bun add -g @sibylline-labs/opencode-teleport@latest
+    teleport status
+    ```
+
+    ```text title="Example output"
+    repo:    /Users/alex/acme-payments
+    branch:  feat/pay-12-pagination
+    head:    8c4e21a
+    dirty:   3 files (2 modified, 1 untracked)
+    leases:  none
+    ```
+  </Step>
+
+  <Step title="Sign in once for Sibylline Cloud">
+    If you are teleporting to managed Sibylline Cloud sandboxes (skip this step for BYO servers), complete the RFC-8628 browser device sign-in and verify your account:
+
+    ```sh
+    teleport login --device alex-macbook
+    teleport whoami
+    ```
+
+    ```text title="Example output"
+    host:    https://api.sibylline.group
+    account: alex@acme.dev (Acme Payments)
+    scopes:  demeter:write demeter:read
+    expires: 2027-01-30T18:00:00Z
+    ```
+
+    Credentials are written atomically with mode `0600` to `~/.config/opencode-teleport/credentials.json` and pinned strictly to `https://api.sibylline.group`.
+  </Step>
+
+  <Step title="Push your dirty worktree and live session" agent>
+    Hand off your active OpenCode V2 session and uncommitted diff. On a TTY, `teleport cloud` waits until the zero-secret Firecracker microVM is `running` and attaches automatically (pass `--bg` to detach immediately):
+
+    ```sh
+    teleport cloud \
+      --session "$SESSION_ID" \
+      --server http://127.0.0.1:4096
+    ```
+
+    ```text title="Example output"
+    Scanned 2 unpushed commits, 2 modified files, 1 untracked file (142 KiB) — 0 secrets
+    Lease acquired: handed_off (run 01J9X8K3M4N5P6Q7R8S9T0V1W2)
+    Cloud sandbox running on feat/pay-12-pagination (zero local secrets forwarded)
+    Pull back later: teleport pull 01J9X8K3M4N5P6Q7R8S9T0V1W2
+    Attaching to ses_01J9X8H1K2M3N4P5Q6R7S8T9V0...
+    ```
+
+    <Aside type="tip" title="Use slash commands inside OpenCode V2 or push to a BYO server">
+      With `@sibylline-labs/opencode-teleport` loaded in `opencode.json`, run `/teleport cloud` or `/teleport push` directly inside your active session without switching terminals. To target your own devbox with zero Sibylline account, pass `--remote https://devbox.ts.net:4096 --remote-dir /workspace/acme-payments --transport rpc --attach`.
+    </Aside>
+  </Step>
+
+  <Step title="Confirm single-writer protection while handed off">
+    Close your laptop or switch terminals. On your laptop, `teleport status` confirms the single-writer lease is held remotely, and the OpenCode plugin blocks accidental local prompts (`lease_handed_off`) so your local and cloud copies cannot diverge:
+
+    ```sh
+    teleport status
+    ```
+
+    ```text title="Example output"
+    repo:    /Users/alex/acme-payments
+    branch:  feat/pay-12-pagination
+    head:    8c4e21a
+    dirty:   3 files (2 modified, 1 untracked)
+    leases:
+      ses_01J9X8H1K2M3N4P5Q6R7S8T9V0  handed_off  cloud:01J9X8K3M4N5P6Q7R8S9T0V1W2
+    ```
+
+    You can also re-attach from any machine using `teleport attach 01J9X8K3M4N5P6Q7R8S9T0V1W2` or monitor progress in Dash (`https://dash.sibylline.group`).
+  </Step>
+
+  <Step title="Pull finished commits, patches, and transcript back home">
+    When the remote work finishes, pull everything back into your local worktree. Before touching the cloud sandbox, Teleport checks your local workspace fingerprint and refuses (`workspace_diverged`) if you edited files locally after handoff:
+
+    ```sh
+    teleport pull 01J9X8K3M4N5P6Q7R8S9T0V1W2 \
+      --server http://127.0.0.1:4096
+    ```
+
+    ```text title="Example output"
+    Local fingerprint verified (no divergence)
+    Pulled run 01J9X8K3M4N5P6Q7R8S9T0V1W2 into /Users/alex/acme-payments
+    commits:    +2 on feat/pay-12-pagination (head: 3a9d7c2)
+    worktree:   1 modified file, 1 untracked file restored
+    transcript: ses_01J9X8H1K2M3N4P5Q6R7S8T9V0 updated (+14 turns)
+    lease:      local_active
+    ```
+
+    When only one session is handed off in the current repository, `teleport local --server http://127.0.0.1:4096` pulls it without needing the run ID.
+  </Step>
+</Steps>
+
+## How to confirm it's working
+
+Verify that your local repository has the remote commits, clean lease ownership, and updated OpenCode V2 session:
+
+```sh
+git log -n 2 --oneline && teleport status
+```
+
+```text title="Example output"
+3a9d7c2 test: add pagination boundary regression for PAY-12
+f12b09e fix: guard cursor offset on final page
+repo:    /Users/alex/acme-payments
+branch:  feat/pay-12-pagination
+head:    3a9d7c2
+dirty:   2 files (1 modified, 1 untracked)
+leases:
+  ses_01J9X8H1K2M3N4P5Q6R7S8T9V0  local_active
+```
+
+## Next steps
+
+- Review the lease state machine and secret-scanning rules in [Teleport Mobility](/cloud-agents/concepts/teleport-mobility).
+- Configure Tailscale, HTTPS, or SSH handoffs with zero account in [BYO Server Reference](/cloud-agents/reference/byo-server).
+- Run unattended, zero-secret cloud sandboxes in [Zero-Secret Cloud Sandboxes](/guides/zero-secret-cloud-sandboxes).

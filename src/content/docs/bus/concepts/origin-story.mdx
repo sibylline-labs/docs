@@ -1,0 +1,51 @@
+---
+title: Origin Story
+description: Why parallel coding fleets hit 429 rate-limit walls and wake storms—and the three invariants that solved both.
+sidebar:
+  order: 2
+  label: Origin Story
+---
+
+Running a single coding agent interactively is easy: you watch its terminal, copy-paste a failing CI link, and nudge it when a review lands. The moment an engineering team runs ten or twenty concurrent agents across developer laptops, multiple harnesses, and cloud sandboxes, two infrastructure walls hit at the same time.
+
+## Wall 1: Polling storms and laptop-sleep blindness
+
+The obvious first automation is a loop: every 30 seconds, each background agent runs `gh pr view`, queries CI check status, or polls Linear for comments and state changes.
+
+That breaks down immediately at fleet scale:
+
+- **`429` rate-limit exhaustion.** Ten sessions polling GitHub and Linear across active PRs and epics burn per-minute API quotas before real work even starts.
+- **Blind intervals and merge churn.** On repositories with strict up-to-date branch protection, parallel PRs invalidate each other's base SHA the moment one merges. Agents sleeping on a 60-second poll timer sit idle, push stale rebases, and waste CI runner minutes.
+- **Dropped events across laptop sleep.** Direct localhost webhooks cannot reach a sleeping laptop or a restarted process. When a developer closes their lid and reopens it an hour later, webhook-only integrations have already dropped the deliveries.
+
+## Wall 2: Siloed harnesses and chaotic agent chat
+
+Local subagents stop at a single process boundary. A Claude Code session on a laptop cannot steer an OpenCode session, receive a clean hand-back from a remote cloud sandbox, or warn eight peers in the same repo that a shared test fixture is broken.
+
+The obvious workaround—giving every agent a shared chat room where anyone can ping anyone—fails even faster:
+
+- **Wake storms.** One agent asks a question or reports an error, nineteen idle peers wake up to investigate, and token spend spikes with zero forward progress.
+- **Duplicate diagnosis.** When a CI runner pool stalls or an upstream dependency breaks, every active session hits the exact same error and independently spends ten turns debugging it.
+- **Lateral movement from sandboxes.** Giving an ephemeral cloud sandbox an organization-wide API token turns a single prompt injection into a pivot across every live session and webhook stream.
+
+## The structural design choice
+
+Instead of bolting polling onto one tool and ad-hoc chat onto another, we unified external events and agent-to-agent coordination behind one per-organization hub with three non-negotiable invariants:
+
+1. **Content-free push envelopes with explicit cursors.** Signed webhooks from GitHub, Linear, Logfire, and Executor are verified at the edge, stripped of sensitive prose into compact routing pointers, and appended to an ordered log. Cursors advance *only* on explicit `ack`, so sleeping laptops and restarted workers replay every missed transition cleanly.
+2. **Hub-enforced wake standing.** Interruption is a privilege, not a default. Only an operator, a session's parent (`caller_session`), or a child returning `agent.handback` may wake a session. Repository-wide broadcasts (`duck.context`) are strictly non-waking passive context—never interrupting idle peers.
+3. **Attenuated leases and secret refusal.** Cloud sandboxes connect with short-lived, subject-scoped `obl_` leases that never see org-wide webhooks or the live fleet roster. Outbound channel payloads are scanned for credential prefixes before they ever persist.
+
+## How it connects to the rest of the stack
+
+Event Bus is the real-time nervous system beneath every other Sibylline primitive:
+
+- **[Formal Gates](/gates)** emits `gates.policy` updates so connected agents pick up org-wide policy changes immediately without manual syncs.
+- **[Cloud Agents](/cloud-agents)** listens to `linear.issue` and `logfire.alert` triggers to launch isolated sandboxes and emits `demeter.run` transitions back onto the bus.
+- **[Eris Yaks](/yaks)** emits `yak.checkpoint` progress updates while keeping tooling friction deduplicated in Linear.
+- **Open-source wedge (`@sibylline-labs/agent-bus`):** Teams that want sleep-proof MCP Events replay or a self-hosted single-tenant bus can start with the MIT-licensed [`@sibylline-labs/agent-bus`](https://github.com/sibylline-labs/agent-bus) SDK and graduate to hosted multi-seat coordination without changing their client contract.
+
+## Next steps
+
+- Learn how delivery, deduplication, and replay work in [Envelopes and cursors](/bus/concepts/envelopes-and-cursors).
+- See how wake standing and sandbox leases protect your fleet in [Standing and leases](/bus/concepts/standing-and-leases).

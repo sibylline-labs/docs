@@ -1,125 +1,65 @@
 ---
-title: Dionysus (Lore)
-description: Ambient team anthropology and institutional memory from Slack and opt-in coding-agent sessions—unspoken product reflexes, house idioms, episodic moments, and grounded team recall.
+title: Ambient Lore
+description: Capture unwritten team taste, house idioms, and cross-repo precedent—and inject confirmed reflexes before coding agents build.
 sidebar:
   order: 0
   label: Overview
-  group:
-    label: Dionysus (Lore)
 ---
 
-<Badge text="Early Access" variant="info" />
+<Badge text="Preview" variant="warning" />
 
-**Your team carries dozens of unwritten rules—product reflexes, house idioms, war stories, and cultural precedent—that never make a PRD, yet every fresh coding session rediscovers the hard way.**
+A new coding session opens a pull request with a centered modal, no keyboard shortcuts, and a custom toast helper. Nothing violates your formal architecture docs, yet every senior engineer immediately leaves the same review comment: *"We standardized on slide-overs and `cmd+k` a year ago."*
 
-[Socrates](/socrates) governs explicit architectural truth through formal review Epics and living documents in Linear. **Dionysus (Lore)** captures the other half of institutional memory: the cultural intrinsics, unspoken UX reflexes (keyboard shortcuts, slide-overs over modals, theme conventions), house vocabulary, and day-to-day team precedent that live across developer machines, coding-agent transcripts, and Slack channels.
+**[Socrates](/socrates)** governs explicit, ratified architecture through living documents and review Epics in Linear. **Ambient Lore** captures the other half of institutional memory: the unwritten UX reflexes, house vocabulary, war stories, and cross-repo precedent that live across developer machines, opt-in agent sessions, and Slack channels.
 
-<Aside type="note" title="Early-access availability">
-  Dionysus (Lore) is currently in **Early Access (Pre-GA)**:
+<div class="my-6 flex flex-wrap gap-3">
+  <LinkButton href="/lore/quickstart" variant="primary" icon>Start the quickstart</LinkButton>
+  <LinkButton href="/guides/capture-unwritten-team-reflexes" variant="secondary">Capture unwritten reflexes</LinkButton>
+</div>
 
-  - **Entitlement:** Starts disabled (`none`) and is enabled per organization by operator entitlement (`dionysus`), free during Early Access (not yet GA or billed through self-serve trials).
-  - **No Linear workspace required:** Core Team Lore sync, Dash `/lore`, and ambient Slack work without a Linear workspace. Linear issue checks and filings only apply when Linear is connected to your organization.
-  - **What is live now:** Hosted Team Lore sync (`/v1/lore/*`), the Dash portal at `dash.sibylline.group/lore`, and the hosted `@Dionysus` ambient Slack bot (with workspace installation provisioned during Early Access). The local `lore` CLI is distributed directly with Early Access rather than public npm.
-  - **Not yet shipped publicly:** There are no public Eris CLI Lore subcommands and no hosted Olympus MCP tools for Lore yet.
-</Aside>
+## What Ambient Lore guarantees
 
-## Why Unwritten Team Knowledge Breaks Coding Agents
-
-Explicit ADRs and PRDs cover *what* was formally decided, but teams still lose velocity to three kinds of unwritten context:
-
-- **Silent product-reflex regressions:** A fresh coding session ships a modal where your team standardized on slide-over sheets a year ago, skips keyboard navigation, or omits clipboard affordances because nobody put those habits into a spec.
-- **Opaque house shorthand:** Acronyms, nicknames, project codenames, and *"remember what broke last time we touched this?"* precedent force either wrong guesses or repeated Slack interruptions.
-- **Noisy or leaky bots in chat:** Naive Slack bots either chatter uninvited in busy channels, hallucinate facts without citations, or leak internal banter into shared customer/partner channels.
-
-Dionysus solves all three with **two-speed local activation** on developer machines paired with a **fail-closed, shadow-first ambient Slack plane** in Olympus.
-
-## Architecture
-
-Every organization's hosted Team Lore, channel posture state, shadow digest, and episodic moments live inside an isolated, US-pinned `DionysusTenant` SQLite Durable Object (`org:<orgId>`), bridged to local developer stores via `lore sync` and to Slack via `apps/ingest-slack` and `dionysus.session@1`:
+- **Two-speed pre-build activation.** Surface confirmed, repo-scoped reflexes *before* code is written (`lore reflexes`, `lore check`), and clarify unfamiliar house shorthand on demand (`lore lookup`) with dated verbatim receipts.
+- **Temperature-gated Chatham House safety.** Every card carries a temperature (`operational`, `cultural`, or `chatham_house`). Once marked `chatham_house`, a card is permanently locked—comprehended privately by agents and never quoted in external Slack channels, public docs, or pull requests.
+- **Shadow-first, fail-closed ambient Slack.** `@Dionysus` starts every channel in `shadow` mode, mechanically locks external or unverified channels to silence, tunes its voice via six sliders, backs off when a room downvotes or ignores it, and gates every work filing behind an active member's `:+1:`.
+- **Bidirectional loop with Socrates Canon.** Promote a proven reflex into formal **[Socrates](/socrates)** review with `lore graduate --submit`, and let Org Canon supersessions automatically retire stale Lore cards so agents never echo outdated advice.
 
 <pre class="mermaid">{`flowchart LR
-  subgraph Local["Developer Machine (Local SQLite ~/.lore/lore.db)"]
-    Discover["lore discover / dream<br/>Claude Code · OpenCode · Osmosis"]
-    Swipe["lore swipe (TUI / Web)<br/>Confirm · Reject · Chatham Only"]
-    Activate["Two-Speed Agent Use<br/>lore reflexes · lore check · lore lookup"]
-    Sync["lore sync [--share-moments]<br/>Three-Way Merge · Opt-In Moments"]
-    Discover --> Swipe --> Activate
-    Swipe <--> Sync
-  end
+  Signals["Opt-In Sessions · Repos<br/>& Slack Bookmarks"]
+  Swipe["5-Second Curation<br/>lore swipe · lore sync"]
+  Inject["Pre-Build Injection<br/>lore reflexes · lore check"]
+  Slack["Ambient Slack (@Dionysus)<br/>Shadow → Propose"]
+  Canon["Socrates Canon<br/>lore graduate --submit"]
 
-  subgraph Olympus["Olympus Cloud (US-Pinned Per-Org Tenant)"]
-    Tenant[("DionysusTenant DO<br/>Items · Decisions · Manifests<br/>Moments (90d) · Postures · Digest")]
-    Ingest["apps/ingest-slack<br/>HMAC Verify · Noise Drop"]
-    Ambient["Ambient Router & Live Plane<br/>gemini-decision-1 · Backoff · Rituals"]
-    Session["dionysus.session@1<br/>Fixed 20-Tool Agent (Internal Only)"]
-    Dash["Dash /lore Portal<br/>Overview · Team Lore · Moments"]
-    Ingest --> Ambient
-    Ambient <--> Tenant
-    Ambient <--> Session
-    Session <--> Tenant
-    Dash <--> Tenant
-  end
+  Signals --> Swipe
+  Swipe --> Inject
+  Swipe <--> Slack
+  Swipe -->|"Mature habit"| Canon
+  Canon -->|"Retires stale card"| Swipe`}</pre>
 
-  subgraph Connected["Slack & Sibylline Surfaces"]
-    Slack["Slack Channels (@Dionysus)<br/>Shadow -> Propose -> Autonomous"]
-    Sinks["Yaks · Socrates · Linear · GitHub<br/>& Demeter (Thumbs-Up Gated)"]
-  end
+<CopyPrompt text="Sync my team's Lore deck with `lore sync --json`, inspect confirmed reflexes for this repo with `lore reflexes --compact`, and explain how Ambient Lore pairs with Socrates." />
 
-  Sync <-->|"POST/GET /v1/lore/sync"| Tenant
-  Slack <-->|"POST /v1/webhooks/slack/events"| Ingest
-  Ambient -->|"Replies · Proposals · Rituals"| Slack
-  Session -->|"Read Doors & Proposals"| Sinks
-  Ambient -->|"Confirmed Filings & Runs"| Sinks`}</pre>
-
-## Two-Speed Local Activation + Hosted Ambient Plane
-
-Dionysus operates across four complementary loops:
-
-1. **Push Reflexes (Before You Build):** Local hooks (`lore reflexes`, `lore check <plan.md>`) surface confirmed, surface-scoped product and workflow reflexes before code is written—treated as defaults to adopt or waive in one line (`lore waive`), never silent omissions.
-2. **Pull Clarification (When Shorthand Appears):** Hybrid FTS5 + 768-dim cosine vector search (`lore lookup`) returns structured cards carrying meaning, `anti_misread` guidance, temperature, and dated verbatim receipts.
-3. **Hosted Team Lore & Ambient Slack (`@Dionysus`):** `lore sync` shares curated cards, decisions, and manifest fingerprints across your organization's `DionysusTenant`. In Slack, `@Dionysus` starts strictly in **`shadow`** mode, respects a mechanical **`external_shared`** firewall, answers explicit mentions with receipts, and—only where an admin raises channel posture—offers grounded precedent saves and member-confirmed work proposals. Its personality (humor, sarcasm, chattiness, proactivity, brevity, honesty) is six tunable settings per channel, and a channel can switch on `link_triage` so dropped links become proposed Linear Backlog issues.
-4. **Hosted Collective Dreaming (opt-in):** Instead of each seat extracting cards with its own Gemini key, `lore dream --apply --share-excerpts` (or `lore init --with-schedule --share-excerpts`) hands stripped session excerpts to your organization's hosted dream through `POST /v1/lore/harvest` (which also accepts optional operator notices from admins). The dream reads every seat's excerpts alongside the deck and active directives, adds `unreviewed` cards, retires cards directly when an Org Canon entry or admin notice ends the practice in its own words (asking in Slack when unsure), and proposes merges, composts and other retirements that an admin accepts or dismisses under **Last dream** in Dash `/lore`. Unread excerpts expire after 14 days, notices stand for 7 days unless pushed again, and when hosted dreaming is off the CLI dreams locally as before.
-
-## Lore Vocabulary: Lanes, Temperatures & Curation States
-
-Every Lore item synced through `/v1/lore/sync` carries a structured lane, temperature, and curation state owned by the Olympus and Lore contracts:
-
-| Dimension | Values | Meaning |
-|---|---|---|
-| **Lane** | `product_ux` · `etymology_banter` · `anthropology_precedent` · `workflow_eng` | Classifies whether an item is an embodied UI/product reflex, house etymology/banter, historical precedent, or engineering workflow habit. |
-| **Species** | `reflex` · `etymology` · `precedent` · `anthropology` · `banter` | Specific structural kind of team knowledge stored on the card. |
-| **Temperature** | `operational` · `cultural` · `chatham_house` | Controls how agents may use it: `operational` applies directly to code/design; `cultural` informs tone/framing; `chatham_house` is **comprehend-only—never quoted in external channels, public docs, or PRs**, and never downgraded once marked (`chatham_locked`). |
-| **Curation State** | `unreviewed` · `confirmed` · `chatham_only` · `retired` · `rejected` · `graduated` | Tracks human curation via `lore swipe` and `lore graduate`. Only `confirmed` non-Chatham items are served by `GET /v1/lore/reflexes`; only org admins can push org-wide `retire` or `compost` decisions. |
-
-## Pricing
-
-Dionysus (Lore) (`dionysus`) is currently in **Pre-GA Early Access** (enabled per organization via operator override, free during Early Access, and requires no Linear workspace) with the following published commercial schedule (see **[Pricing](/platform/pricing)**):
-
-- **Always-On Free Tier (`≤ 3` active seats):** **`$0` / month forever**, including local sync and a **`$0.50` / org / month** hosted inference cap.
-- **Paid À La Carte (seats `#4+`):** **`$5` / billed seat / month** — your **first `3` active seats stay free forever** (`billableSeats = max(0, activeSeats - 3) + excessServiceTokens`), including **`$1.00` / billed seat / month** of hosted inference with a **`$5.00` / org / month** paid minimum (`max($5.00, $0.50 + billedSeats × $1.00)`).
-- **Hosted LLM overage, usage-only opt-in & seat bundles:** Hosted inference past the included monthly allowance bills at **`1.25×` underlying LLM cost** (`dionysus_inference`) or falls back to BYOK. Teams on `≤ 3` seats can opt into metered inference via usage-only Checkout (`{"usage": ["dionysus"]}`) without paying for seats. Eligible for **`15%` / `25%` / `35%`** automatic seat-only bundle discounts (metered inference excluded), with a **`7`-day** payment grace window (`GRACE_DAYS.dionysus = 7`).
-
-## Explore Dionysus (Lore)
+## Explore Ambient Lore
 
 <CardGrid>
   <LinkCard
-    title="Ambient Slack & Posture"
-    description="Trust zones, the shadow -> propose -> autonomous_safe ladder, personality control settings, link_triage Linear filing, Hera ambient primitives, external_shared silence, @Dionysus mute, thumbs-up filings, social backoff, and scheduled rituals."
-    href="/lore/ambient-slack-and-posture"
+    title="Quickstart"
+    description="Sync your team's deck, inspect confirmed reflexes, and catch a convention miss before writing code."
+    href="/lore/quickstart"
   />
   <LinkCard
-    title="Moments & Sync"
-    description="Three-way lore sync, hosted lore_moments, 90-day retention, HR/legal/health/pay exclusion, opt-in --share-moments, hosted collective dreaming with --share-excerpts, dionysus.session@1 tools, thread anchoring, and the SSRF-safe link_preview."
-    href="/lore/moments-and-sync"
+    title="Origin Story"
+    description="Why PRDs and giant AGENTS.md files fail at unwritten taste—and how two-speed activation solves it."
+    href="/lore/concepts/origin-story"
   />
   <LinkCard
-    title="Dash & Integrations"
-    description="Dash /lore tabs, Last dream proposals and channel setting sliders, Slack seat linking, Yaks/Socrates/Linear/Demeter integrations behind active-member thumbs-up confirmation, private recall controls, and fair-use metering."
-    href="/lore/dash-and-integrations"
+    title="Socrates vs. Ambient Lore"
+    description="Decision matrix for what lives as an informal Lore reflex versus formal, human-audited Socrates Canon."
+    href="/lore/concepts/socrates-and-lore"
   />
   <LinkCard
-    title="Socrates Living Docs"
-    description="Compare Dionysus's cultural anthropology with Socrates's formal architectural decision governance in Linear."
-    href="/socrates"
+    title="Capture unwritten team reflexes"
+    description="Extract implicit UX and engineering habits from opt-in sessions, sibling repos, and Slack bookmarks."
+    href="/guides/capture-unwritten-team-reflexes"
   />
 </CardGrid>

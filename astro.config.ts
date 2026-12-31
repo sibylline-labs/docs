@@ -1,9 +1,12 @@
 import { defineConfig } from "astro/config";
+import react from "@astrojs/react";
 import tailwindcss from "@tailwindcss/vite";
 import nimbus, {
   defineConfig as defineNimbusConfig,
 } from "@cloudflare/nimbus-docs";
 import { tableScroll } from "@cloudflare/nimbus-docs/markdown";
+import { copyableUrl } from "./src/lib/hast-copyable-url";
+import { sidebarItems } from "./src/sidebar";
 
 const nimbusConfig = defineNimbusConfig({
   site: "https://docs.sibylline.group",
@@ -79,28 +82,9 @@ const nimbusConfig = defineNimbusConfig({
   ],
   sidebar: {
     isolate: {
-      boundaries: ["/hera", "/mandate"],
+      boundaries: ["/hera", "/mandate", "/pragma"],
     },
-    items: [
-      "index",
-      "architecture",
-      { label: "Olympus Platform", autogenerate: { directory: "platform" } },
-      { label: "Olympus MCP", autogenerate: { directory: "mcp" } },
-      { label: "Eris CLI", autogenerate: { directory: "eris" } },
-      { label: "Olympus Bus", autogenerate: { directory: "bus" } },
-      { label: "OpenCode Teleport", autogenerate: { directory: "teleport" } },
-      { label: "Demeter Cloud", autogenerate: { directory: "demeter" } },
-      { label: "Mandate", autogenerate: { collection: "mandate" } },
-      { label: "Formal Gates", autogenerate: { directory: "gates" } },
-      { label: "Pragma", autogenerate: { directory: "pragma" } },
-      { label: "Socrates", autogenerate: { directory: "socrates" } },
-      { label: "Eris Yaks", autogenerate: { directory: "yaks" } },
-      { label: "Plutus (Loops)", autogenerate: { directory: "plutus" } },
-      { label: "Horsemen", autogenerate: { directory: "horsemen" } },
-      { label: "Dionysus (Lore)", autogenerate: { directory: "lore" } },
-      { label: "Hera Framework", autogenerate: { collection: "hera" } },
-      { label: "RFCs", autogenerate: { directory: "rfcs" } },
-    ],
+    items: sidebarItems,
   },
 });
 
@@ -115,13 +99,14 @@ export default defineConfig({
     defaultStrategy: "hover",
   },
   integrations: [
+    react(),
     nimbus(nimbusConfig, {
       rules: {
         "nimbus/frontmatter-shape": "error",
         "nimbus/internal-link": "error",
       },
       markdown: {
-        hastPlugins: [tableScroll()],
+        hastPlugins: [tableScroll(), copyableUrl()],
         features: { headingAttributes: true },
       },
     }),

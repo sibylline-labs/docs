@@ -1,0 +1,171 @@
+---
+title: Workspace health, usage, and CI
+description: Catch misconfigured agents, runaway spend, and stale backlogs before they stall shipping velocity.
+sidebar:
+  order: 3
+  label: Workspace health & CI
+---
+
+Once coding agents are active across developer laptops and CI runners, silent operational drift creeps in: loose token file permissions, runaway model quota burn on a single looping session, stale Linear projects with unclosed review Epics, and personal device tokens pasted into CI secrets.
+
+This guide establishes four repeatable operational habits using `eris doctor`, `eris tpm audit`, `eris tokens`, and `eris events`—all sharing the same `--json` contract for automated reporting.
+
+<pre class="mermaid">{`flowchart LR
+  Laptop["Developer Laptop"] --> Doc["eris doctor<br/>health · usage · --fix"]
+  Backlog["Linear & Repos"] --> Audit["eris tpm audit<br/>read-only hygiene"]
+  CI["CI Runners"] --> Tok["eris tokens create<br/>scoped sib_ secret"]
+  Hooks["Automation"] --> Evt["eris events list<br/>UTC day archive"]`}</pre>
+
+<Steps>
+  <Step title="Diagnose local and organization health">
+    Before debugging an auth or policy failure, run `eris doctor`. By default it inspects local machine hygiene, agent setup, and every signed-in organization. Narrow to one organization with `--org <id>`, or apply safe local repairs (such as tightening `~/.eris/yaks.json` to `0600`) with `--fix`:
+
+    ```sh
+    # Check local setup, repo manifest, and all signed-in orgs
+    eris doctor
+
+    # Focus org checks on a single organization ULID
+    eris doctor --org 01J8ACME000000000000000000
+
+    # Apply safe, reversible local repairs automatically
+    eris doctor --fix
+    ```
+
+    ```text title="Example output"
+    pass  local  install.token-file-mode   ~/.eris/yaks.json is mode 0600
+    pass  local  install.update-available  eris is the latest release
+    pass  acme   auth.whoami               signed in as owner (repo.org)
+    pass  acme   org.linear                Linear workspace connected
+    warn  acme   doctrine.freshness        local bundle is 3 versions behind
+
+    4 pass, 1 warn, 0 fail
+    ```
+  </Step>
+
+  <Step title="Audit local agent quota and spend">
+    Spot thrashing sessions, cold-cache spikes, and heavy-model overuse across your local agent transcripts without sending telemetry off your machine:
+
+    ```sh
+    # Inspect the last 7 days of local agent usage
+    eris doctor --usage --days 7
+
+    # Narrow to one project by name or path
+    eris doctor --usage --days 14 --project acme-payments
+    ```
+
+    ```text title="Example output"
+    window: last 7 days (18 sessions, 412 turns)
+    models: heavy 24% · balanced 68% · light 8%
+    flags:  1 session exceeded 3 compactions (acme-payments)
+    ```
+
+    `--usage` skips network org checks and inspects only local transcripts and setup, making it safe to run offline.
+  </Step>
+
+  <Step title="Run read-only workspace hygiene audits" agent>
+    Audit Linear initiatives, projects, Socrates decision capture, repository review configs, and stale WIP without mutating a single ticket or posting comments:
+
+    ```sh
+    eris tpm audit --project "Acme Payments"
+    ```
+
+    ```text title="Example output"
+    BUCKET              FAMILY     ID                           REF
+    tpm-apply           execution  stale-wip                    PAY-12
+    operator-harmonize  socrates   socrates-harmonize-owed      PAY-40
+    operator-decision   container  container-complete-unclosed  Acme Payments
+
+    3 findings (0 skipped legs)
+    ```
+
+    Every finding is sorted by who acts: `tpm-apply` (the TPM repairs it), `operator-harmonize` (a Socrates harmonize nudge), or `operator-decision` (a human scope decision).
+
+    - Scope by `--initiative <ref>`, `--project <ref>`, `--repo <path>`, or an offline `--snapshot <file>`.
+    - Pass `--review-criteria <file>` if you export Linear Workspace Review Criteria via Linear MCP.
+    - Pass `--strict` in scheduled CI reports so any skipped leg exits `2` rather than passing on a partial audit.
+  </Step>
+
+  <Step title="Mint scoped service tokens for CI">
+    Never copy a personal device login from `~/.eris/yaks.json` into CI. Mint a dedicated, time-bounded `sib_` service token scoped strictly to the permissions the workflow needs:
+
+    ```sh
+    # Mint a read-only Gates token expiring in 90 days (secret prints once on stdout)
+    eris tokens create --name ci-gates --scope gates:read --expires 90d
+
+    # List active tokens (metadata only—never prints secrets)
+    eris tokens ls
+
+    # Revoke when rotating or retiring a workflow
+    eris tokens revoke tok_01j8acme992a
+    ```
+
+    ```text title="Example output"
+    ID               NAME      KIND     SCOPES      EXPIRES
+    tok_01j8acme992a ci-gates  service  gates:read  2027-03-31
+    ```
+
+    Store the minted token in your CI secret manager as `ERIS_YAKS_TOKEN` and pin `ERIS_YAKS_URL` (plus `ERIS_ORG` if the runner has no `eris.yaml` manifest):
+
+    ```yaml title=".github/workflows/eris-health.yml"
+    env:
+      ERIS_YAKS_TOKEN: ${{ secrets.ERIS_YAKS_TOKEN }}
+      ERIS_YAKS_URL: https://api.sibylline.group
+      ERIS_ORG: 01J8ACME000000000000000000
+    steps:
+      - run: bunx @sibylline-labs/eris@latest whoami --json
+    ```
+
+    If `ERIS_YAKS_TOKEN` belongs to a different org than `ERIS_ORG` or `repo.org`, Eris refuses the run immediately with [`org-token-mismatch`](/eris/reference/errors#org-token-mismatch).
+  </Step>
+
+  <Step title="Inspect archived org events" agent>
+    When troubleshooting missing webhooks, gate receipts, or automation deliveries, query your organization's event archive by product and UTC day:
+
+    ```sh
+    eris events list --product gates --day 2026-12-31 --json
+    ```
+
+    ```json title="Example output"
+    {
+      "product": "gates",
+      "day": "2026-12-31",
+      "count": 2,
+      "events": [
+        {
+          "id": "evt_01j8acme812z",
+          "type": "gates.receipt.recorded",
+          "ref": "PAY-12",
+          "timestamp": "2026-12-31T14:22:10Z"
+        }
+      ]
+    }
+    ```
+  </Step>
+</Steps>
+
+## How to confirm it's working
+
+Verify both your local machine and your CI token in JSON mode:
+
+1. Run `eris doctor --json` locally and confirm `summary.fail` is `0` (exit code `0`). If any check fails, `eris doctor --json` writes the full findings document to `stdout` before exiting `1` with [`doctor-checks-failed`](/eris/reference/errors#doctor-checks-failed) on `stderr`.
+2. Trigger your CI job and confirm `eris whoami --json` prints the expected `org_id` and token source without error.
+
+## Next steps
+
+<CardGrid>
+  <LinkCard
+    title="Configuration reference"
+    description="Review every environment variable, local state file, and fail-closed org rule."
+    href="/eris/reference/configuration"
+  />
+  <LinkCard
+    title="Off-machine PR verification"
+    description="Enforce SHA-bound gate receipts in CI so coding agents cannot self-approve PRs."
+    href="/guides/off-machine-pr-verification"
+  />
+  <LinkCard
+    title="Error catalog"
+    description="Look up stable slugs, exit codes, and HAL _links recovery paths."
+    href="/eris/reference/errors"
+  />
+</CardGrid>

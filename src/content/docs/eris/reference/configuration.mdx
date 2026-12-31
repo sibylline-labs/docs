@@ -1,0 +1,121 @@
+---
+title: Configuration
+description: Guarantee every invocation targets the intended org with zero cross-workspace mistakes or stale state.
+sidebar:
+  order: 7
+  label: Configuration
+---
+
+Eris resolves configuration deterministically inside an isolated Bun process (`bun --no-env-file --config=/dev/null`) so ambient `.env` or `bunfig.toml` files in your working directory never hijack execution, and multi-repo engineers and CI runners always act against the right organization.
+
+## Organization resolution order
+
+For every org-bound command, Eris selects the active organization using the first match:
+
+1. `ERIS_ORG` environment variable (26-character uppercase Crockford base32 ULID).
+2. `repo.org` in the nearest `eris.config.ts` or `eris.yaml` walking upward from `cwd`, stopping at the git root (`.git`) or `$HOME` (manifests inside `node_modules` or at/above `$HOME` are never read).
+3. Your default signed-in organization in `~/.eris/yaks.json`.
+
+Resolution **always fails closed**:
+
+- If `ERIS_ORG` or a repo manifest selects an org with no stored token, Eris exits with [`org-not-signed-in`](/eris/reference/errors#org-not-signed-in) instead of falling back to your default org.
+- If `ERIS_YAKS_TOKEN` belongs to a different org than the selected directory, Eris exits with [`org-token-mismatch`](/eris/reference/errors#org-token-mismatch).
+- If a manifest is unreadable, malformed, or duplicated, Eris exits with [`org-selector-invalid`](/eris/reference/errors#org-selector-invalid).
+
+## Repository manifest (`eris.config.ts` or `eris.yaml`)
+
+Commit either a typed `eris.config.ts` or an `eris.yaml` at the repository root to bind every developer and coding agent to the owning organization:
+
+<CodeGroup titles={["eris.config.ts", "eris.yaml"]}>
+```ts
+import { defineConfig } from "@sibylline-labs/eris/config";
+
+export default defineConfig({
+  repo: { org: "01J8ACME000000000000000000" },
+});
+```
+
+```yaml
+repo:
+  org: 01J8ACME000000000000000000
+```
+</CodeGroup>
+
+Eris reads `eris.config.ts` statically as text and **never executes it**—only a single literal default export is accepted (variables, function calls, spreads, and template substitutions are refused with their line number).
+
+<Aside type="caution" title="One manifest per directory">
+  Do not place both `eris.config.ts` and `eris.yaml` in the same directory. Eris refuses ambiguous manifests with [`org-selector-invalid`](/eris/reference/errors#org-selector-invalid).
+</Aside>
+
+## Environment variables
+
+| Variable | Purpose |
+|---|---|
+| `ERIS_ORG` | Override the active 26-character organization ULID for one command or shell |
+| `ERIS_YAKS_TOKEN` | Supply a scoped `sib_` service token in CI (requires explicit `ERIS_YAKS_URL` or `~/.eris/yaks.json` URL) |
+| `ERIS_YAKS_URL` | Override the API base URL (must use `https://`, or loopback `http://` on `localhost`, `127.0.0.1`, `[::1]`) |
+| `ERIS_ISSUE` | Default issue key for policy scope resolution inside launched loops |
+| `ERIS_MANDATE` | Pass an active mandate handle for receipt recording or skips |
+| `ERIS_GATES_APPROVAL` | Supply a pre-approved passkey handle (`mnd_...`) to `eris doctrine push` |
+| `ERIS_DIR` | Override the install root used to resolve local documentation paths in failure blocks |
+| `ERIS_CACHE_DIR` | Override `${XDG_CACHE_HOME:-~/.cache}/eris` for standalone binary asset materialization |
+| `NO_COLOR` | Disable ANSI escape sequences on `stdout` when non-empty |
+
+<Aside type="note" title="Verbose fetch refusal">
+  If `BUN_CONFIG_VERBOSE_FETCH` is set in your environment, `eris` refuses to start with [`eris-verbose-fetch-set`](/eris/reference/errors#eris-verbose-fetch-set) so Bun never dumps `Authorization` headers or payloads to `stderr`.
+</Aside>
+
+## Local state layout
+
+All local state stays under `~/.eris/` with strict owner-only permissions on credential files:
+
+<FileTree>
+- ~/.eris/
+  - **yaks.json**
+  - device-id
+  - settings.json
+  - clones.json
+  - bus.sock
+  - bus.sqlite
+  - doctrine/
+    - `<orgId>`/
+      - manifest.json
+      - doctrine.md
+      - profiles.yaml
+      - loops/
+        - `<slug>.md`
+  - loop/
+    - claims/
+      - `<ISSUE>.json`
+  - socrates-policy.json
+  - socrates/
+    - cursors.json
+  - orgs/
+    - `<orgId>`/
+</FileTree>
+
+| Path | Mode | Purpose |
+|---|---|---|
+| `~/.eris/yaks.json` | `0600` | Default org token plus `orgs[<orgId>]` tokens. Group- or world-readable files fail closed with [`yak-config-permissive`](/eris/reference/errors#yak-config-permissive). |
+| `~/.eris/device-id` | `0600` | Stable random UUIDv4 used with execution IDs for yak idempotency keys. |
+| `~/.eris/settings.json` | user | Standing environment defaults (`source`, `env`, `unset`) applied fail-open only for unset variables. |
+| `~/.eris/doctrine/<orgId>/` | `0700` | Verified, content-addressed policy bundle pulled on `eris login` and `eris doctrine pull`. |
+| `~/.eris/loop/claims/<ISSUE>.json` | `0600` | Local advisory claim ledger shared between terminal loops and Linear Workbench. |
+| `~/.eris/clones.json` | user | Local repository checkout index used by `eris loop reap` and `eris gate check`. |
+| `~/.eris/bus.sock` & `bus.sqlite` | `0600` | Local Event Bus daemon socket, cursor state, and event log. |
+| `~/.eris/socrates-policy.json` | user | Cached organization Socrates scoring policy for `eris socrates classify`. |
+| `~/.eris/socrates/cursors.json` | user | Per-repository commit SHA cursors tracked by `eris socrates discover`. |
+
+Bundled agent skills install under `~/.agents/skills/` and link into `~/.claude/skills/` when you run `eris skills install`. Organization-managed skills install under `~/.eris/skills/<orgId>/` via `eris org-skills install`.
+
+## Shell completions
+
+Generate static, zero-latency completion scripts for Zsh or Bash (pressing `<TAB>` never spawns `eris` or hits the network):
+
+```sh
+# Zsh
+eris completion zsh > ~/.zfunc/_eris
+
+# Bash
+eris completion bash > ~/.local/share/bash-completion/completions/eris
+```

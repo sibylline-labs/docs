@@ -1,0 +1,63 @@
+---
+title: Command reference
+description: Reach the right workflow on the first try with predictable, scriptable commands across every product.
+sidebar:
+  order: 5
+  label: Commands
+---
+
+Every command shares the same global flags and stream contract: primary data on `stdout`, diagnostics and errors on `stderr`.
+
+## Global flags
+
+| Flag | Purpose |
+|---|---|
+| <ul><li><code>--help</code></li><li><code>-h</code></li></ul> | Print help text for any command or group |
+| `--json` | Shorthand for `--output json` on JSON-capable commands |
+| `--output <text\|json>` | Explicit output format selector |
+| `--version` | Print the installed CLI version and build identity |
+
+## Core and platform commands
+
+| Command | Common subcommands & flags | What it does |
+|---|---|---|
+| `eris login` / `eris logout` | <ul><li><code>--url</code></li><li><code>--org</code></li><li><code>--no-browser</code></li></ul> | Sign in via RFC-8628 device code or revoke and remove the active org token |
+| `eris whoami` | — | Show resolved org, selection reason, token source, role, and connected integrations |
+| `eris settings` | <ul><li><code>notifications</code></li></ul> | Read or toggle your personal notification channels (`--push`, `--slack`, `--email`) |
+| `eris doctor` | <ul><li><code>--usage</code></li><li><code>--days</code></li><li><code>--project</code></li><li><code>--org</code></li><li><code>--fix</code></li></ul> | Check local agent usage, setup, signed-in org health, and safe local repairs |
+| `eris org` | <ul><li><code>members</code></li><li><code>invites</code></li><li><code>connect-linear</code></li><li><code>github</code></li><li><code>connect-github</code></li><li><code>disconnect-github</code></li><li><code>billing</code></li><li><code>webhooks</code></li><li><code>delete</code></li></ul> | Administer members, Linear/GitHub links, billing, webhooks, and org export |
+| `eris tokens` | <ul><li><code>ls</code></li><li><code>create</code></li><li><code>revoke</code></li></ul> | List, mint, and revoke scoped `sib_` CI/automation tokens |
+| `eris slack` | <ul><li><code>link</code></li><li><code>unlink</code></li></ul> | Bind or remove your Slack account link for interactive asks |
+| `eris events` | <ul><li><code>list</code></li><li><code>parked</code></li></ul> | Inspect archived org events by product and UTC day |
+| `eris skills` | <ul><li><code>install</code></li><li><code>lint</code></li></ul> | Install bundled agent skills or validate a skill directory |
+| `eris org-skills` | <ul><li><code>install</code></li></ul> | Fetch, lint, and link your organization's managed skills repo |
+| `eris docs` | <ul><li><code>--json</code></li></ul> | Emit the full machine-readable command grammar offline |
+| `eris completion` | <ul><li><code>bash</code></li><li><code>zsh</code></li></ul> | Generate static, zero-latency shell completion scripts |
+| `eris update` | <ul><li><code>--check</code></li><li><code>--to</code></li></ul> | Print upgrade commands (npm/Bun) or update standalone compiled binaries |
+
+## Workflow and cockpit commands
+
+| Command | Primary area | Docs |
+|---|---|---|
+| `eris socrates` | Institutional memory, Canon, consulting, and decision capture | [Socrates CLI](/socrates/reference/cli) |
+| `eris yak` | Deduplicated friction reporting (`issue`, `suggest`, `fatal`) and vendor routing | [Yaks CLI](/yaks/reference/cli) |
+| `eris doctrine` / `eris gate` / `eris gates` / `eris surface` | Policies, SHA-bound receipts, PR checks, and surface locks | [Formal Gates CLI](/gates/reference/cli) |
+| `eris loop` / `eris ask` / `eris mandate` | Governed loops, operator asks, and passkey-backed approvals | [Formal Gates CLI](/gates/reference/cli) |
+| `eris bus` | Real-time push events, channels, Duck notices, and sandbox leases | [Event Bus CLI](/bus/reference/cli) |
+| `eris demeter` | Cloud agent runs, templates, triggers, and zero-secret connectors | [Cloud Agents CLI](/cloud-agents/reference/cli) |
+| `eris workbench` / `eris acp` | Register and run Linear Workbench ACP agents (`loop`, `tpm`, `review`) | [Dual cockpit guide](/guides/eris-dual-cockpit-workbench) |
+| `eris checks` | Report and inspect local or CI lint/check statistics (`report`, `stats`) | Run `eris checks --help` |
+| `eris advisor` | Consult a stronger advisor model via CLI or stdio MCP | Run `eris advisor --help` |
+| `eris tpm` | Read-only Linear & repo hygiene audits (`eris tpm audit`) | [Workspace health & CI](/guides/eris-workspace-health-and-ci) |
+
+<Aside type="tip" title="Live schema for scripts">
+  Query the full CLI grammar offline in process—zero network calls—or inspect flags for any single command group:
+
+  ```sh
+  # Print the complete command registry in process
+  eris docs --json
+
+  # Inspect flags for a single command group
+  eris org --help --json
+  ```
+</Aside>

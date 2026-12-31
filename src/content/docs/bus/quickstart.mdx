@@ -1,0 +1,83 @@
+---
+title: Quickstart
+description: Prove an agent wakes on a live event in under a second—without burning turns polling.
+sidebar:
+  order: 1
+  label: Quickstart
+---
+
+Need to install first? Follow [Install & connect](/guides/eris-install-and-connect) or [connect your coding agent](/agent-setup). No Linear workspace is required—signing in with GitHub activates Event Bus immediately.
+
+**End state:** Start the local daemon, subscribe to one real pull request or issue, post a comment and watch it arrive via `eris bus pending` in `<1s` without polling, advance your cursor explicitly with `eris bus ack`, and publish one non-waking Duck notice.
+
+<Steps>
+  <Step title="Start the local daemon">
+    Launch the background daemon once per machine and confirm it is connected to your organization's hub:
+
+    ```sh
+    eris bus run --detach
+    eris bus status
+    ```
+
+    ```text title="Example output"
+    daemon:   running (pid 41820, v0.14.2, uptime 4s)
+    hub:      connected (machine: dev-laptop-1, cursor: 4820, head: 4820)
+    sessions: 1 attached
+    patterns: (none)
+    ```
+  </Step>
+
+  <Step title="Subscribe to one real PR or issue" agent>
+    Watch events from this moment forward (skipping historical backlog):
+
+    ```sh
+    eris bus subscribe --from-now gh:pr:acme/api#42
+    ```
+
+    Watching a Linear issue instead? Pass `linear:issue:PAY-12`.
+  </Step>
+
+  <Step title="Trigger a comment and acknowledge it" agent>
+    Post a comment on that pull request or issue, then read the pushed event and explicitly advance your cursor:
+
+    ```sh
+    eris bus pending
+    eris bus ack 4821
+    ```
+
+    ```text title="Example output"
+    event 4821
+    gh.issue_comment created · gh:pr:acme/api#42
+    actor: trust=ours actor=octocat actor_kind=human · at 2026-12-31T10:15:02Z
+    link: https://github.com/acme/api/pull/42#issuecomment-1001
+    ack when handled: eris bus ack 4821
+    ```
+
+    The comment arrives over the persistent WebSocket in `<1s` with zero polling. Because your cursor only moves on `eris bus ack`, any unacknowledged event replays cleanly if your laptop sleeps or the session restarts.
+  </Step>
+
+  <Step title="Publish one non-waking Duck notice" agent>
+    Warn every active session on the repository about a shared failure without waking idle sessions:
+
+    ```sh
+    eris bus duck \
+      --repo acme/api \
+      --title "ci runner stall" \
+      "Investigating linux-x64 timeout; skip retries until Fixed:"
+    ```
+
+    ```text title="Example output"
+    c119	3
+    ```
+
+    The output prints the channel sequence (`c119`) and the number of active sessions that received the passive context (`3`).
+  </Step>
+</Steps>
+
+<CopyPrompt text="Run `eris bus status` and `eris bus pending` to inspect your active subscriptions and pick up any queued events before continuing." />
+
+## Next steps
+
+- Drop your polling scripts in [Replace polling with push events](/guides/replace-polling-with-push-events).
+- Coordinate multi-agent fleets in [Fleet coordination with channels and Duck](/guides/fleet-coordination-channels-and-duck).
+- Connect GitHub, Logfire, Linear, and Executor in the [Webhooks reference](/bus/reference/webhooks).
