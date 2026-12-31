@@ -144,12 +144,12 @@ export class ComplianceAuditAgent extends Hera.agent<AgentEnv>({
 
 ### Submitting, Cancelling, Per-Run Isolation & Evictions
 
-- **Idempotent durable submission**: `await stub.submit({ operationId, prompt, session? })` writes the turn to SQLite before model generation starts and returns `{ operationId, session, accepted }`. Re-submitting the same `operationId` returns `accepted: false` without duplicating work.
+- **Idempotent durable submission**: `await stub.submit({ operationId, prompt, session?, run? })` writes the turn to SQLite before model generation starts and returns `{ operationId, session, accepted }`. Re-submitting the same `operationId` returns `accepted: false` without duplicating work and keeps the first `run` carrier (see [The run span](#the-run-span)).
 - **Per-run agent objects (`durableObject: { runKeyed: true }`)**: Hosts each run in its own SQLite database named `org:<OrgId>:run:<runKey>` (addressed via `getTenantRunStub`). `this.orgId` still drives egress metadata, telemetry `tenant`, and logs; `purgeStorage()` erases that single run without touching other runs of the org.
 - **Cancellation**: `await stub.cancel({ operationId, session? })` aborts an in-flight generation cleanly.
 - **Eviction recovery, `callId`, and `operationId`**: If `workerd` evicts the Durable Object mid-turn, the platform alarm wakes the `Lifecycle`, reloads the SQLite transcript, and resumes the agent. Tools default to `replay: "safe"` (re-executing with the exact same `callId`), and `Hera.agentTool` passes `{ callId, session, operationId }` to `execute` so multi-conversation hosts can attribute work to the owning run. (Set `replay: "unsafe"` on tools calling non-idempotent external APIs, or provide a `recover` handler.)
 - **Strict Effect Schema tool validation**: `Hera.agentTool` intercepts raw arguments inside Pi's `prepareArguments` and validates them strictly against your `effect/Schema` before coercion. Invalid tool arguments fail with `400 agent_tool_input_invalid`, returning a structured schema error back to the model for self-correction without invoking `execute` or leaking raw argument values into logs.
-- **Idempotent purge and Pi/Lifecycle seal (`purgeStorage()`, `dispose()`)**: `purgeStorage()` is single-flight and idempotent per instance: `LifecycleAlarmDriver` checks `sqlite_master` for `cf_agents_jobs` before `get()` or `clear()` and skips `set()` once sealed, so empty reads or failed purges materialize no table and a second purge never queries a dropped `cf_agents_jobs` table. In `beforePurge()`, Hera disables `Lifecycle` alarms and awaits `dispose()`, which marks the wrapped harness disposed, drains any in-flight open or call, and closes Pi again before `deleteAll()` and the deferred `ctx.abort("hera.purge")`. Once `purgeStorage()` has begun (`isPurging()` / `isPurged()`) or `dispose()` has been called, `pi()`, `protected get lifecycle`, model-pin writes (including after an async `resolveModel()` resumption), `onStart`, and every `PiHarness` / `PiSession` / `PiSessions` operation (`pending`, `sessions.create`, `submit`, `prompt`, `abort`, `continue`, `root`, `signal`, `wait`, `messages`, `conversation`, `storage`, `enqueue`, `enqueueContinue`, `abortConversation`, `resetConversation`, `withdraw`, `settled`, and `pi`) fail closed with `HeraSqlError` instead of reopening `pi_*` or `cf_agents_jobs` tables. (`agents@0.38.1` removed `retry` and `retryParked`; `continue()` runs an idle session again.) `alarm()` and `onJob()` skip work when sealed, and `alarm()` swallows only that seal `HeraSqlError` if a purge finishes during an async `JobDriver.runAlarm` startup alarm arm, disabling `Lifecycle` alarms so no `pi_*`, `cf_agents_*`, or `_hera_*` table or armed alarm survives. (Non-seal errors on unpurged objects still rethrow.)
+- **Idempotent purge and Pi/Lifecycle seal (`purgeStorage()`, `dispose()`)**: `purgeStorage()` is single-flight and idempotent per instance: `LifecycleAlarmDriver` checks `sqlite_master` for `cf_agents_jobs` before `get()` or `clear()` and skips `set()` once sealed, so empty reads or failed purges materialize no table and a second purge never queries a dropped `cf_agents_jobs` table. In `beforePurge()`, Hera disables `Lifecycle` alarms and awaits `dispose()`, which marks the wrapped harness disposed, drains any in-flight open or call, and closes Pi again before `deleteAll()` and the deferred `ctx.abort("hera.purge")`. Once `purgeStorage()` has begun (`isPurging()` / `isPurged()`) or `dispose()` has been called, `pi()`, `protected get lifecycle`, model-pin writes (including after an async `resolveModel()` resumption), `onStart`, and every `PiHarness` / `PiSession` / `PiSessions` operation (`pending`, `sessions.create`, `submit`, `prompt`, `abort`, `continue`, `root`, `signal`, `wait`, `messages`, `conversation`, `storage`, `enqueue`, `enqueueContinue`, `abortConversation`, `resetConversation`, `withdraw`, `settled`, and `pi`) fail closed with `HeraSqlError` instead of reopening `pi_*` or `cf_agents_jobs` tables. (`agents@0.38.1` removed `retry` and `retryParked`; `continue()` runs an idle session again.) `alarm()` and `onJob()` skip work when sealed, and `alarm()` swallows only that seal `HeraSqlError` if a purge finishes during an async `JobDriver.runAlarm` startup alarm arm, disabling `Lifecycle` alarms so no `pi_*`, `cf_agents_*`, or `_hera_*` table or armed alarm survives. (Non-seal errors on unpurged objects still reject, logged as `hera.entry.defect` and sanitized to `HeraBoundaryDefect`.)
 
 ### Crash Recovery for Non-Idempotent Tools (`recover`)
 
@@ -298,7 +298,38 @@ Each Pi span is recorded as a plain `EndedSpan` record (W3C IDs via `crypto.getR
 
 - **Scrubbing helpers (`scrubAttributes`, `redactSpan`, `isContentKey`)**: Exported directly from `@sibylline-labs/hera/agent/telemetry`. `scrubAttributes` and `redactSpan` clone spans on completion and apply Hera's credential rules + `GITLEAKS_SHAPES` before buffering.
 - **Events & exception fingerprinting**: `pi.ai.first_chunk` is exported as `first_chunk_latency_ms`; `pi.ai.block` events are dropped and counted in `droppedEventsCount`; failures emit status `ERROR`, an `exception` event, and `logfire.exception.fingerprint` via `describeException`.
-- **Parent preservation (`runTraceCarrier`, `hera.ep`)**: Always-dropped Pi submission/task spans are skipped as parents using `hera.ep` inside carriers so `invoke_agent`, `chat`, and `execute_tool` never leave dangling parents in Logfire.
+- **Parent preservation (`runTraceCarrier`, `hera.ep`)**: Always-dropped Pi submission/task spans are skipped as parents using `hera.ep` inside carriers (empty when no ancestor exports; a started run counts as sure to export), so `invoke_agent`, `chat`, and `execute_tool` never leave dangling parents in Logfire. A carrier without `hera.ep` (a caller's own span) stays the parent.
+
+### The run span
+
+Pi emits no `invoke_agent` span, so your agent emits it when a run settles. Start the span when the run starts, and the run exports one tree: `invoke_agent` is the root, and the run's `chat` and `execute_tool` spans are its children—including across evictions.
+
+```ts
+export class ReviewAgent extends Hera.agent<AgentEnv>({ ...definition, telemetry }) {
+  async start(operationId: string, prompt: string) {
+    return this.submit({ operationId, prompt, run: this.agentTelemetry?.startRun() });
+  }
+
+  // Call once when the run settles. The isolate may not be the one that started it.
+  settled(session: string, operationId: string, startMs: number) {
+    this.agentTelemetry?.invokeAgent({
+      agent: "review",
+      conversationId: session,
+      startMs,
+      endMs: Date.now(),
+      run: this.runTraceCarrier(session, operationId),
+    });
+  }
+}
+```
+
+- **`startRun()`**: Mints the span's trace and id and returns them as a flat string carrier (`hera.run` and optional `hera.rp`). It exports nothing until ended. Pass `startRun({ parent })` to nest the run under an earlier span given that span's carrier.
+- **`submit({ run })`**: Hands the carrier to Pi, which stores it with the submission and each of its tasks. An eviction loses nothing, concurrent submissions stay isolated to their own runs, and a resubmit of the same `operationId` keeps the first carrier. (Opening Pi happens before entering the run scope, so resumed work never joins the new run.)
+- **`runTraceCarrier(session, operationId)`**: Reads the operation's carrier back from Pi's indexed `pi_submissions` record in any isolate—read it before deleting Pi's rows. Without `operationId`, it reads the conversation's newest `pi_tasks` row, which another run may own.
+- **`invokeAgent({ run })`**: Ends the span with the id and parent minted at start, and ignores `parent`. End a run once: a second call exports a second span with the same id.
+- **Start only a run you will end.** Its children name the run span as their parent, so a run that never reaches `invokeAgent` leaves them pointing at a span that was never exported.
+- **Nesting agents**: Pass an outer run's carrier as `parent`, never as `run`.
+- **Unstarted runs & rollout compatibility**: A run that was not started still shares one trace: its `chat` and `execute_tool` spans are roots, and `invokeAgent({ parent: this.runTraceCarrier(session) })` adds `invoke_agent` as another root beside them. Passing an unstarted run's carrier as `run` treats it as `parent`, so runs in flight during a deploy end as before.
 
 ### Two-Tier Customer Content Controls (`contentExport`)
 
