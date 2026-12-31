@@ -37,7 +37,7 @@ Helper constructors in `@sibylline-labs/hera/v1/descriptors` build each scheme (
 Declare each object state machine once with `defineObject` and each wire envelope once with `defineEnvelope`:
 
 - **Entry states (`kind: "entry"`)**: unverified inputs (raw cookie, webhook body, presented token). Brand with zero wrapper allocation via `obj.wrap(state, value)`.
-- **Minted states (`kind: "minted"`)**: verified states carrying an `owner` service SRN and optional `independent?: boolean` and `terminal?: boolean` flags. Only an anchored `verifier` may mint them; non-owning callers fail at compile time (`@ts-expect-error`) and at runtime via `obj.wrap`.
+- **Minted states (`kind: "minted"`)**: verified states carrying an `owner` bare service name and optional `independent?: boolean` and `terminal?: boolean` flags. Only an anchored `verifier` may mint them; non-owning callers fail at compile time (`@ts-expect-error`) and at runtime via `obj.wrap`.
 - **Wire envelopes (`defineEnvelope`)**: validate `srn:wire:<owner>/<name>[@<ver>]` and freeze an optional `refusals: ReadonlyArray<{ code: string; retryable?: boolean }>` catalog. `EnvelopeOf<typeof MyEnv, T>` extracts the branded phantom type `EnvelopeValue<Id, T>`, and `MyEnv.brand(value)` brands values with zero runtime wrapper allocation.
 
 ```ts
@@ -55,10 +55,10 @@ export const Session = defineObject({
   states: {
     cookie: { kind: "entry" },
     presented: { kind: "entry" },
-    ctx: { kind: "minted", owner: "srn:svc:acme-accounts" },
+    ctx: { kind: "minted", owner: "acme-accounts" },
     "ctx-admin": {
       kind: "minted",
-      owner: "srn:svc:acme-accounts",
+      owner: "acme-accounts",
       independent: true,
     },
   },
@@ -71,7 +71,7 @@ export const PortalMe = defineObject({
   states: {
     received: {
       kind: "minted",
-      owner: "srn:svc:acme-accounts",
+      owner: "acme-accounts",
       terminal: true,
       schema: Schema.Struct({ orgId: Schema.String, email: Schema.String }),
     },
@@ -98,6 +98,8 @@ const cookie: SessionCookie = Session.wrap("cookie", "sid=valid_123");
 
 `defineTransition` is a pure `(d) => d` descriptor specifying `name`, `from`, `to`, `anchor`, and optional `env`. `verifier(spec, impl)` validates and freezes the transition, runs `impl` inside `Hera.fn(spec.name)` for span and `HeraCtx` enrichment, brands the return value into the target minted state, preserves typed `HeraError` refusals, and catches defects into `503 internal_unavailable` carrying only `extractSafeDefectName(defect)` (never raw defect messages). The frozen descriptor is attached on `.transition`.
 
+`pragma lint` reads these calls as text. Write `from` and `to` as literal SRNs, `owner` as the bare service name, and `probe` in one of its forms: `deploy:<substrate>/<resource>`, `infra:<check>`, `https://<url>` or `eth_call:<chain>:<address>:<calldata>`.
+
 ```ts
 import * as Effect from "effect/Effect";
 import { HeraError } from "@sibylline-labs/hera";
@@ -112,7 +114,7 @@ const Session = defineObject({
   id: "srn:obj:acme/session@1",
   states: {
     presented: { kind: "entry" },
-    ctx: { kind: "minted", owner: "srn:svc:acme-accounts" },
+    ctx: { kind: "minted", owner: "acme-accounts" },
   },
 });
 
@@ -120,12 +122,12 @@ type Presented = StateOf<typeof Session, "presented", { readonly cookie: string 
 
 const verifyTransition = defineTransition({
   name: "Accounts.verifySession",
-  from: [Session.srn("presented")],
-  to: Session.srn("ctx"),
+  from: ["srn:obj:acme/session#presented@1"],
+  to: "srn:obj:acme/session#ctx@1",
   anchor: {
     allOf: [
       { srn: "srn:secret:acme/session-signing-key", env: "prod" },
-      { srn: "srn:res:cloudflare/do/accounts-org", probe: "do:accounts-org:session-row", env: "prod" },
+      { srn: "srn:res:cloudflare/do/accounts-org", probe: "deploy:cloudflare/accounts-org", env: "prod" },
     ],
   },
   env: "prod",
@@ -261,7 +263,11 @@ const Session = defineObject({
   states: { cookie: { kind: "entry" } },
 });
 const PortalEnv = defineEnvelope({ id: "srn:wire:acme/portal-result@1" });
+/** @pragma:obj srn:obj:acme/session#cookie@1 */
 type SessionCookie = StateOf<typeof Session, "cookie", string>;
+/** @pragma:obj srn:obj:acme/portal-me#received@1 */
+type PortalMe = { readonly orgId: string };
+/** @pragma:wire srn:wire:acme/portal-result@1 */
 type PortalResult<T> = EnvelopeOf<typeof PortalEnv, BffResult<T>>;
 
 // Curried phantom envelope: omits runtime `envelope`, compiles cast-free.
@@ -271,8 +277,8 @@ export function createPortalClient(getBinding: () => BffFetcher | undefined) {
     to: "srn:door:acme-gateway/dash-bff",
     getBinding,
     calls: (send) => ({
-      me: (cookie: SessionCookie): Effect.Effect<PortalResult<{ readonly orgId: string }>> =>
-        send<{ readonly orgId: string }>({ method: "GET", path: "/v1/portal/me", cookie }),
+      me: (cookie: SessionCookie): Effect.Effect<PortalResult<PortalMe>> =>
+        send<PortalMe>({ method: "GET", path: "/v1/portal/me", cookie }),
     }),
   });
 }
@@ -284,8 +290,8 @@ export function createSingleCallPortalClient(getBinding: () => BffFetcher | unde
     to: "srn:door:acme-gateway/dash-bff",
     getBinding,
     calls: (send) => ({
-      me: (cookie: SessionCookie): Effect.Effect<PortalResult<{ readonly orgId: string }>> =>
-        send<{ readonly orgId: string }, typeof PortalEnv>({
+      me: (cookie: SessionCookie): Effect.Effect<PortalResult<PortalMe>> =>
+        send<PortalMe, typeof PortalEnv>({
           method: "GET",
           path: "/v1/portal/me",
           cookie,
