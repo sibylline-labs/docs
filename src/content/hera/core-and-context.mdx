@@ -151,6 +151,26 @@ Redirect handling (`HeraHttpRedirect`: `"follow" | "manual" | "refuse" | "error"
 
 On any HTTP `1xx` (`100`–`199`, including `101 Switching Protocols`) response, `HeraHttp` (`exchange`, shared across `request`, method shorthands, `requestBytes`, `graphql`, `HeraOAuth2.client`, `HeraObjectStore.r2S3`, and telemetry export) skips the `content-length` pre-check and bounded body read, closes any attached runtime `res.webSocket` handle (`accept()` + `close(1000)` best-effort), cancels `res.body` unread, aborts the exchange `AbortController` on cleanup, and fails closed immediately with `HeraHttpError` (`reason: "HttpStatusError"`, `slug: "http-status-error"`, `status: res.status`, `body: ""`). Upgrade probes can match `err.status === 101` directly instead of blocking on the upgraded socket stream until `timeoutMs` fires `http-timeout`.
 
+### Bearer-Origin Check (`HeraHttp.bearerOrigin`)
+
+`bearerOrigin(input)` (exported from `@sibylline-labs/hera/http`, `@sibylline-labs/hera/core`, and the root barrel as both `bearerOrigin` and `HeraHttp.bearerOrigin`) checks whether a bearer token may be sent to a URL before you attach it. It returns `Result<URL, HeraBearerOriginRefusal>` (`HeraBearerOriginRefusalSchema` = `Schema.Literals(["unparseable", "protocol", "host"])`):
+
+- **Accepted**: any `https:` URL, or an `http:` URL whose WHATWG `URL.hostname` is `localhost`, `127.0.0.1`, or `[::1]`. Numeric, long-form, and upper-case equivalents (`127.1`, `[0:0:0:0:0:0:0:1]`, `LOCALHOST`) pass because `new URL(input)` normalizes them first.
+- **Refused**:
+  - `"unparseable"`: `new URL(input)` throws (empty strings, relative URLs such as `//localhost/x`, malformed input).
+  - `"protocol"`: any scheme other than `http:` or `https:` (e.g. `ftp:`, `ws:`, `file:`, `localhost:3000`).
+  - `"host"`: `http:` off loopback (e.g. `http://example.com`, `http://localhost.`, `http://0.0.0.0`, `http://127.0.0.2`, `http://[::]`, `http://[::ffff:127.0.0.1]`, `http://localhost.example.com`, `http://localhost@example.com`).
+
+`HeraHttp.request` does not run this check automatically. Call `bearerOrigin` before attaching a token, send the request to the returned `URL` (the exact value that was checked), and pass `redirect: "refuse"` because the check says nothing about the next hop:
+
+```ts
+import * as Result from "effect/Result";
+import { HeraHttp } from "@sibylline-labs/hera";
+
+export const originFor = (configured: string): URL | undefined =>
+  Result.getOrUndefined(HeraHttp.bearerOrigin(configured));
+```
+
 ### Idempotent Creates & Complete Pagination (`createOnce`, `connectionPages`)
 
 Two GraphQL/HTTP helpers prevent split-brain writes and silent partial reads:
