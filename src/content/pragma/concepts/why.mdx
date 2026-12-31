@@ -1,0 +1,24 @@
+---
+title: Why We Built Pragma
+description: Stop relying on rotting diagrams and probabilistic LLM reviews to catch real trust-boundary breaks.
+sidebar:
+  order: 5
+  label: Why Pragma
+---
+
+Every serious engineering team draws a clean architecture diagram during onboarding and loses trust in it two sprints later. When AI coding agents start shipping dozens of pull requests a day, structural drift accelerates by an order of magnitude.
+
+## Two Failure Modes
+
+1. **Hand-maintained diagrams rot silently.** A diagram stored in a wiki or slide deck has no coupling to the compiler or CI pipeline. The moment a developer adds a raw `fetch`, forwards an unverified payload across a queue, or removes a guard check to fix a test, the diagram becomes fiction.
+2. **Probabilistic LLM code reviews miss structural invariants.** An LLM reviewer reads a single PR diff well, but it cannot deterministically prove across 40 services that *no path* from a public webhook door reaches an internal billing target without passing through an anchored verifier — or that a renamed env key did not leave a trust anchor dangling.
+
+## The Structural Fix
+
+Pragma makes the **source declarations themselves** the single source of truth:
+
+- **Deterministic, not probabilistic:** Every graph edge and gate finding is computed by pure static scanning with zero LLM inference cost and zero flakiness.
+- **Monotonic across PRs (`G-Posture`):** Comparing base to head blocks any PR that drops a trust anchor, widens an accepted state, removes a guard, or introduces a new unanchored path.
+- **Enforceable without executing user code:** CI, laptops, and even in-browser sandboxes (`@sibylline-labs/pragma/browser`) run the exact same verification logic safely over untrusted source text.
+
+Explore how these concepts fit together in [The State-Machine Graph](/pragma/concepts/state-machine-graph) or test real attacks in the [Compromise Lab](/pragma/compromise-lab).

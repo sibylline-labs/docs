@@ -1,0 +1,49 @@
+---
+title: Cloud Agents
+description: Keep coding agents shipping after you close your laptop without ever handing them plaintext secrets.
+sidebar:
+  order: 0
+  label: Overview
+---
+
+<Badge text="Preview" variant="warning" />
+
+Closing your laptop should not kill a coding session mid-flight—and moving an agent to the cloud should not mean handing plaintext API keys or GitHub tokens to untrusted code.
+
+**Cloud Agents** unifies two capabilities under one runtime:
+
+- **Zero-secret Firecracker sandboxes:** Ephemeral 2 vCPU / 4 GiB microVMs that copy-on-write fork from pre-warmed repository checkpoints in seconds. Outbound traffic traverses a deny-by-default egress proxy that injects credentials *outside* the VM, enforces micro-USD budgets, restricts pushes to feature branches, and forces draft PRs.
+- **Live dirty-worktree Teleport:** Move an active OpenCode V2 session—unpushed commits, staged and unstaged edits, untracked files, and full conversation history—between your laptop, your own remote servers (zero account required), and Sibylline Cloud with a single-writer lease.
+
+<CopyPrompt text="Install @sibylline-labs/opencode-teleport globally (`bun add -g @sibylline-labs/opencode-teleport@latest`), check my local session leases with `teleport status`, and inspect my cloud templates with `eris demeter templates list`." />
+
+```sh
+# Teleport a live local session to the cloud and attach
+teleport cloud --session "$SESSION_ID"
+
+# Or dispatch an unattended sandbox run directly
+eris demeter run --repo acme/app --issue ABC-123
+```
+
+<CardGrid>
+  <LinkCard
+    title="Quickstart"
+    description="Connect GitHub, warm a repository checkpoint, run your first cloud sandbox, or teleport a live worktree."
+    href="/cloud-agents/quickstart"
+  />
+  <LinkCard
+    title="Why we built Cloud Agents"
+    description="Keep sessions alive when your laptop sleeps without exposing plaintext secrets to agent code."
+    href="/cloud-agents/concepts/why"
+  />
+  <LinkCard
+    title="Zero-Secret Egress"
+    description="How deny-by-default Firecracker networking and six allowlisted proxy legs isolate credentials."
+    href="/cloud-agents/concepts/zero-secret-egress"
+  />
+  <LinkCard
+    title="Guide: Teleport a Live Worktree"
+    description="Hand off uncommitted edits and active OpenCode V2 history to the cloud and pull them back cleanly."
+    href="/guides/teleport-live-worktree"
+  />
+</CardGrid>

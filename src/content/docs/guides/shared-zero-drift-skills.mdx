@@ -1,0 +1,32 @@
+---
+title: Shared Zero-Drift Skills
+description: Stop maintaining forked skill repos so every editor and coding agent runs identical instructions.
+sidebar:
+  order: 19
+  label: Shared zero-drift skills
+---
+
+If half your team uses Claude Code, a third uses Cursor, and everyone else switches between OpenCode and VS Code, forked local skill folders fall out of date on day two. Point every editor at **`https://mcp.sibylline.group/mcp`** so every agent reads the exact same live skills.
+
+## 1. Point every client at one URL
+
+| Client | Configuration |
+|---|---|
+| **Claude Code** | `claude mcp add --transport http sibylline https://mcp.sibylline.group/mcp` |
+| **OpenCode** | `opencode mcp add sibylline --url https://mcp.sibylline.group/mcp --global` |
+| **VS Code** | Add `{ "type": "http", "url": "https://mcp.sibylline.group/mcp" }` to `.vscode/mcp.json` |
+| **Cursor** | Add `{ "url": "https://mcp.sibylline.group/mcp" }` to `.cursor/mcp.json` |
+
+No CLI install, no git submodule, and no per-laptop symlink script is required to read public skills.
+
+## 2. Verify every editor sees the same catalog
+
+In any client, ask your agent to run `public_catalog` and fetch one skill with `sibylline_guide`. Every editor resolves the same immutable `skill://public/<release>/...` URIs backed by SHA-256 verification.
+
+## 3. Retire forked skill repos cleanly
+
+1. Move shared organization rules, postures, loops, and per-repo overrides into your hosted **[Formal Gates](/gates)** policy bundle.
+2. Confirm `skills/list` (or `sibylline_guide`) returns your compiled `skill://org/<bundle_sha>/work/SKILL.md`.
+3. Archive the forked skills repository—keep only truly local hooks (like git pre-commit scripts) inside `.claude/`.
+
+Next: update every connected agent in one push with **[Instant Skill Rotation](/guides/instant-skill-rotation)**.

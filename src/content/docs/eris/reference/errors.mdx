@@ -1,0 +1,59 @@
+---
+title: Error catalog
+description: Let coding agents recover accurately on failure instead of guessing from brittle error prose.
+sidebar:
+  order: 6
+  label: Errors
+---
+
+Every Eris failure prints one structured block to `stderr` with a stable `slug:`, an actionable `fix:`, and a docs link. Match on `slug:` in automation—prose lines may improve across releases, but slugs stay stable.
+
+```text
+ERROR: no token stored for organization 01M5...
+slug: org-not-signed-in
+fix: run `eris login` while signed in to that organization
+docs: https://docs.sibylline.group/eris/reference/errors#org-not-signed-in
+```
+
+## Exit codes
+
+| Code | Meaning |
+|---|---|
+| `0` | Success (including non-blocking `WARN` blocks) |
+| `1` | General command, auth, flag, or configuration failure |
+| `2` | Invalid filter or structured input grammar |
+| `3` | Policy refusal, active claim conflict, or unsafe transport URL |
+| `124` | Approval wait timed out before signing |
+
+## Common slugs
+
+### Core and output
+
+- <span id="flag-value-missing" />**`flag-value-missing`** — A flag that takes a value was left empty or immediately followed by another flag. Pass an explicit value or omit it.
+- <span id="output-format-unknown" />**`output-format-unknown`** — `--output` accepts only `text` or `json`.
+- <span id="output-format-conflict" />**`output-format-conflict`** — Remove duplicate conflicting flags (`--json` with `--output text`).
+- <span id="output-json-unsupported" />**`output-json-unsupported`** — Interactive or shell-script commands do not emit JSON; omit `--json`.
+- <span id="command-locked" />**`command-locked`** — Your active org does not hold the product entitlement for that plugin.
+- <span id="eris-bun-missing" />**`eris-bun-missing`** — Install Bun `>= 1.4.4` and verify it is on `PATH`.
+- <span id="eris-verbose-fetch-set" />**`eris-verbose-fetch-set`** — Run `unset BUN_CONFIG_VERBOSE_FETCH` before retrying.
+
+### Login and organization selection
+
+- <span id="login-unreachable" />**`login-unreachable`** — Could not reach the auth endpoint. Check connectivity and `ERIS_YAKS_URL`.
+- <span id="login-denied" />**`login-denied`** — Browser approval was denied. Re-run `eris login` and approve the code.
+- <span id="login-expired" />**`login-expired`** — Device code expired before approval. Re-run `eris login`.
+- <span id="login-url-refused" />**`login-url-refused`** — Gateway URL must use `https://` (except loopback hosts).
+- <span id="org-not-signed-in" />**`org-not-signed-in`** — No stored token matches the selected org. Run `eris login` for that org.
+- <span id="org-selector-invalid" />**`org-selector-invalid`** — Fix `ERIS_ORG` or `repo.org` to a valid 26-character ULID.
+- <span id="org-token-mismatch" />**`org-token-mismatch`** — `ERIS_YAKS_TOKEN` belongs to a different org than the current directory. Unset it or supply a matching token.
+- <span id="org-admin-required" />**`org-admin-required`** — Ask an org admin to run the command.
+- <span id="org-scope-denied" />**`org-scope-denied`** — The token lacks the required product scope. Re-authenticate with `eris login` or mint a scoped token.
+
+### Policy, claims, and locks
+
+- <span id="doctrine-local-modified" />**`doctrine-local-modified`** — Local policy files differ from `manifest.json`. Run `eris doctrine push` or `eris doctrine pull --force`.
+- <span id="doctrine-scope-unresolved" />**`doctrine-scope-unresolved`** — Scope resolution failed closed. Verify your login and git `origin`, or pass `--issue`.
+- <span id="gate-artifact-uncommitted" />**`gate-artifact-uncommitted`** — Commit the artifact and push `HEAD` before recording the receipt.
+- <span id="linear-issue-claimed" />**`linear-issue-claimed`** — Another active loop holds the issue. Wait for hand-back or inspect with `eris loop status`.
+- <span id="loop-claim-active" />**`loop-claim-active`** — A local loop already owns that issue; Workbench refuses to double-work it.
+- <span id="mandate-request-timeout" />**`mandate-request-timeout`** — Approval expired unsigned (`exit 124`). Re-run to issue a fresh sign URL.

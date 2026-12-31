@@ -1,0 +1,41 @@
+---
+title: Inject Precedent Pre-Build
+description: Prevent preventable review churn by giving agents house reflexes before they write a line.
+sidebar:
+  order: 17
+  label: Inject precedent pre-build
+---
+
+Catching a team-taste regression after a PR opens wastes both human review time and agent turns. Check confirmed reflexes *before* building so agents align on the first pass.
+
+## 1. Surface reflexes at task start
+
+```sh
+lore reflexes
+```
+
+Only `confirmed`, non-Chatham `operational` cards appear here—keeping prompt context tight, actionable, and free of sensitive banter.
+
+## 2. Gate plans against known habits
+
+Before implementing a feature plan, run it past your synced deck:
+
+```sh
+lore check thoughts/plan.md
+```
+
+Treat each surfaced reflex explicitly: either adopt it in the plan or record a one-line waiver (`lore waive`) explaining why this task intentionally diverges. Never leave a known reflex silently ignored.
+
+## 3. Clarify unfamiliar shorthand on demand
+
+When a ticket or Slack thread mentions an acronym, codename, or war story ("don't repeat the retry storm"), run hybrid lookup before guessing:
+
+```sh
+lore lookup "retry storm"
+```
+
+Results return the card's meaning, `anti_misread` warning, temperature, and dated verbatim receipts so your agent reasons from facts rather than vibes.
+
+## 4. Keep Chatham context private
+
+If a card is tagged `chatham_house`, apply the lesson quietly in your decision-making—never quote it in public docs, PR descriptions, or external customer channels.

@@ -1,0 +1,31 @@
+---
+title: Audit and Archive
+description: Prove who approved every deliverable and delete an entire organization cleanly when your risk posture demands it.
+sidebar:
+  order: 9
+  label: Audit & Archive
+---
+
+Auditors and incident responders need proof that survives expired laptop sessions, deleted branches, and rotated tokens. Olympus preserves tamper-evident metadata inside isolated US stores while keeping customer systems of record authoritative.
+
+## Session-Free Auditing & Human-Only Consent
+
+- **Independent of agent sessions:** `gate-receipt@v2/v3` records and `mandate-use+jws` JWKS stamps verify solely from stored digests, pinned commit SHAs, and public keys — never requiring access to the authoring agent's transcript or laptop.
+- **Human-only consent verification:** When evaluating approvals inside Linear, state transitions check native `IssueHistory` actors (`stateChangeOf`) and explicitly reject transitions performed by bots, OAuth apps, or automation accounts.
+- **Enrolled-project write boundaries:** Living-doc automation writes **only** to explicitly enrolled projects, performs zero destructive deletes or archives, enforces mechanical no-shrink guards, and honors document freeze markers.
+
+## Forensic Retention & Export
+
+Organizations can export portable JSON snapshots at any time before or independently of deletion:
+
+- **Control-plane settings & roster:** Org configuration, member mappings, and token metadata (never plaintext secrets or hashes).
+- **Gates forensic archive:** Confirmed receipts and stored attestations exported as a `gates-billing/v1` JSON bundle.
+- **Event slices:** Archived event envelopes under US-pinned R2 storage.
+
+## Immediate Self-Serve Organization Deletion
+
+An organization `admin` may trigger irreversible deletion from Dash or CLI (`eris org delete --confirm "<WorkspaceName>"`). Deletion has **no cancel route**:
+
+1. **Instant seal:** All `sib_` tokens, `sor_` refresh tokens, and browser sessions revoke immediately (`401 revoked` / `401 invalid_session`). All product writes halt.
+2. **Crash-resumable 30-step purge:** Accounts invokes internal purge bindings across billing cancellation, identity pointers, Linear OAuth revocation, OAuth grants, every product Durable Object (`yak`, `socrates`, `gates`, `bus`, `mandate`, `doorbell`, `dionysus`, `graph`, `demeter`, `demeter-egress`, `demeter-proxy`, `demeter-github`, ingest Workers, compiled skills), US R2 prefixes (with a 60-minute drain buffer for queued retries), and finally `storage.deleteAll()` on the `Org` DO itself.
+3. **External records untouched:** Data already residing in your Linear, GitHub, and Slack workspaces stays under your own retention policies. Stripe retains historical invoices for financial compliance after active subscriptions cancel.

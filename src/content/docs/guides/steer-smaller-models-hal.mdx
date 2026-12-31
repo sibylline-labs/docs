@@ -1,0 +1,40 @@
+---
+title: Steer Smaller Models with HAL
+description: Run multi-step workflows on faster, cheaper models without sacrificing completion rate or tool accuracy.
+sidebar:
+  order: 21
+  label: Steer smaller models with HAL
+---
+
+Smaller, faster models fail at complex agentic workflows for predictable reasons: huge upfront system prompts dilute attention, ambiguous tool schemas invite hallucinated arguments, and missing state transitions cause premature stops.
+
+Olympus MCP fixes all three structurally at the wire layer.
+
+## 1. Request `links: "next"` to trim token noise
+
+Pass `links: "next"` on every tool call (or set `X-Sibylline-Links: next` on your session). Responses drop decorative `self`, `docs`, and `support` links while keeping the two fields a small model actually needs to stay on track:
+
+```json
+{
+  "bundle_sha": "a1b2c3d4e5f6",
+  "_links": {
+    "next": {
+      "tool": "graph_query",
+      "args": {},
+      "why": "Inspect service boundaries before planning changes."
+    }
+  }
+}
+```
+
+## 2. Rely on progressive disclosure instead of mega-prompts
+
+Do not paste 15 playbooks into your system prompt. Start with `public_catalog` (short names + one-line descriptions), then fetch **one** `SKILL.md` file at a time via `sibylline_guide`. Smaller models stay far sharper when context holds only the step directly in front of them.
+
+## 3. Lean on strict schemas & structured errors
+
+Every product tool advertises concrete JSON Schema `properties`, `required` keys, and contract-derived `enum` arrays with `additionalProperties: false`. Even when a small model picks an invalid argument or hits a missing permission, errors come back as structured `isError: true` payloads with `_links.auth` or `_links.next` telling it the exact recovery call—no prose guessing required.
+
+## 4. Safe execution in scripted loops
+
+Because `_links.next` carries `{ tool, args, why }` as typed JSON rather than shell strings, your harness can verify every suggested hop against an allowlist before executing—pairing frontier-grade reliability with small-model latency and cost.

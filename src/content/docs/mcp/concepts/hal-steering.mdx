@@ -1,0 +1,37 @@
+---
+title: HAL Steering
+description: Keep agents on the rails across multi-step workflows by letting every reply declare its next move.
+sidebar:
+  order: 2
+  label: HAL Steering
+---
+
+Instead of packing tool-chaining recipes into brittle system prompts, every Olympus MCP tool returns **HAL `_links`** directly in its reply—mirrored identically in both `structuredContent` (for code-mode runtimes) and `content[0].text` (for text-only models).
+
+## Link relations
+
+Action links are pure data (`{ tool, args, why }`)—never shell strings—so harnesses can validate them against an allowlist before calling:
+
+- **`self`**: The tool or `skill://` resource that produced the response.
+- **`docs` / `support`**: Canonical documentation and support links.
+- **`next`**: Recommended next tool call and its typed JSON arguments.
+- **`auth`**: Required OAuth metadata, Mandate, or WebAuthn passkey `sign_url`.
+- **`sibylline:skill`**: Pointer to your organization's compiled `work` skill (`skill://org/<bundle_sha>/work/SKILL.md`).
+
+## Controlling link density
+
+Set link density per call via the `links` argument (or session-wide via `X-Sibylline-Links` / `X-Links-Mode` headers):
+
+| Mode | On success | On error | Recommended use |
+|---|---|---|---|
+| `full` *(default)* | All defined rels | All defined rels | Interactive exploration and first-time setup. |
+| `next` | `next` and `auth` only | `next` and `auth` only | Scripted loops and smaller-model tool chains. |
+| `none` | `_links` omitted completely | Keeps `next` and `auth` | Tight data fetches needing raw bytes on success. |
+
+Unrecognized values fail closed with JSON-RPC `-32602` rather than silently defaulting to `full`.
+
+## Built-in traversal chains
+
+- **Public discovery:** `public_catalog` → `sibylline_guide` (next resource file).
+- **Engineering walk:** `socrates_consult` → `gates_check` → `doctrine_get` → `graph_query` → `graph_boundaries` → `yak_file`.
+- **Widening approval:** `gates_record` / `gates_skip` (refusal) → `mandate_request` → human WebAuthn `sign_url` → retry with `mandate_handle`.

@@ -1,0 +1,31 @@
+---
+title: Organizations & Multi-Org
+description: Isolate every customer workspace strictly so multi-org developers never leak data or commands across tenants.
+sidebar:
+  order: 1
+  label: Organizations
+---
+
+Every Olympus organization is identified by a **26-character uppercase Crockford Base32 ULID** (such as `01J9X8K3M4N5P6Q7R8S9T0V1W2`) and backed by its own **US-pinned SQLite Durable Object** — zero shared relational tenant tables.
+
+## Tenancy & Residency
+
+- **Physical isolation:** Each organization owns a dedicated `Org` Durable Object (`org:<orgId>`) plus isolated per-product Durable Objects pinned with `jurisdiction: "us"`.
+- **Multi-org switching in Dash:** Users belonging to multiple organizations switch contexts cleanly in the browser; switched sessions are capped at the original session's expiry so switching never extends session lifetime.
+- **Immediate offboarding:** Deactivating a member runs in one atomic SQLite transaction — marking the member deactivated, deleting browser sessions, revoking live CLI user tokens, clearing admin grants, and releasing product seats immediately. Self-deactivation is refused (`400 cannot_deactivate_self`).
+
+## Fail-Closed Multi-Org CLI Resolution
+
+`~/.eris/yaks.json` (enforced mode `0600`) stores multiple organizations simultaneously alongside a machine default. Every org-bound CLI command resolves its target organization in strict precedence order:
+
+1. **`ERIS_ORG` environment variable** (highest precedence)
+2. **`repo.org` in the nearest `eris.config.ts` or `eris.yaml`** (walking up to `.git` or `$HOME`)
+3. **Default organization in `~/.eris/yaks.json`**
+
+The CLI **never falls back silently** across organizations:
+
+- Missing login for the selected org → `org-not-signed-in`.
+- Mismatch between `ERIS_YAKS_TOKEN` ULID prefix and selected org → `org-token-mismatch`.
+- Unparseable or conflicting manifests (or malformed ULID) → `org-selector-invalid`.
+
+Check which organization a directory resolves to at any time with `eris whoami`. See [System Topology](/security/topology) for the isolation architecture.

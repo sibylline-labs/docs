@@ -1,0 +1,50 @@
+---
+title: Slack Posture Reference
+description: Adopt ambient Slack capture safely by earning autonomy step by step without risking noisy channels.
+sidebar:
+  order: 1
+  label: Slack Posture
+---
+
+`@Dionysus` separates **mechanical trust zones** (derived live from Slack API metadata) from **channel posture** (set by org admins in `dash.sibylline.group/lore`).
+
+## Trust zones
+
+| Trust Zone | Classification | Mechanical rule |
+|---|---|---|
+| `internal_work` | Non-shared channel where every member is a verified full workspace member. | Eligible for:<ul><li><code>shadow</code></li><li><code>propose</code></li><li><code>autonomous_safe</code></li></ul> |
+| `internal_banter` | Internal `#oh` quote-wall channel. | Silently captures `quote_wall` moments and `chatham_house` Lore; does not propose work. |
+| `external_shared` | Any DM/MPIM, Slack Connect, guest member, or unread/stale metadata (`> 24h`). | Hard-locked to `shadow`; zero uninvited replies, zero siphoning, zero Chatham House leakage. |
+
+## Posture ladder
+
+| Posture | Uninvited speech | Work proposals |
+|---|---|---|
+| `shadow` *(default)* | None (logs counterfactual actions in digest). | None. |
+| `propose` | Grounded precedent saves & addressed summons. | One-line proposals gated on active-member `:+1:`. |
+| `autonomous_safe` | Same as `propose`. | Auto-files `yak` & `socrates_decision` in public internal channels; `linear_issue` and private channels still require `:+1:`. |
+
+Anyone in a channel can instantly drop it back to `shadow` with **`@Dionysus mute`**.
+
+## Six control settings (`0–100`)
+
+Sliders in Dash `/lore` (and conversational updates to `@Dionysus`) tune the exact values the bot obeys:
+
+| Setting | Default | External fixed | Effect |
+|---|---|---|---|
+| `humor` | `75` | `0` | How often replies are funny. |
+| `sarcasm` | `65` | `0` | How dry replies are; controls playful housekeeping banter. |
+| `chattiness` | `35` | `0` | Governs uninvited reply floor and daily uninvited budget. |
+| `proactivity` | `40` | `0` | Governs uninvited work-proposal floor and daily proposal budget. |
+| `brevity` | `80` | `90` | Higher produces tighter one-line replies. |
+| `honesty` | `90` | `100` | Bluntness floor (cannot drop below `90`). |
+
+## Social backoff ("reading the room")
+
+Every uninvited post watches the room for 30 minutes (or reacts immediately to `:-1:`): positive replies nudge `chattiness` and `proactivity` up `+2` (capped at `40` automatically); cold shoulders drop `chattiness −9` / `proactivity −11`; `:-1:` drops `chattiness −12` / `proactivity −16`. Raise sliders in Dash anytime to undo backoff.
+
+## `:+1:` gated actions & `link_triage`
+
+- Proposals for Yaks, Linear issues, and paid Demeter runs (`demeter_assign_session`, `yak_expedite`) require an active Slack-linked member's `:+1:`. Unlinked users receive a one-time 10-minute link to `dash.sibylline.group/slack/link`.
+- Demeter prompts are generated from fixed templates containing only the verified issue key and repo—never Slack message text.
+- Switch on `link_triage` per channel via `@Dionysus` to turn dropped URLs into SSRF-safe previewed Linear Backlog proposals.

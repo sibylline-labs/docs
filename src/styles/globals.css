@@ -1,4 +1,6 @@
 @import "tailwindcss";
+@import "@sibylline-labs/ui/tokens.css";
+@source "../../node_modules/@sibylline-labs/ui/dist/components";
 
 @custom-variant dark (&:where([data-mode="dark"], [data-mode="dark"] *));
 
@@ -236,7 +238,7 @@
 	--color-muted: var(--nb-muted);
 	--color-muted-foreground: var(--nb-muted-foreground);
 
-	--color-accent: var(--nb-accent);
+	--background-color-accent: var(--nb-accent);
 	--color-accent-foreground: var(--nb-accent-foreground);
 
 	--color-brand: var(--nb-brand);
@@ -275,12 +277,56 @@
 	--font-sans: var(--nb-font-sans);
 	--font-mono: var(--nb-font-mono);
 
+	--radius-xs: 2px;
+	--radius-sm: 4px;
+	--radius-md: 6px;
 	--radius-lg: var(--nb-radius);
-	--radius-sm: var(--nb-radius-sm);
+	--radius-sheet: 10px;
 
+	/* @sibylline-labs/ui utility registrations (values come from @sibylline-labs/ui/tokens.css
+	   in light :root/.reg-paper and dark .reg-teal — no custom tokens) */
+	--color-ground: #f5f2ee;
+	--color-sunken: #f0ede8;
+	--color-panel: #fdfcfb;
+	--color-raised: #fdfcfb;
+	--color-stub: #ede6d9;
+	--color-hairline: rgb(10 10 10 / 0.1);
+	--color-hairline-strong: rgb(10 10 10 / 0.2);
+	--color-rule: rgb(10 10 10 / 0.3);
+	--color-control-line: rgb(10 10 10 / 0.52);
+	--color-ink: #0a0a0a;
+	--color-ink-2: rgb(10 10 10 / 0.72);
+	--color-ink-3: rgb(10 10 10 / 0.6);
+	--color-accent: #1a6b3c;
+	--color-accent-strong: #124a2a;
+	--color-action: #8bc540;
+	--color-action-ink: #0a0a0a;
+	--color-action-hover: #0a0a0a;
+	--color-action-ink-hover: #8bc540;
+	--color-action-2: rgb(0 0 0 / 0);
+	--color-action-line: rgb(10 10 10 / 0.25);
+	--color-action-off: #d7e5bd;
+	--color-notice: #a3142b;
+	--color-notice-ink: #fdfcfb;
+	--color-ok: #1a6b3c;
+	--color-warn: #8a5a00;
+	--color-danger: #b92d1b;
+
+	--shadow-soft: var(--elevation-soft);
+	--shadow-panel: var(--elevation-panel);
+	--shadow-lift: var(--elevation-lift);
+	--shadow-action: var(--action-shadow);
+	--shadow-action-2: var(--action-2-shadow);
 	--shadow-sm: var(--nb-shadow-sm);
 	--shadow-default: var(--nb-shadow);
 	--shadow-lg: var(--nb-shadow-lg);
+}
+
+/* Keep @sibylline-labs/ui's imported .type-* classes on our self-hosted Variable fonts */
+:root {
+	--font-display: var(--nb-font-display);
+	--font-sans: var(--nb-font-sans);
+	--font-mono: var(--nb-font-mono);
 }
 
 /* ---- Fallback faces ----

@@ -1,0 +1,76 @@
+---
+title: Receipts and doctrine schema
+description: Audit any merge decision months later against immutable, commit-pinned proof instead of chat logs.
+sidebar:
+  order: 8
+  label: Receipts & doctrine
+---
+
+This reference summarizes the `doctrine.md` file format, key policy fields, and stored receipt guarantees.
+
+## `doctrine.md` structure
+
+A valid doctrine file starts with `active: <slug>` before the first `## <slug>` heading. Each posture section may carry one fenced `yaml` block containing a top-level `policy:` key:
+
+````markdown
+active: business-as-usual
+
+## business-as-usual
+Business as usual
+- Steady delivery with pre-code review and synchronized docs.
+
+```yaml
+policy:
+  profile_default: deep
+  escalate_on: [one-way-door, cross-repo-seam, U2, U3]
+  gates:
+    plan-review: on
+    final-gates: on
+  close:
+    docs-and-skills: on
+    lift-to-sdk: on
+  signoff:
+    one-way: human
+    two-way: self
+    unlock: on
+  review:
+    mechanism: adversarial-review
+    one-way: both
+  ceilings:
+    U3: R1
+  lifts:
+    U1: R2
+  user_impact:
+    U1: [revert-path, e2e]
+    U2: [revert-path, zero-downtime, e2e]
+    U3: [revert-path, zero-downtime, e2e, rollback-rehearsal]
+```
+````
+
+Validate locally anytime with `eris doctrine check` and print the full JSON Schema with `eris doctrine schema`.
+
+## Key `policy:` fields
+
+| Key | Accepted values | Effect |
+|---|---|---|
+| `profile_default` | <ul><li><code>spine</code></li><li><code>deep</code></li><li>or custom name</li></ul> | Starting work profile |
+| `escalate_on` | <ul><li><code>one-way-door</code></li><li><code>cross-repo-seam</code></li><li><code>U1</code>–<code>U3</code></li></ul> | Triggers escalation to `deep` |
+| `gates` | `<gate>: on \| lite \| once-at-end \| off` | Mode override; never <code>off</code> for:<ul><li><code>final-gates</code></li><li><code>user-impact</code></li></ul> |
+| `close` | `<stage>: on \| file-only \| off` | Close-out stage behavior (e.g. `docs-and-skills`) |
+| `signoff` | <ul><li><code>one-way</code></li><li><code>two-way</code></li><li><code>unlock</code></li><li><code>raise</code></li></ul> | Approval rules and surface gate escalations |
+| `review` | <ul><li><code>mechanism</code></li><li><code>one-way</code> (never <code>none</code>)</li></ul> | PR review mechanism |
+| `ceilings` | <ul><li><code>all</code></li><li><code>U0</code>–<code>U3</code> → <code>R0 &#124; R1 &#124; R2</code></li></ul> | Maximum autonomy rung (`U3` capped at `R1`) |
+| `lifts` | `U0 \| U1` → `R1 \| R2` | Low-risk autonomy lift |
+| `user_impact` | `U0`–`U3` → evidence list | Extra evidence on top of platform floor |
+| `ask` | <ul><li><code>two_way_timeout</code></li><li><code>digest</code></li><li><code>session_budget</code></li></ul> | Operator ask pacing |
+| `tpm` | <ul><li><code>pulse_days</code></li><li><code>harmonize_days</code></li><li><code>stale_wip_days</code></li><li>etc.</li></ul> | Hygiene audit thresholds |
+
+## Receipt guarantees
+
+Every `eris gate record` call stores a structured JSON receipt bound to:
+
+- **Artifact identity:** `{ repo, branch, commit, path }` and SHA-256 digest (plus a compressed copy up to `48 KiB` for post-branch verification).
+- **Inline evidence:** `--evidence`, `--log`, `--test-run`, `--e2e`, and `--review-report` (`<= 16 KiB`), plus optional screenshots/videos (`<= 25 MiB`).
+- **Policy provenance:** Winning scope key, override mode, and count of dials clamped by the org floor.
+- **Idempotency:** Retries use a deterministic comment ID so rate limits never create duplicate Linear comments.
+- **Human authorization:** Optional passkey-backed mandate stamping marks the receipt as cryptographically authorized.

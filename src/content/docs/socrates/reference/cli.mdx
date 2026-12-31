@@ -1,0 +1,53 @@
+---
+title: CLI reference
+description: Check precedent, score proposals, and keep living docs current without leaving your terminal or agent.
+sidebar:
+  order: 6
+  label: CLI
+---
+
+All Socrates commands live under `eris socrates` and follow the shared [Eris output contract](/eris/reference/commands) (`--json` / `--output json` supported on query and structured commands).
+
+## Daily workflow commands
+
+| Command | Key flags | Purpose |
+|---|---|---|
+| `eris socrates consult` | <ul><li><code>--brief</code></li><li><code>--canon</code></li><li><code>--practices</code></li><li><code>--project</code></li><li><code>--team</code></li><li><code>--org-canon</code></li><li><code>--index</code></li><li><code>--raw</code></li><li><code>--get</code></li><li><code>--query</code></li><li><code>--section</code></li></ul> | Read active Canon and project living docs before planning |
+| `eris socrates classify` | <ul><li><code>--kind</code></li><li><code>--title</code></li><li><code>--statement</code></li><li><code>--source</code></li><li><code>--project</code></li><li><code>--answer</code></li><li><code>--override</code></li><li><code>--request</code></li></ul> | Score a candidate locally against the deterministic rubric (offline) |
+| `eris socrates submit` | <ul><li><code>--kind</code></li><li><code>--title</code></li><li><code>--statement</code></li><li><code>--source</code></li><li><code>--project</code></li><li><code>--scope</code></li><li><code>--section</code></li><li><code>--evidence</code></li><li><code>--target</code></li><li><code>--now</code></li><li><code>--answer</code></li><li><code>--override</code></li><li><code>--unfit</code></li><li><code>--hypothesis</code></li><li><code>--evidence-file</code></li><li><code>--fragment</code></li></ul> | Submit a candidate:<ul><li><code>decision</code></li><li><code>practice</code></li><li><code>prd</code></li><li><code>conflict</code></li></ul> |
+| `eris socrates resolve` | `--amend` | Apply human-approved decisions from a closed `Harmonize` Epic |
+| `eris socrates status` | `--candidate` | Inspect submission or review status |
+| `eris socrates discover` | <ul><li><code>--since</code></li><li><code>--limit</code></li><li><code>--advance</code></li></ul> | Check new commits/activity since the last discovery cursor |
+| `eris socrates export-review` | <ul><li><code>--project</code></li><li><code>--out</code></li><li><code>--check</code></li><li><code>--public</code></li></ul> | Export active rules as Linear Review criteria |
+| `eris socrates evidence` | — | Manage attached supporting evidence |
+| `eris socrates policy` | `--cached` | Inspect the effective org policy |
+| `eris socrates scope` | — | Show the resolved project/team scope for the current directory |
+
+## Admin and maintenance commands
+
+| Command | Key flags | Purpose |
+|---|---|---|
+| `eris socrates enrol` | `--remove` | Enrol or unenrol a Linear project |
+| `eris socrates dream` | <ul><li><code>--team</code></li><li><code>--dry-run</code></li><li><code>--apply</code></li><li><code>--run</code></li><li><code>--reset-tombstones</code></li><li><code>--hash</code></li></ul> | Run proposal-only Canon retirement/demotion/fold audits |
+| `eris socrates settings canon` | <ul><li><code>--team</code></li><li><code>--doc</code></li><li><code>--clear</code></li></ul> | Bind or clear Org Canon or Team Canon documents |
+| `eris socrates settings policy` | <ul><li><code>--threshold</code></li><li><code>--verbosity</code></li><li><code>--escalation</code></li><li><code>--reporting</code></li><li><code>--auto-resolve</code></li><li><code>--gate</code></li><li><code>--weight</code></li><li><code>--preview</code></li></ul> | Tune org rubric policy and preview historical impact |
+| `eris socrates settings projects` | — | List enrolled projects and status |
+| `eris socrates settings team` / `teams` | <ul><li><code>--project</code></li><li><code>--clear</code></li></ul> | Inspect or override a project's filing team |
+| `eris socrates settings health` | — | Check enrolment, Canon, and living-doc health |
+| `eris socrates settings usage` | — | Inspect usage summary |
+| `eris socrates settings assets` | <ul><li><code>--repo</code></li><li><code>--package</code></li><li><code>--url</code></li><li><code>--surface</code></li></ul> | Register repo/package/surface mappings |
+| `eris socrates settings enrolment` | `--remove` | Manage enrolment settings |
+| `eris socrates settings detail` | — | Inspect detailed workspace configuration |
+
+## Quick examples
+
+```sh
+# Read the compact brief for the active project
+eris socrates consult --brief --project "Acme Payments"
+
+# Preview turning off a rubric gate without saving
+eris socrates settings policy --gate end_condition=off --preview
+
+# Run a dry-run Canon audit
+eris socrates dream --dry-run
+```

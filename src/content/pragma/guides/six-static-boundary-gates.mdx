@@ -1,0 +1,58 @@
+---
+title: Six Static Boundary Gates
+description: Block unsafe egress, minting, and posture regressions on every PR before human review begins.
+sidebar:
+  order: 3
+  label: Six Boundary Gates
+---
+
+<Badge text="Team Scale" variant="note" />
+
+Once your services declare their boundaries, wire Pragma into pull requests so a raw `fetch`, a dropped guard, or a weakened trust anchor fails CI automatically instead of slipping through human review.
+
+## Local & CI Commands
+
+```bash
+# Single-snapshot gates (G-Boundary, G-Mint, G-Trust, G-Contract, G-Coherence)
+npx pragma lint . --json
+
+# Base-to-head regression check (adds G-Posture)
+npx pragma check --base origin/main --json
+
+# Render a Markdown architecture diff for pull requests
+npx pragma diff --base origin/main --format md
+```
+
+`--base` accepts either a git ref (checked out into a temporary detached worktree inside `.git/`) or a saved `architecture.json` snapshot.
+
+## GitHub Actions Setup
+
+```yaml title=".github/workflows/pragma.yml"
+name: architecture
+on: [pull_request]
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  pragma:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: oven-sh/setup-bun@v2
+      - uses: sibylline-labs/pragma@v1
+        with:
+          base-ref: ${{ github.event.pull_request.base.sha }}
+          strict: "true"
+```
+
+Always set `fetch-depth: 0` so `G-Posture` can reconstruct the base commit graph accurately. The action posts a single sticky PR comment containing the Mermaid architecture diff, blocks on any error-tier finding, and surfaces `lint-errors` and `boundary-findings` outputs.
+
+## Anchor Observations
+
+For external `srn:res:` trust anchors (such as an IdP JWKS endpoint or on-chain contract), supply `pragma.observations.json` via `--observations` to fail closed if an anchor is unobserved (`trust-anchor-unobserved`) or belongs to the wrong environment (`env-anchor-mismatch`).
+
+See [Boundaries and Gates](/pragma/concepts/boundaries-and-gates) for the complete rule matrix and try breaking each gate in the [Compromise Lab](/pragma/compromise-lab).

@@ -1,0 +1,69 @@
+---
+title: Living docs schema
+description: Keep decision entries machine-readable and compact so agents parse truth reliably without wasting context.
+sidebar:
+  order: 7
+  label: Living docs schema
+---
+
+Each enrolled Linear project gets up to five living documents, created lazily on first write under `<Project Name> - <Suffix>`.
+
+## The five document slots
+
+| Slot | Document title | Entry ID pattern | Default sections |
+|---|---|---|---|
+| `one_pager` | `<Project> - 1-Pager` | Prose (no IDs) | <ul><li><code>## What</code></li><li><code>## Why</code></li><li><code>## Current state</code></li><li><code>## Top risks</code></li><li><code>## Out of scope</code></li></ul> |
+| `lbd` | `<Project> - Load-Bearing Decisions` | `<KEY>-D<N>` | <ul><li><code>## Current</code></li><li><code>## Superseded</code></li><li><code>## Open conflicts</code></li></ul> |
+| `ka` | `<Project> - Key Assumptions` | `<KEY>-A<N>` | <ul><li><code>## Current</code></li><li><code>## Superseded</code></li></ul> |
+| `retro` | `<Project> - Retro Findings` | `<KEY>-R<N>` | Top of document |
+| `practices` | `<Project> - Practices` | `<KEY>-P<N>` | <ul><li><code>## Current</code></li><li><code>## Superseded</code></li></ul> |
+
+`<KEY>` derives from the uppercase initials of the Linear project name (for example, `Acme Payments` becomes `AP`, so decisions read `AP-D1`, `AP-D2`, and practices read `AP-P1`). Numbering is monotonic and reserved before writing so retries never double-allocate.
+
+## Entry formats
+
+<Tabs syncKey="socrates-entry-format">
+  <TabItem label="Decision (lbd / ka / retro)">
+    ```markdown
+    ## Current
+
+    - `AP-D14` Key tenant ledgers by orgId instead of workspaceId
+      - Every tenant ledger table keys rows by orgId because workspaces can transfer across organizations.
+      - scope: Acme Payments
+      - source: [linear.app/acme/issue/PAY-42](https://linear.app/acme/issue/PAY-42)
+      - reviewed: [PAY-519](https://linear.app/acme/issue/PAY-519) · approved by Priya Shah
+      - 2026-NOV-11
+      - superseded-by: -
+    ```
+  </TabItem>
+  <TabItem label="Practice (practices)">
+    ```markdown
+    ## Current
+
+    - `AP-P3` Ship database migrations in their own commit
+      - Database schema migrations land before application code so failed deploys roll back cleanly.
+      - source: [github.com/acme/payments/pull/142](https://github.com/acme/payments/pull/142)
+      - 2026-NOV-11
+      - superseded-by: -
+    ```
+  </TabItem>
+  <TabItem label="Superseded">
+    ```markdown
+    ## Superseded
+
+    - `AP-D9` Key tenant ledgers by workspaceId
+      - Tenant ledger rows are partitioned by Linear workspaceId.
+      - scope: Acme Payments
+      - source: [linear.app/acme/document/prd-tenancy-v1](https://linear.app/acme/document/prd-tenancy-v1)
+      - 2026-AUG-04
+      - superseded-by: AP-D14
+    ```
+  </TabItem>
+</Tabs>
+
+## Field limits and guards
+
+- **Title:** Single line, 1–80 characters. Wrap dotted filenames or domains (like `` `eris.yaml` ``) in backticks.
+- **Statement:** Up to 4,000 characters carrying both the call and rationale.
+- **Source:** Any `http(s)://` provenance URL (Linear issue, PRD, RFC, or pull request).
+- **Freeze marker:** Add `<!-- socrates-freeze: reason -->` or a visible blockquote `> **Frozen: reason**` to lock any document against automated writes.

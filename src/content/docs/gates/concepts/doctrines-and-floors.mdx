@@ -1,0 +1,43 @@
+---
+title: Doctrines and floors
+description: Adapt team velocity without weakening the non-negotiable safety rules every repo must keep.
+sidebar:
+  order: 3
+  label: Doctrines & floors
+---
+
+A **doctrine** (`doctrine.md`) defines named working **postures**—such as `rapid-prototype`, `business-as-usual`, or `lock-in`—with one active posture steering how issues move from plan to merge.
+
+Each posture can declare a `policy:` YAML block specifying:
+
+- Which **work profile** new issues start on (`spine` or `deep`, plus custom org profiles).
+- Which **gates** run (`on`, `lite`, `once-at-end`, or `off`).
+- How **close-out stages** behave (`docs-and-skills`, `lift-to-sdk`, `improvement-loop` as `on`, `file-only`, or `off`).
+- Which **review mechanism** applies to pull requests and one-way doors (`adversarial-review`, `linear-review`, `both`, or `none`).
+- What **evidence** each user-impact tier owes (`revert-path`, `zero-downtime`, `e2e`, `rollback-rehearsal`).
+
+## Precedence: lowest matching scope wins
+
+Teams do not all move at the same speed. A prototype repo needs lighter ceremony than a billing service. When resolving policy for a piece of work, Formal Gates picks the **single most specific override**:
+
+1. `srn:<prefix>:<locator>` (resource locator)
+2. `linear:project:<uuid>` (project)
+3. `linear:team:<uuid>` (team ancestry, leaf to root)
+4. `repo:<owner/name>` (repository)
+5. `org` (organization default)
+
+Overrides use either `complete` mode (replace postures, profiles, or loops) or `layer` mode (overlay partial policy knobs onto the org default).
+
+## Unwaivable floors
+
+Speed never erases the floor. Every resolved policy is monotonically clamped against two layers:
+
+1. **Platform floor** — `U2` always owes `revert-path`, `zero-downtime`, and `e2e`; `U3` adds `rollback-rehearsal` and caps autonomy at `R1` (never auto-close). Core gates (`final-gates`, `user-impact`) can never be set to `off`, and `lifts` apply only to `U0` and `U1`.
+2. **Org-mandated floor (`mandated.yaml`)** — Admins pin extra minimums (required gates, human sign-off rules, minimum review mechanism, forbidden lifts) that no team, project, or repo override can fall below.
+
+On organizations with passkey approvals enabled, loosening a floor or posture requires passkey sign-off before the push is accepted.
+
+## Next steps
+
+- Configure team overrides in [Org policy & team scoping](/guides/org-policy-and-team-scoping).
+- Check exact keys in [Receipts & doctrine reference](/gates/reference/receipts-and-doctrine).

@@ -1,0 +1,31 @@
+---
+title: CLI Reference
+description: Curate, share, and graduate living team reflexes directly from your workflow without heavyweight process.
+sidebar:
+  order: 0
+  label: CLI Reference
+---
+
+The local `lore` CLI operates against `~/.lore/lore.db` and syncs with Olympus using your `eris login` member token.
+
+## Core commands
+
+| Command | Purpose |
+|---|---|
+| `lore reflexes` | Print confirmed, operational reflexes to adopt or waive before building. |
+| `lore check <plan.md>` | Check a plan or draft against confirmed surface reflexes. |
+| `lore waive` | Record a one-line waiver when intentionally bypassing a reflex. |
+| `lore lookup "<term>"` | Hybrid FTS5 + vector search over cards with `anti_misread` guidance and receipts. |
+| `lore swipe` | Curate unreviewed cards:<ul><li><code>confirm</code></li><li><code>reject</code></li><li><code>chatham_only</code></li></ul> |
+| `lore sync [--json]` | Three-way merge cards, decisions, and artifact manifests with Team Lore. |
+| `lore sync --share-moments` | One-run opt-in to share 90-day local agent moments with your team. |
+| `lore dream --share-excerpts` | Dry-run preview of stripped session excerpts queued for hosted collective dreaming. |
+| `lore dream --apply --share-excerpts` | Submit stripped session excerpts to hosted collective dreaming (falls back locally if off). |
+| `lore graduate --submit --project "<name>"` | Graduate a confirmed operational card to **[Socrates](/socrates)** as a candidate. |
+| `lore ambient-digest [--days 1..30]` | View the text-free Slack shadow digest from the terminal. |
+
+## Privacy notes
+
+- **Member token required for sync:** `lore sync` and `lore dream --apply --share-excerpts` require a human member token (`service` tokens are refused because sync carries `chatham_house` items).
+- **Opt-in flags are never sticky:** Omitting `--share-moments` or `--share-excerpts` immediately stops sharing on the next run.
+- **No secrets or code diffs leave the machine:** Excerpt stripping drops tool calls, diffs, file contents, logs, and secret tokens before upload, keeping only redacted prompts (truncated to `500` chars) and memory notes.

@@ -1,0 +1,49 @@
+---
+title: Control Plane vs. Data Plane
+description: Keep proprietary source code off Sibylline infrastructure while still governing every agent workflow centrally.
+sidebar:
+  order: 1
+  label: Control vs. Data Plane
+---
+
+Olympus operates strictly as a **control plane**. Source trees, git histories, unredacted build logs, and local `.env` files remain in your execution plane.
+
+## Separation of Responsibilities
+
+| Dimension | Data Plane (Your Machines, CI & Ephemeral Sandboxes) | Control Plane (Olympus Cloud, US) |
+| --- | --- | --- |
+| **Holds source code** | Yes — local worktrees, CI checkouts, ephemeral microVMs | **No** — zero repository mirrors or git clones |
+| **Secret scanning** | Local Gitleaks `v8.30.1` + 13-class redactor before egress | Server-side log redaction backstop only |
+| **Static verification** | `pragma lint/check`, offline Mandate verification | Stores pinned SHA-256 digests and gate receipts (`<= 48 KiB` optional copy) |
+| **Durable state** | Local `~/.eris` (`0600`) | Per-org SQLite Durable Objects (`jurisdiction: "us"`): identities, hashed tokens, sealed OAuth, event cursors, receipts |
+| **Systems of record** | GitHub, Linear, Slack (customer-owned) | Minimal routing and deduplication metadata |
+
+## Why This Reduces Blast Radius
+
+<pre class="mermaid">{`flowchart LR
+  subgraph DataPlane["Data Plane (Customer-Controlled)"]
+    Repo["Source Code & Git History"]
+    Env[".env & Local Credentials"]
+    Scan["Outbound Scanner & Redactor"]
+    Repo --> Scan
+  end
+
+  subgraph ControlPlane["Olympus Control Plane (Metadata & Custody)"]
+    State["Org & Product DOs (US)<br/>Hashes · Digests · Envelopes · Receipts"]
+  end
+
+  Scan -->|"1. Scrubbed metadata & SHA-256 digests"| State
+  State -.->|"No source code path"| DataPlane
+
+  style DataPlane stroke:#1a6b3c,stroke-width:2px,stroke-dasharray:5 5
+  style ControlPlane stroke:#8b8a87,stroke-width:2px,stroke-dasharray:5 5`}</pre>
+
+### Numbered Hop Legend
+
+1. **Outbound metadata only:** Only scrubbed reports, content-free event envelopes, SHA-256 artifact digests, and optional bounded text artifacts (post-scan) cross into the control plane.
+
+## Operational Consequences
+
+- Compromising the control plane yields **no customer source code** and **no plaintext user bearer tokens**.
+- Deleting an organization executes an immediate **30-step purge** across every control-plane Durable Object and R2 prefix while leaving your GitHub repositories, Linear issues, and Slack history intact.
+- Continue to [Data Protection](/security/data-protection) for transit, at-rest, and in-use controls.

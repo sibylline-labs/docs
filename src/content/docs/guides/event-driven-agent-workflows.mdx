@@ -1,0 +1,57 @@
+---
+title: Event-driven agent workflows
+description: Make agent automations resilient to missed polls, duplicate triggers, and laptop restarts by design.
+sidebar:
+  order: 12
+  label: Event-driven agent workflows
+---
+
+Once push events and channels are running, you can stop supervising every transition by hand and wire small, reliable event-driven loops.
+
+## Pattern 1: Alert-to-triage handoff
+
+Connect Logfire alert webhooks (`eris org webhooks`), then subscribe your triage agent to fired alerts:
+
+```sh
+eris bus subscribe --from-now 'logfire:alert:*' --where action=fired
+```
+
+When an alert arrives, the envelope gives the alert ID, project slug, row count, and link. The agent queries telemetry directly, diagnoses the issue, and acknowledges the event only after filing its summary.
+
+## Pattern 2: Reactive PR merge coordination
+
+Watch pull request reviews, CI runs, and policy changes together so a coordinator wakes the moment a PR clears or stalls:
+
+```sh
+eris bus subscribe --from-now \
+  'gh:pr:acme/api#*' \
+  'ci:run:*' \
+  gates:policy:org
+```
+
+Pair this with [Off-machine PR verification](/guides/off-machine-pr-verification) so every wake checks commit-pinned receipts rather than trusting stale PR status text.
+
+## Pattern 3: Host notices for local environment shifts
+
+Emit content-free host signals when local machine state changes (such as refreshing cloud credentials or updating local notices):
+
+```sh
+eris bus notice change/workstation --tag gcloud-auth --source operator
+```
+
+Subscribed TPM and coordinator sessions wake on `host:notice:*` immediately—or mute them anytime with `'!host:notice:*'`.
+
+## Pattern 4: Replay and recovery on unattended workers
+
+Build workers around one simple contract:
+
+1. Check `eris bus pending --new` or `--wait`.
+2. Perform idempotent work using the event's canonical URL and subject.
+3. Call `eris bus ack` only after the side effect succeeds.
+
+If the worker restarts mid-run, unacknowledged events replay cleanly—no lost alerts, no blind sleep loops.
+
+## Related pages
+
+- [Events catalog](/bus/reference/events-catalog) for all event types and facts.
+- [Webhooks reference](/bus/reference/webhooks) for source setup and verification.

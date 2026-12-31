@@ -1,0 +1,65 @@
+---
+title: Capture Friction Mid-Run
+description: Surface broken tools and stale docs the moment agents hit them without derailing active tasks.
+sidebar:
+  order: 10
+  label: Capture friction mid-run
+---
+
+Agents spot tooling friction in the middle of real work—exactly when you have the sharpest reproduction command and context. Wire `eris yak ready` once so every session captures that signal automatically without derailing its main task.
+
+## 1. Add the `SessionStart` hook
+
+Merge this entry into `~/.claude/settings.json` (or your repo's `.claude/settings.json`). Leaving `matcher` unset ensures the filing guide survives `/clear`, `--resume`, and context compaction:
+
+```json title="~/.claude/settings.json"
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "eris yak ready",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}
+```
+
+`eris yak ready` runs with a 3-second timeout and always exits `0` with empty `stderr`, so unauthenticated contributors or offline laptops never see hook errors.
+
+## 2. Add the filing contract to `AGENTS.md`
+
+```markdown
+## Tooling Friction (Eris Yaks)
+
+When tooling, hooks, scripts, or docs fight back mid-task, file a yak in the turn you notice it and keep working:
+
+- Broken or misleading tool/doc: `eris yak issue --summary "<surface>: <failure>" --body "<actual vs expected>" --repro "<cmd>"`
+- Improvement idea: `eris yak suggest --summary "<surface>: <idea>" --body "<what would save turns>"`
+- Task already halted: `eris yak fatal --summary "<surface>: <blocker>" --body "<details>"`
+
+Never file product feature bugs as yaks.
+```
+
+## 3. Write reports that cluster cleanly
+
+- **Keep `--summary` stable and ID-free:** Write `"pre-commit hook rejects ISO-dated migrations"` instead of including timestamps, PIDs, or local worktree paths.
+- **Pipe multi-line bodies cleanly:** Use `--body-file -` with a single-quoted heredoc so backticks stay literal and you never create scratch files in `/tmp`:
+
+```sh
+eris yak issue \
+  --summary "openapi:check fails when BUN_INSTALL is unset" \
+  --repro "env -u BUN_INSTALL bun run openapi:check" \
+  --evidence "scripts/check-openapi.sh: line 14: BUN_INSTALL: unbound variable" \
+  --body-file - <<'EOF'
+Running `bun run openapi:check` with `BUN_INSTALL` unset fails under `set -u`
+even when `bun` is already on `PATH`.
+EOF
+```
+
+Next: keep parallel agents from flooding Triage in **[Deduplicate Swarm Triage](/guides/deduplicate-swarm-triage)**.

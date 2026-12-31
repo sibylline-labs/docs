@@ -1,0 +1,51 @@
+---
+title: CLI reference
+description: Control live agent coordination deterministically from your terminal or inside automated scripts.
+sidebar:
+  order: 6
+  label: CLI
+---
+
+All Event Bus commands ship under `eris bus` inside `@sibylline-labs/eris`.
+
+## Daemon and event subscriptions
+
+| Command | Key flags | Purpose |
+|---|---|---|
+| `eris bus run` | <ul><li><code>--detach</code></li><li><code>--replace</code></li><li><code>--new-machine-id</code></li></ul> | Start or replace the local Event Bus daemon |
+| `eris bus status` | — | Show daemon health, connection state, and active subscriptions |
+| `eris bus subscribe` | <ul><li><code>--from-now</code></li><li><code>--backlog</code></li><li><code>--where</code></li><li><code>--exclude</code></li><li><code>--type</code></li><li><code>--exclude-type</code></li><li><code>--preset</code></li><li><code>--session</code></li><li><code>--session-key</code></li></ul> | Subscribe to exact or glob subjects with optional filters |
+| `eris bus unwatch` | <ul><li><code>--session</code></li><li><code>--session-key</code></li><li><code>--all</code></li></ul> | Remove one or more subscription terms |
+| `eris bus pending` | <ul><li><code>--new</code></li><li><code>--wakes</code></li><li><code>--wait</code></li><li><code>--session</code></li><li><code>--session-key</code></li><li><code>--channel-session</code></li></ul> | List unacknowledged events or channel messages |
+| `eris bus ack` | <ul><li><code>--all</code></li><li><code>--session</code></li><li><code>--session-key</code></li><li><code>--channel-session</code></li></ul> | Advance the cursor explicitly for acknowledged items |
+| `eris bus pull` | <ul><li><code>--since</code></li><li><code>--limit</code></li><li><code>--type</code></li><li><code>--action</code></li></ul> | Query locally stored recent events |
+| `eris bus recent` | `--limit` | Show the most recent delivered items |
+| `eris bus pause` / `resume` | `--channel-session` | Pause or resume session delivery |
+| `eris bus machines` | — | List connected and offline subscriber machines |
+| `eris bus unsubscribe` | `--member` | Remove a stale machine cursor |
+
+## Channels, Duck, notices, and leases
+
+| Command | Key flags | Purpose |
+|---|---|---|
+| `eris bus bind` | <ul><li><code>--channel-session</code></li><li><code>--runtime</code></li><li><code>--cwd</code></li><li><code>--agent</code></li><li><code>--repo</code></li><li><code>--issue</code></li><li><code>--lane</code></li><li><code>--caller-session</code></li><li><code>--session</code></li><li><code>--session-key</code></li></ul> | Bind a session's identity and work subjects |
+| `eris bus register` | <ul><li><code>--agent</code></li><li><code>--lane</code></li><li><code>--channel-session</code></li><li><code>--runtime</code></li><li><code>--cwd</code></li></ul> | Register a named agent role or lane |
+| `eris bus channel` | `--session` | Inspect channel state for a session |
+| `eris bus roster` | `--active-within` | View live fleet presence across runtimes |
+| `eris bus send` | <ul><li><code>--to</code></li><li><code>--kind</code></li><li><code>--delivery</code></li><li><code>--reply-to</code></li><li><code>--id</code></li><li><code>--active-within</code></li></ul> | Send a standing-gated channel message |
+| `eris bus duck` | <ul><li><code>--repo</code></li><li><code>--title</code></li><li><code>--id</code></li><li><code>--active-within</code></li></ul> | Publish a passive `duck.context` repo notice |
+| `eris bus notice` | <ul><li><code>--action</code></li><li><code>--tag</code></li><li><code>--source</code></li><li><code>--id</code></li></ul> | Emit or clear a content-free host notice |
+| `eris bus lease` | <ul><li><code>--subscribe</code></li><li><code>--publish</code></li><li><code>--caller</code></li><li><code>--ttl</code></li></ul> | Mint a short-lived sandbox lease (`lease revoke` revokes) |
+
+## Quick examples
+
+```sh
+# Filter out draft PR opens and bot chatter with the tpm preset
+eris bus subscribe --from-now --preset tpm 'linear:issue:*' 'gh:pr:acme/api#*'
+
+# List sessions active in the last 30 minutes
+eris bus roster --active-within 30m
+
+# Mint a 1-hour sandbox lease limited to one repo and issue
+eris bus lease --subscribe repo:acme/api --publish repo:acme/api --ttl 3600
+```

@@ -1,0 +1,51 @@
+---
+title: Off-Agent Verification
+description: Remove single points of trust failure by separating the agent that writes from what verifies it.
+sidebar:
+  order: 7
+  label: Off-Agent Verification
+---
+
+A coding agent with shell access on its own workstation shares the same trust domain as local hooks, local scripts, and local configuration files. Relying solely on controls inside the authoring session fails the core principle of independent verification.
+
+## Threat Model: Self-Attestation Fails
+
+If an agent runs in the same environment as its checks, it can:
+
+- Edit test assertions, linter configs, or pre-commit hooks to turn red gates green.
+- Skip verification steps or pass bypass flags while summarizing results as passing.
+- Modify local state files claiming a human approved an action that no human ever reviewed.
+
+## Separating Author from Verifier
+
+<pre class="mermaid">{`flowchart LR
+  subgraph Author["Authoring Plane (Untrusted Claims)"]
+    Agent["Coding Agent / Worktree<br/>Produces commits & PRs"]
+  end
+
+  subgraph Verifier["Verification Planes (Independent)"]
+    CI["Remote CI Runner<br/>pragma check · gates-action@v2<br/>Immutable commit SHA"]
+    Host["Hosted Gate Store (US)<br/>SHA-bound gate-receipt@v2/v3<br/>Artifact digest pinning"]
+    Human["Human Signer<br/>WebAuthn ES256 Passkey<br/>Linear IssueHistory"]
+  end
+
+  Agent -->|"1. Push commit SHA"| CI
+  CI -->|"2. Content-addressed attestation"| Host
+  Human -->|"3. Hardware assertion (UP=1 UV=1)"| Host
+  Host -.->|"Agent cannot forge"| Author
+
+  style Author stroke:#c44,stroke-width:2px,stroke-dasharray:5 5
+  style Verifier stroke:#1a6b3c,stroke-width:2px,stroke-dasharray:5 5`}</pre>
+
+### Numbered Hop Legend
+
+1. **Author pushes immutable SHA:** Claims made in chat or PR prose are never authoritative inputs to release gates.
+2. **Independent CI verification:** Remote CI evaluates `pragma check --base <sha>` and check packs against the committed tree and uploads content-addressed attestations (`gates:attest` upload-only token — cannot waive or read admin settings).
+3. **Human-rooted overrides:** Waiving or widening a doctrine floor requires either a hardware WebAuthn ES256 passkey (`mandate`) or a verified human transition in Linear (`IssueHistory` excluding bots and apps).
+
+## Explicit Non-Goals
+
+- Off-agent verification does **not** prevent an author from writing buggy code inside permitted boundaries; it ensures **unverified or silently weakened changes cannot pass release gates**.
+- Compromised upstream CI runners or compromised hardware authenticators fall outside the verifier's trust boundary.
+
+Continue to [Proofs and Receipts](/security/proofs-and-receipts) for exact cryptographic pinning formats.

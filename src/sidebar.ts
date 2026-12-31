@@ -1,0 +1,337 @@
+import type { SidebarConfigItem } from "@cloudflare/nimbus-docs/types";
+
+interface ProductBlockOptions {
+  label: string;
+  overview: string;
+  quickstart: string;
+  guides: SidebarConfigItem[];
+  concepts: SidebarConfigItem[];
+  reference: SidebarConfigItem[];
+  extras?: SidebarConfigItem[];
+}
+
+function link(label: string, href: string): SidebarConfigItem {
+  return { label, link: href };
+}
+
+function productBlock(opts: ProductBlockOptions): SidebarConfigItem {
+  return {
+    label: opts.label,
+    collapsed: true,
+    items: [
+      link("Overview", opts.overview),
+      link("Quickstart", opts.quickstart),
+      ...(opts.extras ?? []),
+      ...opts.guides,
+      { label: "Concepts", collapsed: true, items: opts.concepts },
+      { label: "Reference", collapsed: true, items: opts.reference },
+    ],
+  };
+}
+
+const START_HERE_ITEMS: SidebarConfigItem[] = [
+  link("Overview", "/"),
+  link("Quickstart", "/quickstart"),
+  link("Connect an agent", "/agent-setup"),
+  link("Guides", "/guides"),
+  link("API Reference", "/api"),
+];
+
+/**
+ * Platform product blocks — reorder products by moving a single entry here.
+ * Every block starts collapsed at the top level and expands automatically
+ * when one of its descendant pages is active.
+ */
+export const PRODUCT_BLOCKS: SidebarConfigItem[] = [
+  productBlock({
+    label: "Eris CLI",
+    overview: "/eris",
+    quickstart: "/eris/quickstart",
+    guides: [
+      link("Connect workspace", "/guides/eris-install-and-connect"),
+      link("Linear Workbench", "/guides/eris-dual-cockpit-workbench"),
+      link("CI diagnostics", "/guides/eris-workspace-health-and-ci"),
+    ],
+    concepts: [
+      link("Why Eris", "/eris/concepts/why"),
+      link("Plugin model", "/eris/concepts/plugin-architecture"),
+      link("Known limitations", "/eris/concepts/known-limitations"),
+    ],
+    reference: [
+      link("Commands", "/eris/reference/commands"),
+      link("Errors", "/eris/reference/errors"),
+      link("Configuration", "/eris/reference/configuration"),
+    ],
+  }),
+  productBlock({
+    label: "Socrates",
+    overview: "/socrates",
+    quickstart: "/socrates/quickstart",
+    guides: [
+      link("Stop decision rot", "/guides/stop-rotting-decisions"),
+      link("Anti-rot NFRs", "/guides/anti-rot-nfrs-without-pm-hygiene"),
+      link("Audit trail", "/guides/human-governed-decision-audit"),
+    ],
+    concepts: [
+      link("Why Socrates", "/socrates/concepts/why"),
+      link("Audit projection", "/socrates/concepts/audit-log-projection"),
+      link("Canon & rubric", "/socrates/concepts/canon-and-rubric"),
+      link("Known limitations", "/socrates/concepts/known-limitations"),
+    ],
+    reference: [
+      link("CLI commands", "/socrates/reference/cli"),
+      link("Doc schema", "/socrates/reference/living-docs-schema"),
+      link("Troubleshooting", "/socrates/reference/troubleshooting"),
+    ],
+  }),
+  productBlock({
+    label: "Formal Gates",
+    overview: "/gates",
+    quickstart: "/gates/quickstart",
+    guides: [
+      link("Off-machine gates", "/guides/off-machine-pr-verification"),
+      link("Team policy scope", "/guides/org-policy-and-team-scoping"),
+      link("Graduated review", "/guides/graduated-human-review"),
+    ],
+    concepts: [
+      link("Why Formal Gates", "/gates/concepts/why"),
+      link("Doctrines & floors", "/gates/concepts/doctrines-and-floors"),
+      link("Rungs & surfaces", "/gates/concepts/autonomy-rungs-and-surfaces"),
+      link("Known limitations", "/gates/concepts/known-limitations"),
+    ],
+    reference: [
+      link("CLI commands", "/gates/reference/cli"),
+      link("gates.yaml & CI", "/gates/reference/gates-yaml"),
+      link("Receipts & Dash", "/gates/reference/receipts-and-doctrine"),
+    ],
+  }),
+  productBlock({
+    label: "Event Bus",
+    overview: "/bus",
+    quickstart: "/bus/quickstart",
+    guides: [
+      link("Kill long polling", "/guides/replace-polling-with-push-events"),
+      link("Channels & Duck", "/guides/fleet-coordination-channels-and-duck"),
+      link("Event workflows", "/guides/event-driven-agent-workflows"),
+    ],
+    concepts: [
+      link("Why Event Bus", "/bus/concepts/why"),
+      link("Replay cursors", "/bus/concepts/envelopes-and-cursors"),
+      link("Standing & leases", "/bus/concepts/standing-and-leases"),
+      link("Known limitations", "/bus/concepts/known-limitations"),
+    ],
+    reference: [
+      link("CLI & daemon", "/bus/reference/cli"),
+      link("Event catalog", "/bus/reference/events-catalog"),
+      link("Webhooks", "/bus/reference/webhooks"),
+    ],
+  }),
+  productBlock({
+    label: "Yaks",
+    overview: "/yaks",
+    quickstart: "/yaks/quickstart",
+    guides: [
+      link("Mid-run capture", "/guides/capture-friction-mid-run"),
+      link("Triage dedupe", "/guides/deduplicate-swarm-triage"),
+      link("Vendor routing", "/guides/vendor-friction-routing"),
+    ],
+    concepts: [
+      link("Why Yaks", "/yaks/concepts/why"),
+      link("Redaction & dedupe", "/yaks/concepts/clustering-and-redaction"),
+      link("Known limitations", "/yaks/concepts/known-limitations"),
+    ],
+    reference: [
+      link("CLI commands", "/yaks/reference/cli"),
+      link("Config & Dash", "/yaks/reference/configuration"),
+      link("Troubleshooting", "/yaks/reference/troubleshooting"),
+    ],
+  }),
+  productBlock({
+    label: "Cloud Agents",
+    overview: "/cloud-agents",
+    quickstart: "/cloud-agents/quickstart",
+    guides: [
+      link("Live teleport", "/guides/teleport-live-worktree"),
+      link("Zero-secret VMs", "/guides/zero-secret-cloud-sandboxes"),
+      link("Triggered runs", "/guides/event-triggered-cloud-runs"),
+    ],
+    concepts: [
+      link("Why Cloud Agents", "/cloud-agents/concepts/why"),
+      link("Egress brokering", "/cloud-agents/concepts/zero-secret-egress"),
+      link("Session mobility", "/cloud-agents/concepts/teleport-mobility"),
+      link("Known limitations", "/cloud-agents/concepts/known-limitations"),
+    ],
+    reference: [
+      link("CLI commands", "/cloud-agents/reference/cli"),
+      link("Triggers & images", "/cloud-agents/reference/triggers-and-templates"),
+      link("BYO server", "/cloud-agents/reference/byo-server"),
+    ],
+  }),
+  productBlock({
+    label: "Ambient Lore",
+    overview: "/lore",
+    quickstart: "/lore/quickstart",
+    guides: [
+      link("Capture reflexes", "/guides/capture-unwritten-team-reflexes"),
+      link("Pre-build inject", "/guides/inject-precedent-pre-build"),
+      link("Slack & Canon", "/guides/ambient-slack-and-canon-graduation"),
+    ],
+    concepts: [
+      link("Why Ambient Lore", "/lore/concepts/why"),
+      link("Chatham House", "/lore/concepts/reflexes-and-temperature"),
+      link("Lore & Socrates", "/lore/concepts/socrates-and-lore"),
+      link("Known limitations", "/lore/concepts/known-limitations"),
+    ],
+    reference: [
+      link("CLI & sync", "/lore/reference/cli"),
+      link("Slack & Dash", "/lore/reference/slack-posture"),
+    ],
+  }),
+  productBlock({
+    label: "Olympus MCP",
+    overview: "/mcp",
+    quickstart: "/mcp/quickstart",
+    guides: [
+      link("Shared skills", "/guides/shared-zero-drift-skills"),
+      link("Skill rotation", "/guides/instant-skill-rotation"),
+      link("Small-model HAL", "/guides/steer-smaller-models-hal"),
+    ],
+    concepts: [
+      link("Why Olympus MCP", "/mcp/concepts/why"),
+      link("Lazy Auth", "/mcp/concepts/lazy-auth-oauth"),
+      link("HAL steering", "/mcp/concepts/hal-steering"),
+      link("Known limitations", "/mcp/concepts/known-limitations"),
+    ],
+    reference: [
+      link("Tools & schemas", "/mcp/reference/tools-and-schemas"),
+      link("Skills catalog", "/mcp/reference/skills-catalog"),
+    ],
+  }),
+];
+
+const ARCHITECTURE_AND_SECURITY_ITEMS: SidebarConfigItem[] = [
+  {
+    label: "Architecture",
+    collapsed: true,
+    items: [
+      link("System topology", "/security/topology"),
+      link("Control vs. data", "/security/planes"),
+      link("Trust boundaries", "/security/trust-boundaries"),
+    ],
+  },
+  {
+    label: "Data Security",
+    collapsed: true,
+    items: [
+      link("Data protection", "/security/data-protection"),
+      link("Zero-secret VMs", "/security/zero-secret-sandboxes"),
+      link("Secret custody", "/security/secret-custody"),
+      link("Local redaction", "/security/redaction"),
+    ],
+  },
+  {
+    label: "Threat Model",
+    collapsed: true,
+    items: [
+      link("Off-agent checks", "/security/off-agent-verification"),
+      link("Proofs & receipts", "/security/proofs-and-receipts"),
+      link("Audit & archive", "/security/audit-and-archive"),
+      link("Disclosure", "/security/disclosure"),
+    ],
+  },
+  {
+    label: "Platform",
+    collapsed: true,
+    items: [
+      link("Authentication", "/platform/auth"),
+      link("Organizations", "/platform/organizations"),
+      link("Tokens & OAuth", "/platform/tokens"),
+      link("Pricing", "/platform/pricing"),
+    ],
+  },
+  {
+    label: "Agent Resources",
+    collapsed: true,
+    items: [
+      link("Agent setup", "/agent-setup"),
+      link("llms-overview.txt", "/llms-overview.txt"),
+      link("llms.txt", "/llms.txt"),
+      link("setup.md", "/setup.md"),
+    ],
+  },
+];
+
+const STANDALONE_DOCSPACE_ITEMS: SidebarConfigItem[] = [
+  {
+    label: "Mandate",
+    segment: "/mandate",
+    landing: "/mandate",
+    items: [
+      link("Overview", "/mandate"),
+      link("Quickstart", "/mandate/quickstart"),
+      link("Passkey Playground", "/mandate/playground"),
+      link("Bound tool calls", "/mandate/guides/bound-tool-call-blast-radius"),
+      link("Delegate authority", "/mandate/guides/delegate-coordinator-authority"),
+      link("Revoke & payments", "/mandate/guides/chain-revocation-and-payments"),
+      {
+        label: "Concepts",
+        collapsed: true,
+        items: [
+          link("Why Mandate", "/mandate/concepts/why"),
+          link("narrows() lattice", "/mandate/concepts/narrows-lattice"),
+          link("Offline vs. online", "/mandate/concepts/tiers-and-pop"),
+          link("Known limitations", "/mandate/concepts/known-limitations"),
+        ],
+      },
+      {
+        label: "Reference",
+        collapsed: true,
+        items: [
+          link("SDK & middleware", "/mandate/reference/sdk-and-middleware"),
+          link("Errors", "/mandate/reference/errors"),
+          link("OpenAPI reference", "/mandate-api"),
+        ],
+      },
+    ],
+  },
+  {
+    label: "Pragma",
+    segment: "/pragma",
+    landing: "/pragma",
+    items: [
+      link("Overview", "/pragma"),
+      link("Quickstart", "/pragma/quickstart"),
+      link("Compromise Lab", "/pragma/compromise-lab"),
+      link("Olympus Graph", "/pragma/olympus-graph"),
+      link("Code-derived graph", "/pragma/guides/code-derived-architecture-graph"),
+      link("6 static CI gates", "/pragma/guides/six-static-boundary-gates"),
+      link("Estate graph", "/pragma/guides/multi-repo-estate-graph"),
+      {
+        label: "Concepts",
+        collapsed: true,
+        items: [
+          link("Why Pragma", "/pragma/concepts/why"),
+          link("State-machine graph", "/pragma/concepts/state-machine-graph"),
+          link("Gates & anchors", "/pragma/concepts/boundaries-and-gates"),
+          link("Known limitations", "/pragma/concepts/known-limitations"),
+        ],
+      },
+      {
+        label: "Reference",
+        collapsed: true,
+        items: [
+          link("Pragma syntax", "/pragma/reference/pragmas-syntax"),
+          link("CLI & errors", "/pragma/reference/cli-and-errors"),
+        ],
+      },
+    ],
+  },
+  { label: "Hera Framework", autogenerate: { collection: "hera" } },
+];
+
+export const sidebarItems: SidebarConfigItem[] = [
+  ...START_HERE_ITEMS,
+  ...PRODUCT_BLOCKS,
+  ...ARCHITECTURE_AND_SECURITY_ITEMS,
+  ...STANDALONE_DOCSPACE_ITEMS,
+];

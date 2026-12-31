@@ -1,0 +1,39 @@
+---
+title: Known Limitations
+description: Design reliable triage expectations by knowing Yaks delivery, replay, and retention guarantees upfront.
+sidebar:
+  order: 2
+  label: Known Limitations
+---
+
+Review these boundaries when integrating Eris Yaks into automated workflows or triage dashboards.
+
+## Async delivery (receipt ≠ created issue)
+
+An HTTP `202` receipt (`recorded: <id>`) confirms the observation is authenticated, scrubbed, and durably queued—not that a Linear issue already exists. Clustering and Linear writes run asynchronously on a background pass and respect your workspace's rolling volume caps (`20` new issues per `60`-minute window and `50` comments per cluster by default). Excess observations are deferred until the window opens, never dropped.
+
+## Enrichment flags excluded from replay keys
+
+`--repro`, `--repo`, and `--vendor` are excluded from the SHA-256 idempotency key. Re-running the exact same `--summary`, `--body`, and `--evidence` inside the same session solely to attach or update `--repro` or `--repo` resolves as a replay and does not overwrite stored provenance. Pass `--repro` and `--repo` on the first call.
+
+## Field size and payload bounds
+
+Inputs are validated strictly rather than silently truncated so client and server idempotency keys stay aligned:
+
+| Field | Max length |
+|---|---|
+| `--summary` | `200` chars |
+| `--body` / `--body-file` | `4,000` chars |
+| `--evidence` / `--evidence-file` | `20,000` chars |
+| `--repro` | `2,000` chars |
+| `--repo` | `200` chars (`<= 20` hints) |
+| Total serialized request | `256 KiB` (`262,144` bytes) |
+
+If replacing credentials with `«redacted:<class>»` markers expands a near-limit field past its bound, `eris yak` emits `yak-redaction-overflow` (`WARN`, exit `0`).
+
+## Signed-out exit code and retention
+
+- **Unauthenticated filings exit `3`:** While network, timeout, and entitlement warnings exit `0` so agents never break on transient outages, a completely signed-out machine exits `3` (`eris-login-required`) so unauthenticated filings are never mistaken for delivered.
+- **30-day payload retention:** Raw `body`, `evidence`, and provenance are purged 30 days after delivery. Summaries and deduplication keys remain.
+- **Fail-open routing defaults:** When no open Linear project clears `0.65` confidence or no active label-group child clears `0.70`, founding issues land in your default project with no component label.
+- **Retry ceiling:** Failed Linear writes back off exponentially up to `10` attempts before marking the observation `failed` for manual admin retry (`eris yak retry <id>`).

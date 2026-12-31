@@ -1,0 +1,31 @@
+---
+title: Known limitations
+description: Avoid runtime surprises across teams by knowing Eris CLI boundaries before automating around them.
+sidebar:
+  order: 4
+  label: Known limitations
+---
+
+This page tracks the current practical boundaries of `@sibylline-labs/eris`.
+
+## Runtime and platform
+
+- **Bun required on `PATH`.** The npm distribution requires Bun `>= 1.4.4`. Node-only environments without Bun installed cannot execute `eris` commands.
+- **Prebuilt standalone updates.** Self-updating compiled binaries support `darwin-arm64` and `linux-x64`. On other architectures, install or upgrade through npm/Bun or build from source.
+- **Asset cache permissions.** Standalone compiled binaries materialize embedded docs into your cache directory (`ERIS_CACHE_DIR` or `XDG_CACHE_HOME`). Read-only filesystems block non-help commands until a writable cache path is configured.
+
+## Authentication and transport
+
+- **HTTPS enforced for bearer tokens.** Eris refuses to send credentials over plaintext `http://` except to loopback hosts (`localhost`, `127.0.0.1`, `[::1]`).
+- **One active browser login per org slot.** Device-code logins store one user token per organization locally. For concurrent automation or CI jobs targeting the same org, mint scoped service tokens with `eris tokens create`.
+- **Interactive-only commands reject `--json`.** Commands such as `eris login`, `eris logout`, and `eris completion bash` emit human or shell output only; passing `--output json` exits non-zero rather than silently printing text.
+
+## Environment hygiene
+
+- **Verbose fetch guard.** Eris refuses to run when `BUN_CONFIG_VERBOSE_FETCH` is set, because verbose HTTP tracing dumps `Authorization` headers to standard error. Unset the variable before running commands.
+- **No silent cross-org fallback.** If a repository selects an organization you have not signed in to locally, Eris stops with `org-not-signed-in` rather than falling back to your default org token.
+
+## Related pages
+
+- [Error catalog](/eris/reference/errors) for recovery steps on every slug.
+- [Configuration](/eris/reference/configuration) for environment overrides and cache paths.

@@ -1,0 +1,39 @@
+---
+title: Envelopes and cursors
+description: Guarantee agents never miss a transition or leak payloads across laptops, sleeps, and restarts.
+sidebar:
+  order: 3
+  label: Envelopes & cursors
+---
+
+External events on Event Bus are designed to be **small, fast, deduplicated, and replayable**—never a mirror of your issue tracker or GitHub database.
+
+## Content-free envelopes
+
+Every delivered event contains only typed routing pointers and enumerated facts:
+
+- **Type and action** (for example, `gh.pull_request` / `ready_for_review`, or `linear.issue` / `update`).
+- **Typed subjects** (for example, `gh:pr:acme/api#42`, `linear:issue:PAY-12`, `logfire:alert:<id>`).
+- **Actor and trust classification** (`operator`, `ours`, or `external`, plus `human` vs. `bot` on GitHub events).
+- **Canonical URL and timestamp** so a woken agent can fetch full context directly from the source tool.
+- **Closed enumerated facts** (state transitions, priority, draft status, check conclusion, commit SHA).
+
+No issue descriptions, PR bodies, comment prose, query rows, or secrets ride inside the envelope.
+
+## Explicit cursors and sleep-proof replay
+
+Each connected `(member, machine)` pair maintains its own durable cursor:
+
+1. **First connect starts at head.** A brand-new machine starts with zero backlog.
+2. **Delivery never advances the cursor.** Only an explicit `ack` (`eris bus ack`) moves your cursor forward—never server push, disconnect, or reconnect.
+3. **Reconnect replays cleanly.** When a laptop wakes from sleep or a daemon restarts, it replays every missed event after its last acknowledged sequence number up to the retention window.
+4. **Deduplicated by delivery ID.** Duplicate webhook deliveries from upstream providers collapse cleanly so sessions are never woken twice for one event.
+
+## Noise filtering at the edge
+
+Use `--where`, `--exclude`, negation patterns (`!subject`), or built-in presets (`--preset tpm`, `--preset tpm-intake`) to drop routine bot churn and non-actionable edits before they ever interrupt a session.
+
+## Next steps
+
+- Browse every event type and subject format in [Events catalog](/bus/reference/events-catalog).
+- Wire reactive loops in [Replace polling with push events](/guides/replace-polling-with-push-events).

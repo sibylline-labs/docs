@@ -1,0 +1,42 @@
+---
+title: Error Codes
+description: Diagnose rejected proofs deterministically so agents stop retrying requests they lack authority to make.
+sidebar:
+  order: 10
+  label: Error Codes
+---
+
+Every Mandate failure returns a closed snake_case `code`. Tier 2 HTTP failures serialize as RFC 7807 `application/problem+json` and never echo secret `mnd_` handles, `mct_` claim tokens, or private JWK material.
+
+## Tier 1 Offline Verification
+
+| Code | Cause | Fix |
+| --- | --- | --- |
+| `invalid_format` / `invalid_structure` | Malformed bundle version or missing required fields. | Supply a canonical `mandate-proof@1` bundle. |
+| `challenge_mismatch` | `clientDataJSON.challenge` differs from `SHA-256(canonicalJson(root.request))`. | Restore the exact bytes signed or re-sign. |
+| `origin_mismatch` / `rp_id_mismatch` | Assertion origin or `rpIdHash` does not match verifier pins. | Sign under the pinned RP ID and origin. |
+| `user_presence_required` / `user_verification_required` | WebAuthn `UP` (`0x01`) or `UV` (`0x04`) flag bit is cleared. | Request `userVerification: "required"`. |
+| `invalid_signature` / `unsupported_alg` | ES256 P-256 verification failed or non-`ES256` algorithm used. | Sign exclusively with unmodified ES256 keys. |
+| `chain_link_broken` / `depth_exceeded` | `parent_digest` mismatch or `max_depth` violated. | Rebuild the chain in order from the root. |
+| `widened` / `not_covered` | Child broadens parent bounds or leaf omits `requiredScope`. | Tighten scopes, uses, or expiry. |
+| `direct_root_only` | Non-delegatable scope appeared in a child link. | Present the root mandate directly. |
+| `scope_unregistered` | Verb or parameter is absent from the active registry. | Use `CORE_MANDATE_REGISTRY` or register the verb. |
+| `expired` | Past `exp` timestamp. | Sign a fresh mandate with a valid future expiry. |
+| `argv_sha256_mismatch` | Command argv digest disagrees with signed scope. | Run the exact approved argument vector. |
+
+## HTTP Request PoP
+
+| Code | Cause |
+| --- | --- |
+| `missing_proof` / `missing_pop` | Request omitted `X-Mandate-Proof` or `X-Mandate-Pop`. |
+| `invalid_pop` / `pop_invalid_signature` | Malformed `mandate-pop+jws` (or `> 4 KiB`) or invalid signature under leaf `cnf.jwk`. |
+| `pop_chain_mismatch` / `pop_request_mismatch` / `pop_body_mismatch` | Signed claims disagree with the bundle, URL/method/query, or body SHA-256. |
+| `pop_expired` / `pop_replayed` | PoP `iat` outside freshness window (`60 s` / `30 s` skew) or `jti` already consumed. |
+
+## Tier 2 Authority & Spend Holds
+
+- **Authority refusals:** `agent_root`, `mandate_out_of_path`, `revoked`, `exhausted`, `unknown_mandate`, `unknown_request`, `request_expired`, `already_signed`, `already_claimed`, `request_rejected`.
+- **Spend holds (`/v1/mandates/spend/holds/*`):** `cap_exceeded` (`403`), `invalid_spend` (`422`), `unknown_hold` (`404`), `hold_not_active` (`409`), `hold_expired` (`409`), `capture_exceeds_hold` (`422`), `idempotency_conflict` (`409`).
+- **JWKS stamps:** `jwks_unavailable`, `malformed`, `unknown_key`, `bad_signature`, `stamp_mismatch`.
+
+See the [Mandate API Explorer](/mandate-api) for per-endpoint status codes.

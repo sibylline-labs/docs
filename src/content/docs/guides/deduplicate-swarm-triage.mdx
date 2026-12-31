@@ -1,0 +1,50 @@
+---
+title: Deduplicate Swarm Triage
+description: Prevent parallel agent swarms from burying your triage queue under dozens of duplicate bug tickets.
+sidebar:
+  order: 11
+  label: Deduplicate swarm triage
+---
+
+When ten parallel coding agents hit the same broken test fixture or stale skill doc, you want **one Linear issue with ten sightings**—not ten duplicate tickets competing for attention in Triage.
+
+## 1. Enable project and label-group routing
+
+Discover your team's open projects and label groups, then wire them once so founding issues land in the right bucket automatically:
+
+```sh
+eris yak discover labels --team PLAT
+eris yak config set \
+  --team PLAT \
+  --state Triage \
+  --auto-route-projects true \
+  --component-label-group Component
+```
+
+Equivalent reports—even phrased differently—converge onto the existing open `[Yak]` issue during background drain. New reports found a fresh cluster routed to the matching open project and component label.
+
+## 2. Protect Triage with rolling flood caps
+
+In `dash.sibylline.group/yak/settings`, keep conservative rolling caps active (defaults: `20` new issues per `60` minutes and `50` comments per cluster). When a runaway loop spikes volume, excess reports defer cleanly in `pending` until the window opens—zero dropped signals, zero Triage meltdown.
+
+## 3. Rank hot clusters by actual drag
+
+Stop guessing which developer-experience bug hurts most. Rank clusters by recent sightings across all sessions:
+
+```sh
+eris yak clusters --days 7 --min-sightings 3
+eris yak show <cluster-id>
+```
+
+Inspect linked observations, exact scrubbed evidence, and `--repro` commands from one view—or open `dash.sibylline.group/yak/activity` to compare 7-, 30-, and 90-day intake trends.
+
+## 4. Turn top clusters into fix PRs
+
+Pair Yaks with **[Formal Gates & Plutus Loops](/gates/concepts/autonomy-rungs-and-surfaces)** to resolve high-frequency clusters directly:
+
+```sh
+eris loop resolve <YAK-ID>
+eris loop launch yak-expedite <YAK-ID> --cwd /abs/path/to/repo
+```
+
+Once the `[Yak]` issue closes, future regressions automatically mint a fresh issue linked as `related` to the closed predecessor so history stays intact.

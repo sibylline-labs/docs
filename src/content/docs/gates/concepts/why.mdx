@@ -1,0 +1,31 @@
+---
+title: Why we built Formal Gates
+description: Stop coding agents from grading their own homework by moving merge verification off the authoring machine.
+sidebar:
+  order: 2
+  label: Why Formal Gates
+---
+
+When a coding agent opens a pull request, it writes the code, runs the checks, and summarizes the result—all inside the same session. Relying on that session to verify its own work creates a circular trust problem.
+
+## The problem
+
+Controls that live exclusively on the agent's machine break down in four predictable ways:
+
+1. **Self-attestation bias.** An agent can report "tests passed" after running a narrowed filter, editing a config, or skipping a step—and a busy reviewer sees only a confident green summary.
+2. **All-or-nothing review.** Without a structured way to separate a one-line copy tweak from an auth-boundary change, teams either review *everything* by hand (review bankruptcy) or rubber-stamp *everything* (silent incidents).
+3. **Unpinned evidence.** Screenshots, logs, and approval comments drift out of sync with the actual commit SHA after a rebase or follow-up push.
+4. **Session-bound auditing.** When an auditor asks "why did this merge?", the answer sits buried inside an ephemeral terminal transcript instead of a verifiable record.
+
+## How we thought about it
+
+Good governance moves verification **outside** the coding session and ties proof directly to the commit being merged:
+
+- **Deterministic CI runs off-machine.** Required checks execute independently on clean runners and emit content-addressed attestations.
+- **Graduated autonomy replaces blanket review.** Low-risk, reversible changes earn faster lanes; high-impact changes and one-way doors enforce stricter evidence and human sign-off.
+- **Unwaivable floors protect the tail.** Teams can tune workflow velocity without being able to switch off core safety checks.
+
+## Next steps
+
+- See how postures and floors compose in [Doctrines and floors](/gates/concepts/doctrines-and-floors).
+- Map risk tiers, rungs, loops, and notices in [Autonomy rungs, loops & surfaces](/gates/concepts/autonomy-rungs-and-surfaces).

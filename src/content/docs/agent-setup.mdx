@@ -1,0 +1,181 @@
+---
+title: Connect your coding agent
+description: Equip any coding agent to configure itself cleanly once so you never hand-wire another tool.
+sidebar:
+  label: Connect your agent
+  order: 2
+---
+
+Paste this prompt into any coding agent to let it configure itself from [setup.md](/setup.md):
+
+<HeroAgentPrompt class="my-4" />
+
+## Choose the right MCP endpoint
+
+Olympus MCP exposes two Streamable HTTP URLs. Pick the one that matches how your client handles authentication:
+
+| Endpoint | Use for | How auth works |
+| --- | --- | --- |
+| `https://mcp.sibylline.group/mcp` | <ul><li><strong>Claude Code (CLI)</strong></li><li><strong>OpenCode</strong></li><li><strong>Cursor</strong></li><li><strong>VS Code</strong></li><li><strong>Codex</strong></li></ul> | Public skills work immediately with no sign-in. OAuth 2.1 runs lazily the first time a protected tool is called. |
+| `https://mcp.sibylline.group/org/mcp` | <ul><li><strong>Linear</strong></li><li><strong>Claude web &amp; mobile</strong></li></ul> | Challenges anonymous discovery upfront so clients that only authenticate at connect time finish OAuth once during setup. |
+
+<Aside type="caution" title="Web & mobile clients need /org/mcp">
+  If you add `/mcp` in claude.ai or Linear, the client saves it as **No sign-in** and has no way to run OAuth later when a protected tool returns `401`. Always use `https://mcp.sibylline.group/org/mcp` there.
+</Aside>
+
+## Client setup
+
+<div class="not-prose mt-5 mb-8 flex flex-col gap-5">
+  <Card>
+    <div class="flex items-center justify-between gap-3">
+      <h3 class="inline-flex items-center gap-2.5 type-control text-ink">
+        <AgentMark agent="claude" class="size-4.5 text-ink" />
+        Claude Code
+      </h3>
+      <Badge text="Lazy Auth" variant="success" />
+    </div>
+    <p class="mt-2 type-ui font-normal text-ink-2">
+      Register Olympus MCP over Streamable HTTP transport. For web and mobile connectors in claude.ai settings, use <code class="type-code text-ink">/org/mcp</code> instead.
+    </p>
+    <div class="mt-4 [&_.nb-code-figure]:my-0">
+
+```sh title="Terminal"
+claude mcp add --transport http sibylline https://mcp.sibylline.group/mcp
+```
+
+    </div>
+  </Card>
+
+  <Card>
+    <div class="flex items-center justify-between gap-3">
+      <h3 class="inline-flex items-center gap-2.5 type-control text-ink">
+        <AgentMark agent="opencode" class="size-4.5 text-ink" />
+        OpenCode
+      </h3>
+      <Badge text="Lazy Auth" variant="success" />
+    </div>
+    <p class="mt-2 type-ui font-normal text-ink-2">
+      Add the server globally. Enable <code class="type-code text-ink">mcp_skills</code> to surface public skills directly in OpenCode's native skill picker.
+    </p>
+    <div class="mt-4 [&_.nb-code-figure]:my-0">
+
+```sh title="Terminal"
+opencode mcp add sibylline --url https://mcp.sibylline.group/mcp --global
+```
+
+    </div>
+  </Card>
+
+  <Card>
+    <div class="flex items-center justify-between gap-3">
+      <h3 class="inline-flex items-center gap-2.5 type-control text-ink">
+        <AgentMark agent="cursor" class="size-4.5 text-ink" />
+        Cursor
+      </h3>
+      <Badge text="Lazy Auth" variant="success" />
+    </div>
+    <p class="mt-2 type-ui font-normal text-ink-2">
+      Add to <code class="type-code text-ink">~/.cursor/mcp.json</code> (global) or <code class="type-code text-ink">.cursor/mcp.json</code> (project), then reload MCP servers.
+    </p>
+    <div class="mt-4 [&_.nb-code-figure]:my-0">
+
+```json title="~/.cursor/mcp.json"
+{
+  "mcpServers": {
+    "sibylline": {
+      "url": "https://mcp.sibylline.group/mcp"
+    }
+  }
+}
+```
+
+    </div>
+  </Card>
+
+  <Card>
+    <div class="flex items-center justify-between gap-3">
+      <h3 class="inline-flex items-center gap-2.5 type-control text-ink">
+        <AgentMark agent="vscode" class="size-4.5 text-ink" />
+        VS Code
+      </h3>
+      <Badge text="Lazy Auth" variant="success" />
+    </div>
+    <p class="mt-2 type-ui font-normal text-ink-2">
+      Add to <code class="type-code text-ink">~/.copilot/mcp-config.json</code> or <code class="type-code text-ink">.vscode/mcp.json</code>. Dynamic loopback OAuth redirects work out of the box.
+    </p>
+    <div class="mt-4 [&_.nb-code-figure]:my-0">
+
+```json title=".vscode/mcp.json"
+{
+  "mcpServers": {
+    "sibylline": {
+      "type": "http",
+      "url": "https://mcp.sibylline.group/mcp"
+    }
+  }
+}
+```
+
+    </div>
+  </Card>
+
+  <Card>
+    <div class="flex items-center justify-between gap-3">
+      <h3 class="inline-flex items-center gap-2.5 type-control text-ink">
+        <AgentMark agent="codex" class="size-4.5 text-ink" />
+        Codex
+      </h3>
+      <Badge text="Lazy Auth" variant="success" />
+    </div>
+    <p class="mt-2 type-ui font-normal text-ink-2">
+      Register Olympus MCP in your Codex configuration using the Streamable HTTP endpoint.
+    </p>
+    <div class="mt-4 [&_.nb-code-figure]:my-0">
+
+```toml title="~/.codex/config.toml"
+[mcp_servers.sibylline]
+url = "https://mcp.sibylline.group/mcp"
+```
+
+    </div>
+  </Card>
+
+  <Card>
+    <div class="flex items-center justify-between gap-3">
+      <h3 class="inline-flex items-center gap-2.5 type-control text-ink">
+        <AgentMark agent="linear" class="size-4.5 text-ink" />
+        Linear
+      </h3>
+      <Badge text="Upfront OAuth" variant="info" />
+    </div>
+    <p class="mt-2 type-ui font-normal text-ink-2">
+      Add a custom remote MCP connector in Linear using the <code class="type-code text-ink">/org/mcp</code> alias so OAuth completes during connection setup.
+    </p>
+    <div class="mt-4">
+      <CopyUrl url="https://mcp.sibylline.group/org/mcp" block />
+    </div>
+  </Card>
+</div>
+
+## Verify your connection
+
+Ask your agent to call `public_catalog`. It works anonymously and returns the live catalog of public skills with next-step links.
+
+If you also want local terminal workflows (diagnostics, device sign-in, or Linear Workbench), install the Eris CLI:
+
+```sh
+bun add -g @sibylline-labs/eris@latest
+eris login
+eris whoami
+```
+
+## Machine-readable documentation
+
+Every page on this site is served as clean Markdown by appending `/index.md` to its URL. For single-fetch context loading:
+
+- [`/llms-overview.txt`](/llms-overview.txt) — compact plain-English summary of the whole stack (~12 KB, built for chat UIs)
+- [`/llms.txt`](/llms.txt) — curated header plus full page index
+- [`/llms-full.txt`](/llms-full.txt) — complete docs corpus in one file
+- [`/setup.md`](/setup.md) — minimal bootstrap instructions referenced by the copy prompt above
+
+Next: [Olympus MCP Quickstart](/mcp/quickstart) · [Lazy Auth & OAuth 2.1](/mcp/concepts/lazy-auth-oauth) · [Tools & HAL schemas](/mcp/reference/tools-and-schemas)

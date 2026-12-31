@@ -1,116 +1,50 @@
 ---
 title: Formal Gates
-description: Zero-SaaS Composable Gates v2 (gates-action@v2, launch-readiness@1, gates.yaml), hosted org doctrines, SHA-bound Linear receipts, linear-review, and docs-and-skills drift checks.
+description: Scale coding-agent throughput safely by replacing bottlenecked manual checks with cryptographic merge proof.
 sidebar:
   order: 0
-  group:
-    label: Formal Gates
   label: Overview
 ---
 
-**Your agents can open a pull request in minutes. Formal Gates decides which ones are allowed to merge.**
+Your agents can open a pull request in minutes. **Formal Gates proves which ones are allowed to merge.**
 
-Scaling autonomous code generation without verifiable gates does not multiply engineering output — it accelerates **review bankruptcy**. Undocumented CLI flags, leaked internal identifiers, broken clean-room installs, silent auth regressions, and drifting docs land in pull requests faster than human reviewers can inspect diffs.
+Scaling coding agents without verifiable controls does not multiply output—it creates review bankruptcy. Undocumented CLI flags, leaked internal strings, broken installs, and subtle auth regressions arrive faster than engineers can read diffs.
 
-<CopyPrompt text="Read https://docs.sibylline.group/gates/quickstart/index.md and walk me through setting up Composable Gates v2 with sibylline-labs/gates-action@v2 (starting zero-SaaS with launch-readiness@1 or gates.yaml, and optionally connecting hosted org doctrine and Linear gate receipts)." />
+Formal Gates evaluates every pull request against declarative repository policies, records commit-pinned proof off the agent's machine, and enforces organization-wide safety floors that no single prompt, team, or posture can disable.
 
-**Formal Gates** works in two composable layers — start **zero-SaaS** on any repository with zero account or token, then add **hosted Olympus Cloud Gates** when you want org-wide doctrines, Linear receipts, and passkey-backed sign-off:
+<div class="my-6 flex flex-wrap gap-3">
+  <LinkButton href="/gates/quickstart" variant="primary" icon>Start the quickstart</LinkButton>
+  <LinkButton href="/guides/off-machine-pr-verification" variant="secondary">Off-machine PR verification</LinkButton>
+</div>
 
-1. **Zero-SaaS Composable Gates v2 (`sibylline-labs/gates-action@v2`, Apache-2.0, `$0`):**
-   - **Attestations (`gate-attestation@2`):** Deterministic, secret-redacted, content-addressed (`evidence_sha`, `attestation_sha`, `bundle_sha`) JSON evidence verifiable offline with `gates verify-attestation`.
-   - **Check Packs (`check-pack@1`):** Portable YAML/JSON bundles supporting `shell`, `ast-grep`, `http-probe`, `mandate-verify`, and `receipt-verify` checks — shipping with the built-in **`launch-readiness@1`** pack (`public-cli-parity`, `clean-room-install`, `zero-internal-leak`, `zero-flag-onboarding`).
-   - **Declarative Policy (`gates-policy@2` / `gates.yaml`):** Maps `when: { paths, labels, surface, branches, always }` rules to required packs, checks, cryptographic Mandate scopes (`mandate:<scope>`), or stored gate receipts (`receipt:<gate>`), with optional `linear:extension` v1 `riskScore` + `onBehalfOf` PR comments.
-2. **Hosted Formal Gates (Olympus Cloud + `@sibylline-labs/eris`):**
-   - **Pre-code proof & doc/skill hygiene:** Work profiles (`spine`, `deep`) and close stages (`docs-and-skills`, `lift-to-sdk`, `improvement-loop`) catch inverted premises before code and keep docs and skills in sync before and after merge.
-   - **Commit-pinned receipts & external reviews:** `eris gate record` pins SHA-bound `gate-receipt@v2` (and Mandate-stamped `gate-receipt@v3`) records onto Linear issues, while `eris gate linear-review` runs idempotent, head-bound **Linear Review** checks strictly on tier-1 one-way doors (`$0` spent on two-way PRs).
-   - **Centralized org doctrine:** Admins author named postures, unwaivable `U2`/`U3` user-impact floors, review policies (`policy.review`), and close-out rules (`policy.close.docs-and-skills`) synced automatically via `eris doctrine pull`.
-   - **Passkey-attenuated authority:** With **Mandate** *(Early Access)*, WebAuthn P-256 (`ES256`) passkeys sign root mandates and delegate narrowing child handles (`mnd_<orgId>_<secret>`), while **Operator Asks** (`ask@1`) route human-only decisions through Dash and Slack.
+## Start zero-SaaS, scale to org governance
 
-## End-to-End Architecture
+- **Zero-SaaS CI checks.** Drop the GitHub Action into any repository with no account and no token. Run built-in launch-readiness checks or your own YAML policy to emit verifiable attestations on every PR.
+- **Hosted doctrines and floors.** Sync named working postures, unwaivable safety floors, and team-scoped overrides across every repository from one central policy bundle.
+- **Commit-pinned receipts.** Verify PRs against stored, head-bound proof records—not scraped comment prose or whatever an agent claims in chat.
+- **Autonomous loops and operating notices.** Run governed worktree loops (`eris loop`) that inherit the active doctrine, renew issue claims automatically as gates pass, and receive short-lived operating notices before starting work.
 
-<pre class="mermaid">{`flowchart LR
-  subgraph OSS["Zero-SaaS Composable Gates v2 (Apache-2.0 · $0)"]
-    Policy["gates.yaml<br/>gates-policy@2 · when -> require"]
-    Packs["check-pack@1<br/>launch-readiness@1 · shell · ast-grep<br/>http-probe · mandate-verify · receipt-verify"]
-    Action["sibylline-labs/gates-action@v2<br/>Zero-install dist/gates.mjs (Node >= 20)"]
-    Attest["gate-attestation@2 + Step Summary<br/>Optional linear:extension riskScore"]
-    Policy --> Action
-    Packs --> Action
-    Action --> Attest
-  end
-
-  subgraph Hosted["Optional Hosted Upgrade (Olympus Cloud)"]
-    Doc["Org Doctrine Bundle<br/>doctrine.md · profiles.yaml · loops/"]
-    CLI["eris doctrine · eris gate · eris surface<br/>linear-review · docs-and-skills"]
-    GatesDO["GatesTenant DO<br/>Receipt Store · Policy History"]
-    MandateDO["Mandate & Asks DOs<br/>ES256 Passkeys · ask@1 Decisions"]
-    Linear["Linear Issue (ABC-123)<br/>SHA-Bound gate-receipt@v2/v3"]
-
-    Doc -->|"eris doctrine pull"| CLI
-    CLI -->|"POST /v1/gates/receipts"| GatesDO
-    MandateDO -->|"Stamp gate-receipt@v3 / policy PUT"| GatesDO
-    GatesDO -->|"Platform app comment"| Linear
-  end
-
-  GatesDO -.->|"Optional GET receipt:<gate> or v1 eris gate ci"| Action`}</pre>
-
-## Open-Source Wedge to Hosted Cloud
-
-- **Zero-SaaS Composable Gates v2 (`$0`):** Run `sibylline-labs/gates-action@v2`, `launch-readiness@1`, custom `check-pack@1` packs, local `receipts.path`, and offline `mandate-proof@1` checks with **no Sibylline account and no token**.
-- **Hosted Formal Gates (Always-On Free `≤ 3` seats · `$5 / billed seat / month` for seats `#4+`):** Generally available on the [Olympus Platform](/platform/pricing) — your first `3` active seats are free forever on both the Free Tier (`25,000` calls/mo, 30-day retention, `0` hosted decisions) and paid à la carte (`25,000 + billedSeats × 200,000` pooled calls/mo, `$1.50 / 100,000` overage calls, `1.25×` cost for metered `gates.decisions`, automatic `15%`–`35%` seat-only bundle discounts, optional `spend_cap_calls`, Seat `#4` 14-day upgrade trial, and a 30-day grace + read-only lapse that never deletes your receipts or audit trail). See [Pricing & Tiers](/gates/pricing).
-
-## Explore Formal Gates
+## Go deeper
 
 <CardGrid>
   <LinkCard
-    title="Quickstart"
-    description="Add sibylline-labs/gates-action@v2 with launch-readiness@1 in two minutes (zero account), then optionally connect hosted org doctrine and Linear receipts."
-    href="/gates/quickstart"
+    title="Why we built Formal Gates"
+    description="Why guardrails running on the agent's own machine cannot prove merge readiness."
+    href="/gates/concepts/why"
   />
   <LinkCard
-    title="GitHub Action (v2 & CI)"
-    description="Configure Composable Gates v2 packs, gates.yaml policies, launch-readiness@1, hybrid receipt:<gate> checks, linear:extension riskScore, and v1 eris gate ci."
-    href="/gates/github-action"
+    title="Autonomy rungs, loops & notices"
+    description="How U0–U3 impact tiers, R0–R2 rungs, Plutus loops, and Horsemen notices fit together."
+    href="/gates/concepts/autonomy-rungs-and-surfaces"
   />
   <LinkCard
-    title="Doctrine & Policies"
-    description="Author named postures, policy.close.docs-and-skills, policy.review (linear-review), unwaivable U2/U3 floors, and sync org bundles with eris doctrine."
-    href="/gates/doctrine"
+    title="Org policy & team scoping"
+    description="Tailor workflows per team, project, or repo while clamping to unwaivable floors."
+    href="/guides/org-policy-and-team-scoping"
   />
   <LinkCard
-    title="Receipts & Surfaces"
-    description="Record SHA-bound gate-receipt@v2/v3 records, run idempotent eris gate linear-review unlock checks, and manage tier-1 surface kill-switches."
-    href="/gates/receipts-and-surfaces"
-  />
-  <LinkCard
-    title="Skills & Harness"
-    description="Connect agents to https://mcp.sibylline.group/mcp for always-fresh public and doctrine-compiled skills, or run optional local hooks and eris skills lint."
-    href="/gates/harness"
-  />
-  <LinkCard
-    title="Mandate & Operator Asks"
-    description="Use WebAuthn P-256 passkeys and offline mandate-proof@1 / narrowing mnd_ handles for waivers and one-way doors, plus ask@1 decisions in Dash and Slack."
-    href="/gates/mandate-and-asks"
-  />
-  <LinkCard
-    title="CLI Reference"
-    description="Complete command and flag reference for eris gate (including linear-review), surface, doctrine, loop, gates init, and the standalone gates v2 CLI."
-    href="/gates/cli-reference"
-  />
-  <LinkCard
-    title="Dash Overview"
-    description="Postures, workflows, settings, policy history, receipt permalinks, and passkey approvals in Dash."
-    href="/gates/dash"
-  />
-  <LinkCard
-    title="Pricing & Tiers"
-    description="Zero-SaaS Apache-2.0 v2 ($0) vs. hosted seats, pooled API calls, overage, optional Mandate line, and read-only lapse."
-    href="/gates/pricing"
+    title="Graduated human review"
+    description="Earn your way off mandatory human PR review with scoped evidence and post-merge hygiene."
+    href="/guides/graduated-human-review"
   />
 </CardGrid>
-
-## Related Factory Surfaces
-
-- **[Socrates](/socrates)** & **[Eris Yaks](/yaks)** — Living architectural memory in Linear and self-healing harness friction triage.
-- **[Horsemen](/horsemen)** & **[Plutus](/plutus)** — Fleet-wide operating notices and Rex 1.0 / OpenCode worktree loops that produce gate receipts.
-- **[Eris CLI](/eris)** & **[Architecture](/architecture)** — Installing `@sibylline-labs/eris`, device login, Linear Workbench (`eris acp`), and how Olympus Durable Objects isolate each tenant.

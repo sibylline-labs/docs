@@ -1,0 +1,59 @@
+---
+title: BYO Server Reference
+description: Move live sessions onto servers you already run with zero external account or vendor lock-in.
+sidebar:
+  order: 2
+  label: BYO Server
+---
+
+`@sibylline-labs/opencode-teleport` is MIT open source and requires **no account** when moving sessions between `opencode serve` instances you own.
+
+## Transport options
+
+| Transport | Flag | Remote requirement | Use case |
+|---|---|---|---|
+| `rpc` | `--transport rpc` | Remote loads `@sibylline-labs/opencode-teleport` | Tailscale or HTTPS persistent devbox. |
+| `ssh` | `--ssh user@host` | Stock `opencode serve` + SSH + `teleport`/`bunx` | Hosts without the plugin installed. |
+| `local` | `--transport local` | Second `opencode serve` on the same host | Moving between local worktrees or servers. |
+
+## Persistent defaults (`.opencode-teleport.json`)
+
+Save non-secret defaults per repo (keep passwords strictly in environment variables):
+
+```json title=".opencode-teleport.json"
+{
+  "serverUrl": "http://127.0.0.1:4096",
+  "remoteUrl": "https://devbox.ts.net:4096",
+  "remoteDir": "/workspace/my-app",
+  "transport": "rpc"
+}
+```
+
+## RPC over Tailscale or HTTPS
+
+```sh
+export OPENCODE_SERVER_PASSWORD="local-password"
+export TELEPORT_REMOTE_PASSWORD="remote-password"
+
+teleport push \
+  --session "$SESSION_ID" \
+  --server http://127.0.0.1:4096 \
+  --remote https://devbox.ts.net:4096 \
+  --remote-dir /workspace/my-app \
+  --transport rpc --attach
+
+teleport pull --session "$SESSION_ID" --server http://127.0.0.1:4096
+```
+
+## Stock remote via SSH
+
+```sh
+teleport push \
+  --session "$SESSION_ID" \
+  --server http://127.0.0.1:4096 \
+  --remote http://127.0.0.1:14096 \
+  --remote-dir /home/dev/repo \
+  --ssh dev@devbox.ts.net
+```
+
+The remote `remoteDir` must already contain a git repo sharing `base_sha` with your local checkout, and any patch failure rolls back the remote worktree and local lease automatically.

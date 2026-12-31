@@ -1,0 +1,33 @@
+---
+title: Authentication & Sign-In
+description: Let every team adopt Sibylline with its existing identity provider—no forced Linear migration required.
+sidebar:
+  order: 0
+  label: Authentication
+---
+
+Olympus has **no passwords**. Developers sign in through **GitHub**, **Linear**, or both linked onto one member identity.
+
+## Multi-Provider Matrix
+
+| Sign-In Anchor | Requires Linear? | Products Available |
+| --- | --- | --- |
+| **GitHub** (personal or team org) | **No** | `accounts`, **Bus**, **Mandate** (Early Access), **Dionysus / Lore** (Early Access) |
+| **Linear** (1:1 workspace org) | **Yes** | All products, including **Eris Yaks**, **Socrates**, **Formal Gates**, **Demeter Cloud**, and **Multi-Tenant Graph** |
+
+GitHub-created orgs invite teammates by GitHub username (`@login`), resolved to immutable numeric GitHub user IDs — never mutable usernames or email addresses. Invites expire after `7` days, allow at most one pending invite per user per org, and cap at `100` live pending invites.
+
+## Active-Session Account Linking
+
+Engineers who use **Linear** for a company workspace and **GitHub** for personal or OSS orgs can unify both identities safely:
+
+- **Requires an active browser session:** Linking runs from Dash Settings with the provider account picker forced. **Email addresses are never used as an identity join key.**
+- **Fail-closed duplicate protection:** Linking a GitHub account already held by another member in the same org (or adding a second GitHub user to a member who already holds one) fails with `409 github_already_linked`.
+- **Linear app install authority stays Linear-derived:** Accepting a GitHub invite or holding a local admin grant never grants authority to install the workspace's Linear OAuth app.
+
+## Role Derivation
+
+- **GitHub personal / team orgs:** The creator holds `admin` standing; invited teammates receive the invited role (`member` or `admin`).
+- **Linear-backed orgs:** Paid-plan Linear admins/owners (and Free-plan workspace creators/owners) derive `admin`; all other active workspace members derive `member`. Explicit Olympus admin grants persist beside live Linear standing, and the last active admin cannot be removed (`409 last_admin`).
+
+Continue to [Organizations & Multi-Org](/platform/organizations) and [Tokens & OAuth 2.1](/platform/tokens).

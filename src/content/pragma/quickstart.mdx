@@ -1,0 +1,64 @@
+---
+title: Quickstart
+description: Watch Pragma block an undeclared outbound call in milliseconds—straight from source, with zero account.
+sidebar:
+  order: 1
+  label: Quickstart
+---
+
+Zero accounts, zero network calls, runs locally in milliseconds. Install `@sibylline-labs/pragma` as a dev dependency (`bun add -D @sibylline-labs/pragma`).
+
+<Steps>
+  <Step title="Add a 10-line pragma.ts and one door">
+    ```ts title="pragma.ts"
+    import { defineEstate, defineService } from "@sibylline-labs/pragma";
+    import { ArchPropertyPack } from "@sibylline-labs/pragma/arch";
+
+    export default defineEstate({ name: "acme", packs: [ArchPropertyPack] });
+
+    export const orders = defineService("acme-orders", {
+      archetype: "DomainWorker",
+    });
+    ```
+
+    ```ts title="src/orders.ts"
+    import { defineDoor } from "@sibylline-labs/pragma";
+
+    export const ordersDoor = defineDoor({
+      door: "srn:door:acme-orders/http",
+      accepts: [],
+      returns: [],
+    });
+    ```
+  </Step>
+  <Step title="Render your live boundary graph">
+    ```bash
+    npx pragma graph . --format mermaid
+    ```
+
+    Pragma derives a Mermaid architecture graph directly from your TypeScript declarations—no stale diagrams to maintain.
+  </Step>
+  <Step title="Break G-Boundary with one undeclared call">
+    Add an undeclared outbound `fetch` inside `src/orders.ts`:
+
+    ```ts title="src/orders.ts"
+    export async function charge() {
+      return fetch("https://api.stripe.com/v1/charges", { method: "POST" });
+    }
+    ```
+
+    Run the check against your base ref (commit the first step or pass `--base HEAD`):
+
+    ```bash
+    npx pragma check --base HEAD
+    ```
+
+    `pragma check` exits `1` in milliseconds with a `G-Boundary` (`boundary-raw-transport`) violation pointing to the exact raw `fetch`—swap it for a declared `defineClient` to go green again.
+  </Step>
+</Steps>
+
+## Next steps
+
+- Export JSON, HTML, or PR diffs in [Code-Derived Architecture Graph](/pragma/guides/code-derived-architecture-graph).
+- Enforce all six gates in CI via [Six Static Boundary Gates](/pragma/guides/six-static-boundary-gates).
+- Trigger each violation interactively in the [Compromise Lab](/pragma/compromise-lab).

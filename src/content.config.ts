@@ -11,6 +11,7 @@ export const collections = {
     docsCollection({
       schemaFields: {
         audience: z.literal("human").optional(),
+        repoUrl: z.string().url().optional(),
       },
     }),
   ),
@@ -19,6 +20,7 @@ export const collections = {
       base: "hera",
       schemaFields: {
         audience: z.literal("human").optional(),
+        repoUrl: z.string().url().optional(),
       },
     }),
   ),
@@ -27,6 +29,16 @@ export const collections = {
       base: "mandate",
       schemaFields: {
         audience: z.literal("human").optional(),
+        repoUrl: z.string().url().optional(),
+      },
+    }),
+  ),
+  pragma: defineCollection(
+    docsCollection({
+      base: "pragma",
+      schemaFields: {
+        audience: z.literal("human").optional(),
+        repoUrl: z.string().url().optional(),
       },
     }),
   ),

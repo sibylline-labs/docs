@@ -1,43 +1,153 @@
 ---
 /**
- * CopyPrompt — a one-line prompt with a Copy prompt button, for readers to
- * paste into an AI coding agent.
+ * CopyPrompt — compact agent-handoff banner with a primary "Copy prompt" action
+ * and a muted "View prompt" action that opens a responsive sheet (right drawer
+ * on desktop, bottom sheet on mobile) showing the full prompt rendered as Markdown.
  *
- *   <CopyPrompt text="Read https://example.com/start.md then help me get started." />
- *
- * The prompt truncates to one line on screen, but the full text is copied.
+ *   <CopyPrompt text="Read https://docs.sibylline.group/setup.md and set up my workspace." />
  */
+import Icon from "@cloudflare/nimbus-docs/components/Icon.astro";
 import { cn } from "@/lib/cn";
 import type { HTMLAttributes } from "astro/types";
 import { buttonVariants } from "../button/variants";
+import { renderPromptMarkdown } from "./render-prompt-md";
 
 interface Props extends HTMLAttributes<"div"> {
-  /** The prompt to display and copy. */
+  /** Full prompt text copied to clipboard and rendered inside the preview sheet. */
   text: string;
+  /** Short banner copy shown beside the action buttons. */
+  label?: string;
 }
 
-const { text, class: className, ...attrs } = Astro.props;
+const {
+  text,
+  label = "Have your agent set you up",
+  class: className,
+  ...attrs
+} = Astro.props;
+
+const renderedHtml = renderPromptMarkdown(text);
 ---
 
 <div
   data-slot="copy-prompt"
   data-nb-copy-prompt
+  data-prompt={text}
   class={cn(
-    "not-prose my-6 flex items-center gap-3 rounded-lg border border-primary/30 bg-primary/5 p-3 sm:gap-4",
+    "not-prose my-6 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-card px-4 py-3 shadow-sm",
     className,
   )}
   {...attrs}
 >
-  <p data-slot="copy-prompt-text" title={text} class="m-0 min-w-0 flex-1 truncate text-foreground">
-    <span data-nb-copy-prompt-text>{text}</span>
-  </p>
-  <button type="button" data-slot="copy-prompt-button" class={buttonVariants({ variant: "primary", size: "base" })}>
-    {/* Both labels share one grid cell so the button never changes width. */}
-    <span class="grid justify-items-center" aria-live="polite">
-      <span class="col-start-1 row-start-1" data-nb-copy-prompt-idle>Copy prompt</span>
-      <span class="invisible col-start-1 row-start-1" data-nb-copy-prompt-done>Copied!</span>
+  <div class="flex min-w-0 items-center gap-2.5">
+    <span class="flex size-7 shrink-0 items-center justify-center rounded-md bg-primary/15 text-brand">
+      <Icon name="ph:sparkle" class="size-4" />
     </span>
-  </button>
+    <p data-slot="copy-prompt-label" class="m-0 text-sm font-medium text-foreground">
+      {label}
+    </p>
+  </div>
+
+  <div class="flex shrink-0 items-center gap-2">
+    <button
+      type="button"
+      data-slot="copy-prompt-button"
+      data-nb-copy-prompt-copy
+      class={buttonVariants({ variant: "primary", size: "sm" })}
+    >
+      <Icon name="ph:copy" class="size-3.5" data-nb-copy-icon />
+      <Icon name="ph:check" class="hidden size-3.5" data-nb-check-icon />
+      <span class="grid justify-items-center" aria-live="polite">
+        <span class="col-start-1 row-start-1" data-nb-copy-prompt-idle>Copy prompt</span>
+        <span class="invisible col-start-1 row-start-1" data-nb-copy-prompt-done>Copied!</span>
+      </span>
+    </button>
+
+    <button
+      type="button"
+      data-slot="copy-prompt-view"
+      data-nb-copy-prompt-open
+      aria-haspopup="dialog"
+      aria-expanded="false"
+      class={cn(
+        buttonVariants({ variant: "ghost", size: "sm" }),
+        "border border-border text-muted-foreground hover:border-border-strong hover:text-foreground",
+      )}
+    >
+      <Icon name="ph:file-text" class="size-3.5" />
+      <span>View prompt</span>
+    </button>
+  </div>
+
+  <dialog
+    data-nb-copy-prompt-sheet
+    data-state="closed"
+    aria-label="Agent prompt"
+    class="group fixed inset-0 z-50 m-0 hidden h-full w-full max-h-full max-w-full flex-col justify-end border-0 bg-transparent p-0 transition-[background-color] duration-200 ease-out open:flex data-[state=open]:bg-black/45 md:flex-row md:justify-end motion-reduce:transition-none [&::backdrop]:bg-transparent"
+  >
+    <div
+      data-nb-copy-prompt-panel
+      class="flex max-h-[82dvh] w-full translate-y-full flex-col rounded-t-sheet border-t border-border bg-card text-foreground shadow-lg transition-transform duration-200 ease-out group-data-[state=open]:translate-y-0 md:h-full md:max-h-none md:max-w-lg md:translate-y-0 md:translate-x-full md:rounded-none md:border-s md:border-t-0 md:group-data-[state=open]:translate-x-0 motion-reduce:transition-none"
+    >
+      {/* Mobile grab handle */}
+      <div class="flex justify-center pt-2.5 md:hidden" aria-hidden="true">
+        <span class="h-1 w-10 rounded-full bg-border-strong" />
+      </div>
+
+      <div class="flex items-center justify-between gap-3 border-b border-border px-5 py-4">
+        <div class="flex items-center gap-2.5 min-w-0">
+          <span class="flex size-7 shrink-0 items-center justify-center rounded-md bg-primary/15 text-brand">
+            <Icon name="ph:sparkle" class="size-4" />
+          </span>
+          <div class="min-w-0">
+            <h2 class="m-0 text-sm font-semibold leading-5 text-foreground">Agent prompt</h2>
+            <p class="m-0 text-xs text-muted-foreground">{label}</p>
+          </div>
+        </div>
+        <button
+          type="button"
+          data-nb-copy-prompt-close
+          aria-label="Close prompt sheet"
+          class="flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+        >
+          <Icon name="ph:x" class="size-4" />
+        </button>
+      </div>
+
+      <div class="flex-1 overflow-y-auto overscroll-contain px-5 py-5">
+        <div
+          data-nb-copy-prompt-md
+          class="docs-content rounded-lg border border-border bg-background/70 p-4 text-sm leading-6 [&_p:first-child]:mt-0 [&_p:last-child]:mb-0 [&_pre]:my-3 [&_pre]:overflow-x-auto [&_pre]:rounded-md [&_pre]:border [&_pre]:border-border [&_pre]:bg-card [&_pre]:p-3 [&_pre]:text-xs [&_code]:rounded [&_code]:bg-muted [&_code]:px-1.5 [&_code]:py-0.5 [&_code]:font-mono [&_code]:text-[0.8125rem] [&_pre_code]:bg-transparent [&_pre_code]:p-0 [&_a]:text-brand [&_a]:underline [&_ul]:my-2 [&_ul]:list-disc [&_ul]:ps-5 [&_ol]:my-2 [&_ol]:list-decimal [&_ol]:ps-5"
+          set:html={renderedHtml}
+        />
+      </div>
+
+      <div class="flex items-center justify-end gap-2 border-t border-border px-5 py-3.5">
+        <button
+          type="button"
+          data-nb-copy-prompt-close
+          class={cn(
+            buttonVariants({ variant: "ghost", size: "sm" }),
+            "text-muted-foreground hover:text-foreground",
+          )}
+        >
+          Close
+        </button>
+        <button
+          type="button"
+          data-nb-copy-prompt-copy
+          class={buttonVariants({ variant: "primary", size: "sm" })}
+        >
+          <Icon name="ph:copy" class="size-3.5" data-nb-copy-icon />
+          <Icon name="ph:check" class="hidden size-3.5" data-nb-check-icon />
+          <span class="grid justify-items-center" aria-live="polite">
+            <span class="col-start-1 row-start-1" data-nb-copy-prompt-idle>Copy prompt</span>
+            <span class="invisible col-start-1 row-start-1" data-nb-copy-prompt-done>Copied!</span>
+          </span>
+        </button>
+      </div>
+    </div>
+  </dialog>
 </div>
 
 <script>

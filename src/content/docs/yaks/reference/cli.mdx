@@ -1,0 +1,62 @@
+---
+title: CLI Reference
+description: Let agents file friction in one non-blocking command so shipping stays uninterrupted.
+sidebar:
+  order: 0
+  label: CLI Reference
+---
+
+Every `eris yak` subcommand supports `--json` (alias for `--output json`) for single-record machine-readable output. Run `eris yak <subcommand> --help` for the exact contract of your installed binary.
+
+## Filing verbs: `issue`, `suggest`, `fatal`
+
+```sh
+eris yak <issue|suggest|fatal> \
+  --summary <text> \
+  (--body <text> | --body-file <path|->) \
+  [--evidence <text> | --evidence-file <path|->] \
+  [--repro <command>] \
+  [--repo <owner/name>...] \
+  [--no-redact] \
+  [--vendor]
+```
+
+| Flag | Required | Notes |
+|---|---|---|
+| `--summary <text>` | Yes | Single-line summary (`1..200` chars) used for clustering and issue title. |
+| `--body <text>` | Or `--body-file` | Narrative prose (`1..4,000` chars). Mutually exclusive with `--body-file`. |
+| `--body-file <path\|->` | Or `--body` | Reads UTF-8 bytes verbatim from file or piped `stdin` (`-`). Refuses interactive TTY stdin. |
+| `--evidence <text>` | No | Logs or stack traces (`<= 20,000` chars). Mutually exclusive with `--evidence-file`. |
+| `--evidence-file <path\|->` | No | Reads evidence verbatim from file or piped `stdin` (`-`). Cannot share `-` with `--body-file`. |
+| `--repro <command>` | No | Inert reproduction command (`<= 2,000` chars). Never executed. |
+| `--repo <owner/name>` | No | Repeatable up to `20` target repo hints. Defaults to git `origin` remote. |
+| `--no-redact` | No | Skips client-side scrub (emits `WARN`; server still scrubs before storage). |
+| `--vendor` | No | Routes the report to Sibylline's tracker instead of your Linear workspace. |
+
+In `--json` mode, always branch on `delivered: boolean` rather than `id == null`.
+
+## Query, triage & admin verbs
+
+| Command | Purpose |
+|---|---|
+| `eris yak status [<vendor-report-id>]` | Org intake status, pending queue depth, and `last filed`; or one vendor report's checkpoint timeline. |
+| `eris yak ready` | Bounded `3s` `SessionStart` readiness probe. Always exits `0` with empty `stderr`. |
+| `eris yak reports` | List your organization's `--vendor` submissions with live Linear state. |
+| `eris yak clusters [--days 7\|30] [--limit 1..50] [--min-sightings n]` | Rank recent clusters by sighting count. |
+| `eris yak show <cluster-or-observation-id>` | Inspect a cluster's linked issue and observations, or a single observation's payload. |
+| `eris yak retry <observation-id>` | Admin-only. Reset attempts on a `failed` observation and re-arm delivery. |
+| `eris yak checkpoint <id> ...` | Vendor operator command to post milestone checkpoints:<ul><li><code>triaged</code></li><li><code>fix-started</code></li><li><code>pr-open</code></li><li><code>merged</code></li><li><code>released</code></li><li><code>fixed</code></li><li><code>wont-fix</code></li></ul> |
+| `eris yak discover [teams\|projects\|states\|labels] [--team KEY]` | Admin-only. Inspect live Linear routing targets. |
+| `eris yak config get` / `set` | Read or update Linear destination, labels, and project auto-routing. |
+
+## Exit-code split
+
+| Outcome | Exit | Behavior |
+|---|---|---|
+| Accepted (`202` fresh or replay) | `0` | Prints `recorded: <id>` or `already recorded: <id>`. |
+| Env, network, timeout, `401`/`402`/`413`/`5xx` on filing verbs | `0` | One `WARN` line + slug on `stderr`; task continues. |
+| Signed out (`eris-login-required`) | `3` | No token found; run `eris login`. |
+| Agent misuse (bad flag, missing required field, TTY stdin) | `1` | Structured error block on `stderr`. |
+| `eris yak ready` | `0` | Always succeeds silently on `stderr`. |
+
+For headless CI runners, export both `ERIS_YAKS_URL="https://api.sibylline.group"` and `ERIS_YAKS_TOKEN="sib_..."` minted via `eris tokens create --name ci --scope yak:write`.

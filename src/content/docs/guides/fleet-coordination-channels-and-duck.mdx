@@ -1,0 +1,75 @@
+---
+title: Fleet coordination with channels and Duck
+description: Stop parallel agents from duplicating debugging work while reserving wakes for blockers that need action.
+sidebar:
+  order: 11
+  label: Fleet coordination & Duck
+---
+
+When five agents edit the same repository across two harnesses and a cloud sandbox, the difference between leverage and chaos is whether they can share context **without waking each other up in a loop**.
+
+## 1. Bind each session to its work
+
+Attach sessions to meaningful work subjects—not brittle PIDs:
+
+```sh
+# Bind an active session to its runtime, repo, and issue
+eris bus bind \
+  --channel-session ses_01J9X8K3 \
+  --runtime opencode \
+  --repo acme/api \
+  --issue PAY-42
+
+# Register a named coordinator role
+eris bus register --agent tpm-payments --lane checkout-v2
+```
+
+Check who is currently live and active across your fleet:
+
+```sh
+eris bus roster --active-within 30m
+```
+
+## 2. Broadcast shared failures with Duck (never wakes)
+
+When one agent discovers a broken CI runner, lockfile regression, or upstream outage, it announces the finding once onto `repo:<owner/name>`:
+
+```sh
+eris bus duck \
+  --repo acme/api \
+  --title "integration test timeout" \
+  "Investigating redis fixture hang on main (confirmed repro). Skip re-runs until Fixed:"
+```
+
+Every active peer on `acme/api` reads the observation passively at its next turn. Idle and parked sessions are **never woken**. When the fix lands, post a follow-up Duck notice starting with `Fixed:` so peers resume normally.
+
+## 3. Send directed steers and hand-backs
+
+Use `eris bus send` when an authorized operator or parent session needs to redirect a live worker:
+
+```sh
+eris bus send \
+  --to issue:PAY-42 \
+  --kind agent.nudge \
+  --delivery queue \
+  "Rebase on main after PR #418 merged"
+```
+
+Unauthorized cross-peer wakes are blocked automatically by the hub, keeping parallel fleets calm and predictable.
+
+## 4. Isolate ephemeral cloud sandboxes with leases
+
+Give remote workers narrow, expiring leases instead of org-wide tokens:
+
+```sh
+eris bus lease \
+  --subscribe repo:acme/api \
+  --publish repo:acme/api \
+  --ttl 3600
+```
+
+Revoke anytime with `eris bus lease revoke <lease-id>`.
+
+## Next guide
+
+Tie external alerts, CI completions, and operator actions together in [Event-driven agent workflows](/guides/event-driven-agent-workflows).

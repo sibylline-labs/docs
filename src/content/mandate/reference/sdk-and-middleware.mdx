@@ -1,0 +1,41 @@
+---
+title: SDK and Middleware Reference
+description: Enforce fail-closed authority checks across services and MCP servers with minimal boilerplate.
+sidebar:
+  order: 9
+  label: SDK & Middleware
+---
+
+All four packages publish under **MIT** with zero runtime dependencies (`"dependencies": {}`) and execute in pure WebCrypto across Browsers, Node.js `>= 20`, Bun, and Cloudflare `workerd` (no `nodejs_compat`).
+
+## Core (`@sibylline-labs/mandate`)
+
+| Export | Purpose |
+| --- | --- |
+| `verifyOfflineProof(proof, options)` | Verifies:<ul><li>WebAuthn ES256 root assertion (<code>UP=1</code> and <code>UV=1</code>)</li><li><code>links[]</code> chain digests</li><li><code>narrows()</code></li><li>expiry</li><li><code>requiredScope</code></li></ul> |
+| `attenuateOfflineProof(input)` | Mints a strictly narrower child `mandate-link+jws` signed by the parent's ephemeral `cnf.jwk`. |
+| `signHttpRequest(input)` | Produces a fresh `X-Mandate-Pop` (`mandate-pop+jws`) bound to:<ul><li><code>method</code></li><li><code>origin</code></li><li><code>path</code></li><li><code>query</code></li><li>optional <code>body_sha256</code></li><li><code>iat</code></li><li><code>jti</code></li><li><code>chain_digest</code></li></ul> |
+| `verifyHttpRequest(request, options)` | Verifies `X-Mandate-Proof` + `X-Mandate-Pop`, maps request to a canonical scope, and consumes `jti` from `ReplayStore` only after crypto passes. |
+| `narrows(parentScopes, childScope, opts)` | Pure 6-type monotonic containment check against the active `MandateRegistry`. |
+| `describeMandateScope(scope, opts)` | Renders deterministic plain-English WYSIWYS text for passkey confirmation UIs. |
+| `verifyMandateStamp(attestation, jwks)` | Offline ES256 verification of Tier 2 `mandate-use+jws` audit stamps against `/.well-known/jwks.json`. |
+| `createMemoryReplayStore()` | Isolate-local `jti` replay guard (swap for Durable Object or Redis in multi-region deployments). |
+
+## CLI Commands
+
+```bash
+npx @sibylline-labs/mandate verify --proof <file> --rp-id <host> --scope <uri>
+npx @sibylline-labs/mandate inspect --proof <file>
+npx @sibylline-labs/mandate attenuate --proof <file> --scope <uri> --ttl 300
+npx @sibylline-labs/mandate exec --proof <file> -- <command> [args...]
+```
+
+`exec` verifies `argv_sha256` against the signed scope and spawns with `shell: false`.
+
+## Middleware Packages
+
+- **`@sibylline-labs/mandate-executor`** — `withMandateApprovals()` / `withMandateApproval()` wraps Executor app routers, redacts `mnd_` and `mct_` tokens automatically, and returns structured `sign_url` denials.
+- **`@sibylline-labs/mandate-mcp`** — `createMcpMandateMiddleware()` protects MCP `tools/call` handlers and JSON-RPC fetch proxies, stripping `X-Mandate*` headers before forwarding upstream.
+- **`@sibylline-labs/mandate-payments`** — `PAYMENT_MANDATE_REGISTRY`, `buildPaymentScope()`, `createPaymentMandateGate()`, `createCrossmintPaymentAdapter()`, and AgentCard `/api/v2` adapters.
+
+Both middleware packages accept `{ mode: "offline" }` or `{ mode: "online" }` with identical scope mappers. For the hosted HTTP API, open the [Mandate API Explorer](/mandate-api).

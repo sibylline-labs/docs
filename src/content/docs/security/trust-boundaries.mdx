@@ -1,0 +1,54 @@
+---
+title: Trust Boundaries
+description: Contain any single-component compromise by isolating every bounded context and stripping untrusted edge headers.
+sidebar:
+  order: 2
+  label: Trust Boundaries
+---
+
+Every Worker in Olympus represents one bounded context with its own Durable Object namespace, secrets, and config keys. No domain logic, vendor SDK, or external HTTP call lives in the edge gateway.
+
+## Edge Gateway Contract
+
+<pre class="mermaid">{`flowchart LR
+  Client["Caller<br/>Authorization: Bearer sib_ULID_secret"]
+
+  subgraph Edge["Edge Trust Boundary (Zero External Calls)"]
+    GW["API Gateway<br/>1. Rate limit & syntax check<br/>2. SHA-256(token)<br/>3. Strip Auth & Cookie headers"]
+  end
+
+  subgraph OrgPlane["Accounts Bounded Context"]
+    OrgDO["Org DO (org:ULID)<br/>Uncached SQLite verify()"]
+    Ptr["TokenPointer<br/>Cross-org tamper detection"]
+  end
+
+  subgraph Domain["Product Bounded Contexts"]
+    Prod["Product Worker<br/>Receives typed ProductCtx only"]
+  end
+
+  Client -->|"1. HTTPS"| GW
+  GW -->|"2. claimedOrgId + tokenHash"| OrgDO
+  OrgDO -->|"3. Miss check"| Ptr
+  OrgDO -->|"4. Verified principal + scopes"| GW
+  GW -->|"5. Private Service Binding<br/>(no Authorization / Cookie)"| Prod
+
+  style Edge stroke:#1a6b3c,stroke-width:2px,stroke-dasharray:5 5
+  style OrgPlane stroke:#1a6b3c,stroke-width:2px,stroke-dasharray:5 5
+  style Domain stroke:#8b8a87,stroke-width:2px,stroke-dasharray:5 5`}</pre>
+
+### Numbered Hop Legend
+
+1. **TLS ingress:** Gateway validates the fixed-width `sib_<26-char-ULID>_<43-char-secret>` grammar and applies per-IP edge rate limiting (`600 req/60s` per PoP).
+2. **Hash before RPC:** Gateway hashes the bearer token with SHA-256 inside the edge isolate; plaintext credentials never cross internal RPC boundaries.
+3. **Cross-org tamper check:** If the hash is absent from `org:<claimedOrgId>`, `TokenPointer` checks whether the hash belongs to another organization and rejects with `401 org_mismatch`.
+4. **Uncached authorization:** Membership, revocation, expiration, RFC 8707 audience, scope, entitlement, and per-org feature flag are verified synchronously in one SQLite read.
+5. **Header stripping:** `Authorization`, `Cookie`, and forwarded client IP headers are deleted before calling the downstream Worker via private `WorkerEntrypoint` binding.
+
+## Internal Bounded-Context Invariants
+
+- **Zero vendor egress from gateway:** External APIs are called exclusively by their owning domain or ingest Worker.
+- **No product logic in accounts:** Accounts owns org identity, seats, sessions, billing pointers, and sealed Linear OAuth custody — nothing else.
+- **Single-source webhook ingestion:** Each external webhook source runs in its own ingest Worker verifying source signatures before publishing onto the internal queue.
+- **Browser CSRF defense:** Portal mutations enforce `HttpOnly; Secure; SameSite=Lax` cookies and exact `Origin === https://dash.sibylline.group` checks (`403 origin_denied`).
+
+See [Zero-Secret Sandboxes](/security/zero-secret-sandboxes) and [Secret Custody](/security/secret-custody).

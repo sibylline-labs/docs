@@ -1,0 +1,32 @@
+---
+title: Lazy Auth & OAuth 2.1
+description: Remove upfront login friction while keeping privileged tools locked behind minimal, short-lived scopes.
+sidebar:
+  order: 1
+  label: Lazy Auth & OAuth 2.1
+---
+
+Olympus MCP separates zero-friction public discovery from strict, least-privilege organization authorization.
+
+## Two endpoints, one catalog
+
+| Endpoint | Auth posture | Best for |
+|---|---|---|
+| `https://mcp.sibylline.group/mcp` | **Anonymous-first (Lazy Auth)** | Claude Code terminal, OpenCode, VS Code, Cursor—clients that handle mid-session `401` / `403` challenges. |
+| `https://mcp.sibylline.group/org/mcp` | **Auth-required alias** | Linear and Claude Code web/mobile—clients that authorize once when adding the server. |
+
+Every OAuth 2.1 access token is **audience-pinned** to the exact endpoint URL it was issued for (RFC 8707). A token minted for `/mcp` is refused on `/org/mcp` and on `api.sibylline.group`.
+
+## Token format & lifetimes
+
+| Artifact | Lifetime | Key invariants |
+|---|---|---|
+| Authorization code (`soc_...`) | `10` min | Single-use; PKCE `S256` mandatory; replay burns the grant. |
+| Access token (`sib_...`) | `1` hr | Opaque, audience-pinned, capped at the member's live role. |
+| Refresh token (`sor_...`) | `30` days | Rotated on every use; reuse revokes the entire grant immediately. |
+
+Inspect and revoke connected MCP apps anytime in `dash.sibylline.group/settings`.
+
+## Step-up scopes & Mandate pre-authorization
+
+Access levels expand monotonically per product (`read` → `<product>:read`, `write` → `<product>:read <product>:write`, `admin` → adds `:admin`). When `gates_record` or `gates_skip` refuses a widening change, the response carries `_links.auth` (`kind: "mandate"`) and `_links.next` pointing to `mandate_request` so a human can approve with a WebAuthn passkey—or an admin can attach a bounded **standing child mandate** (capped uses, `<= 30` days, scoped tools) for unattended automations.

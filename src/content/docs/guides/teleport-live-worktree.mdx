@@ -1,0 +1,45 @@
+---
+title: Teleport a Live Worktree
+description: Close your laptop mid-feature without losing uncommitted code, untracked files, or agent reasoning.
+sidebar:
+  order: 13
+  label: Teleport a live worktree
+---
+
+Mid-refactor when you need to close your laptop? Teleport moves your exact working state—commits, dirty edits, untracked files, and transcript—off your machine under a single-writer lease so you resume right where you left off.
+
+## 1. Check your workspace status
+
+```sh
+bun add -g @sibylline-labs/opencode-teleport@latest
+teleport status
+```
+
+Confirm your current branch, HEAD commit, dirty file count, and that no stale lease blocks handoff.
+
+## 2. Push the live session to Sibylline Cloud
+
+```sh
+teleport login
+teleport cloud --session "$SESSION_ID" --server http://127.0.0.1:4096
+```
+
+Before anything leaves your laptop, Teleport drains the active session, bundles unpushed commits (`base_sha..HEAD`) and dirty diffs, runs a fail-closed secret and binary scan, and atomically marks the local lease `handed_off`. New local prompts are blocked so your laptop and cloud copy never diverge.
+
+## 3. Resume later and pull everything back
+
+Attach from any terminal, then pull the finished commits, edits, and conversation history straight back into your local worktree:
+
+```sh
+teleport pull --server http://127.0.0.1:4096
+# Or shorthand for the sole handed-off session:
+teleport local --server http://127.0.0.1:4096
+```
+
+Teleport verifies your local worktree has not diverged since handoff, applies the remote commits and patches, re-imports the transcript under the original `ses_...` ID, and reclaims `local_active`.
+
+## Using slash commands inside OpenCode V2
+
+With the plugin registered in `opencode.json`, run `/teleport status`, `/teleport cloud`, and `/teleport pull` directly inside your session without switching terminals.
+
+Next: lock down unattended cloud runs in **[Zero-Secret Cloud Sandboxes](/guides/zero-secret-cloud-sandboxes)**.

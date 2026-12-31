@@ -1,0 +1,56 @@
+---
+title: Autonomy rungs, surfaces, loops & notices
+description: Match human review effort to real blast radius so low-risk changes stop blocking high-stakes ones.
+sidebar:
+  order: 4
+  label: Autonomy rungs & surfaces
+---
+
+Formal Gates ties how much autonomy an agent gets directly to **blast radius and reversibility**—and keeps parallel autonomous loops aligned with live operating context.
+
+## User-impact tiers (`U0`–`U3`)
+
+Every change declares an impact class before closing:
+
+| Tier | Typical change | Unwaivable evidence floor |
+|---|---|---|
+| **`U0`** | Internal hygiene, copy fixes, comments, `# TODO` cleanup | No extra floor |
+| **`U1`** | Low-risk user-facing or small UI tweak with easy revert | Configured by posture, commonly:<ul><li><code>revert-path</code></li><li><code>e2e</code></li></ul> |
+| **`U2`** | Schema, contract, billing, or multi-service behavior change | <ul><li><code>revert-path</code></li><li><code>zero-downtime</code></li><li><code>e2e</code></li></ul> |
+| **`U3`** | Security boundary, irreversible migration, or core auth/data change | <ul><li><code>revert-path</code></li><li><code>zero-downtime</code></li><li><code>e2e</code></li><li><code>rollback-rehearsal</code></li></ul> |
+
+Once a change is tagged `U2` or `U3`, lowering its impact tier requires an explicit human grant.
+
+## Autonomy rungs (`R0`–`R2`)
+
+| Rung | Oversight model | Typical fit |
+|---|---|---|
+| **`R0`** | Human approval *before* execution | High-risk one-way doors, locked surfaces |
+| **`R1`** | Agent executes; human reviews PR *after* | Standard feature work, `U2` and `U3` (ceiling for `U3`) |
+| **`R2`** | Automatic on green verified gates | `U0` and `U1` changes granted a lift by doctrine |
+
+## One-way vs. two-way doors & protected surfaces
+
+- **Two-way doors** are cheap to undo with a clean revert. They flow through lighter review and spend zero external review budget when doctrine allows.
+- **One-way doors**—auth, secrets, public wire contracts, destructive migrations—cannot be cleanly reversed after merge or deploy. Doctrines escalate them to human sign-off and head-bound external review.
+- **Protected surfaces** (tracked via `eris surface lock|unlock|digest`) add an instant kill-switch: locking a surface blocks merges/deploys touching it until explicitly unlocked with authorization.
+
+## Plutus loops (`eris loop`)
+
+**Plutus** turns org-authored markdown runbooks (synced inside your policy bundle) into managed **worktree loops**.
+
+- Runs in dedicated **Rex 1.0** windows by default (with automatic detached fallback when Rex is absent) and registers cleanly alongside Linear Workbench sessions.
+- Reserves an exclusive server-side issue claim (`eris loop launch`) so two agents never fight over the same ticket.
+- Supports stacked PRs (`--stack-on`), auto-renews claims as gate receipts land, and scans every hand-back body locally for secrets before releasing the issue (`eris loop hand-back`).
+
+## Horsemen operating notices
+
+**Horsemen** is the lightweight local layer for **short-lived operational truth**—broken CI runners, paused deploys, provider quota failovers, or temporary branch freezes.
+
+- Stored as compact dated markdown files under `~/.eris/horsemen/` (`harness.md`, `repo.md`, `platform.md`), kept under roughly `5 KB` total.
+- Injected at session start across interactive terminals, Linear Workbench sessions, and parallel Plutus loops so every fresh agent routes around active incidents immediately instead of re-diagnosing them.
+- Deleted as soon as the incident clears; durable decisions belong in [Socrates](/socrates), and live agent-to-agent notices belong in [Duck](/guides/fleet-coordination-channels-and-duck).
+
+## Next step
+
+Put rungs and doors into practice in [Graduated human review](/guides/graduated-human-review).

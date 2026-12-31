@@ -1,0 +1,29 @@
+---
+title: Proofs and Receipts
+description: Verify deliverable approvals offline with cryptographic proof instead of trusting mutable logs or screenshots.
+sidebar:
+  order: 8
+  label: Proofs & Receipts
+---
+
+Every approval, policy exception, and gate pass in Sibylline produces a **machine-verifiable, digest-pinned record** — never prose scraped from PR comments or chat threads.
+
+## Cryptographic Root Formats
+
+| Artifact | Algorithm / Format | What It Pins |
+| --- | --- | --- |
+| **Root Mandate (`mandate-proof@1`)** | WebAuthn **ES256 (P-256)**:<ul><li><code>UP=1</code></li><li><code>UV=1</code></li></ul> | `clientDataJSON.challenge = base64url(SHA-256(canonicalJson(root.request)))` |
+| **Delegation Link (`mandate-link+jws`)** | Compact **ES256 JWS** | `parent_digest = SHA-256(prev_hop)` + monotonically narrowed bounds |
+| **HTTP PoP (`mandate-pop+jws`)** | Compact **ES256 JWS** | <ul><li><code>method</code></li><li><code>origin</code></li><li><code>path</code></li><li><code>query</code></li><li><code>body_sha256?</code></li><li><code>iat</code></li><li><code>jti</code></li><li><code>chain_digest</code></li></ul> |
+| **Authority Stamp (`mandate-use+jws`)** | Compact **ES256 JWS** (JWKS-verified) | <ul><li><code>use_id</code></li><li><code>root_id</code></li><li><code>scope</code></li><li><code>chain_digest</code></li><li><code>used_at</code></li></ul> |
+| **Gate Receipt (`gate-receipt@v2` / `v3`)** | Stored JSON + SHA-256 digest | `{ repo, branch, commit, path }`, artifact SHA-256, optional `<= 48 KiB` gzipped copy, optional `v3` Mandate stamp |
+
+## Verification Sequence
+
+1. **Hash-pinned artifacts:** Git artifacts must be committed at `HEAD` and pushed to `origin` before recording; modifying a single byte after recording turns the check status to `drift`.
+2. **Surviving branch deletion:** Passing receipts may attach a post-scan gzipped copy (`<= 48 KiB` encoded) so verification still succeeds after ephemeral feature branches are deleted. Binary or secret-flagged files omit the stored copy.
+3. **Inline evidence & media digests:** Logs, test runs, and review reports (`<= 16 KiB` inline) and screenshots/videos (`<= 25 MiB` uploaded privately to Linear) verify strictly against their recorded SHA-256 digests (`bad-digest` on mismatch).
+4. **Offline auditability:** Verifiers check Mandate Authority ES256 stamps offline against `/.well-known/jwks.json` — confirming authorized execution long after handles expire or revoke without exposing secret `mnd_` handles.
+5. **Unwaivable floor protection:** Once an issue records a high-impact class (`U2` or `U3`), lowering that class requires an explicit human grant.
+
+See [Error Codes](/mandate/reference/errors) for failure classifications and [Audit and Archive](/security/audit-and-archive) for retention and export controls.

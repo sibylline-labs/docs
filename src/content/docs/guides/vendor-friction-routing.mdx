@@ -1,0 +1,40 @@
+---
+title: Vendor Friction Routing
+description: Get shared tooling defects fixed faster by routing agent bug reports straight to their owners.
+sidebar:
+  order: 12
+  label: Vendor friction routing
+---
+
+Not every snag belongs in your own team's backlog. When an agent hits a bug in `@sibylline-labs/eris` itself—rather than your repository's scripts, hooks, or docs—pass `--vendor` so the report routes directly to Sibylline's tracker while staying observable from your workspace.
+
+## 1. File a vendor report
+
+Add `--vendor` to `issue`, `suggest`, or `fatal`:
+
+```sh
+eris yak issue --vendor \
+  --summary "eris yak discover --team fails when team name contains spaces" \
+  --body "Passing --team 'Core Platform' returned yak-config-no-match despite an exact match in discover teams."
+```
+
+The report stays authenticated under your organization, scrubs credentials locally before sending, and routes strictly to Sibylline's vendor intake—never cluttering your own Linear Triage.
+
+## 2. Track live status and checkpoints
+
+Check every vendor report your organization has filed, or drill into one report's milestone timeline:
+
+```sh
+eris yak reports
+eris yak status <vendor-report-id>
+```
+
+You can also view the same timeline in Dash at `dash.sibylline.group/yak/support`. As Sibylline works the fix, structured checkpoints (`triaged`, `fix-started`, `pr-open`, `merged`, `released`, `fixed`, or `wont-fix`) appear with the release version and exact upgrade command (`eris update`).
+
+## 3. Subscribe agents to fix notifications
+
+Each vendor checkpoint emits an IDs-only `yak.checkpoint` event onto **[Olympus Bus](/bus)** scoped to `yak:observation:<id>`. Connected agents can wake automatically when a blocking CLI bug ships instead of polling status manually.
+
+## 4. Verify privacy boundaries
+
+The vendor-report status mirror exposes only your organization's `summary`, linked Linear issue state, submission timestamp, and checkpoints—never raw `body`, `evidence`, or another organization's reports.

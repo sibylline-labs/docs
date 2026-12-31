@@ -1,0 +1,67 @@
+---
+title: Human-governed decision audit
+description: Keep final authority over architectural changes with humans without turning reviews into endless meetings.
+sidebar:
+  order: 6
+  label: Human-governed decision audit
+---
+
+Autonomous agents accelerate proposals—they should never quietly rewrite architectural law. Socrates gives leads and auditors a clean, tamper-evident review loop that stays entirely inside Linear.
+
+## 1. Review once a day in a coalesced Epic
+
+Instead of scattering one-off Slack pings or 30 stray tickets, every one-way decision, locked PRD range, and conflict for a project coalesces into one daily `Harmonize` review Epic assigned to the **project lead**.
+
+Reviewers discuss tradeoffs, rejected options, and residual risk directly on each sub-issue, then mark each item `Done` (approve) or `Canceled` (reject).
+
+## 2. Require authenticated human sign-off
+
+When the Epic closes, Socrates resolves approved decisions only after confirming that an **authenticated human workspace member** transitioned each sub-issue to `Done`. Closures by bots, apps, guests, or automation rules are ignored.
+
+To apply and inspect an approved Epic manually:
+
+```sh
+eris socrates resolve
+```
+
+Pass `--amend` when a reviewer edited wording or rerouted a decision during review.
+
+Every projected entry carries a clickable `reviewed:` back-link straight to the sub-issue and names the approving member—giving auditors a complete chain from active rule to debate thread to human approval.
+
+## 3. Graduate repeated decisions automatically
+
+When two or more enrolled projects independently approve the same decision:
+
+- Same team → Socrates proposes graduating it to **Team Canon**.
+- Multiple teams → Socrates proposes graduating it to **Org Canon**.
+
+Nothing lands in Canon until a human marks the graduation sub-issue `Done`. Canceling records a cooldown so the same proposal does not spam reviewers.
+
+## 4. Audit stale rules with proposal-only dreaming
+
+Keep Canon tight as projects evolve by running a dry-run dormancy audit:
+
+```sh
+# Preview retire, demote, and fold proposals (writes nothing)
+eris socrates dream --dry-run
+
+# File up to 5 proposals as review sub-issues when ready
+eris socrates dream --apply
+```
+
+Dream audits never edit Canon directly—every change still waits for a human `Done` transition.
+
+## 5. Protect manually governed logs
+
+Need a compliance or legal document untouched forever? Add a freeze marker anywhere in the document body:
+
+```markdown
+<!-- socrates-freeze: compliance log managed manually -->
+```
+
+Socrates refuses every automated write before touching a line.
+
+## Related pages
+
+- Read the technical guarantees in [Audit-log projection](/socrates/concepts/audit-log-projection).
+- Inspect exact document formats in [Living docs schema](/socrates/reference/living-docs-schema).

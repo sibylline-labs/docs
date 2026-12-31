@@ -1,0 +1,63 @@
+---
+title: Replace polling with push events
+description: Cut wasted API calls and stalled handoffs by waking watchers only when real transitions happen.
+sidebar:
+  order: 10
+  label: Replace polling with push events
+---
+
+If your automation runs `while true; do gh pr view ...; sleep 30; done`, you are trading API quota and latency for stale snapshots. Switch to cursor-backed push events instead.
+
+## 1. Replace your poll loop with one subscription
+
+Start the daemon once and subscribe to the exact pull requests, issues, or teams you care about:
+
+```sh
+eris bus run --detach
+eris bus subscribe --from-now \
+  'gh:pr:acme/api#*' \
+  'linear:issue:PAY-42' \
+  gates:policy:org
+```
+
+## 2. Drop non-actionable noise at the daemon
+
+Keep wakes high-signal using presets or conjunctive `--where` / `--exclude` filters:
+
+```sh
+# Built-in preset drops routine bot edits while keeping actionable updates
+eris bus subscribe --from-now --preset tpm 'linear:issue:*'
+
+# Skip draft PR opens and focus on high-priority issues
+eris bus subscribe --from-now 'gh:pr:acme/api#*' \
+  --exclude 'type=gh.pull_request&action=opened&draft=true'
+eris bus subscribe --from-now 'linear:issue:*' --where priority=1,2
+```
+
+Mute a single noisy ticket under a wildcard with `'!linear:issue:PAY-99'`.
+
+## 3. Process, act, then acknowledge explicitly
+
+Fetch full details on demand from GitHub or Linear only when a matching event arrives—then acknowledge:
+
+```sh
+# Block until new events arrive (or list immediately)
+eris bus pending --wait
+
+# Acknowledge only after processing succeeds
+eris bus ack 42 43
+```
+
+Because cursors only move on `ack`, a laptop waking from sleep or a crashed worker never silently drops a review comment or failed CI run.
+
+## 4. Clean up finished watches
+
+Drop completed subscriptions so idle sessions stay quiet:
+
+```sh
+eris bus unwatch --all
+```
+
+## Next guide
+
+Ready to coordinate multiple coding agents across Claude Code, OpenCode, and cloud sandboxes? Continue to [Fleet coordination: channels & Duck](/guides/fleet-coordination-channels-and-duck).

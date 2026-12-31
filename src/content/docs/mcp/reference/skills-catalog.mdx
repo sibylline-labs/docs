@@ -1,0 +1,39 @@
+---
+title: Skills Catalog Reference
+description: Pin agents to immutable, verifiable skills so every run executes the exact guidance you reviewed.
+sidebar:
+  order: 1
+  label: Skills Catalog
+---
+
+Every skill served by Olympus MCP lives in immutable, content-addressed storage and verifies its SHA-256 digest on every read—never mutating bytes behind a pinned URI.
+
+## Triple wire exposure
+
+One manifest backs three interfaces so every client reads identical bytes:
+
+- **Skills extension:** `skills/list` and `skills/get` (native in OpenCode with `OPENCODE_FLAGS=mcp_skills`).
+- **MCP Resources:** `resources/list`, `resources/read`, and `resources/directory/read` (`gates:read`).
+- **Universal tools:** `public_catalog` and `sibylline_guide` (works on every tool-capable model).
+
+## URI grammar
+
+| Scope | URI pattern | Notes |
+|---|---|---|
+| Public release | `skill://public/<release>/<name>/<path...>` | Semver tag (e.g. `skill://public/v0.2.0/install/SKILL.md`). |
+| Org default | `skill://org/<bundle_sha>/<name>/<path...>` | 12-hex SHA-256 prefix of the active Gates policy bundle. |
+| Repo override | `skill://org/<bundle_sha>/repo/<owner>/<repo>/<name>/<path...>` | Scoped override for one repository. |
+
+Every `skill://` read checks the blob's SHA-256 digest and fails closed on mismatch. Tenant isolation is derived from the verified caller's org ID, never from the URI.
+
+## Policy-compiled org skills
+
+When an organization saves a **[Formal Gates](/gates)** policy bundle, Olympus deterministically compiles three org skills tagged with `{ bundle_sha, posture }`:
+
+- **`work`**: Active posture, ordered stage files for enabled gates, org loops, and closing check command.
+- **`socrates`**: Org-consistent consult and capture workflow.
+- **`bus-filter`**: Narrow subscription, ack, and unwatch discipline for **[Olympus Bus](/bus)**.
+
+## Public catalog highlights
+
+The public release ships `install`, `getting-started`, `agent-bus`, `teleport`, `demeter`, `mandate`, `gates-v2`, `formal-gates`, `pragma`, `socrates`, `eris-yaks`, `eris-doctor`, `linear-workbench`, `lore`, and `docs`.

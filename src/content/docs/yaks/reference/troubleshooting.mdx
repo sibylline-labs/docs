@@ -1,0 +1,41 @@
+---
+title: Troubleshooting
+description: Recover stalled deliveries and auth hiccups fast so real tooling pain never goes unheard.
+sidebar:
+  order: 2
+  label: Troubleshooting
+---
+
+Find the warning slug or symptom below to unblock your workspace quickly.
+
+## Common symptoms & fixes
+
+| Slug / Symptom | Cause | Fix |
+|---|---|---|
+| `yak-parked-unconfigured` | Observation stored, but no Linear team is configured yet. | Run `eris yak discover teams` then `eris yak config set --team <KEY> --state Triage`. Parked items drain automatically. |
+| `eris-login-required` (exit `3`) | No credential in `~/.eris/yaks.json` or `ERIS_YAKS_TOKEN`. | Run `eris login`, or export both `ERIS_YAKS_TOKEN` and `ERIS_YAKS_URL`. |
+| `yak-url-unresolved` | `ERIS_YAKS_TOKEN` is set without `ERIS_YAKS_URL`. | Export `ERIS_YAKS_URL="https://api.sibylline.group"`. |
+| `org-not-signed-in` / `org-token-mismatch` | Checkout `repo.org` does not match the active login or token. | Run `eris whoami`, sign in to the matching org with `eris login`, or unset stale `ERIS_ORG` / `ERIS_YAKS_TOKEN`. |
+| `yak-config-permissive` | `~/.eris/yaks.json` is group- or world-readable. | Run `chmod 600 ~/.eris/yaks.json` (or re-run `eris login`). |
+| `yak-linear-disconnected` (`409`) | Linear OAuth app was uninstalled or revoked. | Org admin runs `eris org connect-linear` or clicks **Reconnect Linear** at `dash.sibylline.group/yak/settings`. |
+| `yak-admin-required` (`403`) | `discover` or `config set` called with a non-admin or service token. | Unset `ERIS_YAKS_TOKEN` and use an org admin login. |
+| `yak-stdin-is-a-tty` / `yak-stdin-conflict` | `--body-file -` used without piped input, or `-` passed to both body and evidence. | Pipe one field via heredoc/stdin and pass the other inline or by file path. |
+| `yak-redaction-overflow` | Redaction markers expanded a near-limit field past its max length. | Shorten the summary/evidence excerpt and resubmit. |
+| `yak-not-entitled` (`402`) | Org exceeded free-tier seats without an active plan or lapsed past grace. | Review seats and billing at `dash.sibylline.group/settings/billing`. |
+
+## Pending queue growing after `recorded: <id>`
+
+1. **Check volume caps:** At `20` new issues per `60` minutes, excess items wait cleanly in `pending` until the next window opens.
+2. **Check if it matched an open cluster:** Repeat sightings append comments onto the existing Linear issue rather than creating a new issue ID. Check `dash.sibylline.group/yak/activity`.
+3. **Check destination & OAuth state:** Run `eris yak status` to confirm `configured: yes`.
+
+## Observation shows `failed`
+
+After `10` exponential backoff attempts (for example, if a configured project or label was deleted in Linear), an observation enters terminal `failed` state:
+
+```sh
+eris yak show <observation-id>
+eris yak retry <observation-id>
+```
+
+Or click **Retry** at `dash.sibylline.group/yak/reports/<id>`. Retrying resets attempts to `0` and re-arms the filing pass immediately.

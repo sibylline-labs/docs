@@ -1,0 +1,35 @@
+---
+title: Tokens & OAuth 2.1
+description: Grant humans, CI, and sandboxes the narrowest rotating access needed to eliminate long-lived secrets.
+sidebar:
+  order: 2
+  label: Tokens & OAuth
+---
+
+Olympus uses one fixed-width 74-character bearer token format across interactive CLI logins, OAuth 2.1 MCP grants, and headless CI automation:
+
+```text
+sib_<26-char-org-ULID>_<43-char-base64url-secret>
+```
+
+The `sib_` prefix makes credentials unmistakable to secret scanners and log redactors. Plaintext secrets are shown **once** at mint time and stored solely as **SHA-256 digests**.
+
+## Credential Types
+
+| Credential | Format | Lifetime | Security Guarantee |
+| --- | --- | --- | --- |
+| **User (CLI) Token** | `sib_<orgId>_<secret>` | Until revoked / expiry | Bound to a human member; capped dynamically at their live role. |
+| **Service Token** | `sib_<orgId>_<secret>` | Optional `expiresAt` | Admin-minted least-privilege scopes (`1–16`, excludes `accounts`). `3` live tokens included at `$0`. |
+| **MCP Access Token** | `sib_<orgId>_<secret>` | `1` hour (`3,600s`) | **RFC 8707 resource-pinned** to the exact MCP endpoint URL; refused on `api.sibylline.group` or alternate paths. |
+| **MCP Refresh Token** | `sor_<orgId>_<secret>` | `30` days | **Rotated on every use**; replaying a rotated token immediately revokes the entire grant. |
+| **Authorization Code** | `soc_<requestId>_<secret>` | `10` minutes | Single-use with mandatory **PKCE `S256`**. |
+| **Sandbox Bus Lease** | `obl_<orgId>_<secret>` | Short-lived | Attenuated strictly to `session:<id>` and `repo:<owner/repo>` for cloud sandboxes. |
+
+## Edge Verification & Transport Hygiene
+
+- **Uncached verification:** Every request hashes the token to SHA-256 at the edge gateway and verifies revocation, expiry, audience, member status, scope, and entitlement directly against `org:<orgId>`. Revocation takes effect on the very next request.
+- **HTTPS enforced:** The CLI refuses non-loopback `http:` URLs (`login-url-refused`) prior to opening a socket.
+- **CI pairing rule:** Setting `ERIS_YAKS_TOKEN` requires explicitly setting `ERIS_YAKS_URL` (refused otherwise) so tokens minted for one environment can never leak to another.
+- **Per-app revocation:** Connected OAuth 2.1 apps (and any attached standing child mandate) can be revoked immediately in Dash, deleting sealed custody rows atomically.
+
+See [Secret Custody](/security/secret-custody) for AES-256-GCM sealing details.

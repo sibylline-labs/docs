@@ -1,0 +1,56 @@
+---
+title: Triggers & Templates
+description: Turn idle backlogs and alerts into fast, warm-booted fixes without waiting on manual pickup.
+sidebar:
+  order: 1
+  label: Triggers & Templates
+---
+
+Pair declarative **[Olympus Bus](/bus)** triggers with pre-warmed repository checkpoints so routine engineering work starts inside an isolated sandbox in seconds.
+
+## Event triggers (`eris demeter triggers`)
+
+Two built-in presets cover the most common unattended workflows:
+
+```sh
+# 1. Yak backlog pickup (resolves label names via your team's Linear connection)
+eris demeter triggers create \
+  --repo acme/app \
+  --preset yak-backlog-pickup \
+  --team ABC
+
+# 2. Logfire alert triage with a 30-minute per-alert cooldown
+eris demeter triggers create \
+  --repo acme/app \
+  --preset logfire-alert-triage \
+  --project-slug acme-prod \
+  --cooldown-seconds 1800
+```
+
+- **Strict label resolution:** With `--team <KEY>`, label names resolve to Linear UUIDs. Missing, ambiguous, or overlapping `--label` / `--labels-none` entries abort cleanly (`exit 3`) rather than widening the trigger. Without `--team`, pass lowercase UUIDs directly.
+- **Per-subject cooldowns:** Cooldowns (`60`–`86,400`s, default `900s`) deduplicate per issue or alert subject. Bus deliveries deduplicate over `7` days; transient start failures redrive every `5` minutes for up to `24` hours.
+- **Org-policy ownership:** Trigger runs belong to the organization (default `$5.00` budget, `45`-minute wall clock) and continue running even if an individual member departs.
+
+Toggle or delete triggers anytime:
+
+```sh
+eris demeter triggers list
+eris demeter triggers enable <triggerId>
+eris demeter triggers disable <triggerId>
+eris demeter triggers delete <triggerId> --yes
+```
+
+## Warm repository templates (`eris demeter templates`)
+
+Every allowlisted repository keeps a paused Firecracker checkpoint at **`$0/hr`** with `opencode serve`, `bun`, `git`, `rg`, `ast-grep`, a shallow checkout at `/workspace/repo`, and frozen dependencies pre-installed.
+
+```sh
+eris demeter templates list
+eris demeter templates warm acme/app
+eris demeter templates refresh acme/app
+```
+
+- **`warm` is idempotent** and returns an existing `building` or `warm` generation.
+- **`refresh` rotates with zero downtime** by building a new generation alongside the live warm checkpoint.
+- **Safe installs:** JS/TS installs run `bun install --frozen-lockfile --ignore-scripts --no-env-file`; Python installs run `uv sync --frozen --no-build --no-install-workspace --no-config`. Symlinks escaping `/workspace/repo` fail the build.
+- **Sealed before pause:** Build grants are revoked and networking flips back to deny-all before committing the checkpoint.

@@ -1,0 +1,47 @@
+---
+title: Webhooks reference
+description: Turn external repo, tracker, and alert updates into verified push wakes without writing glue servers.
+sidebar:
+  order: 8
+  label: Webhooks
+---
+
+Event Bus ingests signed webhooks from four external sources, verifies signatures at the edge, strips sensitive prose, and appends compact event envelopes to your organization's stream.
+
+## Supported sources
+
+| Source | Ingress path | Verification | Max payload |
+|---|---|---|---|
+| **GitHub App** | `POST /v1/webhooks/github` | `X-Hub-Signature-256` HMAC-SHA256 | `1 MiB` |
+| **Linear App** | `POST /v1/webhooks/linear` | `linear-signature` HMAC-SHA256 + timestamp check | `1 MiB` |
+| **Pydantic Logfire** | `POST /v1/webhooks/logfire/:org/:token` | Per-org capability token HMAC | `256 KiB` |
+| **Executor** | `POST /v1/webhooks/executor/:org/:token` | Capability URL + Standard Webhooks HMAC-SHA256 | `256 KiB` |
+
+## Setup commands
+
+Org admins manage webhook connections with `eris org`:
+
+```sh
+# Connect Linear (enables linear.* events automatically)
+eris org connect-linear
+
+# Connect a GitHub organization's App installation (requires org owner standing)
+eris org connect-github --account <github-org>
+
+# Inspect connected GitHub status
+eris org github
+
+# Inspect or rotate webhook endpoints
+eris org webhooks
+```
+
+## Deduplication and privacy
+
+- **Deduplication:** Upstream delivery IDs (`X-GitHub-Delivery`, `Linear-Delivery`, alert run IDs, and Executor webhook IDs) prevent duplicate event appends on retries.
+- **No body leakage:** Webhook handlers drop PR diffs, comment text, issue descriptions, and query rows before events enter your stream.
+- **Per-member GitHub filtering:** GitHub events are delivered only to members whose linked GitHub account has access to that repository.
+
+## Next steps
+
+- Inspect emitted event types in [Events catalog](/bus/reference/events-catalog).
+- Use incoming webhooks to drive automation in [Event-driven agent workflows](/guides/event-driven-agent-workflows).

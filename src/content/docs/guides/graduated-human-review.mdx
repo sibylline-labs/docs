@@ -1,0 +1,69 @@
+---
+title: Graduated human review
+description: Reclaim senior review bandwidth by proving which changes earn autonomy instead of blanket-approving PRs.
+sidebar:
+  order: 9
+  label: Graduated human review
+---
+
+<Badge text="Preview" variant="warning" />
+
+Teams adopting coding agents usually get stuck in one extreme: either a senior engineer reviews every single diff—including `# TODO` cleanups and copy tweaks—or reviews become rubber stamps because there are too many PRs to read.
+
+Graduated human review gives you an **evidence-led path** off blanket human review, without relaxing rigor where mistakes actually hurt.
+
+## 1. Separate tiny changes from high-risk surfaces
+
+Classify work explicitly by impact tier and door type instead of treating every PR alike:
+
+| Work type | Tier & door | Review path |
+|---|---|---|
+| `# TODO` removal, doc typo, dead-code prune | `U0` · two-way | `R2` — eligible for automatic merge once CI checks and `final-gates` pass |
+| Small isolated UI tweak with clean revert | `U1` · two-way | `R2` (when lifted by doctrine) — automated checks plus screenshot/e2e evidence |
+| New API feature or cross-repo contract | `U2` · two-way / one-way | `R1` — mandatory human PR review plus:<ul><li><code>revert-path</code></li><li><code>zero-downtime</code></li><li><code>e2e</code></li></ul> |
+| Auth, secrets, billing, destructive migration | `U3` · one-way | `R1` ceiling (never `R2`) + human sign-off + `rollback-rehearsal` + protected surface gate |
+
+## 2. Earn `R2` lifts gradually
+
+Start with `R1` across the board. Once CI checks and `gates.yaml` catch leaks, doc drift, and regressions reliably, lift only `U0` first:
+
+```yaml
+policy:
+  lifts:
+    U0: R2
+  ceilings:
+    U3: R1
+```
+
+Watch merged PR outcomes and incident rates for two weeks before considering `U1: R2`. The platform floor structurally prevents lifting `U2` or `U3` to `R2`.
+
+## 3. Guard high-risk surfaces with instant locks
+
+Pair lifted low-risk lanes with hard stops on tier-1 surfaces. When an auth or billing area is under investigation, lock it so no PR touching it can merge even if every other check is green:
+
+```sh
+eris surface lock auth --reason "Investigating session edge case" --authorized "lead"
+```
+
+Review recent surface activity anytime with `eris surface digest --since 7d`.
+
+## 4. Keep post-merge hygiene automatic
+
+Enable close-out stages in your doctrine so velocity never creates silent drift:
+
+```yaml
+policy:
+  close:
+    docs-and-skills: on
+    lift-to-sdk: on
+    improvement-loop: on
+```
+
+- **`docs-and-skills`** updates docs and agent skills whenever a shipped surface changes.
+- **`lift-to-sdk`** flags repeated helpers that deserve a shared primitive.
+- **`improvement-loop`** feeds real post-merge findings back into rules and linters—so every week makes the next automatic merge safer.
+
+## Related pages
+
+- Review tier definitions in [Autonomy rungs & surfaces](/gates/concepts/autonomy-rungs-and-surfaces).
+- Keep automated loops aligned during outages using [Event Bus](/bus) and [Fleet coordination & Duck](/guides/fleet-coordination-channels-and-duck).

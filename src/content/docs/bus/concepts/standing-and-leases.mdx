@@ -1,0 +1,45 @@
+---
+title: Standing and leases
+description: Stop wake storms and lateral movement by enforcing who can interrupt whom right at the hub.
+sidebar:
+  order: 4
+  label: Standing & leases
+---
+
+Connecting dozens of coding agents across laptops and cloud sandboxes requires stronger guardrails than "every agent can message every other agent." Event Bus enforces **delivery semantics**, **wake standing**, and **lease attenuation** right at the hub.
+
+## Three delivery modes
+
+| Delivery | Wakes recipient? | Typical use |
+|---|---|---|
+| `steer` | Yes (mid-run) | Operator or parent redirecting active work |
+| `queue` | Yes (next turn) | Non-urgent nudge or child `agent.handback` |
+| `context` | **Never** | Passive `duck.context` repo announcements and observer traffic |
+
+## Who holds standing to wake a session?
+
+A waking delivery (`steer` or `queue`) to a `session:`, `agent:`, or `issue:` subject is allowed **only** when the sender is:
+
+1. An **operator** publishing with write scope,
+2. The recipient's declared **parent (`caller_session`)**, or
+3. A child sending **`agent.handback` (`queue`)** back to its own `caller_session`.
+
+Any other waking message is rejected. Broadcasts to `repo:<owner/name>` or `lane:<slug>` are **never** allowed to wake recipients—they deliver strictly as passive `context`.
+
+## Secret-prefix guard
+
+Before messages leave the client or persist at the hub, Event Bus scans payloads for known credential prefixes (such as `sib_`, `obl_`, `ghp_`, `lin_api_`, or `sk_`) and refuses the publish—reporting only the matched prefix, never the value.
+
+## Attenuated sandbox leases (`obl_`)
+
+Ephemeral cloud sandboxes should never hold an organization-wide member token. Mint a short-lived, subject-scoped lease instead:
+
+- Constrained to explicit `can_subscribe` and `can_publish` patterns.
+- Bound to a TTL (`60` seconds to `24` hours) with immediate revocation via `eris bus lease revoke`.
+- Strictly isolated: lease sockets never receive org-wide webhook streams or live fleet `roster` frames—only channel messages matching their grant.
+- Automatically torn down when expired or when the issuing member is deactivated.
+
+## Next steps
+
+- Put channels and Duck to work in [Fleet coordination: channels & Duck](/guides/fleet-coordination-channels-and-duck).
+- Review exact CLI flags in [Event Bus CLI](/bus/reference/cli).

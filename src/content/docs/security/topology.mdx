@@ -1,0 +1,62 @@
+---
+title: System Topology
+description: Map every network boundary between laptops, Olympus, and your systems in one defensible picture.
+sidebar:
+  order: 0
+  label: System Topology
+---
+
+Sibylline partitions every runtime interaction across three explicit trust zones: **Local / CI Execution**, the **Olympus Control Plane** (isolated US-pinned Workers and SQLite Durable Objects), and **Customer Systems of Record**. Source repositories never rest inside Olympus Cloud.
+
+## Three-Plane Trust Topology
+
+<pre class="mermaid">{`flowchart LR
+  subgraph ZoneA["Trust Zone 1: Local Machine / CI"]
+    Agent["Coding Agent & CLI<br/>Gitleaks + 13-Class Redactor"]
+    Sandbox["Firecracker MicroVM<br/>Zero Long-Lived Secrets"]
+  end
+
+  subgraph ZoneB["Trust Zone 2: Olympus Control Plane (US)"]
+    GW["Edge Gateway<br/>api.sibylline.group<br/>SHA-256 Hash · Strip Headers"]
+    MCP["MCP Edge<br/>mcp.sibylline.group<br/>OAuth 2.1 AS · R2 Skills"]
+    Acct["Accounts Org DO<br/>Identity · Roles · Sealed OAuth"]
+    Prod["Per-Org Product DOs<br/>Bus · Gates · Mandate<br/>Socrates · Yaks · Graph"]
+    Ingest["Signed Ingest Workers<br/>Linear · GitHub · Logfire"]
+    Egress["demeter-egress Proxy<br/>6 Allowlisted Legs"]
+  end
+
+  subgraph ZoneC["Trust Zone 3: Customer Systems of Record"]
+    GH["GitHub<br/>Repos · PRs · CI"]
+    Lin["Linear<br/>Docs · Triage · IssueHistory"]
+    Ext["Slack · Logfire · Rails"]
+  end
+
+  Agent -->|"1. HTTPS + Bearer sib_"| GW
+  Agent -->|"2. OAuth 2.1 / PKCE"| MCP
+  Sandbox -->|"3. X-Egress-Token (external inject)"| Egress
+  GW -->|"4. verify(orgId, tokenHash)"| Acct
+  GW -->|"5. Verified ProductCtx"| Prod
+  MCP -->|"6. Service Binding"| Prod
+  Prod -->|"7. leaseLinearToken (allowlisted)"| Acct
+  Egress -->|"8. Scrubbed allowlisted call"| GH
+  Prod <-->|"9. Scoped App / OAuth"| Lin
+  GH -->|"10. Signed webhook"| Ingest
+  Lin -->|"10. Signed webhook"| Ingest
+  Ext -->|"10. Signed webhook"| Ingest
+
+  style ZoneA stroke:#1a6b3c,stroke-width:2px,stroke-dasharray:5 5
+  style ZoneB stroke:#1a6b3c,stroke-width:2px,stroke-dasharray:5 5
+  style ZoneC stroke:#8b8a87,stroke-width:2px,stroke-dasharray:5 5`}</pre>
+
+### Numbered Hop Legend
+
+| Hop | Path | Control Enforced |
+| --- | --- | --- |
+| **1–2** | Local / CI → Edge Gateway & MCP | TLS 1.2+ only; CLI refuses non-loopback HTTP before opening a socket. |
+| **3** | MicroVM → `demeter-egress` | Deny-by-default firewall; `X-Egress-Token` injected outside the VM. |
+| **4–5** | Gateway → Accounts → Product DO | Plaintext bearer hashed to SHA-256 at edge; `Authorization` and `Cookie` stripped; typed context passed over private binding. |
+| **6–7** | MCP / Product → Accounts | Uncached membership and scope check; only explicitly leasable products can request a short-lived Linear token. |
+| **8–9** | Proxy / Product → GitHub & Linear | Outbound JSON secret scrubbing; branch-scoped pushes; draft-only PRs. |
+| **10** | Vendors → Ingest Workers | Cryptographic webhook signature verification before queuing content-free envelopes. |
+
+See [Control Plane vs. Data Plane](/security/planes) and [Trust Boundaries](/security/trust-boundaries) for deeper isolation invariants.

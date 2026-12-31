@@ -1,0 +1,30 @@
+---
+title: Reflexes & Temperature
+description: Keep informal team banter separate from hard rules so internal context never leaks or over-fires.
+sidebar:
+  order: 1
+  label: Reflexes & Temperature
+---
+
+Every Lore item carries four structured attributes that govern where it surfaces, how agents may apply it, and whether it can ever leave internal channels.
+
+## Lanes and species
+
+- **Lanes:** `product_ux` (embodied UI/product habits), `etymology_banter` (house shorthand and terminology), `anthropology_precedent` (historical scars and why something exists), and `workflow_eng` (engineering habits).
+- **Species:** `reflex`, `etymology`, `precedent`, `anthropology`, or `banter`.
+
+## Temperature (one-way safety latch)
+
+| Temperature | How agents use it | External quoting |
+|---|---|---|
+| `operational` | Applied directly when designing, coding, or reviewing plans. | Eligible for team-wide reflex feeds. |
+| `cultural` | Guides framing, tone, and communication style. | Internal team context only. |
+| `chatham_house` | **Comprehend-only:** shapes judgment without citing the source. | **Never quoted** in external channels, public docs, or PRs. |
+
+Once an item is marked `chatham_house`, it is **permanently locked (`chatham_locked`)**—no subsequent sync can downgrade it back to `cultural` or `operational`.
+
+## Curation states & three-way sync
+
+Items move through `unreviewed` → `confirmed`, `chatham_only`, `retired`, `rejected`, or `graduated`. Only `confirmed` non-Chatham items appear in read-only reflex feeds (`lore reflexes`). During `lore sync`, evidence receipts merge additively, team state wins conflicting state changes, and only organization admins can retire or compost cards org-wide.
+
+Short-lived **Moments** (`funny`, `roast`, `hot_take`, `rage`, `quote_wall`) stay always `chatham_house`, expire automatically after **90 days**, and pass a deterministic filter dropping HR, legal, health, and compensation terms before storage.

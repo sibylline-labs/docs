@@ -1,0 +1,40 @@
+---
+title: Audit-log projection
+description: Preserve full decision accountability for humans while keeping the context agents read compact and sharp.
+sidebar:
+  order: 3
+  label: Audit-log projection
+---
+
+Socrates stores no shadow documentation database. Everything lives directly in your Linear workspace, organized into two linked layers so neither humans nor agents pay the cost of the other's format.
+
+## Layer 1: Immutable review record
+
+Every one-way decision, locked PRD range, or conflict files as a native Linear sub-issue under a daily `Harmonize` review Epic assigned to the **project lead**.
+
+- The sub-issue holds the proposed rule, supporting evidence, and the full comment thread of rejected alternatives and amendments.
+- Only an authenticated human workspace member can approve (`Done`) or reject (`Canceled`). Bot, app, guest, and auto-close transitions are ignored.
+- Once resolved, Socrates posts an idempotent receipt comment linking straight to the projected entry ID and document.
+
+## Layer 2: Compact living projection
+
+Approved entries project into up to five lazily created living documents per enrolled project—each separated into `## Current`, `## Superseded`, and `## Open conflicts`.
+
+- **Never deletes history.** Superseding an entry moves its original text intact under `## Superseded` with `superseded-by: <new-id>`. Conflicts append their resolution rather than erasing prior lines.
+- **Clickable provenance.** Every entry links back to its review issue and names the human approver.
+- **Linear native versioning.** Linear's built-in Document Version History records every save with author attribution.
+
+## Five safety checks on every write
+
+Linear replaces an entire document body on update, so Socrates never lets a model rewrite a whole document. Every write runs a locked surgical splice with five guards:
+
+1. **Freeze respect** — Documents marked with `<!-- socrates-freeze: ... -->` or `> **Frozen: ...**` reject all writes immediately.
+2. **Truncation guard** — Partial or truncated upstream reads abort before splicing.
+3. **No-shrink invariant** — Every existing entry ID and register row key must survive the edit.
+4. **Compare-and-swap** — A fresh read right before save catches concurrent human edits instead of overwriting them.
+5. **Post-write verification** — A read-back confirms every expected ID landed cleanly.
+
+## Related pages
+
+- Inspect exact document formats in [Living docs schema](/socrates/reference/living-docs-schema).
+- Walk through a review cycle in [Human-governed decision audit](/guides/human-governed-decision-audit).

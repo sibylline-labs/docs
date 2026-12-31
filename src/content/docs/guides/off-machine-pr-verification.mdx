@@ -1,0 +1,71 @@
+---
+title: Off-machine PR verification
+description: Trust green checkmarks again by verifying every PR outside the agent session that wrote it.
+sidebar:
+  order: 7
+  label: Off-machine PR verification
+---
+
+If the only proof a pull request works comes from the coding agent's own chat summary, you do not have verification—you have self-reporting.
+
+This guide shows how to move merge checks completely off the agent's machine so any engineer or auditor can verify a merge months later without ever opening the original session transcript.
+
+## 1. Run deterministic checks in CI (not locally)
+
+Configure `sibylline-labs/gates-action@v2` in GitHub Actions so every pull request runs on a clean runner independent of the author's laptop or agent harness:
+
+```yaml
+- uses: actions/checkout@11d5960a326750d5838078e36cf88b85af677262 # v4.4.0
+  with:
+    fetch-depth: 0
+- uses: sibylline-labs/gates-action@v2
+  id: gates
+  with:
+    policy: gates.yaml
+    attestations-out: .gates/attestations.json
+```
+
+The action emits content-addressed attestations (`evidence_sha`, `attestation_sha`, `bundle_sha`) hashed from the actual command outputs—never from prose summaries.
+
+## 2. Pin evidence directly to the commit SHA
+
+When recording workflow gates from an agent or CI step, require committed and pushed artifacts:
+
+```sh
+eris gate record final-gates \
+  --issue ABC-123 \
+  --verdict PASS \
+  --impact U1 \
+  --artifact thoughts/shared/plans/abc-123.md \
+  --test-run .gates/test-summary.txt
+```
+
+Because the artifact is pinned to `HEAD` and its compressed copy is stored alongside the SHA-256 digest, verification survives branch deletion and force-pushes.
+
+## 3. Check unlock readiness by head SHA
+
+Before merging, confirm every required receipt and review matches the current PR commit—not an older revision:
+
+```sh
+eris gate check --issue ABC-123 --unlock merge --pr 42
+```
+
+For one-way doors missing a head-bound external review, run:
+
+```sh
+eris gate linear-review --issue ABC-123 --pr 42
+```
+
+Two-way changes pass cleanly without spending external review credits.
+
+## 4. Audit merges without session transcripts
+
+When an auditor asks why a pull request merged, everything lives outside the agent session:
+
+1. **Stored CI attestations** prove which automated checks ran on that exact commit.
+2. **Stored gate receipts** on the Linear issue prove which impact tier, evidence files, and approvals existed at merge time.
+3. **Forensic archive retention** (`eris gates retention` / `eris gates archive`) keeps immutable JSON records and digests available long after branches and agent sessions disappear.
+
+## Next guide
+
+Tailor these checks per team and repository—without giving up org-wide safety floors—in [Org policy and team scoping](/guides/org-policy-and-team-scoping).

@@ -1,0 +1,27 @@
+---
+title: Why We Built Cloud Agents
+description: Stop choosing between losing sessions on lid-close and handing plaintext secrets to untrusted cloud code.
+sidebar:
+  order: 0
+  label: Why we built Cloud Agents
+---
+
+Engineers adopt coding agents locally first—it feels natural because your repo, dirty diff, and terminal are already there. Then two walls show up immediately:
+
+- **Laptop-bound sessions:** Long refactors, test loops, and background migrations stop dead the moment you close your lid, lose Wi-Fi, or move from desk to train.
+- **Plaintext secrets in generic cloud sandboxes:** When teams move agents into generic containers, they inject `GITHUB_TOKEN`, LLM API keys, and observability tokens straight into the VM environment. One prompt injection or compromised postinstall script can exfiltrate everything and push straight to `main`.
+
+## One runtime, two guarantees
+
+Cloud Agents solves both problems without forcing a trade-off between mobility and security:
+
+1. **Zero-secret execution inside Firecracker microVMs:** The VM never holds long-lived API keys, GitHub tokens, or Olympus credentials. An external egress proxy injects short-lived credentials only on allowlisted paths, enforces micro-USD spend caps, blocks package registry access during active runs, and forces draft PRs on feature branches.
+2. **Lossless session mobility:** OpenCode Teleport moves unpushed commits, staged/unstaged binary diffs, non-ignored untracked files, and full conversation history across laptops, BYO servers, and managed cloud VMs under a single-writer lease—so you never hit split-brain edits.
+
+## Compare execution modes
+
+| Mode | Compute | Account needed | Best for |
+|---|---|---|---|
+| **BYO Teleport** | Your own `opencode serve` (RPC, SSH, local) | No (MIT OSS) | Moving sessions across machines you already operate. |
+| **Teleport + Cloud** | Ephemeral Firecracker microVM | Yes | Closing your laptop mid-session and resuming later. |
+| **Unattended Runs & Triggers** | Warm-forked Firecracker microVM | Yes | Event-driven backlog pickup and alert triage. |

@@ -1,0 +1,31 @@
+---
+title: Instant Skill Rotation
+description: Propagate a policy or workflow fix to every connected agent instantly with zero manual upgrades.
+sidebar:
+  order: 20
+  label: Instant skill rotation
+---
+
+<Badge text="Preview" variant="warning" />
+
+When a security requirement or delivery gate changes, waiting weeks for engineers to pull updated skill forks leaves stale instructions running in production workflows. With Olympus MCP, one policy push compiles and rotates your organization's entire skill set automatically.
+
+## 1. Push one policy update
+
+Update your organization's doctrine, active posture, loops, or `overrides["repo:<owner>/<name>"]` layer in Dash (`dash.sibylline.group/gates`) or via CLI:
+
+```sh
+eris doctrine push
+```
+
+## 2. Automatic bundle compilation
+
+Saving the bundle computes a new 12-hex `bundle_sha` and compiles deterministic, byte-identical versions of `work`, `socrates`, and `bus-filter` (plus any per-repository override layers). If an agent requests the new version before background compilation finishes, Olympus compiles and caches it on first read.
+
+## 3. Zero-disruption rollout and auditability
+
+- **Pinned URIs never mutate mid-session:** Existing reads referencing an older `bundle_sha` keep receiving immutable, SHA-256-verified bytes.
+- **New sessions pick up the latest bundle immediately:** Both local editors and zero-secret cloud sandboxes see the refreshed `skill://org/<bundle_sha>/...` manifest on their next `skills/list` call—no laptop restarts or PRs across dozens of repos.
+- **90-day rollback safety:** Superseded bundles stay retained for 90 days, so rolling back a policy restores the prior `bundle_sha` cleanly without rebuilding.
+
+Next: make smaller, lower-cost models execute multi-step workflows reliably in **[Steer Smaller Models with HAL](/guides/steer-smaller-models-hal)**.

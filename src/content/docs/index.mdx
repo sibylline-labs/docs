@@ -1,241 +1,213 @@
 ---
 title: Sibylline Docs
-description: Open-source developer wedges and Olympus Cloud infrastructure for parallel coding-agent fleets — MCP skills, event bus, cloud sandboxes, passkey mandates, composable PR gates, architecture graphs, living docs, and friction telemetry.
+description: Run parallel coding-agent fleets safely without review bankruptcy, secret leaks, or drifting decisions.
+tableOfContents: false
 sidebar:
+  label: Overview
   order: 0
-  label: Introduction
 ---
 
-Sibylline Labs builds **open-source developer wedges** and **Olympus Cloud** for engineering teams running fleets of parallel coding agents (`Claude Code`, `OpenCode`, `Cursor`, `VS Code`, and `Codex`). Start with zero-account MIT and Apache-2.0 packages on your laptop or GitHub Actions, connect any MCP-capable agent directly to `https://mcp.sibylline.group/mcp` with no install, and graduate into **Olympus Cloud** with **GitHub or Linear sign-in** whenever you want shared org infrastructure.
+<section class="not-prose mt-2 mb-10">
+  <p class="max-w-2xl type-lead text-ink-2">
+    Run parallel coding agents safely across laptops, CI, and the cloud — start zero-install over MCP or open-source CLI, then add Olympus Cloud as your team grows.
+  </p>
 
-<CopyPrompt text="Connect to https://mcp.sibylline.group/mcp, call public_catalog, and read the install skill with sibylline_guide. If I also need local CLI workflows, install @sibylline-labs/eris (`bun add -g @sibylline-labs/eris@latest`), run `eris login` so I can approve the browser device code, and check my workspace with `eris whoami`." />
+  <div class="mt-6 flex flex-wrap items-center gap-3">
+    <LinkButton href="/quickstart" variant="primary" size="base">Quickstart <span aria-hidden="true">→</span></LinkButton>
+    <LinkButton href="/eris" variant="secondary" size="base" class="font-mono"><span aria-hidden="true" class="text-accent group-hover:text-current">&gt;_</span> Eris CLI</LinkButton>
+    <HeroAgentPrompt />
+    <AgentLogos />
+  </div>
+</section>
 
-## OSS Wedges × Olympus Cloud
+## Use cases of the moment
 
-Every Sibylline capability starts locally with open-source tooling and scales cleanly into hosted, US-pinned Durable Objects on Olympus Cloud — anchored in **GitHub, Linear, Executor, Logfire, and Slack** rather than a shadow issue tracker:
+<div class="not-prose mt-4 grid grid-cols-1 gap-4 lg:grid-cols-12">
+  <Card href="/guides/replace-polling-with-push-events" class="flex flex-col justify-between lg:col-span-5">
+    <div>
+      <div class="flex items-center justify-between gap-2">
+        <span class="inline-flex items-center gap-2 type-note text-ink-2"><ProductMark product="bus" class="size-4 shrink-0" /> Event Bus</span>
+        <Badge text="Featured" variant="success" />
+      </div>
+      <h3 class="mt-4 type-h3 text-ink transition-colors group-hover:text-accent">Inter-agent messaging without polling or wake storms</h3>
+      <p class="mt-3 type-ui font-normal text-ink-2">Stop burning tokens on retry loops. Stream typed events from Linear, GitHub, Logfire, and Executor directly to waiting agents, coordinate fleets through Agent Channels and Duck broadcasts, and keep delivery durable with replay cursors and sandbox leases.</p>
+    </div>
+    <div class="mt-6 flex items-center justify-between border-t border-hairline pt-4 type-ui text-accent">
+      <span>Read the guide</span>
+      <span aria-hidden="true" class="transition-transform group-hover:translate-x-0.5">→</span>
+    </div>
+  </Card>
 
-<pre class="mermaid">{`
-flowchart TB
-  subgraph FrontDoor["Front Door & Agent Surfaces"]
-    MCP["Olympus MCP (mcp.sibylline.group/mcp)<br/>Zero-Install SEP-2640 Skills · Lazy Auth · HAL _links"]
-    DASH["Olympus Dash (dash.sibylline.group)<br/>GitHub + Linear Sign-In · Org Control Plane"]
-    CLI["@sibylline-labs/eris (Apache-2.0)<br/>15 Composed Plugins · Linear ACP Workbench · Doctor"]
-  end
+  <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:col-span-7">
+    <Card href="/guides/zero-secret-cloud-sandboxes" class="flex flex-col justify-between">
+      <div>
+        <div class="flex items-center justify-between gap-2">
+          <span class="inline-flex items-center gap-2 type-note text-ink-2"><ProductMark product="cloud-agents" class="size-4 shrink-0" /> Cloud Agents</span>
+        </div>
+        <h3 class="mt-3 type-control text-ink transition-colors group-hover:text-accent">Zero-secret cloud coding agents</h3>
+        <p class="mt-1.5 type-ui font-normal text-ink-2">Run untrusted code inside Firecracker microVMs where real credentials never enter the sandbox.</p>
+      </div>
+      <span class="mt-4 type-note font-medium text-accent">Read guide →</span>
+    </Card>
 
-  subgraph OSS["Standalone Open-Source Wedges (Zero-Account Entry)"]
-    W_BUS["@sibylline-labs/agent-bus (MIT)<br/>Executor & MCP Event Client"]
-    W_TEL["@sibylline-labs/opencode-teleport (MIT)<br/>Dirty-Worktree BYO Teleport"]
-    W_MND["@sibylline-labs/mandate + mandate-payments (MIT)<br/>WebAuthn ES256 · HTTP PoP · Crossmint & AgentCard"]
-    W_GAT["sibylline-labs/gates-action@v2 (Apache-2.0)<br/>launch-readiness@1 · gates.yaml · Attestations"]
-    W_PRG["@sibylline-labs/pragma (MIT)<br/>Typed State-Machine Graph · Six Gates · 1.0.0-alpha1"]
-    W_HER["@sibylline-labs/hera (MIT)<br/>Effect v4 Workers, SQLite DOs & CLIs"]
-  end
+    <Card href="/mandate/guides/bound-tool-call-blast-radius" class="flex flex-col justify-between">
+      <div>
+        <div class="flex items-center justify-between gap-2">
+          <span class="inline-flex items-center gap-2 type-note text-ink-2"><ProductMark product="mandate" class="size-4 shrink-0" /> Mandate</span>
+          <Badge text="MIT" />
+        </div>
+        <h3 class="mt-3 type-control text-ink transition-colors group-hover:text-accent">Bound tool-call blast radius with passkeys</h3>
+        <p class="mt-1.5 type-ui font-normal text-ink-2">Replace broad bearer tokens with narrowing, WebAuthn-signed delegation chains.</p>
+      </div>
+      <span class="mt-4 type-note font-medium text-accent">Read guide →</span>
+    </Card>
 
-  subgraph Cloud["Olympus Cloud (api.sibylline.group · US-Pinned SQLite DOs)"]
-    C_BUS["Olympus Bus (GA)<br/>GitHub · Linear · Logfire · Executor · Channels"]
-    C_DEM["Demeter Cloud (Early Access)<br/>Zero-Secret Firecracker Sandboxes · Triggers"]
-    C_MND["Hosted Mandate (Early Access)<br/>Instant Revocation · Use Ledger · Doorbell"]
-    C_GAT["Formal Gates & Plutus (GA)<br/>Doctrines · SHA Receipts · linear-review · Asks"]
-    C_GRP["Multi-Tenant Graph (Pre-GA)<br/>Cross-Repo Estate Canvas"]
-    C_SOC["Socrates (GA) & Eris Yaks (GA)<br/>Living Docs · Canon · AI Yak Routing"]
-    C_LOR["Dionysus / Lore (Early Access)<br/>Team Reflexes · Ambient Slack @Dionysus"]
-  end
+    <Card href="/guides/stop-rotting-decisions" class="flex flex-col justify-between">
+      <div>
+        <div class="flex items-center justify-between gap-2">
+          <span class="inline-flex items-center gap-2 type-note text-ink-2"><ProductMark product="socrates" class="size-4 shrink-0" /> Socrates</span>
+        </div>
+        <h3 class="mt-3 type-control text-ink transition-colors group-hover:text-accent">Stop decisions &amp; NFRs from rotting</h3>
+        <p class="mt-1.5 type-ui font-normal text-ink-2">Keep Canon and living architecture docs current inside Linear with human-reviewed proposals.</p>
+      </div>
+      <span class="mt-4 type-note font-medium text-accent">Read guide →</span>
+    </Card>
 
-  W_BUS --> C_BUS
-  W_TEL --> C_DEM
-  W_MND --> C_MND
-  W_GAT --> C_GAT
-  W_PRG --> C_GRP
-  CLI --> DASH
-  CLI --> C_BUS
-  CLI --> C_GAT
-  CLI --> C_SOC
-  CLI --> C_DEM
-  MCP --> C_BUS
-  MCP --> C_GAT
-  MCP --> C_SOC
-  MCP --> C_MND
-  MCP --> C_GRP
-  MCP --> C_DEM
-  W_HER -.->|"Powers"| Cloud
-`}</pre>
+    <Card href="/guides/off-machine-pr-verification" class="flex flex-col justify-between">
+      <div>
+        <div class="flex items-center justify-between gap-2">
+          <span class="inline-flex items-center gap-2 type-note text-ink-2"><ProductMark product="gates" class="size-4 shrink-0" /> Formal Gates</span>
+        </div>
+        <h3 class="mt-3 type-control text-ink transition-colors group-hover:text-accent">Graduate off mandatory human PR review</h3>
+        <p class="mt-1.5 type-ui font-normal text-ink-2">Verify PR claims off the agent's machine with SHA-bound receipts and unwaivable safety floors.</p>
+      </div>
+      <span class="mt-4 type-note font-medium text-accent">Read guide →</span>
+    </Card>
+  </div>
+</div>
 
-## Start With Any Surface
+<div class="not-prose mt-4 mb-10">
+  <div class="flex flex-wrap items-center gap-2">
+    <a href="/guides#agent-coordination" class="no-underline"><Badge text="Coordination" class="transition-colors hover:border-accent hover:text-ink" /></a>
+    <a href="/guides#memory-and-context" class="no-underline"><Badge text="Memory & Canon" class="transition-colors hover:border-accent hover:text-ink" /></a>
+    <a href="/guides#verification-and-governance" class="no-underline"><Badge text="Verification" class="transition-colors hover:border-accent hover:text-ink" /></a>
+    <a href="/guides#security-and-isolation" class="no-underline"><Badge text="Security & Sandboxes" class="transition-colors hover:border-accent hover:text-ink" /></a>
+    <a href="/guides#tooling-and-telemetry" class="no-underline"><Badge text="CLI & Telemetry" class="transition-colors hover:border-accent hover:text-ink" /></a>
+  </div>
+  <div class="mt-3">
+    <a href="/guides" class="inline-flex items-center gap-1.5 type-ui text-accent no-underline hover:text-accent-strong">Browse all guides <span aria-hidden="true">→</span></a>
+  </div>
+</div>
 
-Pick the wedge or hosted product that removes your next bottleneck:
+## Products in the stack
 
-<CardGrid>
-  <LinkCard
-    title="Olympus MCP & Public Skills"
-    description="Zero-install Streamable HTTP server at mcp.sibylline.group/mcp uniting 15 public R2 skills (SEP-2640), Lazy Auth OAuth 2.1, HAL _links steering, and 19 product tools."
-    href="/mcp"
-  />
-  <LinkCard
-    title="Olympus Bus & Agent Bus"
-    description="GA push-driven event hub (Linear, GitHub, Logfire, Executor MCP Events) plus cross-harness Agent Channels, Duck broadcasts, and MIT @sibylline-labs/agent-bus."
-    href="/bus"
-  />
-  <LinkCard
-    title="OpenCode Teleport"
-    description="MIT bidirectional teleportation for live OpenCode V2 sessions, unpushed commits, and dirty worktrees between your laptop, BYO opencode serve, or Demeter Cloud."
-    href="/teleport"
-  />
-  <LinkCard
-    title="Demeter Cloud"
-    description="Zero-secret Firecracker microVMs for OpenCode V2 runs dispatched via eris demeter, event triggers, or /teleport—with allowlisted egress and draft-PR-only git push."
-    href="/demeter"
-  />
-  <LinkCard
-    title="Mandate & Mandate Pay"
-    description="MIT zero-dep WebCrypto passkey authority, HTTP PoP, live Touch ID Playground, and @sibylline-labs/mandate-payments for Crossmint Visa, Mastercard Agent Pay, and AgentCard v2."
-    href="/mandate"
-  />
-  <LinkCard
-    title="Composable Gates v2 & Formal Gates"
-    description="Zero-SaaS gates-action@v2 (launch-readiness@1, gates-policy@2) plus GA hosted doctrines, SHA-bound Linear receipts, linear-review, and docs-and-skills drift checks."
-    href="/gates"
-  />
-  <LinkCard
-    title="Pragma & Multi-Tenant Graph"
-    description="MIT typed state-machine architecture graphs for TypeScript & Python (schema 1.0.0-alpha1), six static gates, Mermaid PR diffs, and Olympus Graph."
-    href="/pragma"
-  />
-  <LinkCard
-    title="Socrates"
-    description="GA living architectural memory in Linear: Canon and House NFR Defaults, local $0 rubric@v4 scoring, daily Harmonize Epics, and conflict-checked doc surgery."
-    href="/socrates"
-  />
-  <LinkCard
-    title="Eris Yaks"
-    description="GA non-blocking harness friction telemetry: local Gitleaks + 13-class redaction, deduplicated Linear Triage clusters, and gemini-decision-1 intelligent routing."
-    href="/yaks"
-  />
-  <LinkCard
-    title="Dionysus (Lore)"
-    description="Early Access team anthropology capturing unspoken UX reflexes, house etymology, 90-day opt-in moments, Dash /lore posture controls, and @Dionysus ambient Slack."
-    href="/lore"
-  />
-  <LinkCard
-    title="Eris CLI & Linear ACP Workbench"
-    description="Apache-2.0 @sibylline-labs/eris CLI composing 15 plugins, eris doctor quota checkups, Rex 1.0 Plutus loops, and Linear ACP Workbench dual-cockpit agents."
-    href="/eris"
-  />
-  <LinkCard
-    title="Hera Framework"
-    description="MIT Effect v4 runtime powering every Olympus Worker: fail-closed HTTP/RPC routes, US-pinned SQLite Durable Objects, declarative state machines, outboxes, and CLIs."
-    href="/hera"
-  />
-</CardGrid>
+<Card class="not-prose mt-4 divide-y divide-hairline p-0 sm:p-0 overflow-hidden">
+  <a href="/eris" class="flex items-center justify-between gap-4 px-4 py-3 no-underline transition-colors hover:bg-sunken/50">
+    <div class="flex min-w-0 items-center gap-3">
+      <ProductMark product="eris" class="size-4.5 shrink-0" />
+      <div class="min-w-0">
+        <span class="type-ui font-semibold text-ink">Eris CLI</span>
+        <span class="ms-2 type-ui font-normal text-ink-2">Local CLI, workspace diagnostics, and Linear Workbench setup.</span>
+      </div>
+    </div>
+    <span class="shrink-0 type-note font-medium text-accent">Docs →</span>
+  </a>
+  <a href="/socrates" class="flex items-center justify-between gap-4 px-4 py-3 no-underline transition-colors hover:bg-sunken/50">
+    <div class="flex min-w-0 items-center gap-3">
+      <ProductMark product="socrates" class="size-4.5 shrink-0" />
+      <div class="min-w-0">
+        <span class="type-ui font-semibold text-ink">Socrates</span>
+        <span class="ms-2 type-ui font-normal text-ink-2">Living architectural memory, Org Canon, and review Epics in Linear.</span>
+      </div>
+    </div>
+    <span class="shrink-0 type-note font-medium text-accent">Docs →</span>
+  </a>
+  <a href="/gates" class="flex items-center justify-between gap-4 px-4 py-3 no-underline transition-colors hover:bg-sunken/50">
+    <div class="flex min-w-0 items-center gap-3">
+      <ProductMark product="gates" class="size-4.5 shrink-0" />
+      <div class="min-w-0">
+        <span class="type-ui font-semibold text-ink">Formal Gates</span>
+        <span class="ms-2 type-ui font-normal text-ink-2">Off-machine PR verification, doctrines, and SHA-bound receipts.</span>
+      </div>
+    </div>
+    <span class="shrink-0 type-note font-medium text-accent">Docs →</span>
+  </a>
+  <a href="/bus" class="flex items-center justify-between gap-4 px-4 py-3 no-underline transition-colors hover:bg-sunken/50">
+    <div class="flex min-w-0 items-center gap-3">
+      <ProductMark product="bus" class="size-4.5 shrink-0" />
+      <div class="min-w-0">
+        <span class="type-ui font-semibold text-ink">Event Bus</span>
+        <span class="ms-2 type-ui font-normal text-ink-2">Push events, replay cursors, Agent Channels, and Duck broadcasts.</span>
+      </div>
+    </div>
+    <span class="shrink-0 type-note font-medium text-accent">Docs →</span>
+  </a>
+  <a href="/yaks" class="flex items-center justify-between gap-4 px-4 py-3 no-underline transition-colors hover:bg-sunken/50">
+    <div class="flex min-w-0 items-center gap-3">
+      <ProductMark product="yak" class="size-4.5 shrink-0" />
+      <div class="min-w-0">
+        <span class="type-ui font-semibold text-ink">Yaks</span>
+        <span class="ms-2 type-ui font-normal text-ink-2">Redacted friction telemetry deduplicated into Linear Triage.</span>
+      </div>
+    </div>
+    <span class="shrink-0 type-note font-medium text-accent">Docs →</span>
+  </a>
+  <a href="/cloud-agents" class="flex items-center justify-between gap-4 px-4 py-3 no-underline transition-colors hover:bg-sunken/50">
+    <div class="flex min-w-0 items-center gap-3">
+      <ProductMark product="cloud-agents" class="size-4.5 shrink-0" />
+      <div class="min-w-0">
+        <span class="type-ui font-semibold text-ink">Cloud Agents</span>
+        <span class="ms-2 type-ui font-normal text-ink-2">Zero-secret Firecracker sandboxes and live worktree Teleport.</span>
+      </div>
+    </div>
+    <span class="shrink-0 type-note font-medium text-accent">Docs →</span>
+  </a>
+  <a href="/lore" class="flex items-center justify-between gap-4 px-4 py-3 no-underline transition-colors hover:bg-sunken/50">
+    <div class="flex min-w-0 items-center gap-3">
+      <ProductMark product="lore" class="size-4.5 shrink-0" />
+      <div class="min-w-0">
+        <span class="type-ui font-semibold text-ink">Ambient Lore</span>
+        <span class="ms-2 type-ui font-normal text-ink-2">Unwritten team reflexes and precedent injected before agents build.</span>
+      </div>
+    </div>
+    <span class="shrink-0 type-note font-medium text-accent">Docs →</span>
+  </a>
+  <a href="/mcp" class="flex items-center justify-between gap-4 px-4 py-3 no-underline transition-colors hover:bg-sunken/50">
+    <div class="flex min-w-0 items-center gap-3">
+      <ProductMark product="mcp" class="size-4.5 shrink-0" />
+      <div class="min-w-0">
+        <span class="type-ui font-semibold text-ink">Olympus MCP</span>
+        <span class="ms-2 type-ui font-normal text-ink-2">Zero-install MCP server with public skills, Lazy Auth, and HAL steering.</span>
+      </div>
+    </div>
+    <span class="shrink-0 type-note font-medium text-accent">Docs →</span>
+  </a>
+</Card>
 
-## Complete Product & OSS Matrix
+## Foundations
 
-Every availability badge, license, pricing slot, and Linear requirement below matches live Olympus contracts (`packages/contracts/src/product.ts` and `packages/contracts/src/billing-plan.ts`) and public repository licenses. On every priced Olympus Cloud product, the **first `3` active seats are always free** on both the Always-On Free Tier and paid à la carte plans (you only pay for seats `#4+`, with automatic `15%` / `25%` / `35%` seat-only bundle discounts — see **[Pricing](/platform/pricing)**):
+Open-source primitives you can adopt standalone—no cloud account required.
 
-| Product / Surface | OSS Package & License | Cloud Status | Pricing *(First 3 Active Seats Free)* | Requires Linear? |
-| --- | --- | --- | --- | --- |
-| **[Olympus Platform](/platform)** | — | **GA** (`accounts`, `linear-proxy`) | Platform (included, `$0`) | Optional (GitHub or Linear sign-in) |
-| **[Olympus MCP](/mcp)** | Public R2 catalog (`sibylline-labs/docs`) | **GA** (`mcp.sibylline.group/mcp`) | Included (public skills free) | No for public skills & Linear-free tools |
-| **[Eris CLI](/eris)** | `@sibylline-labs/eris` (**Apache-2.0**) | Client CLI + ACP Workbench | Open Source (`$0`) | Depends on invoked product |
-| **[Olympus Bus](/bus)** | `@sibylline-labs/agent-bus` (**MIT**) | **GA** (`bus`) | **Free `≤ 3` seats** · **`$3`/billed seat/mo** + `$0.50/100k` overage | **No** (works with GitHub sign-in alone) |
-| **[OpenCode Teleport](/teleport)** | `@sibylline-labs/opencode-teleport` (**MIT**) | BYO OSS + Demeter Cloud | Open Source (`$0` BYO) | **No** (BYO server needs zero account) |
-| **[Demeter Cloud](/demeter)** | `eris demeter` (**Apache-2.0**) + Teleport (**MIT**) | **Early Access** *(flagged `demeter`)* | Free in Early Access · **`$9`/billed seat/mo** at GA (`$0.35/hr` + `1.25×` LLM) | Leases Linear when acting on issues |
-| **[Mandate & Pay](/mandate)** | `@sibylline-labs/mandate*` (**MIT**, `v0.4.0`) | **Early Access** *(flagged `mandate`)* | Free in Early Access · **`$5`/billed seat/mo** at GA (`$0.50/50k` overage) | **No** (works with GitHub sign-in alone) |
-| **[Formal Gates](/gates)** | `sibylline-labs/gates-action@v2` (**Apache-2.0**) | **GA** (`gates`) | **Free `≤ 3` seats** · **`$5`/billed seat/mo** + `$1.50/100k` + `1.25×` decisions | Yes (hosted receipts); **No** for zero-SaaS `gates-action@v2` |
-| **[Pragma & Graph](/pragma)** | `@sibylline-labs/pragma` (**MIT**, `1.0.0-alpha1`) | **Pre-GA** (`graph`) | Free in Early Access · **`$3`/billed seat/mo** at GA (`$1.00/10k` overage) | **No** for local/CI `pragma`; leases Linear on hosted orgs |
-| **[Socrates](/socrates)** | `socrates-core` + `eris socrates` (**Apache-2.0**) | **GA** (`socrates`) | **Free `≤ 3` seats** · **`$3`/billed seat/mo** + optional `1.25×` LLM | Yes (living docs & Harmonize Epics live in Linear) |
-| **[Eris Yaks](/yaks)** | `eris yak` + `outbound-scan` (**Apache-2.0**) | **GA** (`yak`) | **Free `≤ 3` seats** · **`$3`/billed seat/mo** (`2,500` yaks/seat fair use) | Yes (`[Yak]` clusters file into Linear) |
-| **[Dionysus (Lore)](/lore)** | Early Access CLI (distributed with access) | **Early Access** (`dionysus`, operator override) | Free in Early Access · **`$5`/billed seat/mo** at GA (`$1/seat`, `$5` min, `1.25×`) | **No** (works with GitHub sign-in + Slack) |
-| **[Plutus](/plutus) & [Horsemen](/horsemen)** | `eris loop` (**Apache-2.0**) · Local notices | Included with Gates / Local pattern | Included | Yes for Linear claims (`Plutus`); **No** (`Horsemen`) |
-| **[Hera Framework](/hera)** | `@sibylline-labs/hera` (**MIT**) | Pure OSS SDK (no SaaS) | Open Source (`$0`) | **No** |
-
-<Aside type="tip" title="Read the full system architecture">
-  See [How Sibylline Fits Together](/architecture) to trace how standalone OSS wedges, `mcp.sibylline.group/mcp`, GitHub + Linear multi-provider identity, and isolated US-pinned Durable Objects compose into one engineering control plane. Also browse the interactive [Socrates API Reference](/api) and [Mandate API Reference](/mandate-api).
-</Aside>
-
-## Day-1 Quickstart
-
-Start zero-install over MCP, sign in with **GitHub or Linear**, and install `@sibylline-labs/eris` only when you want local CLI workflows:
-
-<Steps>
-  <Step title="Connect your agent over MCP (zero install, zero sign-in)">
-    Point your agent at `https://mcp.sibylline.group/mcp`. All 15 public skills are served anonymously over SEP-2640, MCP Resources, and `public_catalog` / `sibylline_guide`, and calling an authenticated tool triggers OAuth 2.1 Lazy Auth automatically.
-
-    <Tabs syncKey="mcp-client">
-      <TabItem label="Claude Code">
-        ```bash
-        claude mcp add --transport http sibylline https://mcp.sibylline.group/mcp
-        ```
-      </TabItem>
-      <TabItem label="OpenCode">
-        ```bash
-        opencode mcp add sibylline --url https://mcp.sibylline.group/mcp --global
-        OPENCODE_FLAGS=mcp_skills opencode
-        ```
-      </TabItem>
-      <TabItem label="VS Code">
-        Add to `~/.copilot/mcp-config.json`:
-
-        ```json
-        { "mcpServers": { "sibylline": { "type": "http", "url": "https://mcp.sibylline.group/mcp" } } }
-        ```
-      </TabItem>
-      <TabItem label="Cursor">
-        Add to `~/.cursor/mcp.json`:
-
-        ```json
-        { "mcpServers": { "sibylline": { "url": "https://mcp.sibylline.group/mcp" } } }
-        ```
-      </TabItem>
-    </Tabs>
-
-    Ask your agent to call `public_catalog` and follow the `install` skill (or connect Linear, or Claude Code on the web or mobile, via the auth-required alias `https://mcp.sibylline.group/org/mcp` — see [Olympus MCP Quickstart](/mcp/quickstart)).
-  </Step>
-  <Step title="Sign in with GitHub or Linear">
-    Open [dash.sibylline.group](https://dash.sibylline.group) and choose **Sign in with GitHub** or **Sign in with Linear**:
-
-    - **GitHub sign-in:** Creates a personal organization immediately with local `admin` standing — no Linear workspace required to run GA **Olympus Bus** (or Early Access **Mandate** and **Dionysus**). Invite teammates by GitHub username or link a Linear workspace later.
-    - **Linear sign-in:** Provisions an isolated US-pinned organization anchored 1:1 to your Linear workspace on the **Always-On Free Tier** (`≤ 3` active seats free forever, no credit card required; Seat `#4` starts a 14-day Team Upgrade Trial) across GA products (`yak`, `socrates`, `gates`, `bus`, `accounts`, `linear-proxy`), and installs the shared `eris` Linear app (`actor=app`). See [Pricing](/platform/pricing).
-  </Step>
-  <Step title="Install @sibylline-labs/eris and authenticate (optional CLI workflows)">
-    Install `eris` globally on Bun (`>= 1.4.4`) or run it ephemerally with `bunx` / `npx`, then approve the RFC 8628 device code in your browser:
-
-    ```bash
-    bun add -g @sibylline-labs/eris@latest
-    eris login
-    eris skills install
-    ```
-
-    `eris login` writes your `sib_` user token atomically to `~/.eris/yaks.json` (`0600`) and pulls your organization's hosted doctrine tree into `~/.eris/doctrine/<orgId>/`.
-  </Step>
-  <Step title="Verify your workspace and entitlements">
-    Confirm which organization your current directory targets, your Linear connection status, and active product entitlements:
-
-    ```bash
-    eris whoami
-    ```
-
-    ```text
-    org: 01J9X8K3M4N5P6Q7R8S9T0V1W2 (default)
-    why: this machine's default org
-    token: /Users/alex/.eris/yaks.json
-    url: https://api.sibylline.group
-    signed in to: 01J9X8K3M4N5P6Q7R8S9T0V1W2 (default)
-    role: admin
-    tier: free
-    linear: connected
-    entitlements: accounts trialing, yak trialing, graph none, socrates trialing, linear-proxy trialing, gates trialing, bus trialing, mandate none, demeter none, dionysus none
-    ```
-  </Step>
-  <Step title="Optional: register Eris agents with Linear Workbench">
-    Run `eris workbench setup` from your globally installed `eris` to register `eris-loop`, `eris-tpm`, and `eris-review` with Linear's local coding worker, then verify the setup with `eris workbench doctor`:
-
-    ```bash
-    eris workbench setup
-    eris workbench doctor
-    ```
-
-    This works both signed out (against local `doctrine.md`) and signed in (with hosted Doctrine, Socrates context, and gate receipts). See [Linear Workbench (`/eris/workbench/`)](/eris/workbench/) for runtime requirements, multi-repo `--workspace-root` setup, and signed-out vs. signed-in capabilities.
-  </Step>
-</Steps>
-
-Next, jump directly into [Linear Workbench](/eris/workbench/), [Olympus MCP Quickstart](/mcp/quickstart), [Olympus Platform Quickstart](/platform/quickstart), [Olympus Bus](/bus), [Formal Gates Quickstart](/gates/quickstart), [Mandate Pay](/mandate/mandate-pay), [Pragma Quickstart](/pragma/quickstart), [OpenCode Teleport Quickstart](/teleport/quickstart), or [Demeter Cloud Quickstart](/demeter/quickstart).
+<div class="not-prose mt-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
+  <Card href="/mandate">
+    <div class="flex items-center justify-between gap-2">
+      <span class="inline-flex items-center gap-2 type-control text-ink transition-colors group-hover:text-accent"><ProductMark product="mandate" class="size-4 shrink-0" /> Mandate</span>
+      <Badge text="MIT" />
+    </div>
+    <p class="mt-2 type-micro text-ink-2">Passkey delegation, HTTP PoP, and payment rails.</p>
+  </Card>
+  <Card href="/pragma">
+    <div class="flex items-center justify-between gap-2">
+      <span class="inline-flex items-center gap-2 type-control text-ink transition-colors group-hover:text-accent"><ProductMark product="pragma" class="size-4 shrink-0" /> Pragma</span>
+      <Badge text="MIT" />
+    </div>
+    <p class="mt-2 type-micro text-ink-2">Code-derived architecture graphs and 6 boundary gates.</p>
+  </Card>
+  <Card href="/hera">
+    <div class="flex items-center justify-between gap-2">
+      <span class="inline-flex items-center gap-2 type-control text-ink transition-colors group-hover:text-accent"><ProductMark product="hera" class="size-4 shrink-0" /> Hera Framework</span>
+      <Badge text="MIT" />
+    </div>
+    <p class="mt-2 type-micro text-ink-2">Effect v4 runtime for Workers, Durable Objects, and CLIs.</p>
+  </Card>
+</div>

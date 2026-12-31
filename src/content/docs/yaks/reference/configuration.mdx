@@ -1,0 +1,60 @@
+---
+title: Configuration Reference
+description: Route every friction signal to the right team and cap noise before it reaches human triage.
+sidebar:
+  order: 1
+  label: Configuration
+---
+
+Manage your organization's Yaks destination from the terminal (`eris yak config`) or in the web portal at `dash.sibylline.group/yak/settings`.
+
+## CLI configuration (`eris yak config`)
+
+`eris yak config set` applies a partial patch—omitted flags keep their existing value. Every value is verified case-insensitively against live `eris yak discover` output before saving.
+
+```sh
+# Inspect active configuration (any member or service token)
+eris yak config get
+
+# Configure team, default project, Triage state, labels, and intelligent routing (admin)
+eris yak config set \
+  --team PLAT \
+  --project "Developer Experience" \
+  --state Triage \
+  --labels "Yak,Platform" \
+  --auto-route-projects true \
+  --component-label-group Component
+
+# Clear optional fields back to defaults
+eris yak config set --project none --state none --labels none --component-label-group none
+```
+
+- **Plain labels vs. label groups:** `--labels` accepts plain labels only; `--component-label-group` accepts Linear label groups (`isGroup: true`) only so the router can pick at most one active child label per founding issue.
+- **Automatic base labels:** When a team is configured for the first time or changed, Olympus ensures `Yak`, `Bug`, and `Improvement` exist on that team and wires empty slots (`issue` → `Bug`, `suggest` → `Improvement`, base → `Yak`).
+
+## Routing & priority settings
+
+| Setting | Default | Behavior |
+|---|---|---|
+| `auto_route_projects` | `true` | Routes founding issues across open Linear projects at <code>&gt;= 0.65</code> confidence (fails open to <code>project_id</code>):<ul><li><code>started</code></li><li><code>planned</code></li><li><code>backlog</code></li></ul> |
+| `component_label_group_id` | `null` | Picks at most one active child label from the selected group at `>= 0.70` confidence. |
+| `fatal_urgent` | `true` | Marks `[Yak][Fatal]` issues as **Urgent** priority in Linear. |
+
+## Rolling flood caps
+
+Configure caps in `dash.sibylline.group/yak/settings` to protect Linear from runaway loops:
+
+| Cap | Default | Behavior when reached |
+|---|---|---|
+| `new_issue_cap` | `20` | Max new Linear issues minted per rolling window. Excess observations stay `pending` and drain automatically. |
+| `new_issue_window_minutes` | `60` | Rolling window length for `new_issue_cap`. |
+| `comments_per_cluster_cap` | `50` | Max repeat-observation comments posted onto one cluster's issue. |
+
+## Multi-org checkout pinning
+
+In multi-workspace checkouts, pin the organization ULID in root `eris.yaml` so agents never file into the wrong company's Linear:
+
+```yaml title="eris.yaml"
+repo:
+  org: 01HZX3K5Q8W2N4R6T8V0Y2B4D6
+```

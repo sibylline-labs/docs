@@ -1,0 +1,53 @@
+---
+title: Stop rotting decisions across parallel repos
+description: Keep parallel teams from shipping contradictory decisions without slowing down to groom wikis.
+sidebar:
+  order: 4
+  label: Stop rotting decisions
+---
+
+When two repos ship opposite assumptions in the same afternoon, the problem is rarely intelligence—it is that the settled decision lived somewhere nobody read before writing code.
+
+This guide shows the smallest loop that keeps decisions fresh across every session: **enrol one project, capture when choices settle, and consult before every plan**.
+
+## 1. Pick one active project—not your whole workspace
+
+You do not need to migrate existing decision logs or freeze every team's docs. Start with the project that changes fastest:
+
+```sh
+eris socrates enrol "Acme Payments"
+```
+
+Unenrolled projects (including compliance or legal logs) stay completely untouched.
+
+## 2. Make consultation the first step of planning
+
+Before writing a plan or picking between two approaches, read the live brief:
+
+```sh
+eris socrates consult --brief --project "Acme Payments"
+```
+
+The brief puts your org's `Canon` at the top, followed by the project's active rules (`## Current`), and leads with a clear verdict:
+
+- **`clear`** — No conflicts with settled rules. Proceed.
+- **`conflicts`** — Your plan touches or contradicts a settled rule. File a conflict before coding.
+- **`contested`** — An open review issue already covers this area. Check its thread first.
+
+With `eris skills install` complete, the `socrates-consult` skill runs this step automatically before planning.
+
+## 3. Capture decisions by reversibility
+
+Not every choice deserves a meeting or review ticket:
+
+- **Two-way habits (`--kind practice`)**—like "ship migrations in their own commit"—write straight into `<Project> - Practices` with zero review friction.
+- **One-way doors (`--kind decision`)**—schema keys, auth boundaries, cross-repo contracts—batch into one daily `Harmonize` review Epic assigned to the project lead.
+- **Inferred premises (`--target ka`)**—assumptions not yet observed in production—track in `Key Assumptions` until verified.
+
+## 4. Retire old prose cleanly
+
+When a new decision replaces an old one, Socrates moves the old entry intact to `## Superseded` with a `superseded-by:` pointer. Nothing disappears from the audit trail, while `## Current` stays small enough for every agent to read in seconds.
+
+## Next guide
+
+Ready to enforce company-wide invariants across every repo without constant PM policing? Continue to [Anti-rot NFRs without PM hygiene](/guides/anti-rot-nfrs-without-pm-hygiene).

@@ -1,0 +1,32 @@
+---
+title: Clustering & Redaction
+description: Fix the highest-impact tooling pain first while keeping local credentials strictly off your tracker.
+sidebar:
+  order: 1
+  label: Clustering & Redaction
+---
+
+Four design invariants keep Eris Yaks high-signal and safe under parallel agent traffic.
+
+## The three verbs
+
+| Verb | When to use | Cluster pool | Linear title |
+|---|---|---|---|
+| `issue` | Confirmed or suspected defect in tooling, hooks, scripts, or docs. | `report` | `[Yak] <summary>` |
+| `suggest` | Nothing is broken, but a better flag, script, or rule would save turns. | `report` | `[Yak] <summary>` |
+| `fatal` | The harness or substrate broke and the task already stopped. | `fatal` | `[Yak][Fatal] <summary>` (Urgent by default) |
+
+Pooling `issue` and `suggest` under `report` lets related friction converge on one thread, while isolating `fatal` guarantees urgent outages never get buried inside routine suggestions.
+
+## Two-stage deduplication
+
+1. **Exact replay key at ingress:** Before sending, the CLI hashes `device_id`, `execution_id`, `verb`, and the redacted `{ summary, body, evidence }`. Re-running the same command in the same session returns the existing receipt (`already recorded: <id>`) with zero duplicate writes. Enrichment flags (`--repro`, `--repo`, `--vendor`) stay outside the key so adding context never forks an observation.
+2. **Semantic clustering with deterministic fallback:** During background drain, Yaks matches each fresh observation against recent clusters of the same kind (`report` or `fatal`). Strong matches (`>= 0.75`) append a standard observation comment; possible matches (`0.55–0.74`) append a low-confidence comment noting the score; unmatched reports mint a new `[Yak]` issue. If semantic matching is unavailable or below floor, Yaks falls back immediately to normalized keyword overlap and Levenshtein similarity.
+
+## Closed-issue lineage
+
+If a new observation matches a cluster whose Linear issue is already closed (`completed` or `canceled`), Yaks never silently drops it or reopens finished work. It creates a fresh `[Yak]` issue in Triage and links it as `related` to the closed predecessor. Matches against `duplicate` issues automatically follow the duplicate link to the open survivor.
+
+## Local-first 13-class redaction
+
+Before computing idempotency keys or opening a socket, `eris yak` scrubs credential-shaped strings in `summary`, `body`, `evidence`, `repro`, `--repo`, and git provenance using 13 ordered classes (`gcp-private-key`, `pem`, `jwt`, `sib-token`, `sibdc-code`, `aws-key`, `github-token`, `slack-token`, `google-api-key`, `sk-key`, `auth-header`, `conn-string`, and `assignment`), replacing matches with `«redacted:<class>»`. The ingestion endpoint runs the same scrubber server-side as defense in depth and purges full observation payloads 30 days after delivery while keeping deduplication keys intact.

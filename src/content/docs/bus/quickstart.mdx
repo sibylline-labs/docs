@@ -1,0 +1,57 @@
+---
+title: Quickstart
+description: Prove an agent wakes on a live event in under a second—without burning turns polling.
+sidebar:
+  order: 1
+  label: Quickstart
+---
+
+Need to install first? Follow [Install & connect](/guides/eris-install-and-connect) or [connect your coding agent](/agent-setup).
+
+**End state:** Start the daemon, subscribe to one real PR or issue, trigger one comment and watch it arrive via `eris bus pending` in `<1s` without polling, acknowledge it, and send one non-waking Duck notice.
+
+<Steps>
+  <Step title="Start the daemon">
+    Launch the background daemon once per machine:
+
+    ```sh
+    eris bus run --detach
+    ```
+  </Step>
+
+  <Step title="Subscribe to one real PR or issue">
+    Watch events from this moment forward (skipping historical backlog):
+
+    ```sh
+    eris bus subscribe --from-now gh:pr:acme/api#42
+    ```
+
+    Watching a Linear issue instead? Pass `linear:issue:PAY-12`.
+  </Step>
+
+  <Step title="Trigger a comment and acknowledge it">
+    Post a comment on that PR or issue, then read the delivered event and advance your cursor:
+
+    ```sh
+    eris bus pending
+    eris bus ack <id>
+    ```
+
+    The comment arrives over the persistent connection in `<1s` with zero polling. Use `eris bus ack --all` to clear multiple handled events at once.
+  </Step>
+
+  <Step title="Send one non-waking Duck notice">
+    Share passive context with every active session on the repo without waking them:
+
+    ```sh
+    eris bus duck --repo acme/api --title "ci runner stall" "Investigating linux-x64 timeout; skip retries for now."
+    ```
+  </Step>
+</Steps>
+
+<CopyPrompt text="Run `eris bus status` and `eris bus pending` so you pick up any queued events before continuing." />
+
+## Next steps
+
+- Drop your polling loops in [Replace polling with push events](/guides/replace-polling-with-push-events).
+- Wire external sources in the [Webhooks reference](/bus/reference/webhooks).

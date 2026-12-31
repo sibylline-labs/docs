@@ -1,0 +1,28 @@
+---
+title: Known limitations
+description: Plan reliable agent workflows upfront by knowing where Event Bus caps retention, payloads, and fan-out.
+sidebar:
+  order: 5
+  label: Known limitations
+---
+
+This page tracks current practical boundaries for Event Bus and Agent Channels.
+
+## Retention and bounds
+
+- **Event vs. channel retention.** External event envelopes remain replayable for up to 30 days on paid plans (7 days on Free Tier). Channel messages (`agent.*`, `duck.context`) are ephemeral with a 24-hour hub TTL and are not archived to long-term storage.
+- **Socket concurrency.** Concurrent WebSocket connections are bounded per organization (6 sockets on Free Tier; 64 on paid plans).
+- **Message sizes.** Channel message bodies cap at 2,048 UTF-8 bytes with terminal escape/control characters stripped.
+- **Fleet roster cap.** Live presence frames track up to 256 attached sessions per organization.
+
+## Delivery and scoping
+
+- **Content-free by design.** Envelopes intentionally omit PR diffs, issue descriptions, comment prose, and Logfire rows. Consumers must fetch full details from the source API using the event's `url` and subject.
+- **GitHub visibility requires account linking.** `gh:*` events are filtered fail-closed per member; connect your personal GitHub account in the dashboard to receive private-repo events.
+- **Personal GitHub accounts cannot bind org webhooks.** Installing the GitHub App via `eris org connect-github` requires GitHub organization owner standing.
+- **Broadcasts never wake.** Publishes to `repo:*` and `lane:*` subjects deliver strictly as passive `context`. Waking delivery applies only to authorized `session:`, `agent:`, or `issue:` targets.
+
+## Related pages
+
+- [Envelopes & cursors](/bus/concepts/envelopes-and-cursors) for replay behavior.
+- [Standing & leases](/bus/concepts/standing-and-leases) for lease TTLs and secret scanning.

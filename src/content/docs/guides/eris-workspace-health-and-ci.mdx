@@ -1,0 +1,72 @@
+---
+title: Workspace health, usage, and CI
+description: Catch misconfigured agents, runaway spend, and stale backlogs before they stall shipping velocity.
+sidebar:
+  order: 3
+  label: Workspace health & CI
+---
+
+<Badge text="Preview" variant="warning" />
+
+Once Eris is running across laptops and CI pipelines, three habits keep things predictable: checking local health before debugging, auditing project hygiene before plans sprawl, and isolating CI with scoped service tokens.
+
+## 1. Diagnose local and org health
+
+Run `eris doctor` before chasing auth or config errors:
+
+```sh
+# Check local agent configuration and connectivity
+eris doctor
+
+# Include signed-in organization health and integrations
+eris doctor --org
+
+# Apply safe, reversible local fixes automatically
+eris doctor --fix
+```
+
+Review recent local agent quota usage across projects:
+
+```sh
+eris doctor --usage --days 7
+```
+
+## 2. Run read-only workspace hygiene audits
+
+Audit Linear initiatives, projects, and decision-capture health without mutating any ticket:
+
+```sh
+eris tpm audit --project <project-name>
+```
+
+Pass `--repo` or `--initiative` to narrow the scope, or `--strict` in automated reporting jobs when you want findings to exit non-zero.
+
+## 3. Mint scoped tokens for CI
+
+Never copy a personal device login from `~/.eris/yaks.json` into CI secrets. Mint a dedicated service token scoped strictly to what the job needs:
+
+```sh
+# Create a scoped CI token
+eris tokens create --name ci-gates --scope gates:read
+
+# List active tokens
+eris tokens ls
+
+# Revoke when rotating or retiring a job
+eris tokens revoke <token-id>
+```
+
+Export the token as `ERIS_YAKS_TOKEN` in your CI secret store and pin `ERIS_ORG` if the runner operates without an `eris.yaml` manifest.
+
+## 4. Inspect archived events
+
+When troubleshooting missing automation triggers or deliveries, check the org event archive by UTC day:
+
+```sh
+eris events list --product gates --day 2026-12-31
+```
+
+## Next steps
+
+- Review all environment variables in [Configuration](/eris/reference/configuration).
+- Enforce PR checks with [Off-machine PR verification](/guides/off-machine-pr-verification).

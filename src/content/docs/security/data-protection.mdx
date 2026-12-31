@@ -1,0 +1,63 @@
+---
+title: Data Protection
+description: Verify how Olympus protects customer metadata across transit, storage, and execution before approving deployment.
+sidebar:
+  order: 3
+  label: Data Protection
+---
+
+Following a strict reference-architecture model, this page breaks down concrete runtime protections across **data in transit**, **data at rest**, and **data in use**.
+
+## Lifecycle Overview
+
+<pre class="mermaid">{`flowchart LR
+  subgraph Transit["In Transit"]
+    TLS["TLS 1.2+ / HTTPS enforced<br/>CLI refuses cleartext HTTP"]
+  end
+
+  subgraph InUse["In Use"]
+    Isolate["V8 Isolates (WorkerEntrypoint)<br/>Header stripping · SHA-256 hash<br/>Typed log redaction"]
+    VM["Firecracker KVM MicroVM<br/>Zero long-lived secrets"]
+  end
+
+  subgraph AtRest["At Rest (US Jurisdiction)"]
+    DO["Per-Org SQLite DOs<br/>AES-256-GCM Envelope Encryption<br/>Per-Record AAD Binding"]
+    R2["US-Pinned R2 Buckets<br/>Archives & Compiled Skills"]
+  end
+
+  TLS -->|"1. Terminates at edge"| Isolate
+  Isolate -->|"2. Private RPC (no raw creds)"| DO
+  Isolate -->|"3. Scoped object write"| R2
+  VM -->|"4. Egress proxy (scrubbed)"| TLS
+
+  style Transit stroke:#1a6b3c,stroke-width:2px,stroke-dasharray:5 5
+  style InUse stroke:#1a6b3c,stroke-width:2px,stroke-dasharray:5 5
+  style AtRest stroke:#8b8a87,stroke-width:2px,stroke-dasharray:5 5`}</pre>
+
+### Numbered Hop Legend
+
+1. **Ingress termination:** Edge accepts TLS 1.2+ only; local CLI refuses non-loopback `http:` URLs (`login-url-refused`) prior to socket open.
+2. **Internal transport:** Verified context objects cross private Cloudflare service bindings without raw `Authorization` or `Cookie` headers.
+3. **Residency-pinned storage:** All Durable Objects and R2 buckets are instantiated with `jurisdiction: "us"`.
+4. **Sandbox egress:** Untrusted code executes inside Firecracker KVM with deny-default networking and mandatory JSON secret scrubbing.
+
+## Data in Transit
+
+- **Mandatory HTTPS:** Public API (`api.sibylline.group`), MCP (`mcp.sibylline.group`), and Portal (`dash.sibylline.group`) enforce HTTPS. Loopback `http:` (`localhost`, `127.0.0.1`, `[::1]`) is permitted only for local development.
+- **Session cookies:** Issued as `HttpOnly; Secure; SameSite=Lax` with strict exact-`Origin` CSRF validation on every mutating portal request.
+- **Webhook authenticity:** Vendor webhooks are cryptographically signature-verified inside isolated ingest Workers before enqueueing.
+
+## Data at Rest
+
+- **Physical tenant partitioning:** Rather than shared multi-tenant tables guarded by `WHERE org_id = ?`, every organization receives dedicated per-org SQLite Durable Objects pinned to `US`.
+- **Irreversible credential hashing:** Bearer tokens (`sib_`), refresh tokens (`sor_`), authorization codes (`soc_`), bus leases (`obl_`), and session cookies are stored solely as **SHA-256 digests**.
+- **Envelope encryption (AES-256-GCM):** External OAuth tokens and custody handles use random non-extractable per-org 256-bit DEKs wrapped under KEKs with 12-byte random IVs and per-record Associated Data (AAD) binding org and slot identity.
+- **US-pinned object storage:** Archival, control-export, graph-ledger, and compiled skill R2 buckets reside strictly in `US` jurisdiction.
+
+## Data in Use
+
+- **Zero plaintext in internal RPC:** Gateway isolates hash tokens before calling Accounts and strip credential headers before calling domain Workers.
+- **Per-Worker log redaction:** Structured loggers recursively scrub credential-named keys (`token`, `secret`, `kek`, `dek`, `authorization`, `cookie`, etc.) and secret-prefixed string shapes before export.
+- **KVM workload isolation:** Untrusted agent runs execute inside dedicated **Firecracker microVMs** with zero long-lived vendor or Olympus keys inside guest memory.
+
+See [Secret Custody](/security/secret-custody) and [Redaction](/security/redaction) for implementation details.

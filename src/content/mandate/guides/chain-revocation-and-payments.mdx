@@ -1,0 +1,51 @@
+---
+title: Chain Revocation and Mandate Pay
+description: Kill a compromised delegation tree instantly and enforce hard spend caps before money moves.
+sidebar:
+  order: 4
+  label: Revocation & Payments
+---
+
+<Badge text="Preview" variant="warning" /> <Badge text="Full Lift" variant="outline" />
+
+Stateless proofs stop at expiry (`exp`). When an autonomous fleet holds spending power or irreversible write access, upgrade the same scope grammar to **Tier 2 online authority** and **Mandate Pay** (`@sibylline-labs/mandate-payments`).
+
+<PackageManagers pkg="@sibylline-labs/mandate-payments" args="@sibylline-labs/mandate" />
+
+## Instant Subtree Revocation
+
+Every Tier 2 mandate handle (`mnd_<orgId>_<secret>`) belongs to a root node inside your isolated Mandate Authority. Calling `POST /v1/mandates/{id}/revoke` marks the node and **every attenuated descendant** revoked immediately — no passkey prompt required. Departing members trigger automatic revocation of all active subtrees they rooted.
+
+Each authorized use returns a signed ES256 `mandate-use+jws` stamp verifiable offline against `/.well-known/jwks.json`, preserving tamper-evident audit proof even after handles expire or are revoked. Explore the endpoints in the [Mandate API Explorer](/mandate-api).
+
+## Cumulative Spend Caps with `payments:spend`
+
+`@sibylline-labs/mandate-payments` keeps core `@sibylline-labs/mandate` rail-agnostic by registering `PAYMENT_MANDATE_REGISTRY` with the `payments:spend` capability (`max`, `currency`, optional `merchant`, optional `rail`):
+
+```ts
+import {
+  PAYMENT_MANDATE_REGISTRY,
+  buildPaymentScope,
+} from "@sibylline-labs/mandate-payments";
+import { narrows } from "@sibylline-labs/mandate";
+
+const rootCap = buildPaymentScope({
+  maxCents: 2000,
+  currency: "GBP",
+  rail: ["crossmint", "agentcard"],
+});
+
+const workerCap = buildPaymentScope({
+  maxCents: 1200,
+  currency: "GBP",
+  rail: "crossmint",
+});
+
+narrows([rootCap], workerCap, { registry: PAYMENT_MANDATE_REGISTRY }); // true
+```
+
+If a root authorizes `GBP 20.00` and spawns two workers capped at `GBP 12.00` each, `createPaymentMandateGate()` tracks cumulative spend per hop: after Worker A draws `GBP 12.00`, Worker B attempting `GBP 9.00` fails closed with `cap_exceeded` and **zero upstream rail calls**.
+
+- **Crossmint rail:** Visa Intelligent Commerce (`vic`) and Mastercard Agent Pay (`agentpay`) with RS256 JWKS buyer JWTs and strict environment key guards.
+- **AgentCard `/api/v2` rail:** Virtual cards with `Idempotency-Key` protection and automatic PAN/CVC redaction.
+- **Cascade cancellation:** Calling `gate.revokeRoot(rootId)` revokes the mandate tree and cancels open Crossmint checkouts or closes issued AgentCard virtual cards.

@@ -1,0 +1,74 @@
+---
+title: Dual cockpit with Linear Workbench
+description: Stay in flow across Linear and your terminal without double-working issues or losing loop state.
+sidebar:
+  order: 2
+  label: Dual cockpit & Workbench
+---
+
+You can start governed coding work from two places—**Linear Workbench** or your **terminal**—and both share one claim ledger, one active doctrine, and one session list.
+
+| Capability | Linear Workbench | Terminal |
+|---|---|---|
+| Start an issue loop | Pick `eris-loop` and name the issue | `eris loop launch <issue>` |
+| Coordinate a project | Pick `eris-tpm` | Terminal TPM session |
+| Review a pull request | Pick `eris-review` | Doctrine-routed review |
+| Policy source | Active org doctrine | Same active org doctrine |
+| Session tracking | Shared local registry | `eris loop status` |
+
+## Set up Workbench
+
+<Steps>
+  <Step title="Register the ACP agents">
+    Install Linear's local coding worker, then register `eris-loop`, `eris-tpm`, and `eris-review`:
+
+    ```sh
+    eris workbench setup
+    ```
+
+    You can also pass `--targets` or `--workspace-root` to limit registration to specific directories.
+  </Step>
+
+  <Step title="Verify wiring">
+    Confirm the worker, runtimes, and active doctrine parse cleanly:
+
+    ```sh
+    eris workbench doctor
+    ```
+
+    Inspect registered agents at any time with `eris workbench status`.
+  </Step>
+
+  <Step title="Launch from either cockpit">
+    Start a session in Linear Workbench by selecting `eris-loop` and naming an issue, or launch from the terminal with `eris loop launch`.
+  </Step>
+</Steps>
+
+## One shared session view
+
+Every Workbench session registers alongside terminal loops, so one set of commands manages both:
+
+```sh
+# List active Workbench and terminal loops together
+eris loop status
+
+# Jump straight into a running session's checkout
+eris loop open <ref>
+
+# Close finished sessions while protecting active Workbench checkouts
+eris loop reap
+```
+
+If a Workbench prompt names an issue already held by a local loop, Eris refuses the duplicate launch with `loop-claim-active`.
+
+## Uninstalling cleanly
+
+Remove registered agents without touching your doctrines or stored credentials:
+
+```sh
+eris workbench uninstall
+```
+
+## Next step
+
+Keep your local environment, usage budgets, and CI tokens healthy in [Workspace health and CI](/guides/eris-workspace-health-and-ci).

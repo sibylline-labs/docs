@@ -1,0 +1,30 @@
+---
+title: Known Limitations
+description: Know exactly what static analysis proves today so you pair Pragma with the right runtime checks.
+sidebar:
+  order: 8
+  label: Known Limitations
+---
+
+Pragma favors deterministic, fast, zero-execution analysis over whole-program symbolic evaluation. Understand these boundaries before relying on a green gate:
+
+## Static Scanning Constraints
+
+- **Static literals only.** Arguments passed to `defineObject`, `defineDoor`, `defineClient`, `verifier`, and `pragma.ts` must be static literals or declared `srn:` constants. Dynamic spreads, computed keys, and runtime-assembled strings fail closed with `pragma-ts-unreadable` or `pragma-ts-unresolved`.
+- **No runtime evaluation or type-checking.** Pragma does not run `tsc`, `mypy`, or your code. It verifies declared contracts, transport boundaries, and custody edges — not business-logic correctness inside handler bodies.
+- **No automatic visibility into undeclared dynamic code.** Code using reflection, `eval`, or dynamically constructed HTTP clients outside scanned patterns falls outside the static graph.
+
+## Cross-Repo & Environment Boundaries
+
+- **Pins degrade when remotes are unreachable.** Without `--strict`, an unmeasured cross-repo pin emits a warning rather than blocking. Enable `strict: "true"` in CI whenever cross-repo contracts are release-critical.
+- **Observations are point-in-time.** `pragma.observations.json` entries carry `observed_at` and `ttl_seconds` (default `86400` on `https:` and `eth_call:` probes). Expired observations fail closed rather than silently trusting stale state.
+
+## Browser Entry Differences
+
+- `@sibylline-labs/pragma/browser` (`verifyVirtualRepo`) executes only the built-in in-memory `ast-grep` rules (`sec-empty-secret-compare`, `sec-raw-sql-interpolation`) unless the host supplies external `astGrepHits`.
+- `// ast-grep-ignore` has no effect in browser mode; use `// @pragma-allow arch-ast-rule-violation: <reason>` where an archetype permits overrides.
+- GitHub Actions workflow checks (`verifyVirtualWorkflows`) run via the browser entry or CI workflow packs, not inside `pragma lint`.
+
+## Migration Caveat
+
+- Legacy YAML manifests (`pragma.yaml`, `eris.yaml`, `pragma.boundaries.yaml`) are no longer read on HEAD (`yaml-manifest-deprecated`). They remain accepted on `--base` refs solely so migration PRs can pass `G-Posture`.

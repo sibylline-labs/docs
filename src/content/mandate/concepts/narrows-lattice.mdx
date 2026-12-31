@@ -1,0 +1,37 @@
+---
+title: The narrows() Lattice
+description: Guarantee delegated sub-agents can only lose power—never gain scope or spend—at every handoff.
+sidebar:
+  order: 6
+  label: The narrows() Lattice
+---
+
+Every Mandate scope is a canonical URI string (`mandate:<domain>:<action>?<sorted-params>`). When an agent delegates a child capability or a verifier checks whether a proof covers a requested action, both invoke the same pure function: `narrows(parentScopes, requestedScope, { registry })`.
+
+## Six Typed Constraint Dimensions
+
+Unknown verbs, unregistered parameters, and malformed encodings always fail closed (`scope_unregistered` or `invalid_structure`). Each registered parameter declares one of six lattice types:
+
+| Type | Rule for `child` to narrow `parent` | Example |
+| --- | --- | --- |
+| `int` | `child <= parent` (positive integer bound) | `max=1200` narrows `max=2000` |
+| `timestamp` | `child <= parent` (ISO/epoch upper bound) | Earlier `exp` narrows later `exp` |
+| `set` | `child ⊆ parent` (comma-separated subset) | `methods=GET` narrows `methods=GET,POST` |
+| `level` | Ordered rank `child <= parent` | `read` narrows `write` |
+| `enum` | Exact match against declared value list | `rail=crossmint` narrows `rail=crossmint,agentcard` |
+| `ref` | Segment-boundary prefix match | `/v1/orders/42` narrows `/v1/orders`; rejects `/v1/orders-admin` and `..` |
+
+## Canonical Registries
+
+- **`CORE_MANDATE_REGISTRY`** — Six open-standard verbs: `exec:run`, `tool:call`, `http:request`, `file:write`, `git:push`, `browser:act`. Pass this registry at external edges to keep the accepted surface minimal.
+- **`PAYMENT_MANDATE_REGISTRY`** — Composes `CORE_MANDATE_REGISTRY` with `payments:spend` from `@sibylline-labs/mandate-payments`.
+- **`GOVERNANCE_MANDATE_REGISTRY`** — Workflow and governance verbs such as `gate:skip`, `door:signoff`, and `org:configure`.
+- **Custom registries** — Compose `{ ...CORE_MANDATE_REGISTRY, ...yourVerbs }` and validate at boot with `checkMandateRegistry()`.
+
+## Path and Argument Safety
+
+- URL and path `ref` checks normalize strictly on segment boundaries and reject dot-segments (`.` and `..`), preventing traversal escapes.
+- Shell execution scopes pin `argv_sha256` and execute with `shell: false`, blocking metacharacter injection.
+- Direct-root-only verbs require `max_depth === 0` and zero delegation links (`direct_root_only`).
+
+See [SDK and Middleware Reference](/mandate/reference/sdk-and-middleware) for the full function signatures.

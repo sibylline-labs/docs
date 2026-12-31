@@ -1,0 +1,61 @@
+---
+title: Delegate Coordinator Authority
+description: Let coordinator agents spawn short-lived helpers safely without ever widening the original human grant.
+sidebar:
+  order: 3
+  label: Delegate Authority
+---
+
+<Badge text="Team Scale" variant="note" />
+
+Multi-agent workflows break least privilege when a coordinator forwards its own credential to every worker. Mandate lets the coordinator mint a strictly narrower child capability locally using its ephemeral `cnf.jwk` private key — zero extra passkey prompts, zero network round-trips.
+
+## Attenuation Flow
+
+<pre class="mermaid">{`flowchart LR
+  Root["Human Root Mandate<br/>methods=GET,POST · max_depth=2 · exp=+15m"]
+  Coord["Coordinator Agent<br/>Holds parent cnf.jwk"]
+  Sub["Worker Sub-Agent<br/>methods=GET · max_depth=0 · exp=+5m<br/>Own ephemeral cnf.jwk"]
+
+  Root -->|"WebAuthn ES256"| Coord
+  Coord -->|"attenuateOfflineProof()<br/>mandate-link+jws"| Sub`}</pre>
+
+Each link commits to `parent_digest = SHA-256(previous_hop)` and must strictly narrow every bound: `child.max_depth < parent.max_depth`, `child.exp <= parent.exp`, `child.max_uses <= parent.max_uses`, and every child scope must be covered by the parent under `narrows()`.
+
+## Concrete Delegation Snippet
+
+```ts
+import {
+  CORE_MANDATE_REGISTRY,
+  attenuateOfflineProof,
+  narrows,
+} from "@sibylline-labs/mandate";
+
+const parentScope =
+  "mandate:http:request?methods=GET,POST&url=https://api.acme.dev/v1/orders";
+const childScope =
+  "mandate:http:request?methods=GET&url=https://api.acme.dev/v1/orders/42";
+
+if (!narrows([parentScope], childScope, { registry: CORE_MANDATE_REGISTRY })) {
+  throw new Error("Child scope widens parent authority");
+}
+
+const childProof = await attenuateOfflineProof({
+  parentProof: coordinatorProof,
+  parentPrivateKey: coordinatorCnfPrivateKey,
+  childPublicKeyJwk: workerCnfPublicJwk,
+  scopes: [childScope],
+  maxDepth: 0,
+  maxUses: 1,
+  exp: Math.floor(Date.now() / 1000) + 300,
+});
+```
+
+## What Happens on Tampering
+
+- A worker attempting to change `GET` back to `POST` fails with `widened`.
+- A worker spawning another hop when `max_depth === 0` fails with `depth_exceeded`.
+- Dropping or reordering a link fails with `chain_link_broken`.
+- Direct-root-only capabilities (such as `org:configure`) cannot be delegated at all and fail with `direct_root_only`.
+
+See [The `narrows()` Lattice](/mandate/concepts/narrows-lattice) for all six parameter types, and [Chain Revocation and Payments](/mandate/guides/chain-revocation-and-payments) when you need instant kill-switches across an entire delegation tree.

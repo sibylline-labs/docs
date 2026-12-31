@@ -1,0 +1,59 @@
+---
+title: Outbound Redaction
+description: Stop accidental secrets from leaving developer laptops before a single CLI report reaches the network.
+sidebar:
+  order: 6
+  label: Outbound Redaction
+---
+
+Secrets should never touch a network socket — not even over TLS to our own API. Every outbound text payload emitted by the CLI passes through a two-stage local pipeline **before opening a socket**, backed by server-side redaction across Olympus Workers and proxies.
+
+## Two-Stage Local Pipeline
+
+<pre class="mermaid">{`flowchart LR
+  subgraph Local["Developer Machine (Pre-Socket)"]
+    Raw["Outbound CLI Payload"]
+    Gitleaks{"1. Gitleaks v8.30.1<br/>220 Rules + Shannon Entropy"}
+    Abort["Hard Abort (Local)<br/>Reports { field, rule } only<br/>Never echoes secret"]
+    Redact["2. 13-Class Redactor<br/>Replace with «redacted:class»"]
+    Hash["3. Compute Dedup Fingerprint<br/>(post-redaction only)"]
+  end
+
+  subgraph Edge["Olympus Cloud"]
+    Log["Server Log Redactor<br/>Keys + Token Prefixes"]
+  end
+
+  Raw --> Gitleaks
+  Gitleaks -->|"Match (non-overridable)"| Abort
+  Gitleaks -->|"Clean"| Redact
+  Redact --> Hash
+  Hash -->|"HTTPS"| Log
+
+  style Local stroke:#1a6b3c,stroke-width:2px,stroke-dasharray:5 5`}</pre>
+
+### Numbered Hop Legend
+
+1. **Hard secret scan (non-overridable):** Vendored Gitleaks `v8.30.1` evaluates every string leaf against **220 detection rules** with entropy checks. Matches abort locally — even `--no-redact` cannot bypass Gitleaks — and emit only `{ field, rule }`.
+2. **Deterministic 13-class redaction:** Ordered replacements swap sensitive tokens for `«redacted:<class>»`.
+3. **Post-redaction fingerprinting:** Deduplication hashes are computed *after* scrubbing so raw secrets never influence cluster keys.
+
+## The 13 Redaction Classes
+
+1. `gcp-private-key` — GCP service account private key blocks
+2. `pem` — PEM-encoded private keys
+3. `jwt` — JSON Web Tokens (`header.payload.signature`)
+4. `sib-token` — Olympus bearer tokens (`sib_...`)
+5. `sibdc-code` — Device authorization codes (`sibdc_...`)
+6. `aws-key` — AWS access and secret keys
+7. `github-token` — GitHub PATs and App tokens (`ghp_`, `ghs_`, etc.)
+8. `slack-token` — Slack bot and user tokens (`xox...`)
+9. `google-api-key` — Google API keys (`AIza...`)
+10. `sk-key` — Vendor secret keys (`sk-...`)
+11. `auth-header` — HTTP `Authorization` header values
+12. `conn-string` — Database and broker connection URIs with credentials
+13. `assignment` — Key-value pairs naming `SECRET`, `TOKEN`, `PASSWORD`, `PASSWD`, `PRIVATE_KEY`, `API_KEY`, `CREDENTIAL`, `ACCESS_KEY`, `CLIENT_SECRET`, `MNEMONIC`, `SEED`, `SESSION`, `COOKIE`, or `AUTH`
+
+## Server-Side Backstops
+
+- **Worker telemetry:** Per-Worker structured loggers recursively scrub credential-named keys (`token`, `secret`, `key`, `hash`, `kek`, `dek`, `wrapped`, `sealed`, `password`, `bearer`) and token-shaped strings (`sib_`, `sor_`, `soc_`, `obl_`, `mnd_`) before export.
+- **Egress proxy:** `demeter-egress` scrubs outbound JSON independently (failing closed on compressed, non-JSON, or `> 256 KiB` payloads).

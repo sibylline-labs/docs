@@ -1,0 +1,25 @@
+---
+title: Known Limitations
+description: Design dependable handoffs by knowing Cloud Agents limits on payload sizes, ancestry, and concurrency today.
+sidebar:
+  order: 3
+  label: Known Limitations
+---
+
+Review these boundaries before adopting Cloud Agents (Preview) in daily workflows.
+
+## Cloud sandbox limits
+
+- **Preview availability:** Managed Firecracker sandboxes are enabled per organization during Preview. Reads, run cancellation, trigger deletion, and GitHub unbind remain open if an entitlement lapses.
+- **US-pinned compute:** MicroVMs run in US regions (`aws-us-east-1` / `aws-us-west-2`), sized at 2 vCPU / 4 GiB.
+- **Warm template capacity:** Each organization keeps up to `12` live template generations (`building` + `warm`); creating a 13th evicts the least-recently-used idle warm template.
+- **Trigger capacity:** Up to `50` event triggers per organization, with cooldowns between `60` and `86,400` seconds (default `900s`).
+- **Egress body bounds:** Inference bodies cap at `8 MiB`; outbound JSON bodies on scrubbed legs (`github`, `olympus`, `mcp`) cap at `256 KiB` and refuse compressed payloads (`400 body_unscrubbable`).
+- **Interactive attach tokens:** `eris demeter attach` mints a `15`-minute password strictly for human organization members.
+
+## OpenCode Teleport limits (`v0.2.2`)
+
+- **Size caps:** Git bundles (`base_sha..HEAD`) cap at `25 MiB`, `worktree_patch` at `10 MiB`, untracked files at `5 MiB` per file / `10 MiB` total, and Sibylline Cloud HTTP payloads at `16 MiB` total. Push large commits to your git remote first when exceeding these bounds.
+- **Single-session scope:** Each handoff transfers one explicit OpenCode V2 session (`ses_...`); spawned subagent child sessions are not bundled recursively.
+- **Shared commit ancestry:** The destination repository (BYO or Cloud) must already contain `base_sha` (`git_error` otherwise).
+- **Cloud remote requirement:** Sibylline Cloud mode requires a `github.com` `origin` remote without embedded credentials and a human member login (`teleport login`).

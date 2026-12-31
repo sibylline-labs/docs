@@ -1,0 +1,23 @@
+---
+title: Known Limitations
+description: Build dependable agent integrations by knowing Olympus MCP rate, payload, and principal limits upfront.
+sidebar:
+  order: 3
+  label: Known Limitations
+---
+
+Review these boundaries when wiring Olympus MCP into editors, web clients, or automated loops.
+
+## Transport & payload limits
+
+- **Single-message Streamable HTTP `POST` only:** `POST /mcp` and `POST /org/mcp` reject JSON-RPC batches (`-32600`), non-`POST` methods (`405`), and request bodies larger than **`64 KiB`** (`413`). The server does not emit an SSE stream.
+- **Anonymous rate limit:** Anonymous requests on `/mcp` are rate-limited to `120 req/min` per IP (`429` when exceeded).
+- **Single-attempt upstream calls:** Product tool calls make one attempt without automatic retries; upstream outages return `isError: true` (`{ status: 503, code: "<product>_unavailable" }`).
+
+## Auth & client caveats
+
+- **Web and mobile clients require `/org/mcp`:** Clients like claude.ai and Linear save `/mcp` as "no sign-in" because discovery succeeds anonymously. Always configure `/org/mcp` on connect-time OAuth clients.
+- **Member-only Bus tools:** `bus_subscribe` and `bus_roster` require a human member principal (`403 member_required` for service tokens).
+- **Scopes vs. entitlements:** Holding an OAuth scope does not bypass an inactive organization entitlement (`402`) or disabled early-access feature flag (`403 feature_disabled`).
+- **OpenAI compatibility:** Clients unable to step up on HTTP `401`/`403` receive HTTP `200` `isError` payloads on protected `tools/call` requests.
+- **Invalid tokens never downgrade:** Presenting an expired or malformed `Authorization` header on `/mcp` refuses immediately instead of falling back to anonymous access.

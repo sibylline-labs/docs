@@ -1,0 +1,34 @@
+---
+title: Tiers and Proof-of-Possession
+description: Verify routine calls offline in sub-milliseconds while reserving online revocation for high-stakes mutations.
+sidebar:
+  order: 7
+  label: Tiers & PoP
+---
+
+Mandate uses one canonical scope grammar and one passkey ceremony across two deployment tiers. You can adopt Tier 1 offline with zero infrastructure and upgrade individual high-risk endpoints to Tier 2 without rewriting tool guards.
+
+## Tier 1 vs. Tier 2
+
+| Property | Tier 1 — Offline (`mandate-proof@1`) | Tier 2 — Online Authority (`/v1/mandates/*`) |
+| --- | --- | --- |
+| **Credential** | Self-contained JSON bundle + `mandate-link+jws` chain | Opaque bearer handle (`mnd_<orgId>_<secret>`) hashed with SHA-256 at the door |
+| **Network calls at verify** | **0** — pure WebCrypto (`< 1 ms`) | 1 atomic `POST /v1/mandates/use` returning an ES256 `mandate-use+jws` stamp |
+| **Revocation** | Expiry (`exp`) only — use short TTLs | Instant subtree revocation (`POST /v1/mandates/{id}/revoke`) |
+| **Global `max_uses`** | Local isolate only | Atomic single-session ledger across all ancestors |
+| **Async human approval** | Human signs locally beforehand | `POST /v1/mandates/requests` returns `sign_url` + one-time `mct_` claim token |
+
+## HTTP Request Proof-of-Possession (`X-Mandate-Pop`)
+
+Without Proof-of-Possession, a proof copied from proxy logs or a compromised browser tab can be replayed against another path or method. `verifyHttpRequest()` requires two headers:
+
+1. **`X-Mandate-Proof`** (`<= 32 KiB`): the `mandate-proof@1` chain ending at the leaf's public `cnf.jwk`.
+2. **`X-Mandate-Pop`** (`<= 4 KiB`): a compact ES256 JWS (`typ: "mandate-pop+jws"`) signed by the leaf's private `cnf.jwk` binding `{ method, origin, path, query, body_sha256?, iat, jti, chain_digest }`.
+
+Mutating any component — URL, method, query string, or body byte — invalidates the PoP check immediately. Stale `iat` timestamps fail `pop_expired` (`maxPopAgeSeconds: 60`, `maxClockSkewSeconds: 30`). Crucially, `ReplayStore.consume()` runs **after** cryptographic and scope checks so unauthenticated traffic cannot pollute the replay cache.
+
+## Tier 2 JWKS Stamps
+
+After a Tier 2 authority authorizes a call, it returns an ES256-signed `mandate-use+jws` attestation referencing `/.well-known/jwks.json`. Downstream audit pipelines verify that stamp offline with `verifyMandateStamp()` — never seeing the secret `mnd_` handle.
+
+See [Off-Agent Verification](/security/off-agent-verification) and the [Mandate API Explorer](/mandate-api).

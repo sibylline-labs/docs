@@ -1,0 +1,79 @@
+---
+title: Guides & use cases
+description: Pick the exact engineering failure you want to stop and walk straight to a working fix.
+sidebar:
+  label: Guides & use cases
+  order: 3
+---
+
+Every guide walks through one concrete outcome end to end. Jump to the outcome you care about below, or browse by product.
+
+## Agent coordination {#agent-coordination}
+
+### Event Bus
+
+- [Replace polling with push events](/guides/replace-polling-with-push-events) — swap retry loops for durable push delivery from Linear, GitHub, Logfire, and Executor.
+- [Fleet coordination: Channels & Duck](/guides/fleet-coordination-channels-and-duck) — coordinate parallel agent sessions with shared channels and lightweight announcements.
+- [Event-driven agent workflows](/guides/event-driven-agent-workflows) — trigger downstream actions cleanly from structured event envelopes.
+
+### Olympus MCP
+
+- [Zero-drift shared core skills](/guides/shared-zero-drift-skills) — serve one authoritative skill catalog to every agent client without manual repo syncing.
+- [Instant skill rotation](/guides/instant-skill-rotation) — roll out skill updates across a fleet in seconds with no local reinstall.
+- [Steer smaller models with HAL](/guides/steer-smaller-models-hal) — use hypermedia `_links` and progressive disclosure to guide agents step by step.
+
+## Memory & Canon {#memory-and-context}
+
+### Socrates
+
+- [Stop decisions from rotting](/guides/stop-rotting-decisions) — project living architectural docs in Linear from an immutable audit log.
+- [Anti-rot NFRs without PM hygiene](/guides/anti-rot-nfrs-without-pm-hygiene) — keep non-functional requirements enforced even when nobody grooms backlog docs.
+- [Human-governed audit trail](/guides/human-governed-decision-audit) — review, approve, or reject agent-proposed decisions through structured Epics.
+
+### Ambient Lore
+
+- [Capture unwritten team reflexes](/guides/capture-unwritten-team-reflexes) — turn repeated UX and review feedback into durable team memory.
+- [Inject precedent pre-build](/guides/inject-precedent-pre-build) — surface house conventions before an agent starts writing code.
+- [Ambient Slack & Canon graduation](/guides/ambient-slack-and-canon-graduation) — promote recurring Slack precedent into formally reviewed Socrates Canon.
+
+## Verification & governance {#verification-and-governance}
+
+### Formal Gates
+
+- [Off-machine PR verification](/guides/off-machine-pr-verification) — verify claims independently in CI with SHA-bound receipts an agent cannot forge.
+- [Org policy & team scoping](/guides/org-policy-and-team-scoping) — enforce org-wide unwaivable safety floors while tuning team-level policy.
+- [Graduated human review](/guides/graduated-human-review) — focus human reviewers on risky one-way doors instead of every low-risk PR.
+
+### Pragma (MIT)
+
+- [Code-derived architecture graph](/pragma/guides/code-derived-architecture-graph) — derive a live system graph straight from typed annotations in code.
+- [Enforce 6 static boundary gates in CI](/pragma/guides/six-static-boundary-gates) — catch boundary, contract, mint, and trust violations before merge.
+- [Multi-repo estate graph & diffs](/pragma/guides/multi-repo-estate-graph) — track cross-repo architecture drift and review Mermaid diffs on PRs.
+
+## Security & isolation {#security-and-isolation}
+
+### Cloud Agents
+
+- [Teleport a live dirty worktree](/guides/teleport-live-worktree) — move an active session and uncommitted changes seamlessly between laptop and cloud.
+- [Zero-secret Firecracker sandboxes](/guides/zero-secret-cloud-sandboxes) — execute untrusted agent code with allowlisted egress and no secrets inside the VM.
+- [Event-triggered cloud runs](/guides/event-triggered-cloud-runs) — launch isolated cloud runs automatically from webhooks and tracker events.
+
+### Mandate (MIT)
+
+- [Bound tool-call blast radius](/mandate/guides/bound-tool-call-blast-radius) — replace wide API tokens with passkey-rooted, narrowly scoped capabilities.
+- [Delegate coordinator authority](/mandate/guides/delegate-coordinator-authority) — let a coordinator hand sub-agents strictly narrower permissions via `narrows()`.
+- [Instant chain revocation & payments](/mandate/guides/chain-revocation-and-payments) — revoke whole delegation chains immediately and authorize bounded agent spend.
+
+## Tooling & telemetry {#tooling-and-telemetry}
+
+### Eris CLI
+
+- [Install & connect a workspace](/guides/eris-install-and-connect) — install `@sibylline-labs/eris`, sign in via browser device flow, and verify entitlements.
+- [Terminal + Linear Workbench](/guides/eris-dual-cockpit-workbench) — pair terminal sessions with Linear's local coding worker in a dual cockpit.
+- [Workspace health & CI doctor](/guides/eris-workspace-health-and-ci) — diagnose org bindings, auth state, and CI readiness from one command.
+
+### Yaks
+
+- [Capture friction mid-run](/guides/capture-friction-mid-run) — log tooling bugs and rough edges without interrupting the active task.
+- [Deduplicate swarm friction](/guides/deduplicate-swarm-triage) — cluster duplicate reports from parallel agents into clean Linear Triage issues.
+- [Vendor friction routing](/guides/vendor-friction-routing) — separate internal repo friction from upstream harness and vendor issues automatically.

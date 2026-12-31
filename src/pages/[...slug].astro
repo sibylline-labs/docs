@@ -28,8 +28,8 @@ const fullSidebar = sidebarOn
   ? await getSidebar(currentSlug, { collection: entry.collection })
   : false;
 
-// Keep standalone open-source sections in their own header tab rails rather than repeating inside Platform & Products.
-const standaloneRails = new Set(["Hera Framework", "Mandate"]);
+// Keep standalone open-source sections in their own header tab rails rather than repeating inside Platform.
+const standaloneRails = new Set(["Hera Framework", "Mandate", "Pragma"]);
 const sidebar = Array.isArray(fullSidebar)
   ? fullSidebar.filter((item) => !(item.type === "group" && standaloneRails.has(item.label)))
   : fullSidebar;
@@ -64,6 +64,7 @@ const socialImage = entry.data.socialImage ?? ogImageUrl;
   editUrl={editUrl}
   draft={entry.data.draft}
   audience={entry.data.audience}
+  repoUrl={entry.data.repoUrl}
   collection={entry.collection}
   entryId={entry.id}
 >

@@ -1,0 +1,18 @@
+---
+title: Why We Built Olympus MCP
+description: Eliminate forked local skill repos and bloated prompts so even smaller models stay reliable.
+sidebar:
+  order: 0
+  label: Why we built Olympus MCP
+---
+
+Teams adopting coding agents across multiple editors quickly hit two scaling failures:
+
+- **Skill drift across forked repos:** You copy a folder of `SKILL.md` playbooks into five repositories and ask engineers to keep `~/.claude/` and `.cursor/` synced. Within a week, half the team runs outdated rules, new hires miss a symlink, and updating a security checklist takes a dozen PRs.
+- **Bloated system prompts:** To keep agents from forgetting workflow steps, teams paste every tool sequence, edge case, and auth instruction into one massive system prompt. Frontier models burn tokens ignoring irrelevant sections; smaller, cheaper models lose the thread entirely and hallucinate parameters.
+
+## What Olympus MCP changes
+
+- **One live URL, zero local forks:** Public skills ship from immutable, SHA-256-verified releases at `https://mcp.sibylline.group/mcp`, and organization skills compile automatically whenever your hosted policy bundle changes.
+- **Progressive disclosure & HAL steering:** Instead of dumping every playbook upfront, agents list lightweight summaries, read only the exact skill file they need, and follow structured `_links.next` pointers from each tool reply.
+- **Frictionless security:** Public skills work anonymously with zero sign-in friction. Protected tools request only the minimal required scope on demand via standard OAuth 2.1 with PKCE and per-endpoint audience pinning.

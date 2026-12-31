@@ -1,0 +1,39 @@
+---
+title: Canon and rubric
+description: Stop low-signal rules from drowning out real architecture by enforcing one consistent quality bar.
+sidebar:
+  order: 4
+  label: Canon & rubric
+---
+
+Two mechanisms keep Socrates high-signal across a growing organization: **tiered Canon** for shared rules, and a **deterministic rubric** that stops noisy proposals before they reach a reviewer.
+
+## Tiered Canon: Org and Team
+
+While living documents govern one project, **Canon** holds cross-project invariants, security boundaries, and house non-functional requirements (`NFR-*`).
+
+- **Org Canon** applies to every enrolled project in your workspace.
+- **Team Canon** (optional, one per Linear team) applies only to projects owned by that team. When consulting, agents read Team Canon first, then Org Canon, then project docs—never another team's Canon.
+- **Human-selected, live-read.** Admins bind existing Linear documents via `eris socrates settings canon --doc <doc-id>`. No copy-pasting or renumbering required; `consult` reads live from Linear.
+- **Automatic graduation.** When two or more projects independently accept the same decision, Socrates proposes graduating it to Team Canon (same team) or Org Canon (multiple teams) as a human-reviewed sub-issue.
+
+## Deterministic rubric (no LLM self-confidence)
+
+Models routinely rate trivial implementation notes at `90%+` confidence. Instead of trusting self-rated scores, Socrates runs every `decision` and `practice` proposal through a frozen, deterministic checklist of observable facts:
+
+| Gate | Question it answers | Outcome if it fires |
+|---|---|---|
+| `already_recorded` | Is this rule already in the living docs? | Reject (dedupe) |
+| `end_condition` | Is it a temporary workaround ("for now", "until PR lands")? | Reject |
+| `owning_layer` | Does a lockfile, lint rule, CI config, or Canon row already own it? | Reject |
+| `practice` | Is it about how people work rather than what the system is? | Route straight to `Practices` (no Epic) |
+| `reversibility` | Can one setting/flag/dependency edit undo it with no code change? | Reject |
+| `premise_basis` | Was the premise inferred rather than directly observed? | Route to `Key Assumptions` |
+| `consequence` | Would violating it break another rule, repo, contract, security boundary, product promise, or plan? | Below threshold → unfiled; meets threshold → `Harmonize` Epic |
+
+Six text detectors scan the statement itself so optimistic answers cannot slip temporary hacks or linter restatements past review. Every hard gate is configurable per org (`eris socrates settings policy --gate <key>=off`), and humans can always intentionally bypass a gate with `--override` or escalate nuanced calls with `--unfit`.
+
+## Next steps
+
+- Apply Canon in practice with [Anti-rot NFRs without PM hygiene](/guides/anti-rot-nfrs-without-pm-hygiene).
+- Inspect flags in [Socrates CLI reference](/socrates/reference/cli).

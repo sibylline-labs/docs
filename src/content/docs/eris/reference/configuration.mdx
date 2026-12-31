@@ -1,0 +1,61 @@
+---
+title: Configuration
+description: Guarantee every invocation targets the intended org with zero cross-workspace mistakes or stale state.
+sidebar:
+  order: 7
+  label: Configuration
+---
+
+Eris resolves configuration deterministically so multi-repo engineers and CI runners always act against the right organization.
+
+## Organization resolution order
+
+When you run a command inside a directory, Eris selects the active org using the first match:
+
+1. `ERIS_ORG` environment variable (26-character ULID)
+2. `repo.org` declared in the nearest `eris.config.ts` or `eris.yaml` between `cwd` and the git root
+3. Your default signed-in organization from `~/.eris/yaks.json`
+
+<Aside type="caution" title="One manifest per directory">
+  Do not place both `eris.config.ts` and `eris.yaml` in the same directory. Eris refuses ambiguous manifests with `org-selector-invalid`.
+</Aside>
+
+## Key environment variables
+
+| Variable | Purpose |
+|---|---|
+| `ERIS_ORG` | Override the active organization ULID for one command or shell |
+| `ERIS_YAKS_TOKEN` | Supply a service token directly in CI (overrides stored user login) |
+| `ERIS_YAKS_URL` | Override the API base URL (must be `https://`, except loopback) |
+| `ERIS_ISSUE` | Default issue key for policy scope resolution inside launched loops |
+| `ERIS_MANDATE` | Pass an active mandate handle for receipt recording or skips |
+| `ERIS_GATES_APPROVAL` | Supply a pre-approved passkey handle to `eris doctrine push` |
+| `ERIS_CACHE_DIR` | Override embedded asset cache location for compiled binaries |
+
+## Local state layout
+
+All local state stays under `~/.eris/` with owner-only permissions on credential files:
+
+```text
+~/.eris/
+├── yaks.json                 # Stored per-org device tokens (0600)
+├── bus.sock                  # Local Event Bus daemon socket
+├── bus.sqlite                # Local cursor & event log
+├── doctrine/<orgId>/         # Synced policy bundle (doctrine.md, profiles.yaml, loops/)
+├── horsemen/                 # Optional local operating notices
+└── orgs/<orgId>/             # Secondary org daemon state
+```
+
+Bundled agent skills install under `~/.agents/skills/` and link into `~/.claude/skills/` when you run `eris skills install`.
+
+## Shell completions
+
+Generate static completion scripts for Bash or Zsh:
+
+```sh
+# Zsh
+eris completion zsh > ~/.zfunc/_eris
+
+# Bash
+eris completion bash > ~/.local/share/bash-completion/completions/eris
+```

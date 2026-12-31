@@ -1,0 +1,35 @@
+---
+title: Vulnerability Disclosure
+description: Report security findings safely with clear response expectations and good-faith researcher protection.
+sidebar:
+  order: 10
+  label: Disclosure & Contact
+---
+
+We welcome responsible security research from external researchers, customer security teams, and independent assessment firms.
+
+## Reporting a Vulnerability
+
+Send suspected vulnerabilities privately to **`security@sibylline.group`**. Do **not** open public GitHub issues, pull requests, or social posts for undisclosed security defects.
+
+Include in your report:
+
+- Affected service, endpoint, or package version (and commit SHA if applicable).
+- Minimal reproducible steps or proof-of-concept request/response pairs.
+- Redacted logs — **never** include real customer credentials or personal data.
+
+We acknowledge every valid report within **3 business days** and coordinate remediation and disclosure timing directly with the reporter.
+
+## In-Scope Surfaces
+
+- `https://api.sibylline.group` (API gateway and authenticated product endpoints)
+- `https://mcp.sibylline.group` (OAuth 2.1 Authorization Server and MCP endpoints)
+- `https://dash.sibylline.group` (Web portal BFF and session/CSRF boundaries)
+- Open-source packages: `@sibylline-labs/mandate*`, `@sibylline-labs/pragma`, `@sibylline-labs/hera`, `@sibylline-labs/eris`, `@sibylline-labs/agent-bus`, `@sibylline-labs/opencode-teleport`
+
+## Rules of Engagement & Out of Scope
+
+- Test only against organizations and accounts you own or have explicit written authorization to probe.
+- Do **not** access, modify, or exfiltrate another tenant's data; stop immediately and notify us if you encounter unexpected cross-tenant exposure.
+- Do **not** run destructive availability tests (volumetric DoS/DDoS), social engineering, or phishing against Sibylline staff or customers.
+- General engineering or privacy inquiries: **`support@sibylline.group`** or **`contact@sibylline.group`**.

@@ -1,0 +1,24 @@
+---
+title: Teleport Mobility
+description: Move messy, in-flight agent work between laptop and cloud without losing edits or risking secret leaks.
+sidebar:
+  order: 2
+  label: Teleport Mobility
+---
+
+`@sibylline-labs/opencode-teleport` moves an active OpenCode V2 session across machines without losing unpushed commits, uncommitted edits, or a single conversation turn.
+
+## The `teleport-bundle@1` pipeline
+
+1. **Quiesce & drain:** Interrupts and waits for the local OpenCode V2 session so no in-flight message is dropped during export.
+2. **Atomic workspace capture:** Bundles unpushed commits (`base_sha..HEAD`), exact staged and unstaged binary diffs, and non-ignored untracked files into a deterministic gzipped POSIX ustar archive.
+3. **Fail-closed safety scan:** Before any network call, scans diff additions and untracked files—blocking `.env`, `.secret.env`, `.dev-credentials`, private keys, provider tokens, high-entropy assignments, binary untracked files, symlinks, and path-traversal entries without echoing secret values.
+4. **Single-writer lease handoff:** Atomically transitions `.git/teleport-leases.json` under an `O_EXCL` lockfile:
+   - `local_active` → `handing_off(op_token)` → `handed_off(lease_id, remote, handoff_fingerprint)`.
+   - While `handed_off`, the OpenCode plugin blocks new local prompts (`lease_handed_off`) to prevent split-brain forks.
+   - If the remote push fails before committing, the local lease automatically rolls back to `local_active`.
+5. **Lossless pull back home:** `teleport pull` computes the current local workspace fingerprint and refuses (`workspace_diverged`) if edits occurred after handoff unless `--force` is passed. Otherwise it restores remote commits, diffs, untracked files, and the updated transcript under the exact `ses_...` ID.
+
+## Origin-bound credentials
+
+Basic auth passwords (`OPENCODE_SERVER_PASSWORD`, `TELEPORT_REMOTE_PASSWORD`) and cloud bearer tokens are pinned strictly to their configured origin and never forwarded across unexpected HTTP redirects (`auth_origin_mismatch`).

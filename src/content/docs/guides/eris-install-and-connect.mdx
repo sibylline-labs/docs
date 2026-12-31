@@ -1,0 +1,64 @@
+---
+title: Install and connect Eris
+description: Get every developer and coding agent authenticated to the right org with zero shared secrets or drift.
+sidebar:
+  order: 1
+  label: Install & connect Eris
+---
+
+This guide handles installation and workspace plumbing so humans and coding agents share one authenticated setup.
+
+## 1. Install and enable completions
+
+**Prerequisite:** [Bun](https://bun.sh) `>= 1.4.4` on your `PATH`.
+
+Install `@sibylline-labs/eris` globally and enable tab completion:
+
+```sh
+bun add -g @sibylline-labs/eris@latest
+eris completion zsh > ~/.zfunc/_eris
+```
+
+Check for newer releases in onboarding scripts with `eris update --check`, or verify the binary with `eris --version`.
+
+## 2. Sign in and pin multi-org repos
+
+Run `eris login`, approve the browser device code, and verify your active organization:
+
+```sh
+eris login
+eris whoami
+```
+
+Working across multiple organizations? Switch orgs in your browser and run `eris login` again. Eris keeps one token per organization and never silently crosses org boundaries. Pin each repository to its owning org with `repo.org` in `eris.yaml` (see [Configuration](/eris/reference/configuration)).
+
+## 3. Connect Linear, GitHub, and Slack
+
+Org admins connect shared integrations once for the workspace:
+
+```sh
+# Connect your organization's Linear workspace
+eris org connect-linear
+
+# Connect your GitHub organization (requires GitHub org owner standing)
+eris org connect-github --account <github-org>
+
+# Link your personal Slack account using the one-time URL from Slack
+eris slack link <link-url> --confirm
+```
+
+Inspect active members and GitHub installation status anytime with `eris org members` and `eris org github`.
+
+## 4. Install agent skills
+
+Equip your local coding harnesses with version-matched playbooks:
+
+```sh
+eris skills install
+```
+
+Add organization-specific skill repositories with `eris org-skills install`, and validate custom skills with `eris skills lint`.
+
+## Next: 3-minute Quickstart
+
+Ready to see Eris working end to end? Continue to the [Eris Quickstart](/eris/quickstart).

@@ -1,0 +1,51 @@
+---
+title: Events catalog
+description: Subscribe cleanly to the exact transition an agent cares about without guessing payload shapes.
+sidebar:
+  order: 7
+  label: Events catalog
+---
+
+Every event carries a strict `type`, a closed `action`, 1–16 typed `subjects`, and optional enumerated `facts`.
+
+## Event types by source
+
+| Source | Event types | Typical subjects |
+|---|---|---|
+| **Linear** | <ul><li><code>linear.issue</code></li><li><code>linear.comment</code></li><li><code>linear.document</code></li><li><code>linear.agent_session</code></li></ul> | <ul><li><code>linear:issue:&lt;KEY&gt;</code></li><li><code>linear:team:&lt;TEAM&gt;</code></li><li><code>linear:project:&lt;slug&gt;</code></li><li><code>linear:document:&lt;slug&gt;</code></li></ul> |
+| **GitHub** | <ul><li><code>gh.pull_request</code></li><li><code>gh.pull_request_review</code></li><li><code>gh.pull_request_review_comment</code></li><li><code>gh.issue_comment</code></li><li><code>gh.check_suite</code></li><li><code>gh.workflow_run</code></li><li><code>gh.push</code></li></ul> | <ul><li><code>gh:pr:&lt;o&gt;/&lt;r&gt;#&lt;n&gt;</code></li><li><code>gh:repo:&lt;o&gt;/&lt;r&gt;</code></li><li><code>gh:check:&lt;o&gt;/&lt;r&gt;@&lt;sha&gt;</code></li><li><code>linear:issue:&lt;KEY&gt;</code></li></ul> |
+| **CI** | `ci.run` | <ul><li><code>ci:run:&lt;id&gt;</code></li><li><code>gh:pr:&lt;o&gt;/&lt;r&gt;#&lt;n&gt;</code></li><li><code>gh:repo:&lt;o&gt;/&lt;r&gt;</code></li><li><code>linear:issue:&lt;KEY&gt;</code></li></ul> |
+| **Gates & Asks** | <ul><li><code>gates.policy</code></li><li><code>ask</code></li></ul> | <ul><li><code>gates:policy:&lt;scope&gt;</code></li><li><code>linear:issue:&lt;KEY&gt;</code></li><li><code>gh:pr:&lt;o&gt;/&lt;r&gt;#&lt;n&gt;</code></li></ul> |
+| **Mandate** | <ul><li><code>mandate.request</code></li><li><code>mandate.node</code></li></ul> | <ul><li><code>mandate:request:&lt;ulid&gt;</code></li><li><code>mandate:node:&lt;ulid&gt;</code></li></ul> |
+| **Observability** | `logfire.alert` | <ul><li><code>logfire:alert:&lt;uuid&gt;</code></li><li><code>logfire:project:&lt;slug&gt;</code></li></ul> |
+| **Executor** | `executor.event` | <ul><li><code>executor:event:&lt;app&gt;.&lt;event&gt;</code></li><li><code>executor:app:&lt;app&gt;</code></li></ul> |
+| **Host & Yaks** | <ul><li><code>host.notice</code></li><li><code>yak.checkpoint</code></li></ul> | <ul><li><code>host:notice:&lt;topic&gt;/&lt;host&gt;</code></li><li><code>host:machine:&lt;host&gt;</code></li><li><code>yak:observation:&lt;ulid&gt;</code></li></ul> |
+
+## Subject wildcard rules
+
+- Patterns are either an **exact subject** or a **prefix ending with a single trailing `*`** rooted at a known prefix (`linear:`, `gh:`, `ci:`, `gates:`, `mandate:`, `logfire:`, `executor:`, `yak:`, `host:`).
+- Bare `*` and partial root globs are rejected.
+- Exclude a specific subject beneath a wildcard with a leading `!` (for example, `'!linear:issue:PAY-99'`).
+
+## Common `facts` keys
+
+| Key | Example values |
+|---|---|
+| <ul><li><code>state_type</code></li><li><code>from_state_type</code></li></ul> | <ul><li><code>triage</code></li><li><code>backlog</code></li><li><code>unstarted</code></li><li><code>started</code></li><li><code>completed</code></li><li><code>canceled</code></li></ul> |
+| `priority` | `0` (none) to `4` (low) |
+| `changed` | <ul><li><code>state</code></li><li><code>priority</code></li><li><code>project</code></li><li><code>parent</code></li><li><code>labels</code></li><li><code>assignee</code></li><li><code>other</code></li></ul> |
+| `comment_kind` | <ul><li><code>gate_receipt</code></li><li><code>review_verdict</code></li><li><code>handback</code></li><li><code>train_hold</code></li><li><code>ask_mirror</code></li></ul> |
+| `gate_verdict` | <ul><li><code>pass</code></li><li><code>fail</code></li><li><code>blocking</code></li></ul> |
+| `actor_kind` | <ul><li><code>human</code></li><li><code>bot</code></li></ul> |
+| <ul><li><code>merged</code></li><li><code>draft</code></li></ul> | <ul><li><code>true</code></li><li><code>false</code></li></ul> |
+| `conclusion` | <ul><li><code>success</code></li><li><code>failure</code></li><li><code>cancelled</code></li><li><code>timed_out</code></li><li><code>action_required</code></li></ul> |
+| `head_sha` | 40-char lowercase commit SHA |
+
+## Agent channel kinds
+
+Channel subjects (`session:<id>`, `agent:<name>`, `issue:<KEY>`, `repo:<owner/name>`, `lane:<slug>`) are completely separate from event subjects:
+
+- `agent.steer` (`steer`) — Mid-run guidance from operator or parent session.
+- `agent.nudge` (`queue`) — Non-urgent check-in delivered at next turn boundary.
+- `agent.handback` (`queue`) — Structured completion summary returned to `caller_session`.
+- `duck.context` (`context`) — Non-waking swarm observation (4-hour relevance window).

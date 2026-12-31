@@ -1,0 +1,31 @@
+---
+title: Known limitations
+description: Roll out Socrates with eyes open by knowing its current workflow boundaries before scaling org-wide.
+sidebar:
+  order: 5
+  label: Known limitations
+---
+
+This page tracks the current practical constraints of Socrates.
+
+## Linear workspace constraints
+
+- **Team-scoped Canon documents only.** Linear app tokens cannot read private or workspace-scoped documents when verifying Canon bindings; Canon documents must belong to a readable team scope.
+- **Title length and autolink guard.** Entry titles are limited to 80 single-line characters. Dotted filenames or domains (such as `eris.yaml`) must be wrapped in backticks so Linear's Markdown save pipeline does not rewrite them into link chips.
+- **Full-document writes.** Linear's API replaces whole documents on update. Concurrent human edits made mid-flight trigger a compare-and-swap retry rather than silent overwrite; heavily edited docs may need a brief retry.
+- **Bot closes are ignored.** Review sub-issues closed by bots, OAuth apps, guests, or automation rules do not satisfy human approval checks.
+
+## Rubric and classification
+
+- **Mechanical detectors can flag deliberate waivers.** Phrasing like "until migration cutover" fires `end_condition` by default. Teams that track time-bounded risk acceptances should route pending rulings to `Key Assumptions`, pass `--override`, or disable `end_condition` in org policy.
+- **No silent gaming.** Rewriting a statement to evade a detector hides real constraints; use `--override` with an explicit reason instead.
+- **Rubric versions are immutable.** Historical submissions stay bound to the rubric version that scored them.
+
+## Optional metered inference
+
+- **Semantic contradiction and dream audits require opt-in inference.** Without metered inference enabled, Socrates runs its deterministic baseline (citation-based Canon checks, local rubric scoring, and deterministic resolution) without blocking submissions or reviews.
+
+## Related pages
+
+- [Troubleshooting](/socrates/reference/troubleshooting) for concrete error slugs and fixes.
+- [Audit-log projection](/socrates/concepts/audit-log-projection) for freeze markers and safety guards.

@@ -1,0 +1,56 @@
+---
+title: Anti-rot NFRs without PM hygiene
+description: Keep non-functional standards enforced automatically across PRs instead of begging engineers to re-read checklists.
+sidebar:
+  order: 5
+  label: Anti-rot NFRs without PM hygiene
+---
+
+Non-functional requirements—tenancy keys, auth boundaries, retry ceilings, redaction rules—usually live in a wiki page that decays the week after it is written. Keeping them alive by hand turns product and tech leads into full-time policy police.
+
+Bind them once as **Canon**, and every enrolled project automatically reads them before planning and flags contradictions before they merge.
+
+## 1. Bind an existing document as Canon
+
+Point Socrates at the Linear document that already holds your house rules—no renaming or renumbering needed:
+
+```sh
+# Organization-wide rules inherited by every enrolled project
+eris socrates settings canon --doc <org-canon-doc-id>
+
+# Optional team-specific rules scoped strictly to one Linear team
+eris socrates settings canon --team PAY --doc <team-canon-doc-id>
+```
+
+Check your live bindings with `eris socrates settings detail`.
+
+## 2. Keep NFRs as readable rows or bullets
+
+Socrates reads both bulleted entries and Markdown register tables directly from Linear:
+
+```markdown
+| ID | Requirement | Rationale |
+|---|---|---|
+| `NFR-TENANT-1` | Key every tenant store by `orgId` | Workspaces transfer between orgs |
+| `NFR-AUTHZ-1` | Signed tokens are the sole authz truth | Prevent spoofed tenant claims |
+```
+
+## 3. Let contradiction checks replace manual policing
+
+When a new decision or practice cites a Canon row like `NFR-TENANT-1`:
+
+- **Redundant restatements** are filtered out at `owning_layer`—Canon already owns the rule.
+- **Explicit deviations** (`deviating from NFR-TENANT-1`) pass straight through to human review as a `Conflict` sub-issue in that day's `Harmonize` Epic.
+- **Optional semantic checks** catch unstated contradictions even when the author forgot to cite the row ID.
+
+## 4. Export rules into PR reviews
+
+Turn your active Canon and project rules directly into review criteria with one command:
+
+```sh
+eris socrates export-review --project "Acme Payments"
+```
+
+## Next guide
+
+Learn how to run traceable, auditor-ready decision reviews and keep Canon sharp over time in [Human-governed decision audit](/guides/human-governed-decision-audit).

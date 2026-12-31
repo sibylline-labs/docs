@@ -1,0 +1,41 @@
+---
+title: CLI and Error Reference
+description: Fix blocked boundary findings in one pass with exact failure slugs and remediation paths.
+sidebar:
+  order: 10
+  label: CLI & Errors
+---
+
+## Commands
+
+| Command | Purpose |
+| --- | --- |
+| `pragma lint <dir> [--json] [--pin-cache <file>] [--observations <file>] [--strict] [--only <dirs>] [--include-tests]` | Run on a snapshot:<ul><li><code>G-Boundary</code></li><li><code>G-Mint</code></li><li><code>G-Trust</code></li><li><code>G-Contract</code></li><li><code>G-Coherence</code></li></ul> |
+| `pragma graph <dir> [--format json\|mermaid\|html] [--out <file>]` | Assemble and export the `1.0.0-alpha1` architecture graph. |
+| `pragma check --base <ref\|json> [--json] [--strict]` | Compare base to head including `G-Posture` regression checks. |
+| `pragma diff --base <ref\|json> [--format md\|text\|json\|mermaid\|html] [--out <file>]` | Render an architectural diff suitable for PR comments. |
+
+**Exit codes:** `0` pass · `1` gate violation (error-tier finding) · `2` unreadable manifest, invalid config, or usage error.
+
+## Common Finding Slugs
+
+| Slug | Gate | Fix |
+| --- | --- | --- |
+| `boundary-raw-transport` | `G-Boundary` | Replace raw `fetch` / `send` / `httpx` / `requests` calls with a declared client. |
+| `boundary-type-missing` / `obj-type-unresolvable` | `G-Boundary` | Annotate boundary types with `@pragma:obj` or `@pragma:wire`. |
+| `via-config-mismatch` | `G-Boundary` | Remove redundant or conflicting `via`/`exposure` against Worker config. |
+| `mint-owner-violation` | `G-Mint` | Mint the state only inside its owning `service` via a verifier. |
+| `mint-unanchored` | `G-Mint` | Attach a non-null `srn:secret:` or probed `srn:res:` anchor. |
+| `anchor-unprobed` / `anchor-probe-invalid` | `G-Mint` | Provide a valid probe:<ul><li><code>deploy:</code></li><li><code>infra:</code></li><li><code>https:</code></li><li><code>eth_call:</code></li></ul> |
+| `trust-unanchored-path` | `G-Trust` | Place an anchored verifier along the path, or mark the door `open: { because }`. |
+| `trust-anchor-unobserved` | `G-Trust` | Record a fresh `observed: true` entry in `pragma.observations.json`. |
+| `trust-self-forgeable` | `G-Trust` | Add an external `srn:res:` anchor for `independent: true` states. |
+| `contract-target-missing` / `contract-*-mismatch` | `G-Contract` | Align caller with the target door:<ul><li><code>in</code></li><li><code>out</code></li><li><code>@version</code></li><li><code>envelope</code></li></ul> |
+| `contract-pin-unmeasured` | `G-Contract` | Refresh `pragma.pins.json` or resolve remote reachability. |
+| `posture-trust-lost` / `posture-state-widened` / `posture-guard-removed` | `G-Posture` | Restore the removed anchor, stricter state, or guard before merging. |
+| `posture-new-unanchored-path` / `posture-open-unjustified` | `G-Posture` | Anchor the new path or supply a non-empty `open.because` reason. |
+| `obj-state-orphaned` / `derived-param-missing` / `env-anchor-mismatch` | `G-Coherence` | Mark sink states `terminal: true`, add `@pragma:key`, or align anchor `env`. |
+| `pragma-ts-unreadable` / `pragma-ts-unresolved` / `pragma-ts-duplicate` | Manifest | Replace dynamic expressions with static literals and deduplicate IDs. |
+| `yaml-manifest-deprecated` | Manifest | Migrate legacy YAML manifests to `pragma.ts` and remove them. |
+
+Interactive simulations for these violations live in the [Compromise Lab](/pragma/compromise-lab).

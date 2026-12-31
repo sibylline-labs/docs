@@ -1,0 +1,53 @@
+---
+title: CLI reference
+description: Enforce policies, run governed loops, and inspect merge readiness cleanly from one command surface.
+sidebar:
+  order: 6
+  label: CLI
+---
+
+All Formal Gates, loop, ask, and mandate verbs ship inside `@sibylline-labs/eris`.
+
+## Doctrine (`eris doctrine`)
+
+| Command | Network | Key flags | Purpose |
+|---|---|---|---|
+| `eris doctrine check` | Offline | <ul><li><code>--file</code></li><li><code>--cite</code></li></ul> | Validate `doctrine.md` posture policy blocks |
+| `eris doctrine schema` | Offline | — | Emit the policy JSON Schema |
+| `eris doctrine gates` | Offline | <ul><li><code>--file</code></li><li><code>--profiles</code></li><li><code>--explain</code></li></ul> | Show effective gate map, floors, and lifts |
+| `eris doctrine effect` | Offline | `--profiles` | Explain policy/surface diffs read from stdin |
+| `eris doctrine pull` | `GET` | `--force` | Sync hosted org bundle to `~/.eris/doctrine/<orgId>/` |
+| `eris doctrine push` | `GET` + `PUT` | <ul><li><code>--no-wait</code></li><li><code>--no-open</code></li></ul> | Push local edits back (admin; passkey on widening) |
+| `eris doctrine settings` | `GET` / `PUT` | <ul><li><code>--no-wait</code></li><li><code>--no-open</code></li></ul> | View or update org Gates settings |
+| `eris doctrine history` | `GET` | — | List stored policy versions and widening flags |
+| `eris doctrine set` | `GET` + `POST` | <ul><li><code>--reason</code></li><li><code>--file</code></li><li><code>--profiles</code></li><li><code>--actor</code></li><li><code>--issues</code></li></ul> | Switch active posture locally and notify impacted issues |
+| `eris doctrine path` | Offline | — | Verify local bundle manifest and print `doctrine.md` path |
+
+## Gates & surfaces (`eris gate`, `eris gates`, `eris surface`)
+
+| Command | Key flags | Purpose |
+|---|---|---|
+| `eris gate record` | <ul><li><code>--issue</code></li><li><code>--verdict</code></li><li><code>--artifact</code></li><li><code>--rubric</code></li><li><code>--doctrine</code></li><li><code>--impact</code></li><li><code>--authorized</code></li><li><code>--mandate</code></li><li><code>--evidence</code></li><li><code>--log</code></li><li><code>--test-run</code></li><li><code>--e2e</code></li><li><code>--review-report</code></li><li><code>--screenshot</code></li><li><code>--video</code></li><li><code>--actor</code></li></ul> | Record a commit-pinned gate receipt |
+| `eris gate skip` | <ul><li><code>--issue</code></li><li><code>--reason</code></li><li><code>--authorized</code></li><li><code>--mandate</code></li><li><code>--artifact</code></li><li><code>--doctrine</code></li><li><code>--impact</code></li><li><code>--actor</code></li></ul> | Record an authorized gate skip |
+| `eris gate check` | <ul><li><code>--issue</code></li><li><code>--gates</code></li><li><code>--profile</code></li><li><code>--profiles</code></li><li><code>--doctrine</code></li><li><code>--unlock</code></li><li><code>--pr</code></li><li><code>--repo</code></li><li><code>--head-sha</code></li><li><code>--dry-run</code></li><li><code>--expect</code></li></ul> | Verify receipts and merge/deploy unlock readiness |
+| `eris gate ci` | <ul><li><code>--event</code></li><li><code>--registry</code></li></ul> | Run read-only CI gate verification |
+| `eris gate linear-review` | <ul><li><code>--issue</code></li><li><code>--pr</code></li><li><code>--repo</code></li><li><code>--wait</code></li><li><code>--no-wait</code></li><li><code>--timeout</code></li><li><code>--dry-run</code></li></ul> | Run idempotent head-bound Linear Review check |
+| `eris gate monotone` | <ul><li><code>--base</code></li><li><code>--registry</code></li><li><code>--issue</code></li></ul> | Check that requirements only tighten |
+| `eris gate parity` | <ul><li><code>--old</code></li><li><code>--new</code></li><li><code>--corpus</code></li><li><code>--mode</code></li><li><code>--normalize</code></li><li><code>--out</code></li></ul> | Compare old vs. new outputs on a corpus |
+| `eris gate remediate` | <ul><li><code>--issue</code></li><li><code>--on</code></li><li><code>--doctrine</code></li><li><code>--cwd</code></li><li><code>--actor</code></li></ul> | Trigger bounded remediation after a failed gate |
+| `eris gate schema` | — | Print receipt schema |
+| `eris gates init` | <ul><li><code>--org</code></li><li><code>--apply-ruleset</code></li><li><code>--dry-run</code></li><li><code>--no-workbench</code></li></ul> | Scaffold repository gates config |
+| `eris gates recent` / `attestations` / `show` / `usage` / `retention` / `archive` | <ul><li><code>--limit</code></li><li><code>--after</code></li><li><code>--dry-run</code></li></ul> | Inspect stored records, usage, and archive retention |
+| `eris surface lock` / `unlock` / `digest` | <ul><li><code>--reason</code></li><li><code>--authorized</code></li><li><code>--registry</code></li><li><code>--since</code></li><li><code>--actor</code></li></ul> | Lock, unlock, or summarize protected surfaces |
+
+## Loops, asks & mandates (`eris loop`, `eris ask`, `eris mandate`)
+
+| Command | Key flags | Purpose |
+|---|---|---|
+| `eris loop list` / `resolve` / `status` | — | List available loops, resolve prompt, or inspect active sessions |
+| `eris loop launch` | <ul><li><code>--cwd</code></li><li><code>--host</code></li><li><code>--max-loops</code></li><li><code>--budget-usd</code></li><li><code>--model</code></li><li><code>--runtime</code></li><li><code>--multiplexer</code></li><li><code>--rex-session</code></li><li><code>--stack-on</code></li><li><code>--force</code></li><li><code>--unclaimed</code></li></ul> | Launch a governed worktree loop with issue claim |
+| `eris loop open` / `attach` | `--app` | Focus a running loop or Workbench checkout |
+| `eris loop resume` / `stop` / `reap` | <ul><li><code>--all</code></li><li><code>--prompt</code></li><li><code>--force</code></li><li><code>--dry-run</code></li><li><code>--worktrees-only</code></li><li><code>--repo</code></li></ul> | Resume, stop, or clean up completed sessions |
+| `eris loop hand-back` | <ul><li><code>--claim</code></li><li><code>--report-to</code></li><li><code>--outcome</code></li></ul> | Secret-scan stdin, post summary, and release issue claim |
+| `eris ask` | <ul><li><code>--issue</code></li><li><code>--option</code></li><li><code>--recommend</code></li><li><code>--blocking</code></li><li><code>--door</code></li><li><code>--pr</code></li><li><code>--link</code></li></ul> | File an operator decision ask:<ul><li><code>wait</code></li><li><code>list</code></li><li><code>withdraw</code></li><li><code>stats</code></li></ul> |
+| `eris mandate` | <ul><li><code>use</code></li><li><code>request</code></li><li><code>mint</code></li><li><code>revoke</code></li><li><code>inspect</code></li><li><code>list</code></li></ul> | Request, attenuate, spend, or revoke passkey-backed handles |

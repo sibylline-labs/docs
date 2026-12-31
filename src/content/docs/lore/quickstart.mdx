@@ -1,0 +1,50 @@
+---
+title: Ambient Lore Quickstart
+description: Catch an unwritten team convention before coding so new contributors ship like seasoned insiders.
+sidebar:
+  order: 1
+  label: Quickstart
+---
+
+Need to install first? Follow [Install & connect](/guides/eris-install-and-connect) or [connect your coding agent](/agent-setup).
+
+Catch an unwritten team rule *before* a single line of code is written.
+
+<Steps>
+  <Step title="Sync your team's deck">
+    ```sh
+    lore sync
+    ```
+
+    Pulls confirmed cards, decisions, and artifact manifests into your local SQLite store (`~/.lore/lore.db`). Local moments stay on your machine unless you opt in with `--share-moments`.
+  </Step>
+  <Step title="Inspect active reflexes">
+    ```sh
+    lore reflexes
+    ```
+
+    Prints only `confirmed`, non-Chatham operational reflexes your agents should adopt or explicitly waive before building.
+  </Step>
+  <Step title="Check a sample UI plan pre-build">
+    Save a quick draft plan to `plan.md`:
+
+    ```markdown title="plan.md"
+    # Orders table update
+    Add a custom inline modal and fetch orders directly inside the component.
+    ```
+
+    Run it past your synced deck:
+
+    ```sh
+    lore check plan.md
+    ```
+
+    Lore surfaces any matching team reflex right in your terminal—so you adopt the house pattern (or record a one-line waiver with `lore waive`) instead of catching the miss in PR review.
+  </Step>
+</Steps>
+
+## Next steps
+
+- Learn how lanes and temperatures rank precedent in [Reflexes & Temperature](/lore/concepts/reflexes-and-temperature).
+- See when informal precedent graduates into formal decisions in [Socrates vs. Ambient Lore](/lore/concepts/socrates-and-lore).
+- Wire pre-build checks into your workflow with [Inject Precedent Pre-Build](/guides/inject-precedent-pre-build).

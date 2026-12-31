@@ -1,0 +1,24 @@
+---
+title: Known Limitations
+description: Set realistic expectations upfront by knowing where Ambient Lore deliberately stays silent or out of scope.
+sidebar:
+  order: 3
+  label: Known Limitations
+---
+
+Review these boundaries when running Ambient Lore in Preview.
+
+## Availability & interfaces
+
+- **Preview distribution:** Ambient Lore is enabled per organization during Preview. The `lore` CLI is distributed alongside Preview access; public Eris CLI subcommands and hosted Olympus MCP tools for Lore are not yet part of the public catalog.
+- **Read-only web curation:** Dash `/lore` displays synced Team Lore, 90-day Moments, shadow digests, and admin posture/dream-proposal controls. Card swiping (`confirm`, `reject`, `chatham_only`) stays in `lore swipe`.
+- **Linear optional:** Core Team Lore sync, Dash `/lore`, and ambient Slack operate without Linear. Linear issue checks and filings require a connected workspace.
+
+## Retention & privacy bounds
+
+- **90-day moment retention:** Episodic Moments (`lore_moments`) expire automatically after 90 days. Unread hosted dream excerpts expire after 14 days; pushed admin notices expire after 7 days unless refreshed.
+- **One-way Chatham locking:** Cards marked `chatham_house` cannot be downgraded to `cultural` or `operational` on sync.
+- **Hard fail-closed external silence:** Any DM, MPIM, Slack Connect channel, channel with a guest/unknown member, or channel with incomplete/stale metadata (`> 24h`) is locked to `shadow`—zero uninvited speech, zero siphoning, zero moment capture, and zero Chatham House leakage.
+- **Deterministic moment exclusion:** HR, legal, health, bereavement, and compensation terms (plus lines under 8 non-emoji chars) are dropped before moment storage.
+- **Fixed write cap per Slack turn:** `@Dionysus` mention sessions share a hard cap of `2` writes per run and a `90`-second TTL.
+- **Daily ambient decision quota:** Capped at `2,000` ambient classification calls per organization per UTC day.

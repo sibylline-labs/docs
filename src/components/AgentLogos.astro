@@ -1,0 +1,39 @@
+---
+/**
+ * AgentLogos — monochrome logomarks for supported coding agents positioned
+ * alongside the hero Copy agent prompt CTA (linking to /agent-setup).
+ */
+import AgentMark, { type AgentClient } from "./AgentMark.astro";
+import { cn } from "@/lib/cn";
+import type { HTMLAttributes } from "astro/types";
+
+interface Props extends HTMLAttributes<"a"> {
+  href?: string;
+}
+
+const CLIENTS: ReadonlyArray<{ id: AgentClient; label: string }> = [
+  { id: "claude", label: "Claude Code" },
+  { id: "opencode", label: "OpenCode" },
+  { id: "cursor", label: "Cursor" },
+  { id: "codex", label: "Codex" },
+  { id: "linear", label: "Linear" },
+];
+
+const { href = "/agent-setup", class: className, ...attrs } = Astro.props;
+---
+
+<a
+  href={href}
+  aria-label="Supported coding agents: Claude Code, OpenCode, Cursor, Codex, and Linear — view client setup"
+  class={cn(
+    "not-prose inline-flex min-h-11 items-center gap-3 text-ink-3 no-underline transition-colors duration-(--time-press) hover:text-ink sm:border-s sm:border-hairline sm:ps-4 focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2",
+    className,
+  )}
+  {...attrs}
+>
+  {CLIENTS.map(({ id, label }) => (
+    <span class="inline-flex items-center" title={label}>
+      <AgentMark agent={id} label={label} class="size-4.5" />
+    </span>
+  ))}
+</a>

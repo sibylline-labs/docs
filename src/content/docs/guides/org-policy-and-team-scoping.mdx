@@ -1,0 +1,85 @@
+---
+title: Org policy and team scoping
+description: Give fast teams room to experiment without letting local overrides weaken organization-wide safety floors.
+sidebar:
+  order: 8
+  label: Org policy & team scoping
+---
+
+A single rigid policy slows down prototypes; no shared policy invites silent regressions in production services. Formal Gates resolves both with **scoped overrides** clamped underneath **unwaivable org floors**.
+
+## 1. Pull and edit your org bundle
+
+Sync the organization's live doctrine files into `~/.eris/doctrine/<orgId>/`:
+
+```sh
+eris doctrine pull
+eris doctrine path
+```
+
+Edit `doctrine.md` to tune your default postures (`rapid-prototype`, `business-as-usual`, `lock-in`), then validate before pushing:
+
+```sh
+eris doctrine check --file "$(eris doctrine path)"
+eris doctrine gates --explain
+eris doctrine push
+```
+
+On organizations with passkey approvals enabled, any push that *loosens* oversight automatically prompts for a passkey approval—tightening goes straight through.
+
+## 2. Scope overrides where speed differs
+
+Add an `overrides.yaml` file inside your bundle to tailor rules for a specific repository, Linear team, Linear project, or resource locator. Formal Gates always picks the **single lowest matching scope**:
+
+```yaml
+linear:team:11111111-2222-4333-8444-555555555555:
+  label: Platform Team
+  mode: complete
+  active: business-as-usual
+  postures:
+    business-as-usual:
+      name: Business as usual
+      bullets:
+        - Require full pre-code and head-bound review on platform changes.
+      policy:
+        profile_default: deep
+
+repo:acme/marketing-site:
+  label: Marketing Site
+  mode: layer
+  policy:
+    gates:
+      plan-review: lite
+```
+
+- Use **`complete`** when a team owns its own postures, profiles, or loops.
+- Use **`layer`** when a repository only tweaks a few knobs on top of the org default.
+
+## 3. Lock minimums with `mandated.yaml`
+
+Add `mandated.yaml` to pin org-wide minimums that **no posture and no override may drop below**:
+
+```yaml
+required_gates: [premise-gate, final-gates]
+signoff:
+  one-way: human
+review:
+  one-way: both
+close:
+  docs-and-skills: on
+forbid_lifts: [U1]
+```
+
+If a repo override tries to disable `docs-and-skills` or lower one-way review, scope resolution clamps it back up automatically and records `clamped_count` on every receipt.
+
+## 4. Check effective policy and change history
+
+Preview the exact effect of a policy change offline by piping `before`/`after` JSON into `eris doctrine effect`, and audit every historical push with:
+
+```sh
+eris doctrine history
+```
+
+## Next guide
+
+Ready to stop reviewing every tiny PR by hand—safely? Continue to [Graduated human review](/guides/graduated-human-review).

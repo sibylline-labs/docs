@@ -1,0 +1,33 @@
+---
+title: Boundaries and Gates
+description: Turn architectural intent into fast, deterministic PR checks that reject unsafe seams automatically.
+sidebar:
+  order: 7
+  label: Boundaries & Gates
+---
+
+Five gates evaluate a single repository snapshot (`pragma lint`). `G-Posture` compares a base graph to head (`pragma check` and `pragma diff`). No separate policy DSL is required: the declarations in code are the policy.
+
+## Gate Matrix
+
+| Gate | Invariant | Key Blocking Slugs |
+| --- | --- | --- |
+| **`G-Boundary`** | Outbound transport uses declared clients; boundary types resolve to declared objects/envelopes; `via`/`exposure` agree with Worker config. | <ul><li><code>boundary-raw-transport</code></li><li><code>boundary-type-missing</code></li><li><code>obj-type-unresolvable</code></li><li><code>via-config-mismatch</code></li></ul> |
+| **`G-Mint`** | Only the owning service mints a `minted` state, always with a trust anchor; external `srn:res:` leaves carry a valid `probe`. | <ul><li><code>mint-owner-violation</code></li><li><code>mint-unanchored</code></li><li><code>anchor-unprobed</code></li><li><code>anchor-probe-invalid</code></li></ul> |
+| **`G-Trust`** | Every path from an external door to a non-open internal target or `public-web` carries a trust anchor; `independent` states resist self-forgery. | <ul><li><code>trust-unanchored-path</code></li><li><code>trust-anchor-unobserved</code></li><li><code>trust-self-forgeable</code></li></ul> |
+| **`G-Contract`** | Caller inputs, outputs, versions, and envelopes match the target door (sync, queue, and pinned cross-repo calls). | <ul><li><code>contract-target-missing</code></li><li><code>contract-in-mismatch</code></li><li><code>contract-out-mismatch</code></li><li><code>contract-version-mismatch</code></li><li><code>contract-envelope-mismatch</code></li><li><code>contract-pin-unmeasured</code> (<code>--strict</code>)</li></ul> |
+| **`G-Posture`** | Base to head: no lost anchor, no widened state, no removed guard, no new unanchored path, no unjustified `open` door. | <ul><li><code>posture-trust-lost</code></li><li><code>posture-state-widened</code></li><li><code>posture-guard-removed</code></li><li><code>posture-new-unanchored-path</code></li><li><code>posture-open-unjustified</code></li></ul> |
+| **`G-Coherence`** | No orphaned minted states; every `derived_from` config parameter is read via `@pragma:key`; anchor environments match service environments. | <ul><li><code>obj-state-orphaned</code></li><li><code>derived-param-missing</code></li><li><code>env-anchor-mismatch</code></li></ul> |
+
+`posture-exposure-widened` is emitted as an advisory warning for human review when a door becomes newly reachable.
+
+## Closed Probe Grammar
+
+Every external `srn:res:` anchor `probe` must match one of four static prefixes:
+
+- `deploy:<substrate>/<resource>`
+- `infra:<check>`
+- `https://<url>` (loopback `http://` allowed for local dev/test)
+- `eth_call:<chain>:<addr>:<calldata>[:<expectedPrefix>]`
+
+See [Pragmas Syntax Reference](/pragma/reference/pragmas-syntax) for exact declaration forms and [CLI and Error Reference](/pragma/reference/cli-and-errors) for remediation steps.

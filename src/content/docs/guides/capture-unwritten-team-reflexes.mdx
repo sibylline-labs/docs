@@ -1,0 +1,42 @@
+---
+title: Capture Unwritten Team Reflexes
+description: Preserve the taste and habits your best reviewers carry in their heads without writing essays.
+sidebar:
+  order: 16
+  label: Capture unwritten team reflexes
+---
+
+Most team taste dies in Slack threads and PR comments because nobody has time to write a formal document for a two-sentence habit. Ambient Lore turns those signals into quick yes/no cards your whole team shares.
+
+## 1. Preview what leaves your machine
+
+Run `lore dream --share-excerpts` without `--apply` to inspect how many stripped prompts and memory notes would be shared:
+
+```sh
+lore dream --share-excerpts
+```
+
+Tool calls, code diffs, file contents, logs, and secret tokens are stripped locally before anything leaves your laptop.
+
+## 2. Submit excerpts for hosted collective dreaming
+
+```sh
+lore dream --apply --share-excerpts
+```
+
+When multiple teammates hit the same convention once, collective dreaming pools those stripped excerpts so recurring habits surface as `unreviewed` cards—without needing per-developer model keys.
+
+## 3. Capture sharp moments in Slack
+
+Inside internal public channels, add `:bookmark:` to a message containing team precedent to siphon it into unreviewed Lore, or react `:duck:` to save both a funny moment and a Lore card. Everything posted in `#oh` captures silently as `chatham_house` quote-wall lore.
+
+## 4. Swipe cards in under a minute
+
+```sh
+lore swipe
+lore sync
+```
+
+Mark operational habits `confirmed`, keep sensitive context locked under `chatham_only`, and reject noise. Confirmed operational cards immediately propagate to teammates on their next `lore sync`.
+
+Next: put those confirmed cards to work in **[Inject Precedent Pre-Build](/guides/inject-precedent-pre-build)**.

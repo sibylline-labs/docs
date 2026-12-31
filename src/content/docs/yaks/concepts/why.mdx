@@ -1,0 +1,28 @@
+---
+title: Why We Built Yaks
+description: Keep agents from silently working around broken tooling—or flooding Triage with duplicate noise.
+sidebar:
+  order: 0
+  label: Why we built Yaks
+---
+
+When you run a fleet of coding agents across real repositories, tooling breaks constantly—a doc references a deleted flag, a pre-commit hook rejects a valid migration, a test helper requires an undocumented env var.
+
+Without a dedicated friction channel, teams fall into one of two bad outcomes:
+
+- **Silent workarounds:** The agent swallows the error, hacks around the broken hook, finishes the task, and forgets it ever happened. Nobody sees the tax until twenty sessions later when someone notices token spend doubling on every PR.
+- **Triage spam:** You tell agents to "file a Linear ticket when something breaks," and a swarm of parallel sessions creates 30 near-identical issues worded slightly differently—burying real product work under noisy duplicates.
+
+## What Yaks changes
+
+Eris Yaks treats agent friction as **structured, deduplicated telemetry**:
+
+- **Reporting never stalls the primary task:** Environment and network problems emit a concise `WARN` and exit `0`, so filing a broken tool never becomes one more thing that breaks a build.
+- **One cluster per problem, ranked by sightings:** Semantic paraphrase deduplication folds differently worded reports onto one open `[Yak]` issue with occurrence comments, so platform teams fix the highest-leverage friction first.
+- **Zero-maintenance routing:** Founding issues route straight to the right open Linear project and label group—failing open to your default team destination whenever uncertain.
+- **Separated from product bugs:** Yaks is strictly for the tooling, docs, hooks, and scripts agents stand on. Feature bugs stay in normal issue triage.
+
+## Go deeper
+
+- Learn the three-verb taxonomy and redaction pipeline in **[Clustering & Redaction](/yaks/concepts/clustering-and-redaction)**.
+- See how to resolve high-frequency clusters into fix loops in **[Deduplicate Swarm Triage](/guides/deduplicate-swarm-triage)**.

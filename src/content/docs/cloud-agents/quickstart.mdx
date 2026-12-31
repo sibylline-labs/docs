@@ -1,0 +1,64 @@
+---
+title: Cloud Agents Quickstart
+description: Ship a real draft PR from a zero-secret sandbox before risking local keys or dirty worktrees.
+sidebar:
+  order: 1
+  label: Quickstart
+---
+
+Need to install first? Follow [Install & connect](/guides/eris-install-and-connect). One-time GitHub App binding and repo allowlisting live in the [CLI Reference](/cloud-agents/reference/cli).
+
+Pick your end state: dispatch a fresh zero-secret sandbox, or move an active local session with dirty edits.
+
+<Tabs syncKey="cloud-agents-mode">
+  <TabItem label="Zero-Secret Sandbox">
+    <Steps>
+      <Step title="Dispatch a run">
+        ```sh
+        eris demeter run \
+          --repo acme/app \
+          --prompt "Fix pagination off-by-one in src/list.ts, run tests, and open a draft PR."
+        ```
+      </Step>
+      <Step title="Attach and verify zero secrets">
+        ```sh
+        eris demeter attach <run_id>
+        ```
+
+        Inside the live sandbox, run `env` to confirm zero API keys or GitHub tokens exist in the environment—credentials are injected externally by the egress proxy only after the run opens a draft PR on an allowlisted branch.
+      </Step>
+    </Steps>
+  </TabItem>
+  <TabItem label="Live Teleport">
+    <Steps>
+      <Step title="Make a dirty local edit and push">
+        Edit any tracked file without committing, then hand off the live session and uncommitted diff:
+
+        ```sh
+        # Managed Sibylline Cloud
+        teleport cloud --session "$SESSION_ID" --server http://127.0.0.1:4096
+
+        # Or your own remote server (no account needed)
+        teleport push \
+          --session "$SESSION_ID" \
+          --server http://127.0.0.1:4096 \
+          --remote https://devbox.ts.net:4096 \
+          --remote-dir /workspace/my-app \
+          --transport rpc --attach
+        ```
+
+        Teleport drains the session, transfers your diff and transcript under a single-writer lease, and attaches remotely so you keep working without losing state.
+      </Step>
+      <Step title="Pull changes back when done">
+        ```sh
+        teleport pull --server http://127.0.0.1:4096
+        ```
+      </Step>
+    </Steps>
+  </TabItem>
+</Tabs>
+
+## Next steps
+
+- Inspect credential isolation in [Zero-Secret Cloud Sandboxes](/guides/zero-secret-cloud-sandboxes).
+- Walk through full handoff mechanics in [Teleport a Live Worktree](/guides/teleport-live-worktree) and [BYO Server Reference](/cloud-agents/reference/byo-server).

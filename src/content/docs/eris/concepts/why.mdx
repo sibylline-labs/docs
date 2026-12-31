@@ -1,0 +1,37 @@
+---
+title: Why we built Eris
+description: Eliminate flaky glue scripts so every human and coding agent speaks one stable command contract.
+sidebar:
+  order: 2
+  label: Why Eris
+---
+
+Engineering teams adopting coding agents quickly hit the same wall: every new workflow ships with its own script, its own auth token, its own flag style, and its own way of failing.
+
+## The problem
+
+Humans can squint at a progress bar, guess that exit code `1` meant "retry later," and copy a token into a second `.env` file. Coding agents cannot—or worse, they burn dozens of turns guessing and silently act on partial output.
+
+When teams operate across multiple repositories and products, ad-hoc wrappers compound three failures:
+
+1. **Auth sprawl.** Different tools cache different tokens in different formats, so switching repositories silently hits the wrong workspace.
+2. **Stale instructions.** Copy-pasted flag tables in prompt files drift out of date the moment a command changes.
+3. **Unstructured failures.** When a command fails with a wall of text, agents loop on the same mistake instead of applying a deterministic fix.
+
+## How we thought about it
+
+Rather than building separate CLIs for decisions, verification gates, event streams, and workspace diagnostics, we treated them as plugins on one strict terminal contract:
+
+- **One identity model.** One login stores per-org credentials locally, and each directory selects its organization explicitly from environment or repository config—never silently falling back to the wrong org.
+- **One output grammar.** Primary data belongs on `stdout`. Diagnostics, prompts, and errors belong on `stderr`.
+- **One failure format.** Every error prints a permanent `slug:`, a concrete `fix:`, and a documentation link—so both humans and agents know exactly what happened and how to recover.
+- **Safety before egress.** Secret scanning and redaction happen inside the CLI before any outbound payload touches the network.
+
+## Why one composable CLI
+
+One binary means one install, one upgrade command, one skill installation step, and one contract agents can introspect offline with `eris docs --json`. New capabilities arrive as plugins without teaching your team—or your agents—a new tool.
+
+## Next steps
+
+- Learn how plugins compose in [Plugin architecture](/eris/concepts/plugin-architecture).
+- Browse the full [Command reference](/eris/reference/commands).

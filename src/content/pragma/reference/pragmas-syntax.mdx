@@ -1,0 +1,83 @@
+---
+title: Pragmas Syntax Reference
+description: Declare boundaries and trust rules once in code so architecture stays enforced as repos evolve.
+sidebar:
+  order: 9
+  label: Pragmas Syntax
+---
+
+Pragma reads declarations statically from TypeScript (`.ts`, `.tsx`, `.mts`), Python (`.py`), and directory-level `pragma.ts` files.
+
+## TypeScript Primitives
+
+```ts
+/** @pragma:obj srn:obj:acme-auth/Session#raw@1 (entry) */
+export type RawSession = string;
+
+/** @pragma:obj srn:obj:acme-auth/Session#verified@1 (minted: acme-auth) */
+export interface VerifiedSession { readonly userId: string }
+
+/** @pragma:wire srn:wire:acme-auth/ApiResult@1 */
+export type ApiResult<T> = { ok: true; data: T } | { ok: false; code: string };
+
+export interface AuthEnv {
+  /** @pragma:key srn:secret:acme-auth/SESSION_HMAC_KEY */
+  SESSION_HMAC_KEY: string;
+}
+
+export const verifySession = verifier({
+  name: "verify-session",
+  from: ["srn:obj:acme-auth/Session#raw@1"],
+  to: "srn:obj:acme-auth/Session#verified@1",
+  anchor: {
+    allOf: [
+      { srn: "srn:secret:acme-auth/SESSION_HMAC_KEY" },
+      { srn: "srn:res:idp/jwks", probe: "https://idp.acme.dev/.well-known/jwks.json" },
+    ],
+  },
+});
+
+export const authDoor = defineDoor({
+  door: "srn:door:acme-auth/verify",
+  accepts: ["srn:obj:acme-auth/Session#raw@1"],
+  returns: ["srn:obj:acme-auth/Session#verified@1"],
+  envelope: "srn:wire:acme-auth/ApiResult@1",
+});
+
+export const billingClient = defineClient({
+  to: "srn:door:acme-billing/charge",
+  in: ["srn:obj:acme-auth/Session#verified@1"],
+  out: ["srn:obj:acme-billing/Receipt#settled@1"],
+  envelope: "srn:wire:acme-billing/ApiResult@1",
+});
+```
+
+Additional aliases recognized by the scanner: `defineEnvelope`, `doorRouter`, `queueDoor`, `bffClient`, `rpcBoundary`, `queueClient`, and `defineTransition`.
+
+## Python Equivalents
+
+```python
+# @pragma:obj srn:obj:acme-auth/Session#raw@1 (entry)
+RawSession = NewType("RawSession", str)
+
+class AuthSettings(BaseSettings):
+    # @pragma:key srn:secret:acme-auth/SESSION_HMAC_KEY
+    session_hmac_key: str = Field(alias="SESSION_HMAC_KEY")
+
+@verifier(
+    name="verify-session",
+    from_="srn:obj:acme-auth/Session#raw@1",
+    to="srn:obj:acme-auth/Session#verified@1",
+    anchor={"srn": "srn:secret:acme-auth/SESSION_HMAC_KEY"},
+)
+def verify_session(token: RawSession) -> VerifiedSession: ...
+```
+
+Use `from_=` and `in_=` where Python reserves `from` and `in`. Doors require an explicit `->` return annotation; `Annotated[T, Depends(...)]` unwraps automatically to `T`.
+
+## Directory Rules (`pragma.ts`) & Overrides
+
+- `defineEstate({ name, packs })` — root manifest (`@sibylline-labs/pragma/arch` and `/finance` packs).
+- `defineService(name, { archetype, tenant?, owns?, doors?, clients? })` — assigns a directory subtree to a service.
+- `defineZone(name, { ... })` — adds stricter nested constraints (cannot relax enclosing rules).
+- Inline override: `// @pragma-allow <slug>: <reason>` (or `# @pragma-allow ...` in Python).

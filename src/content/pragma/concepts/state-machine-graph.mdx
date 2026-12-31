@@ -1,0 +1,39 @@
+---
+title: The State-Machine Graph
+description: Reason about real system boundaries from living code instead of hand-drawn boxes that drift.
+sidebar:
+  order: 6
+  label: State-Machine Graph
+---
+
+Pragma models every system as a directed graph of typed resources (`srn:` identifiers) connected by two edge kinds: **`calls`** (runtime invocation or queue transport) and **`reads`** (custody of secrets, config keys, and feature flags).
+
+## Eight Flat SRN Schemes
+
+There are no nested generics and no environment segments inside identifiers:
+
+| Scheme | Format | Role |
+| --- | --- | --- |
+| `svc` | `srn:svc:<service>` | Deployable process or Worker |
+| `door` | `srn:door:<service>/<door>` | Inbound HTTP, RPC, queue, WebSocket, or cron boundary |
+| `res` | `srn:res:<provider>/<type>[/<id>]` | Infrastructure or external dependency (IdP, queue, `public-web`) |
+| `obj` | `srn:obj:<owner>/<name>[#<state>][@<ver>]` | Typed payload in an `entry` or `minted` lifecycle state |
+| `wire` | `srn:wire:<owner>/<name>[@<ver>]` | Wire envelope carrying refusal codes |
+| `secret` | `srn:secret:<owner>/<name>` | Cryptographic key or secret credential |
+| `flag` | `srn:flag:<owner>/<name>` | Runtime feature gate |
+| `config` | `srn:config:<owner>/<name>` | Plain runtime configuration |
+
+## Entry vs. Minted States
+
+An `obj` state is either:
+
+- **`entry`** — untrusted data anyone may construct (for example, a raw HTTP header or unverified webhook body).
+- **`minted`** — trusted state owned by exactly one service (`owner`), producible **only** through a `verifier` / `defineTransition` carrying a non-null trust anchor.
+
+States marked `independent: true` require an anchor outside the estate's own custody — preventing a compromised service from forging an external assertion using a secret it already holds (`trust-self-forgeable`).
+
+## Trust-Anchor Propagation
+
+Each `verifier` attaches a boolean anchor formula (`allOf` / `anyOf` over `srn:secret:` and probed `srn:res:` leaves). Pragma propagates those formulas forward along `calls` edges, allowing `G-Trust` and `G-Posture` to check reachability and regression deterministically across the entire estate.
+
+Browse a live rendered graph in the [Olympus Graph](/pragma/olympus-graph).

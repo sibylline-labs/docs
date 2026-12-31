@@ -1,0 +1,56 @@
+---
+title: Event-Triggered Cloud Runs
+description: Turn incoming bugs and production alerts into draft fixes before a human opens a laptop.
+sidebar:
+  order: 15
+  label: Event-triggered cloud runs
+---
+
+<Badge text="Preview" variant="warning" />
+
+Move from manual `eris demeter run` commands to unattended, budget-bounded automation driven by **[Olympus Bus](/bus)** events.
+
+## 1. Warm the target repository
+
+Triggers fork directly from warm checkpoints so alert triage starts in seconds instead of waiting on cold dependency installs:
+
+```sh
+eris demeter templates warm acme/app
+```
+
+## 2. Pick up Yak backlog issues automatically
+
+Create a trigger that watches for issues carrying the `Yak` label and skips anything marked `routine:skip`:
+
+```sh
+eris demeter triggers create \
+  --repo acme/app \
+  --preset yak-backlog-pickup \
+  --team PLAT
+```
+
+`--team PLAT` resolves label names to exact Linear UUIDs before saving, failing closed if a label is missing or ambiguous.
+
+## 3. Triage Logfire alerts with a cooldown
+
+```sh
+eris demeter triggers create \
+  --repo acme/app \
+  --preset logfire-alert-triage \
+  --project-slug acme-prod \
+  --cooldown-seconds 1800
+```
+
+Logfire alert runs unlock the read-only `logfire` query leg with tokens injected outside the VM, while the `1800`-second per-alert cooldown prevents noisy alert storms from spawning duplicate sandboxes.
+
+## 4. Monitor and toggle safely
+
+Trigger runs execute as org-policy runs (`$5.00` default budget, `45`-minute wall clock) and keep working even if individual members leave the team. Inspect or pause anytime:
+
+```sh
+eris demeter triggers list
+eris demeter runs --status running
+eris demeter triggers disable <triggerId>
+```
+
+Want to confirm cloud runs straight from Slack? Pair triggers with **[Ambient Lore](/lore)** so `@Dionysus` proposes paid runs gated behind a live member `:+1:`.

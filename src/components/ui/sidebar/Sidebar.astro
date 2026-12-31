@@ -19,6 +19,23 @@ interface Props extends HTMLAttributes<"div"> {
 
 const { items, persist = false, class: className, ...attrs } = Astro.props;
 const hash = sidebarHash(items);
+
+const isPlatformRail = items.some(
+  (item) => item.type === "group" && item.label === "Architecture",
+);
+const firstGroupIndex = items.findIndex((item) => item.type === "group");
+
+const sectionLabelBefore = (item: SidebarItem, index: number): { label: string; divider: boolean } | null => {
+  if (!isPlatformRail) return null;
+  if (index === 0) return { label: "Start Here", divider: false };
+  if (index === firstGroupIndex) {
+    return { label: "Products", divider: true };
+  }
+  if (item.type === "group" && item.label === "Architecture") {
+    return { label: "Architecture & Security", divider: true };
+  }
+  return null;
+};
 ---
 
 <div
@@ -30,30 +47,47 @@ const hash = sidebarHash(items);
   {...attrs}
 >
   <ul class="top-level flex list-none flex-col gap-0.5 p-0">
-    {items.map((item) =>
-      item.type === "group" ? (
-        <li>
-          <SidebarGroup
-            label={item.label}
-            items={item.children}
-            collapsed={item.collapsed}
-            badge={item.badge}
-            icon={item.icon}
-            indexHref={item.indexHref}
-            indexIsCurrent={item.indexIsCurrent}
-            indexIsExternal={item.indexIsExternal}
-          />
-        </li>
-      ) : item.type === "external" ? (
-        <li>
-          <SidebarLink label={item.label} href={item.href} badge={item.badge} target="_blank" rel="noopener" />
-        </li>
-      ) : (
-        <li>
-          <SidebarLink label={item.label} href={item.href} isCurrent={item.isCurrent} badge={item.badge} />
-        </li>
-      ),
-    )}
+    {items.map((item, index) => {
+      const section = sectionLabelBefore(item, index);
+      return (
+        <>
+          {section && (
+            <li
+              role="presentation"
+              data-nb-sidebar-section
+              class={cn(
+                "px-3 text-[0.6875rem] font-semibold uppercase tracking-[0.06em] text-muted-foreground/80",
+                section.divider ? "mt-4 border-t border-border pt-4 pb-0" : "pt-0.5 pb-1.5",
+              )}
+            >
+              {section.label}
+            </li>
+          )}
+          {item.type === "group" ? (
+            <li>
+              <SidebarGroup
+                label={item.label}
+                items={item.children}
+                collapsed={item.collapsed}
+                badge={item.badge}
+                icon={item.icon}
+                indexHref={item.indexHref}
+                indexIsCurrent={item.indexIsCurrent}
+                indexIsExternal={item.indexIsExternal}
+              />
+            </li>
+          ) : item.type === "external" ? (
+            <li>
+              <SidebarLink label={item.label} href={item.href} badge={item.badge} target="_blank" rel="noopener" />
+            </li>
+          ) : (
+            <li>
+              <SidebarLink label={item.label} href={item.href} isCurrent={item.isCurrent} badge={item.badge} />
+            </li>
+          )}
+        </>
+      );
+    })}
   </ul>
 </div>
 

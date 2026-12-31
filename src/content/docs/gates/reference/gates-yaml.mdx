@@ -1,0 +1,81 @@
+---
+title: gates.yaml reference
+description: Keep merge standards versioned with your code so checks never depend on tribal knowledge.
+sidebar:
+  order: 7
+  label: gates.yaml
+---
+
+`gates.yaml` declares which checks and stored receipts every pull request owes, running zero-SaaS via `sibylline-labs/gates-action@v2` or hybrid against your hosted receipt store.
+
+## Minimal policy
+
+```yaml
+schema: gates-policy@2
+packs:
+  - launch-readiness@1
+rules:
+  - id: release-readiness
+    when:
+      paths: ["src/**", "bin/**", "README.md", "package.json"]
+    require:
+      - launch-readiness@1
+```
+
+## Rule matching (`when:`)
+
+- Predicates inside `when:` (`paths`, `labels`, `surface`, `branches`, `always`) combine with **AND**.
+- Items inside an array combine with **OR** (supporting `!negation` globs).
+- Matched rules union their `require:` entries and execute deterministically in check-ID order.
+
+## Built-in pack: `launch-readiness@1`
+
+| Check | Verifies |
+|---|---|
+| `launch-readiness/public-cli-parity` | Every documented CLI command/flag matches the built binary |
+| `launch-readiness/clean-room-install` | Packed tarball installs cleanly in an empty directory and runs smoke commands |
+| `launch-readiness/zero-internal-leak` | Zero private tracker keys, internal domains, forbidden paths, or secrets |
+| `launch-readiness/zero-flag-onboarding` | Optional HTTP smoke probe confirming unflagged onboarding |
+
+## Custom check kinds (`check-pack@1`)
+
+Load local YAML/JSON packs via `packs:`. Five check kinds are supported:
+
+- **`shell`** — Execute an explicit argv array (bounded timeout and output cap).
+- **`ast-grep`** — Run structural lint rules directly against source paths.
+- **`http-probe`** — Assert HTTP status/body checks (HTTPS by default).
+- **`mandate-verify`** — Verify an offline cryptographic passkey approval proof.
+- **`receipt-verify`** — Assert a stored gate receipt exists and satisfies policy.
+
+## Requiring stored receipts
+
+Read receipts either offline from a local file (`receipts.path`) or from your hosted store (`receipts.store_url` + `token_env`—raw tokens in YAML are rejected):
+
+```yaml
+schema: gates-policy@2
+packs:
+  - launch-readiness@1
+receipts:
+  store_url: https://api.sibylline.group
+  token_env: GATES_RECEIPT_TOKEN
+rules:
+  - id: baseline-gates
+    when:
+      always: true
+    require:
+      - receipt:premise-gate
+      - receipt:final-gates
+  - id: auth-surface
+    when:
+      paths: ["src/auth/**"]
+    require:
+      - receipt: linear-review
+        allow_skipped: false
+      - receipt: door-signoff
+        require_human_grant: true
+        allow_skipped: false
+```
+
+## Outputs
+
+Every run produces deterministic, secret-redacted attestations containing content-addressed hashes (`evidence_sha`, `attestation_sha`, `bundle_sha`) suitable for CI step summaries and offline verification.

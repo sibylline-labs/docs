@@ -1,0 +1,47 @@
+---
+title: Tools & Schemas Reference
+description: Call any Olympus workflow accurately on the first attempt with exact scopes and failure semantics.
+sidebar:
+  order: 0
+  label: Tools & Schemas
+---
+
+Every tool accepts an optional top-level `links` argument (`"full" | "next" | "none"`), validates strict JSON Schema with `additionalProperties: false`, and rejects path-traversal characters (`.`, `..`, `/`, `\`) in `id` arguments with `-32602`.
+
+## Complete tool catalog (21 tools)
+
+| Product | Tool | Scope | Key required arguments / notes |
+|---|---|---|---|
+| Public | `public_catalog` | `noauth` | Lists latest published public skills:<ul><li><code>name</code></li><li><code>description</code></li><li><code>uri</code></li></ul> |
+| Public | `sibylline_guide` | `noauth` (`gates:read` for `skill://org/...`) | `uri?` or `name?`. Reads one skill file with digest and size. |
+| Gates | `gates_check` | `gates:read` | `issue` (e.g. `"ABC-123"`). Returns recorded receipts. |
+| Gates | `gates_record` | `gates:write` | `body` (`{ receipt }`), optional `mandate_handle`. |
+| Gates | `gates_skip` | `gates:write` | `body` (`{ receipt }`), optional `mandate_handle`. Forces `verdict: "SKIPPED"`. |
+| Gates | `doctrine_get` | `gates:read` | Returns live org policy bundle, `bundle_sha`, postures, profiles, and loops. |
+| Socrates | `socrates_consult` | `socrates:read` | `request`: `{ doc, project?, scope?, team?, view?, section?, query? }`. |
+| Socrates | `socrates_capture` | `socrates:write` | `request`: `{ schema_version: "1.0.0", candidate }`. |
+| Yaks | `yak_file` | `yak:write` | `body`: `{ schema_version: "2.0.0", verb, route, summary, body, device_id, execution_id }`. |
+| Yaks | `yak_status` | `yak:read` | Returns org intake and routing status. |
+| Yaks | `yak_show` | `yak:read` | `id` (single path segment). Reads one observation. |
+| Bus | `bus_subscribe` | `bus:write` *(member only)* | `request`: `{ can_subscribe[], can_publish[], ttl_seconds?, mode? }`. Mints one-time `obl_` lease. |
+| Bus | `bus_publish` | `bus:write` | `id` (dedupe key), `message`: `{ channel: "bus-channel@1", kind, to, delivery, body }`. |
+| Bus | `bus_roster` | `bus:read` *(member only)* | Optional `member_id` (non-admins pinned to self). |
+| Mandate | `mandate_request` | `mandate:write` | `body`: `{ terms, ttl_seconds? }`. Returns `sign_url` in `_links.auth`. |
+| Mandate | `mandate_verify` | `mandate:read` | `id` (single path segment). Reads one mandate. |
+| Mandate | `mandate_list` | `mandate:read` | Returns the org mandate tree. |
+| Pragma / Graph | `graph_query` | `graph:read` | Optional `query` parameters for org graph view. |
+| Pragma / Graph | `graph_boundaries` | `graph:read` | `query`: `{ srn, depth? }` (`depth` `"1"`–`"12"`, default `"6"`). |
+| Cloud Agents | `demeter_run` | `demeter:write` | `body`: `{ repo, prompt, idempotency_key?, budget_micro_usd?, max_wall_seconds? }`. |
+| Cloud Agents | `demeter_runs` | `demeter:read` | Optional `query`: `{ status?, limit?, cursor? }`. |
+
+## JSON-RPC error codes
+
+| Code | HTTP | Meaning |
+|---|---|---|
+| `-32700` | `400` | Invalid JSON body. |
+| `-32600` | `400` | Batch array, missing `method`, or `jsonrpc !== "2.0"`. |
+| `-32601` | `200` | Unknown method. |
+| `-32602` | `200` | Invalid params, unknown tool, invalid `links` mode, or bad `skill://` URI. |
+| `-32001` | `401`/`402`/`403` | Auth, scope, or entitlement refusal (`WWW-Authenticate` included). |
+| `-32002` | `200` | Unknown skill URI or another org's URI. |
+| `-32003` | `503` | Skills store or policy read temporarily unavailable. |

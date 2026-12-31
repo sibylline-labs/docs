@@ -1,0 +1,65 @@
+---
+title: Bound Tool-Call Blast Radius
+description: Know the exact blast radius of every tool call before a human touches Touch ID.
+sidebar:
+  order: 2
+  label: Bound Tool Calls
+---
+
+<Badge text="Starter" variant="info" />
+
+An API key grants every endpoint and mutation attached to it. Mandate binds each tool invocation to a human-approved, typed capability so a prompt-injected agent cannot pivot from reading status to deleting records.
+
+## Define the Narrowest Possible Scope
+
+Use `CORE_MANDATE_REGISTRY` verbs with explicit parameter bounds. Before the WebAuthn prompt fires, render the deterministic plain-English description with `describeMandateScope()` so the human approves the exact constraint encoded in the SHA-256 challenge:
+
+```ts
+import {
+  CORE_MANDATE_REGISTRY,
+  describeMandateScope,
+} from "@sibylline-labs/mandate";
+
+const scope =
+  "mandate:http:request?methods=GET&url=https://api.acme.dev/v1/orders";
+
+console.log(
+  describeMandateScope(scope, { registry: CORE_MANDATE_REGISTRY }),
+);
+// Human sees the exact method, origin, and segment-bounded URL prefix
+```
+
+Segment-boundary matching blocks prefix confusion attacks automatically: granting `/v1/orders` permits `/v1/orders/42`, while rejecting `/v1/orders-admin`, `/v1/orders/../users`, and `DELETE`.
+
+## Enforce at the Tool Boundary
+
+Wrap your MCP `tools/call` handler or route handler so execution halts before entering application logic when the proof is missing, tampered, expired, or out of scope:
+
+```ts
+import { CORE_MANDATE_REGISTRY, verifyHttpRequest } from "@sibylline-labs/mandate";
+
+export async function guardRequest(request: Request, body?: Uint8Array) {
+  const verdict = await verifyHttpRequest(request, {
+    body,
+    expectedRpId: "app.acme.dev",
+    expectedWebAuthnOrigin: "https://app.acme.dev",
+    expectedRequestOrigin: "https://api.acme.dev",
+    registry: CORE_MANDATE_REGISTRY,
+    scopeMapper: (req) =>
+      `mandate:http:request?methods=${req.method}&url=${new URL(req.url).origin}${new URL(req.url).pathname}`,
+  });
+
+  if (!verdict.ok) {
+    return Response.json({ error: verdict.code }, { status: 403 });
+  }
+  return null;
+}
+```
+
+## Operational Checklist
+
+- Keep offline TTLs short (**5–15 minutes**) — stateless proofs expire rather than revoke.
+- Pin `expectedRpId`, `expectedWebAuthnOrigin`, and `expectedRequestOrigin` explicitly; never trust `Host` or `Origin` headers.
+- Pair mutating endpoints with a `ReplayStore` so captured `X-Mandate-Pop` headers cannot be replayed.
+
+Next: split coordinator authority across worker sub-agents in [Delegate Coordinator Authority](/mandate/guides/delegate-coordinator-authority).

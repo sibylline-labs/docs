@@ -1,0 +1,39 @@
+---
+title: CLI Reference
+description: Launch isolated sandboxes and hand off live sessions predictably from any terminal or agent.
+sidebar:
+  order: 0
+  label: CLI Reference
+---
+
+Cloud Agents exposes two CLI surfaces: `eris demeter` for managed sandboxes, templates, and triggers, and `teleport` (`@sibylline-labs/opencode-teleport`) for live session handoff.
+
+## Managed sandboxes (`eris demeter`)
+
+All `eris demeter` verbs except `attach` support `--output json`. Calls make a single attempt and never follow redirects.
+
+| Command | Purpose | Principal |
+|---|---|---|
+| `connect-github status\|start\|exchange\|repos\|unbind` | Bind GitHub App and manage allowlisted repos (`--yes` required on `unbind`). | Human admin |
+| `templates list\|warm\|refresh <owner/repo>` | List, build, or zero-downtime refresh paused checkpoints. | Human admin |
+| `triggers list\|create\|enable\|disable\|delete` | Manage [Olympus Bus](/bus) triggers (`--yes` required on `delete`). | Human admin |
+| `connectors update <name>` | Edit an egress connector in place:<ul><li><code>--clear</code></li><li><code>--dry-run</code></li><li><code>--yes</code></li></ul> | Human admin |
+| `run --repo <owner/repo> (--prompt\|--issue)` | Start a run:<ul><li><code>--profile</code></li><li><code>--budget-usd</code></li><li><code>--idempotency-key</code></li></ul> | Any principal |
+| `runs [--status <s>] [--limit 1-50] [--cursor <c>]` | List runs newest first. | Any principal |
+| `cancel <runId>` | Cancel a live run. | Owner or admin |
+| `attach <runId>` | Mint a 15-minute token and launch `opencode --server` via `OPENCODE_PASSWORD`. | Human member |
+
+`--budget-usd` accepts `> 0` and `<= 100` (default `$5.00`). `--prompt` accepts up to `32,768` chars.
+
+## Session mobility (`teleport` / `/teleport`)
+
+| Command | Purpose |
+|---|---|
+| `teleport login\|logout\|whoami` | Device-code sign-in and credential status for Sibylline Cloud. |
+| `teleport cloud [--session <ses_id>]` | Push live session + dirty workspace to Cloud and auto-attach on TTY. |
+| `teleport local` / `teleport pull [runId]` | Pull remote commits, diffs, untracked files, and transcript back home. |
+| `teleport push --remote <url> --remote-dir <path>` | Push to a BYO remote server:<ul><li><code>--transport rpc&#124;ssh&#124;local&#124;cloud</code></li><li><code>--attach</code></li></ul> |
+| `teleport attach --remote <url> --session <ses_id>` | Attach to a remote session (`--dry-run` to preview). |
+| `teleport status` | Show local git branch, HEAD, dirty count, and `.git/teleport-leases.json`. |
+
+Inside OpenCode V2, the plugin exposes `/teleport status`, `/teleport push`, `/teleport cloud`, `/teleport pull`, and `/teleport local`. Key environment fallbacks: `OPENCODE_SERVER_URL`, `OPENCODE_SERVER_PASSWORD`, `TELEPORT_REMOTE_URL`, `TELEPORT_REMOTE_PASSWORD`, `TELEPORT_REMOTE_DIR`, `TELEPORT_TRANSPORT`, `TELEPORT_SSH`, and `TELEPORT_CLOUD_URL`.

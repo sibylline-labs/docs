@@ -1,0 +1,30 @@
+---
+title: Socrates vs. Ambient Lore
+description: Store taste separately from architecture so neither unwritten habits nor formal decisions dilute each other.
+sidebar:
+  order: 2
+  label: Socrates vs. Ambient Lore
+---
+
+**[Socrates](/socrates)** and **Ambient Lore** are complementary halves of institutional memory. Keeping them separate stops formal architecture docs from drowning in informal banter—and stops unwritten taste from going completely unrecorded.
+
+## Side-by-side comparison
+
+| Dimension | [Socrates](/socrates) | Ambient Lore |
+|---|---|---|
+| **What it governs** | Explicit, ratified decisions, PRDs, invariants, and architectural Canon. | Unwritten team taste, UX reflexes, house idioms, etymology, and precedent. |
+| **Source of truth** | Living documents and review Epics inside Linear. | Synced card deck (`~/.lore/lore.db` + Dash `/lore`) and ambient Slack digests. |
+| **How items enter** | Formal candidates reviewed and accepted through Socrates Epics. | Opt-in session excerpts (`--share-excerpts`), Slack bookmarks, and `lore swipe`. |
+| **Sensitivity model** | Structured project/team/org scoping. | Temperature-gated:<ul><li><code>operational</code></li><li><code>cultural</code></li><li><code>chatham_house</code> (one-way lock)</li></ul> |
+| **How agents consume it** | Pre-plan architectural consultation (`socrates_consult`). | Pre-build reflex nudges:<ul><li><code>lore reflexes</code></li><li><code>lore check</code></li></ul>Shorthand lookup: <code>lore lookup</code> |
+| **Typical example** | "All webhook ingest runs through dedicated Workers, never the gateway." | "We prefer slide-over sheets over centered modals for detail editors." |
+
+## Graduation path: Lore → Canon
+
+When an informal reflex proves load-bearing enough to become ratified team policy, graduate it straight into **[Socrates](/socrates)**:
+
+```sh
+lore graduate --submit --project "Platform"
+```
+
+Graduation submits the confirmed operational card as a Socrates decision candidate while leaving Chatham House and unreviewed items strictly inside Lore. Conversely, when a formal Org Canon entry explicitly retires a legacy habit, hosted collective dreaming marks the conflicting Lore card `superseded_by` so agents stop echoing outdated advice.
