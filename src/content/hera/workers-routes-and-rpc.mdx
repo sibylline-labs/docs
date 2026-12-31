@@ -237,6 +237,42 @@ export const handleGateway = (request: Request): Promise<Response> =>
   When routing to Durable Objects pinned with `{ jurisdiction: "eu" }`, `getTenantStub` and `getTenantRunStub` only fall back from local `workerd`'s `"Jurisdiction restrictions are not implemented"` error when `env` sets `HERA_LOCAL_WORKERD="1"` (for example, an `env` entry `HERA_LOCAL_WORKERD: bindings.text("1")` that `cloudflare.config.ts` adds only when `mode === "development"`, run with `cf dev --mode development`).
 </Aside>
 
+### Portal Pass-Through Over a Service Binding (`Hera.bffPassthrough`)
+
+A TanStack Start portal keeps the session cookie on its own host and calls another Worker over a service binding. `Hera.bffPassthrough` (also exported as `bffPassthrough` from `@sibylline-labs/hera`, `@sibylline-labs/hera/server`, and `@sibylline-labs/hera/routes`) sends that hop and returns the upstream `Response` as it came—status, body, `Location`, and every `Set-Cookie`:
+
+```ts
+import { type BffFetcher, Hera } from "@sibylline-labs/hera";
+
+declare const env: { readonly ACCOUNTS?: BffFetcher }; // `import { env } from "cloudflare:workers"`
+
+const accounts = () =>
+  Hera.bffPassthrough({
+    service: "acme-portal",
+    binding: env.ACCOUNTS,
+    origin: "https://acme-accounts",
+    forwardHeaders: ["cookie", "origin", "user-agent", "sec-fetch-site"],
+    code: "accounts_unavailable",
+  });
+
+// A server function: one JSON call, with the browser's headers read through the allow-list.
+export const createKey = (incoming: Headers, name: string): Promise<Response> =>
+  accounts().send({ method: "POST", path: "/v1/keys", incoming, body: { name }, route: "/v1/keys" });
+
+// The `/api/auth/$` server route: the browser's own request, body stream included.
+export const authHandler = ({ request }: { request: Request }): Promise<Response> =>
+  accounts().forward(request, { route: "/api/auth/*" });
+```
+
+- **Headers**: Only browser headers listed in `forwardHeaders` cross (default `["cookie", "origin"]`). `send` strips the browser's `origin` on `GET` and `HEAD`; `forward` keeps it. When `request.body` is present, `forward` also carries `content-type` and `content-encoding`. Caller-provided `headers` always cross and override browser headers—use them for a filtered cookie, a request ID, a `traceparent`, or the client address.
+- **Body**: `send` serializes `body` as JSON (and sends a string as-is, setting `content-type: application/json` whenever `body` is defined). `forward` streams the browser's raw request body (setting `duplex: "half"` when present, which Node requires and `workerd` ignores).
+- **Redirects**: Every upstream request sets `redirect: "manual"`, so a sign-in `302` reaches the browser with its `Location` header and `Set-Cookie` headers intact.
+- **Fail-closed `503`**: When `binding` is `undefined` or `null`, the call rejects, or the request cannot be built, the answer is `503` `application/problem+json` with `code` (a `` `${string}_unavailable` `` template). Set `unboundCode` (`HeraWireErrorCode`) to distinguish an unbound service from a transport failure. Each call tries once and neither method rejects; because a rejected call may already have reached the upstream, retry a write only when it is safe to repeat.
+- **Logs (`HeraBffLogEvent`)**: A failure logs `hera.bff.failed` with `method`, optional `route`, `code`, and `error` (the safe error name only, or `"Unbound"`). An upstream 5xx logs `hera.bff.upstream_error` with `method`, optional `route`, and `status`, and returns the 5xx response unchanged. A logger that throws is caught and never replaces the reply. The real request path is never logged (auth paths can carry live reset tokens)—pass a fixed `route` label instead. A custom `logger` with an event registry lists both events.
+- **Auth & CSRF**: The pass-through reads no session and checks no `Origin`. A raw `/api/auth/*` server route sits outside the portal framework's own CSRF check, so the upstream must verify `Origin`.
+
+Use [`bffClient`](/hera/v1-boundaries#outbound-clients-defineclient-bffclient-rpcboundary-queueclient) instead when the portal wants a decoded value—it reads the body into a `BffResult` and drops the reply headers.
+
 ## Constant-Time Webhook Verification (`HeraWebhook`)
 
 Webhook deliveries authenticate via an HMAC signature over the raw request payload rather than a bearer token. `HeraWebhook.verifyHmac` verifies webhook signatures with WebCrypto `crypto.subtle.verify` (constant-time comparison) while preventing body-memory exhaustion, replay attacks, and secret-rotation downtime:
@@ -291,6 +327,51 @@ export const ingestLinearEvent = Hera.fn("Webhooks.ingestLinear")(function* (
   return { receivedBytes: rawBytes.byteLength };
 });
 ```
+
+### A Token in the URL (`HeraMac`)
+
+Some senders can neither sign a body nor add a header, so the URL you give them is their only credential. `HeraMac` (exported from `@sibylline-labs/hera` and `@sibylline-labs/hera/core`) creates and verifies that token as an HMAC-SHA-256 over a message you build, encoded as 43 characters of unpadded base64url.
+
+- **`HeraMac.sign(key, message)`**: Returns `Effect.Effect<string, HeraError>` with the token. `key` (`HeraMacKey`) is a `string`, a `Keyring`, or either one wrapped in `Redacted`, read the same way as `HeraWebhook` reads one secret: a string loses one trailing `\r?\n` line ending, and an empty string is unset. A `Keyring` signs under its current version. `message` is a `string` (signed as UTF-8 bytes) or a `Uint8Array`.
+- **`HeraMac.verify(key, message, token)`**: Returns `Effect.Effect<boolean, HeraError>`. Digests are compared only by WebCrypto `crypto.subtle.verify` (constant-time). Every key of a `Keyring` is checked with no early exit so timing does not reveal which version matched; a token signed under any version passes until you drop that key. A truncated, padded, newline-ended, or respelled token is refused before any crypto runs (the decoder requires 32 bytes and an exact base64url round-trip).
+- **Unset key fails closed**: An unset or empty key fails both `sign` and `verify` with `503 secret_unconfigured` before inspecting the token, so a missing secret never signs and never masquerades as a wrong token (`401`). A fault in the runtime's crypto becomes a defect without forwarding runtime error text.
+
+```ts
+import type * as Redacted from "effect/Redacted";
+import { Hera, HeraError, HeraMac, type Keyring } from "@sibylline-labs/hera";
+
+type HookKeys = Redacted.Redacted<Keyring>;
+
+const hookMessage = (orgId: string, generation: number) => `alert-hook@1:${orgId}:${generation}`;
+
+export const hookPath = Hera.fn("Hooks.path")(function* (
+  keys: HookKeys,
+  orgId: string,
+  generation: number,
+) {
+  const token = yield* HeraMac.sign(keys, hookMessage(orgId, generation));
+  return `/v1/hooks/${orgId}/${token}`;
+});
+
+export const checkHook = Hera.fn("Hooks.check")(function* (
+  keys: HookKeys,
+  orgId: string,
+  generation: number,
+  token: string,
+) {
+  if (!(yield* HeraMac.verify(keys, hookMessage(orgId, generation), token))) {
+    return yield* HeraError.unauthorized();
+  }
+});
+```
+
+What you put in `message` determines what the token authorizes:
+
+- Prefix it with a name and version for this purpose so a token cannot be replayed against another endpoint sharing the same key.
+- Include every field the token grants (such as the org ID), joined with a delimiter none of those fields can contain.
+- Tokens do not expire on their own. Include a stored generation number and increment it to revoke, or include an expiry timestamp and check it yourself.
+
+Whoever holds the URL holds the credential—keep the path out of your logs. Whenever the sender can sign the request body, use `HeraWebhook.verifyHmac` instead.
 
 ## Typed Worker & Durable Object RPC (`./rpc`)
 

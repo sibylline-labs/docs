@@ -12,7 +12,7 @@ Because `./cli` imports only `./core` and Node/Bun host builtins (`node:child_pr
 
 ## Granular `/cli/*` Subpaths
 
-A binary that only needs part of the CLI runtime (or wants `--help` and shell completion to pay zero `effect` startup cost) can import the five granular CLI subpaths directly instead of loading the full `@sibylline-labs/hera/cli` barrel:
+A binary that only needs part of the CLI runtime (or wants `--help`, shell completion, and start-up pools to pay zero `effect` startup cost) can import the six granular CLI subpaths directly instead of loading the full `@sibylline-labs/hera/cli` barrel:
 
 | Subpath | Ambient Types | Exports |
 | --- | --- | --- |
@@ -20,6 +20,7 @@ A binary that only needs part of the CLI runtime (or wants `--help` and shell co
 | `@sibylline-labs/hera/cli/errors` | `@types/node` / `bun-types` | `ErisError`, `ErisErrorClass`, `failureLines`, `renderFailureBlock`, `scrubFreeText`, `registerTokenPrefixes`, `TokenPrefix`, `ScrubClass`, `resolveErisHome` |
 | `@sibylline-labs/hera/cli/fs` | `@types/node` / `bun-types` | `DirLock`, `withDirLock`, `AtomicPairWriter`, `stagePair`, `writePair`, `writePairEffect`, `writeFileAtomic` |
 | `@sibylline-labs/hera/cli/process` | `@types/node` / `bun-types` | `Runner`, `defaultRunner`, `psSnapshot`, `subtree`, `signalTree`, `buildChildEnv` |
+| `@sibylline-labs/hera/cli/pool` | `@types/node` / `bun-types` (zero `effect`) | `runPool`, `resolveConcurrency`, `resolveDeadlineMs`, `DEFAULT_POOL_CONCURRENCY`, `MAX_POOL_CONCURRENCY`, `DEFAULT_POOL_DEADLINE_MS`, `PoolConcurrencyOptions`, `PoolDeadlineOptions` |
 | `@sibylline-labs/hera/cli/runtime` | `@types/node` / `bun-types` | `verb`, `program`, `runProgram`, `handler`, `extensionHooks`, `on`, `hook`, `HeraCliCtx`, `forEachBounded` |
 
 ## Single-Declaration CLI Host (`HeraCli.program` & `/cli/manifest`)
@@ -228,11 +229,89 @@ Spawning child tools in Node/Bun with naive `spawn` often orphans grand-child co
 - Invokes executables directly as `(cmd, args)` **without a shell**, preventing shell-injection bugs.
 - Builds a clean child environment via `buildChildEnv`.
 - Snapshots descendant PIDs (`psSnapshot`, `subtree`) on timeout or Effect fiber interruption and escalates `SIGTERM` → grace period (`killGraceMs`) → `SIGKILL` (`signalTree`) across the entire process tree.
-- Resolves timed-out commands cleanly with `{ timedOut: true, exitCode: 124, stdout, stderr }` so callers can inspect partial output before deciding how to fail.
+- Reports a child killed by signal `n` from `run` and `runPromise` with `{ exitCode: 128 + n, signal }` (for example, `137` and `"SIGKILL"`), where earlier releases returned `exitCode: 1` with no `signal`. Callers checking `exitCode === 1` for a killed child should update that check.
+- Resolves timed-out commands cleanly with `{ timedOut: true, exitCode: 124, stdout, stderr }` and interrupted commands with `exitCode: 130` (neither sets `signal`) so callers can inspect partial output before deciding how to fail.
+
+| Mode | Child's stdio | Waits | Deadline and teardown | Returns |
+| --- | --- | --- | --- | --- |
+| `run` / `runPromise` | piped and captured | yes | `timeoutMs`; stops the whole tree on timeout, interrupt, or signal to the CLI | `{ exitCode, signal?, stdout, stderr, timedOut, ... }` |
+| `spawnDetached` | none | no | none: the child outlives the CLI | `{ pid }` |
+| `runInteractive` | the CLI's own | yes | no deadline; stops the child on interrupt or signal to the CLI | `{ exitCode, signal? }` |
+
+#### Wrapping a build or test run (`runInteractive` and `ownGroup`)
+
+By default, `runInteractive` keeps the child in the CLI's process group so logins, editors, and TUIs stay in the terminal's foreground; a descendant whose own parent has exited is then out of reach of tree teardown. Pass `ownGroup: true` (on `InteractiveSpec`, default `false`) when wrapping a user's build or test run so the child starts in a session and process group of its own and stopping it ends the entire group:
+
+```ts
+import { HeraCli, fn } from "@sibylline-labs/hera/cli";
+
+export const build = fn("Build.run")(function* () {
+  const runner = yield* HeraCli.Runner;
+  const { exitCode } = yield* runner.runInteractive({
+    cmd: "make",
+    args: ["all"],
+    ownGroup: true,
+  });
+  return exitCode;
+});
+```
+
+- **Same stdio**: The child still reads and writes the CLI's stdin, stdout, and stderr (whether a terminal or a pipe).
+- **Signal forwarding**: `Ctrl-C` (`SIGINT`) and `Ctrl-\` (`SIGQUIT`) reach only the CLI, which passes them on to the child's process group; the CLI keeps running and returns the child's exit status. A signal arriving after the child ended belongs to the CLI with no `100 ms` wait.
+- **Leave `ownGroup` off for logins, editors, and TUIs**: The child cannot open `/dev/tty` (needed by `ssh` and `sudo` prompts), and `Ctrl-Z` and window-size changes do not reach it.
+- **Natural exit & Windows**: A child that exits by itself leaves its background processes running. On Windows, `ownGroup` has no effect.
+
+`HeraCli.verb`'s `run()` and `HeraCli.program(...).run(argv)` return only the CLI's own exit codes (`0`–`3` and `124`). To exit with a wrapped command's code, capture it and assign `process.exitCode` after the run:
+
+```ts
+import { HeraCli, fn } from "@sibylline-labs/hera/cli";
+
+let wrapped = 0;
+
+const buildVerb = HeraCli.verb({
+  name: "tool build",
+  handler: () =>
+    fn("Tool.build")(function* () {
+      const runner = yield* HeraCli.Runner;
+      const child = yield* runner.runInteractive({
+        cmd: "make",
+        args: ["all"],
+        ownGroup: true,
+      });
+      wrapped = child.exitCode;
+    })(),
+});
+
+process.exitCode = (await buildVerb.run()) || wrapped;
+```
 
 ### Bounded Concurrent Pools (`HeraCli.forEachBounded`)
 
 When validating dozens of config files or probing multiple services in parallel, `HeraCli.forEachBounded(items, worker, options?)` bounds concurrency (`DEFAULT_POOL_CONCURRENCY`, capped at `MAX_POOL_CONCURRENCY`) under a shared deadline (`resolveDeadlineMs` / `deadlineEnvVar`) and returns structured per-item outcomes (`BoundedPoolValidateReport`).
+
+#### A pool on the start-up path (`runPool`)
+
+`forEachBounded` is an Effect, so importing it loads `effect`. A module loaded on every start of your CLI can import `runPool` from `@sibylline-labs/hera/cli/pool` instead (also re-exported on `HeraCli.runPool` and `@sibylline-labs/hera/cli`). The subpath loads only its own small sibling files and no package.
+
+- **Concurrency & ordering**: `runPool(items, worker, options?)` runs at most `concurrency` Promise workers at a time and returns answers in input order (`Promise<Array<A>>`). It accepts the same `PoolConcurrencyOptions` as `forEachBounded`: `concurrency`, `envVar`, `defaultConcurrency` (default `8`), and `maxConcurrency` (default `64`), resolved by the shared `resolveConcurrency`.
+- **Failure behavior**: The first worker to reject rejects the pool with its own error and starts no further items. Because a Promise cannot be interrupted, workers already running carry on and their answers are dropped.
+- **When to use `forEachBounded`**: For a pool deadline, fiber interruption, or a report of every item's outcome (`BoundedPoolValidateReport`), use `forEachBounded`.
+
+```ts
+import { runPool } from "@sibylline-labs/hera/cli/pool";
+
+declare const packageDirs: ReadonlyArray<string>;
+declare function readVersion(dir: string): Promise<string>;
+
+export const versions = await runPool(
+  packageDirs,
+  (dir) => readVersion(dir),
+  {
+    envVar: "TOOL_CONCURRENCY",
+    defaultConcurrency: 4,
+  },
+);
+```
 
 ## Crash-Safe Filesystem Primitives (`writeFileAtomic`, `AtomicPairWriter`, `DirLock`)
 

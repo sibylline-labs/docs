@@ -48,8 +48,11 @@ While an invocation exports, Hera logger lines ship as OTLP log records and skip
 
 - A throwing `fetch` logs `hera.worker.defect` (with `defect_name` and `exception_fingerprint` only) and answers `503 internal_unavailable` (`application/problem+json`).
 - A throwing `queue` or `scheduled` handler logs `hera.worker.defect` and rethrows a fixed-message `HeraBoundaryDefect` so Cloudflare Queues / Cron Triggers still retry.
-- A rejected promise passed to `ctx.waitUntil` is caught and logged as `hera.worker.wait_until_rejected`.
+- A rejected promise passed to `ctx.waitUntil`—in a `Hera.worker` handler or in a Hera Durable Object (`entrypoint: "do.waitUntil"`, with the object's own log fields)—is caught and logged as `hera.worker.wait_until_rejected` with `defect_name` and `exception_fingerprint` only. A `HeraBoundaryDefect` that an inner guard already logged is not logged a second time. The `waitUntil` imported from `cloudflare:workers` does not go through `ctx`, so it is not guarded.
 - Durable Object alarm rejections log `hera.alarm.defect` and rethrow `HeraBoundaryDefect` the same way.
+- A rejected callback of a Hera Durable Object's `ctx.blockConcurrencyWhile` logs `hera.entry.defect` (`entrypoint: "do.blockConcurrencyWhile"`, with `defect_name`, `exception_fingerprint`, and the object's own log fields). The platform still resets the object, and both the caller and the runtime's exception record receive the fixed-message `HeraBoundaryDefect` ([Durable Objects](/hera/durable-objects-and-outbox#a-blockconcurrencywhile-callback-that-rejects)).
+- A migration that fails while a Hera Durable Object wakes logs `hera.entry.defect` (`entrypoint: "do.migrations"`) and throws a `HeraMigrationError` without SQLite's text (or `HeraBoundaryDefect` for any other error); its log line keeps SQLite's text only under `errorMessages: "scrubbed"` ([Durable Objects](/hera/durable-objects-and-outbox#zero-write-constructors-lazy-migrations--table-probes)).
+- On a Hera Durable Object, a [constructor that throws](/hera/durable-objects-and-outbox#a-constructor-that-throws) is not guarded.
 
 ```ts
 import * as Effect from "effect/Effect";
