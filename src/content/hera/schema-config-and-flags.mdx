@@ -99,6 +99,28 @@ if (Result.isFailure(strictResult)) {
   Use `HeraSchema.decode` / `HeraSchema.decodeResult` on HTTP and RPC payloads so forward-compatible fields added by newer senders are stripped harmlessly. Use `HeraSchema.decodeResultStrict` / `HeraSchema.decodeUnknownEffectStrict` on human-authored config files so misspelled keys fail loudly instead of silently falling back to defaults.
 </Aside>
 
+### Open Structs (`HeraSchema.openStruct`)
+
+`HeraSchema.openStruct(fields)` (also exported from `@sibylline-labs/hera/schema`) keeps every undeclared own string key on that one struct, with its value untouched, under every decoder: both `decode*` (which otherwise strips unknown keys) and `decode*Strict` (which otherwise refuses them). Use it for a reply you pass on or print whole while checking only the fields you read. Its counterpart `HeraSchema.closedStruct(fields)` refuses undeclared own enumerable keys on that one struct under every decoder.
+
+- **Scoped to one struct**: Structs around it and structs nested inside `fields` still follow the caller's `onExcessProperty`, so nest `openStruct` at each level that should stay open.
+- **Symbol keys**: Undeclared symbol keys are not kept; `decode*` strips them and `decode*Strict` refuses them.
+- **JSON Schema**: `Schema.toJsonSchemaDocument` and `HeraOpenApi.document` describe the declared fields and allow additional properties.
+
+```ts
+import * as Schema from "effect/Schema";
+import { HeraSchema } from "@sibylline-labs/hera/schema";
+
+const Member = HeraSchema.openStruct({ id: Schema.String });
+const Reply = Schema.Struct({ member: Member });
+
+// { member: { id: "1", plan: "pro" } }: `plan` is kept, `trace` is stripped
+const reply = HeraSchema.decodeResult(Reply, {
+  member: { id: "1", plan: "pro" },
+  trace: "t",
+});
+```
+
 ### Wire Contracts Live Outside Hera
 
 Hera (`@sibylline-labs/hera@0.4.1`) carries **no product wire contracts** or product OpenAPI operation tables. Versioned wire contracts that services share belong in the product packages that own them, taking `@sibylline-labs/hera` and `effect` as peer dependencies and decoding with `HeraSchema`.
@@ -234,6 +256,8 @@ export const timeoutMs = HeraConfig.positiveSecondsMs(
   60,
 ); // 60_000 when unset or invalid
 ```
+
+`@sibylline-labs/hera/config` loads `effect`. A module on a CLI's start-up path can import `positiveInt` and `positiveSecondsMs` directly from `@sibylline-labs/hera/config/positive-int`, a single file that imports nothing.
 
 ## Dynamic Per-Tenant Feature Flags (`./flags`)
 
