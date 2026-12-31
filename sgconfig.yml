@@ -1,0 +1,12 @@
+# Security lint for the deployed site. Run `bun run lint:ast-grep` from the repository root.
+# Allowlists live on each rule (`ignores:`) or as a reasoned inline directive, never here.
+ruleDirs:
+  - ast-grep/rules
+utilDirs:
+  - ast-grep/utils
+testConfigs:
+  - testDir: ast-grep/rule-tests
+# One grammar per family, so one rule covers every script and one covers every page.
+languageGlobs:
+  typescript: ["*.js", "*.mjs", "*.cjs", "*.jsx", "*.tsx"]
+  html: ["*.astro"]

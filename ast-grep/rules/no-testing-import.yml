@@ -1,0 +1,16 @@
+# `*/testing` exports are fakes: a page that ships one shows the fake's behaviour, not the SDK's.
+#
+# To allow one, put this on the line above it. `scripts/ci.ts` rejects a directive with no rule id
+# or no reason:
+#   // ast-grep-ignore: no-testing-import -- <why the page needs a fake>
+id: no-testing-import
+language: typescript
+severity: error
+message: >-
+  A `testing` module in deployed code. Import the real implementation.
+files:
+  - src/**
+  - public/**
+rule:
+  matches: module-specifier
+  regex: '^["''`]([^"''`]*/)?testing(\.[cm]?[jt]sx?)?(/[^"''`]*)?["''`]$'

@@ -11,16 +11,17 @@
     "test": "bun test",
     "ci": "bun scripts/ci.ts",
     "scrub": "bun scripts/scrub-check.ts",
+    "lint:ast-grep": "ast-grep scan --error=unused-suppression && ast-grep test --skip-snapshot-tests",
     "lint:pragma": "pragma lint --strict",
     "check:cli": "bun scripts/check-public-cli-commands.ts",
     "publish:skills": "bun scripts/publish-skills.ts",
     "check:nimbus": "astro sync && nimbus-docs check",
-    "lint": "bun scripts/scrub-check.ts && bun scripts/check-public-cli-commands.ts && astro sync && nimbus-docs check && astro check",
+    "lint": "bun scripts/scrub-check.ts && bun scripts/ci.ts --only ast-grep && bun scripts/check-public-cli-commands.ts && astro sync && nimbus-docs check && astro check",
     "lint:docs": "nimbus-docs lint",
     "lint:docs:fix": "nimbus-docs lint --fix",
     "prepreview:cf": "astro build",
     "preview:cf": "cf dev",
-    "predeploy": "bun scripts/scrub-check.ts && bun scripts/check-public-cli-commands.ts && bun test && astro check && astro build",
+    "predeploy": "bun scripts/scrub-check.ts && bun scripts/ci.ts --only ast-grep && bun scripts/check-public-cli-commands.ts && bun test && astro check && astro build",
     "deploy": "cf deploy dist"
   },
   "dependencies": {
@@ -43,14 +44,15 @@
     "tailwind-merge": "^3.5.0"
   },
   "devDependencies": {
+    "@ast-grep/cli": "0.51.4",
     "@astrojs/check": "^0.9.8",
     "@astrojs/language-server": "2.16.13",
     "@tailwindcss/vite": "^4.1.4",
     "@types/bun": "^1.4.4",
+    "cf": "1.0.0",
     "pagefind": "^1.5.2",
     "tailwindcss": "^4.1.4",
     "typescript": "^5.8.3",
-    "cf": "1.0.0",
     "yaml": "2.9.1"
   }
 }

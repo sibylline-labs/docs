@@ -1,0 +1,20 @@
+# The string that names a module: in an import or export, a type import, `import()` or `require()`.
+id: module-specifier
+language: typescript
+rule:
+  any:
+    - kind: string
+    - kind: template_string
+  inside:
+    any:
+      - kind: import_statement
+      - kind: export_statement
+      - kind: import_require_clause
+      - kind: arguments
+        inside:
+          kind: call_expression
+          has:
+            field: function
+            any:
+              - kind: import
+              - regex: ^(require|import\.meta\.glob)$

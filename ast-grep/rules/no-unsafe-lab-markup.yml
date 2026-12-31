@@ -1,0 +1,35 @@
+# `.astro` and `.html` pages: the text of a page's frontmatter and scripts, held to the same bans as
+# `no-hand-rolled-crypto` and `no-testing-import`. No grammar here parses both, so this rule reads
+# text and reports the script element, or the whole page. Move an allowlisted call into a `.ts` module.
+id: no-unsafe-lab-markup
+language: html
+severity: error
+message: >-
+  Hand-rolled cryptography or a `testing` module in a page. Sign and verify through
+  `@sibylline-labs/mandate`, and import real implementations.
+files:
+  - src/**
+  - public/**
+utils:
+  banned:
+    any:
+      - regex: '\.\s*subtle\b'
+      - regex: '\[\s*["'']subtle["'']\s*\]'
+      - regex: '\{[^{}]*\bsubtle\b[^{}]*\}\s*='
+      - regex: '\bSubtleCrypto\b'
+      - regex: '["''`]webauthn\.(get|create)["''`]'
+      - regex: '\{[^{}]*\b(webcrypto|subtle|sign|verify|createSign|createVerify|createHmac|createPublicKey|createPrivateKey|generateKeyPair|generateKeyPairSync)\b[^{}]*\}\s*from\s*["''](node:)?crypto["'']'
+      - regex: 'import\s+(\*\s*as\s+)?[\w$]+\s+from\s*["''](node:)?crypto["'']'
+      - regex: '\b(import|require)\s*\(\s*["''`](node:)?crypto["''`]'
+      - regex: '["''`/:](@noble/(curves|secp256k1|ed25519|p256)|@peculiar/webcrypto|@simplewebauthn/server|@oslojs/(webauthn|crypto)|elliptic|fido2-lib|jose|jsrsasign|node-forge|tweetnacl)(@[^/"''`\s]*)?(/[^"''`\s]*)?["''`]'
+      - regex: '\b(from|import|require)\s*\(?\s*["''`]([^"''`]*/)?testing(\.[cm]?[jt]sx?)?(/[^"''`]*)?["''`]'
+rule:
+  any:
+    - kind: document
+    - kind: script_element
+  matches: banned
+  not:
+    has:
+      stopBy: end
+      kind: script_element
+      matches: banned

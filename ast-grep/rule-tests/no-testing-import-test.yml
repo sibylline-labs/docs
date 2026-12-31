@@ -1,0 +1,16 @@
+id: no-testing-import
+valid:
+  - import { attenuate } from "@sibylline-labs/mandate";
+  - import { screen } from "@testing-library/dom";
+  - import page from "../content/hera/testing.mdx";
+  - const href = "/docs/testing";
+invalid:
+  - import { createSoftAuthenticator } from "@sibylline-labs/mandate/testing";
+  - import type { Fake } from "./testing";
+  - import "@sibylline-labs/mandate/testing";
+  - export * from "../testing/fakes.js";
+  - const fakes = await import("@sibylline-labs/mandate/testing");
+  - const fakes = await import(`@sibylline-labs/mandate/testing`);
+  - const fakes = require("./testing.ts");
+  - type Fake = import("@sibylline-labs/mandate/testing").Fake;
+  - const fakes = import.meta.glob("./testing/*");
