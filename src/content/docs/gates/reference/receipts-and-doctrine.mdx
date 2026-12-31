@@ -42,6 +42,48 @@ Run `eris doctrine schema` to print the full JSON Schema (draft 2020-12).
 | `tpm` | <ul><li><code>pulse_days</code> (7)</li><li><code>harmonize_days</code> (3)</li><li><code>harmonize_min_children</code> (5)</li><li><code>stale_wip_days</code> (5)</li><li><code>capture_days</code> (7)</li><li><code>exempt_labels</code></li></ul> | Hygiene audit thresholds |
 | `user_impact` | `U0`–`U3` → evidence list (`revert-path`, `zero-downtime`, `e2e`, `rollback-rehearsal`) | Additional evidence on top of the immutable platform floor |
 
+## Work and close-out profiles (`profiles.yaml`)
+
+`profiles.yaml` defines named work profiles (evaluated before merge) and close-out profiles (evaluated before an issue closes). A profile is either a plain gate list or a `{ require, forbid }` block:
+
+```yaml
+spine:
+  - understand-scope
+  - premise-gate
+  - plan-review
+  - docs-and-skills
+  - final-gates
+
+deep:
+  - understand-scope
+  - premise-gate
+  - define-future
+  - sdk-check
+  - state-machine-gate
+  - plan-review
+  - docs-and-skills
+  - final-gates
+
+tpm-merge:
+  require:
+    - improvement-loop
+    - lift-to-sdk
+    - docs-and-skills
+    - close-ledger
+  forbid:
+    - plutus-dispatch
+    - tpm-report
+
+terminus:
+  require:
+    - close-ledger
+  forbid:
+    - improvement-loop
+    - lift-to-sdk
+    - plutus-dispatch
+    - tpm-report
+```
+
 ## Org floor keys (`mandated.yaml`)
 
 | Floor key | Effect |

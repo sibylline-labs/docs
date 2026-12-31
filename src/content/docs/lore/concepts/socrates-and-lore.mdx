@@ -63,6 +63,37 @@ Lore and Socrates stay synchronized in both directions so teams never maintain t
 
 2. **Downward supersession (Canon → Lore):** When your team ratifies a new Org Canon entry (or an admin pushes an operator notice) that explicitly retires an older practice in its own words, hosted collective dreaming mechanically verifies the quote, retires the conflicting Lore card with a `superseded_by` link, and stops serving it in `lore reflexes` and `lore check`. If a contradiction is ambiguous rather than explicit, `@Dionysus` asks the team in a single Slack thread (`supersede`, `amend: ...`, `keep both`, or `dismiss`) instead of guessing.
 
+## Availability and setup (Preview)
+
+Ambient Lore is currently in **Preview** (enabled per organization via operator entitlement):
+
+- **Identity & workspace scope:** Core Team Lore sync (`~/.lore/lore.db`), read-only Dash browsing at `https://dash.sibylline.group/lore`, and ambient Slack recall work with **GitHub sign-in alone** (no Linear workspace required). Graduating confirmed reflexes into Socrates (`lore graduate --submit`) requires a connected Linear workspace.
+- **CLI installation:** The `lore` CLI (`@sibylline-labs/lore`) is distributed separately from `@sibylline-labs/eris` (requires Bun `1.5.0+` on `PATH`; local MCP runs via `lore init --with-mcp`):
+
+  ```sh
+  npm install --global @sibylline-labs/lore
+  lore init --yes
+  lore sync
+  ```
+
+- **Pre-build check & graduation example:**
+
+  ```sh
+  lore check plan.md --offline
+  lore graduate --submit --project "Acme Payments"
+  ```
+
+  ```text title="Example output"
+  Pre-Build Reflex Check [local] (acme/payments-web · acme · primary=web_app)
+    Covered: 1   Missing: 1   Waived: 0
+    [MISSING] slide-over-over-modal: Use slide-over drawers instead of modals.
+  next: fold into plan or waive: lore waive <slug> --reason "<why>"
+
+  graduated: retry-storm-backoff -> filed Socrates candidate cand_01jc9k4m...
+  ```
+
+See [Ambient Lore Quickstart](/lore/quickstart) and [Known limitations](/lore/concepts/known-limitations) for full quotas and setup steps.
+
 ## Next steps
 
 - Walk through the end-to-end promotion flow in [Ambient Slack & Canon Graduation](/guides/ambient-slack-and-canon-graduation).

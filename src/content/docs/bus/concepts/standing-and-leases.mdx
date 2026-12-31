@@ -40,6 +40,33 @@ Before a channel message is persisted or fanned out, the hub evaluates whether t
 3. **Activity-window targeting (`--active-within`).** Senders can bound delivery to sessions with a real turn inside a rolling window (up to `168h` / 7 days), skipping finished or stale roster entries.
 4. **Idempotent publish deduplication (`--id`).** Every publish carries a caller-chosen publish ID deduplicated per `(sender, id)`. Retrying a timed-out `eris bus send` or `eris bus duck` with the same `--id` never double-delivers or advances the channel sequence twice.
 
+### Worked standing, handback, and refusal examples
+
+Declare a child session's parent when binding so only the parent (or an operator) can wake the child, and the child can return a queued `agent.handback` to its parent:
+
+```sh
+# Child binds with its parent coordinator's session ID
+eris bus bind --session ses_child_09 --caller-session ses_parent_01
+
+# Child sends a completion handback back to its caller_session (admitted)
+eris bus send \
+  --to session:ses_parent_01 \
+  --kind agent.handback \
+  --delivery queue \
+  --id handback-pay-42 \
+  "PAY-42 green: PR #435 open, 84/84 tests passed."
+```
+
+```text title="Example output (refusals)"
+# Unauthorized peer attempting a waking send (hub rejects with wake_forbidden)
+ERROR bus-send-forbidden: the gateway refused the publish (HTTP 403):
+  this login may not publish to that subject, wake its session or invite its reply.
+
+# Outbound body carrying a credential prefix (refused before send)
+ERROR bus-send-secret: the body holds a credential (a ghp_ token); nothing was sent.
+  Remove the credential from the body: the bus carries no secrets.
+```
+
 ## Outbound secret-prefix refusal
 
 Both the local client and the hub scan every outbound channel payload before writing it. Any message containing a recognized credential prefix followed by 8 or more token characters is refused with `secret_in_payload`:
@@ -66,7 +93,7 @@ eris bus lease \
 Leases enforce strict least-privilege isolation:
 
 - **Explicit subject grants:** The hub verifies every subscribe and publish frame against `can_subscribe` (`1`–`32` patterns) and `can_publish` (`0`–`32` patterns, none by default).
-- **Bounded lifetime & instant revocation:** Lease TTLs run from `60` seconds to `86,400` seconds (24 hours; default 8 hours). Plaintext `obl_` secrets are printed once and hashed at rest. Calling `eris bus lease revoke <lease-id>` deletes the lease and closes all live sockets for it synchronously (`1008`); reconnect returns `401`.
+- **Bounded lifetime, reusable across reconnects, instant revocation:** Lease TTLs run from `60` seconds to `86,400` seconds (24 hours; default 8 hours). Plaintext `obl_` secrets are **printed once** at mint time and hashed at rest; the lease itself is **not single-use**—the sandbox may reconnect on the same `obl_` token until TTL expiry or revocation. Calling `eris bus lease revoke <lease-id>` deletes the lease and closes all live sockets for it synchronously (`1008`); reconnect returns `401`.
 - **Zero org-wide visibility:** A lease socket **never** receives external webhook envelopes (`linear:*`, `gh:*`, `logfire:*`) or the live fleet `roster`—only channel messages matching its `can_subscribe` patterns.
 - **Automatic member-deactivation teardown:** If the issuing member is deactivated, every lease they minted is revoked immediately and its sockets are closed.
 
@@ -74,10 +101,10 @@ Leases enforce strict least-privilege isolation:
 
 Event Bus separates long-term operational auditability from transient in-flight agent chatter:
 
-| Stream | Retention & Archive | Audit Surface |
+| Stream | Retention & Archive | Audit Surface & Access |
 | --- | --- | --- |
-| **External & platform events** (`bus-envelope@1`) | Replayable on hub for `30` days (`7` days Free Tier) + archived to durable org event storage | `eris events list --product bus --day YYYY-MM-DD` (paginated, UTC day-scoped) |
-| **Agent Channels & Duck** (`bus-channel@1`) | Ephemeral **24-hour** hub TTL only; **never** written to the long-term archive | Live `eris bus roster` and `eris bus pending --channel-session <id>` |
+| **External & platform events** (`bus-envelope@1`) | Replayable on hub for `30` days (`7` days Free Tier) + archived in US-pinned org event storage (`7` days Free Tier, `30` days paid) | `eris events list --product bus --day YYYY-MM-DD` (read-only `GET /v1/events`, strictly scoped to the authenticated member's org; parked/dead-letter views are operator-only) |
+| **Agent Channels & Duck** (`bus-channel@1`) | Ephemeral **24-hour** hub TTL only; **never** written to the long-term archive (Duck notices carry a `4`-hour active window) | Live `eris bus roster` and `eris bus pending --channel-session <id>` (admins see all org machines via `eris bus machines`) |
 
 Durable engineering decisions, verification receipts, and review trails belong in Linear ([Socrates](/socrates), [Formal Gates](/gates)) and GitHub—not in ephemeral agent channel transcripts. See [Audit and archive](/security/audit-and-archive) for org-wide archive guarantees.
 

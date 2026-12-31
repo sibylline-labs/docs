@@ -153,9 +153,14 @@ policy:
 
 ### Verify close-out completion
 
+<Aside type="note" title="Operational boundary: pre-merge CI vs. close-out profiles">
+  - **`sibylline-labs/gates-action@v2` runs pre-merge** on `pull_request`, gating merge on required pre-merge receipts and surface unlocks.
+  - **Close-out stages run via close profiles and governed follow-up loops**, not as a separate automated post-merge GitHub Actions verifier: `on` requires the stage to record `PASS` (or `SKIPPED` when the diff did not trigger that obligation—for example `lift-to-sdk` records `SKIPPED` when no repeated multi-site helper crossed the lift threshold), `file-only` records a deduplicated Linear follow-up issue instead of blocking inline, and `off` disables the stage unless `mandated.yaml` holds a higher floor. See [Known limitations](/gates/concepts/known-limitations).
+</Aside>
+
 <Steps>
-  <Step title="Check close-out profile receipts" agent>
-    After merge, verify every required close-out obligation on the issue (or launch a governed follow-up loop with `eris loop launch` to close remaining chores):
+  <Step title="Check close-out profile receipts and dispatch follow-up loops" agent>
+    After merge, verify every required close-out obligation on the issue using your close profile (`tpm-merge`, `next`, or `terminus` defined in `profiles.yaml`):
 
     ```sh
     eris gate check --issue PAY-12 --profile tpm-merge
@@ -168,7 +173,20 @@ policy:
     close-ledger	pass	PASS
     ```
 
-    Because tightening `policy.close.docs-and-skills` is non-widening while loosening it triggers passkey approval on Mandate-enabled orgs, teams cannot silently turn off post-merge hygiene when deadlines tighten.
+    If any close-out stage is missing or filed as a follow-up, launch a governed follow-up loop directly against the issue so the chore completes in its own tracked worktree:
+
+    ```sh
+    eris loop launch follow-up PAY-12 --cwd .
+    ```
+
+    ```text title="Example output"
+    issue:   PAY-12
+    loop:    follow-up
+    session: ses_01J9X9P2Q4R6S8T0V2W4Y6Z8
+    host:    local
+    ```
+
+    Because tightening `policy.close.docs-and-skills` is non-widening while loosening it triggers passkey approval on Mandate-enabled orgs, teams cannot silently turn off post-merge hygiene when deadlines tighten. See [`profiles.yaml` reference](/gates/reference/receipts-and-doctrine#work-and-close-out-profiles-profilesyaml).
   </Step>
 </Steps>
 

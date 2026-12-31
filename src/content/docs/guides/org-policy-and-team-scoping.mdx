@@ -28,10 +28,17 @@ Every organization maintains one versioned policy bundle (`doctrine.md`, `profil
   Bundle --> MCP
   Bundle --> Sandbox`}</pre>
 
-- **Developer laptops** pull the verified tree with `eris doctrine pull`. Turning on `staleness: hard` (`eris doctrine settings set staleness hard`) rejects receipt writes (`409`) from any machine still on an old `bundle_sha` until it pulls.
-- **CI runners** resolve the live hosted bundle on every pull request—never trusting local files on a developer's laptop.
-- **MCP clients** receive doctrine-compiled org skills directly from `https://mcp.sibylline.group/mcp`.
+- **Developer laptops** run an initial `eris doctrine pull` on `eris login` and receive `gates.policy updated` Event Bus wakes when subscribed. Idle or unsubscribed laptops refresh on their next `eris doctrine pull`: under the default `staleness: soft`, receipt writes from an outdated `bundle_sha` succeed with an `X-Gates-Policy-Stale: soft` warning; turning on `staleness: hard` (`eris doctrine settings set staleness hard`) rejects stale receipt writes with `409 doctrine_out_of_date` until the machine pulls.
+- **CI runners** resolve the live hosted bundle on every pull request (`0` staleness window)—never trusting local files on a developer's laptop.
+- **MCP clients** receive doctrine-compiled org skills directly from `https://mcp.sibylline.group/mcp` (`server/discover` advertises a 60 s `ttlMs: 60000` discovery horizon; saving policy triggers background compilation, and `skills/list` / `doctrine_get` compile the new `bundle_sha` on first read so zero agents stall).
 - **Worktree and cloud loops** automatically verify and refresh `bundle_sha` whenever `eris loop launch` reserves a Linear issue claim.
+
+| Surface | Sync trigger | Staleness & latency behavior |
+|---|---|---|
+| **GitHub Actions CI** | Live fetch on every PR run | Immediate (`0` staleness window); fails closed if scope cannot resolve |
+| **Olympus MCP** | Background compile on policy save + on-demand compile on first read | New `skills/list` / `doctrine_get` reads see the new `bundle_sha` immediately (`server/discover` `ttlMs: 60000`) |
+| **Worktree & cloud loops** | Auto-sync on `eris loop launch` | Always binds the live `bundle_sha` at claim time |
+| **Developer laptops** | `eris doctrine pull` (prompted by `gates.policy updated` Bus wakes when subscribed) | Default `staleness: soft` warns on stale writes (`X-Gates-Policy-Stale: soft`); `staleness: hard` rejects with `409 doctrine_out_of_date` until pull |
 
 ## Scope policy per team, project, repo, and resource
 
@@ -105,10 +112,24 @@ Every organization maintains one versioned policy bundle (`doctrine.md`, `profil
       policy:
         gates:
           plan-review: lite
+
+    # Single resource surface (SRN) overlay: require dual review on one webhook door
+    srn:door:api/webhooks:
+      label: Public Webhooks Door
+      mode: layer
+      policy:
+        review:
+          one-way: both
     ```
 
     - Use **`complete`** when a team or project owns its own postures, profiles, or loops.
     - Use **`layer`** when a single `repo:` or `srn:` resource only tweaks specific policy knobs on top of the org default.
+
+    <Aside type="note" title="Current operational scope & known limitations">
+      - **Single lowest match (no cross-scope merging):** Resolution applies the single most specific entry (`srn:` → `linear:project:` → `linear:team:` → `repo:` → `org`) and clamps it against `mandated.yaml` and the platform floor—overrides at different levels do not merge together.
+      - **Policy & routing scope only:** `overrides.yaml` governs gate profiles, review mechanisms, close-out stages, ceilings/lifts, and model routing—not per-team MCP tool allowlists (runtime parameter bounds on tool calls belong to [Mandate](/mandate)).
+      - **Identity prerequisites:** `linear:team:` and `linear:project:` overrides require a Linear-connected organization; GitHub-only organizations scope by `org`, `repo:`, and `srn:`. See [Known limitations](/gates/concepts/known-limitations) for full bounds.
+    </Aside>
   </Step>
 
   <Step title="Lock unwaivable org floors in mandated.yaml">

@@ -60,7 +60,7 @@ Four rules keep offline laptops and restarted workers synchronized without data 
 4. **Ephemeral one-shot reads.** Passing `ephemeral=1` (used by `eris bus pull`) lets a tool inspect `hello` and replay recent events without creating a persistent machine cursor; `ack` frames are refused on ephemeral sockets.
 
 <Aside type="tip" title="Remove retired machines cleanly">
-  Run `eris bus machines` to inspect live vs. offline machines and their cursor lag behind `head`. Remove a decommissioned laptop with `eris bus unsubscribe <machine>` so stale cursors do not accumulate.
+  Run `eris bus machines` to inspect live vs. offline machines and their cursor lag behind `head`. Remove a decommissioned laptop with `eris bus unsubscribe <machine> [--member <id>]` so stale cursors do not accumulate.
 </Aside>
 
 ## Filtering noise before it wakes a session

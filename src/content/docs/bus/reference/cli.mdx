@@ -23,7 +23,7 @@ Every command supports the global `--output json` (or `--json`) flag for machine
 | `eris bus pull` | <ul><li><code>--since &lt;seq\|duration&gt;</code></li><li><code>--limit &lt;1..200&gt;</code></li><li><code>--type &lt;t&gt;</code></li><li><code>--action &lt;a&gt;</code></li></ul> | Read-only fetch of recent events from the hub (no daemon, session, or cursor ack) |
 | `eris bus recent` | `--limit <1..50>` | List the newest events on the org's bus, newest first |
 | `eris bus machines` | — | List connected and offline subscriber machines with cursor lag (admins see all members) |
-| `eris bus unsubscribe` | `--member <ulid>` | Remove a stale machine cursor from the hub and close its active sockets |
+| `eris bus unsubscribe <machine>` | `--member <id>` | Remove a stale machine cursor from the hub and close its active sockets |
 
 ## Channels, Duck, notices, and leases
 
