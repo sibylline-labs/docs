@@ -82,7 +82,82 @@ terminus:
     - lift-to-sdk
     - plutus-dispatch
     - tpm-report
+
+next:
+  - improvement-loop
+  - lift-to-sdk
+  - docs-and-skills
+  - plutus-dispatch
+  - tpm-report
+  - close-ledger
 ```
+
+## Scoped overrides (`overrides.yaml`)
+
+`overrides.yaml` maps a scope key to a tailored policy block. Resolution checks `srn:` → `linear:project:` → `linear:team:` → `repo:` → `org`, applies the **single lowest matching scope** (no cross-scope merging), and monotonically clamps the result against `mandated.yaml` and the immutable platform floor:
+
+```yaml
+# Complete scope override (default for linear:team:* and linear:project:*)
+linear:team:11111111-2222-4333-8444-555555555555:
+  label: Acme Payments
+  mode: complete
+  active: lock-in
+  postures:
+    lock-in:
+      name: Lock-in
+      bullets:
+        - Dual review and high-effort routing on every payment boundary.
+      policy:
+        profile_default: deep
+        review:
+          mechanism: adversarial-review
+          one-way: both
+        routing:
+          effort: high
+
+# Project override
+linear:project:33333333-4444-4555-8666-777777777777:
+  label: R&D Prototypes
+  mode: complete
+  active: rapid-prototype
+  postures:
+    rapid-prototype:
+      name: Rapid prototype
+      bullets:
+        - Fast spine workflow; file follow-ups for doc drift.
+      policy:
+        profile_default: spine
+        gates:
+          plan-review: off
+        close:
+          docs-and-skills: file-only
+
+# Repository layer overlay (default for repo:* and srn:*)
+repo:acme/marketing-site:
+  label: Marketing Site
+  mode: layer
+  policy:
+    gates:
+      plan-review: lite
+
+# Single resource surface (SRN) layer overlay
+srn:door:api/webhooks:
+  label: Public Webhooks Door
+  mode: layer
+  policy:
+    review:
+      one-way: both
+```
+
+| Field | Accepted values | Effect |
+|---|---|---|
+| Scope key | <ul><li><code>srn:&lt;prefix&gt;:&lt;locator&gt;</code></li><li><code>linear:project:&lt;uuid&gt;</code></li><li><code>linear:team:&lt;uuid&gt;</code></li><li><code>repo:&lt;owner/name&gt;</code></li></ul> | Target scope matched from most specific to broadest; `linear:team:` walks parent team ancestry from leaf to root |
+| `mode` | <ul><li><code>complete</code></li><li><code>layer</code></li></ul> | `complete` replaces org postures, profiles, or loops; `layer` overlays a partial `policy:` onto org postures |
+| `label` | Human-readable string | Display name shown in Dash Scope Switcher and receipt metadata |
+| `active` / `postures` / `profiles` / `loops` | Same shapes as `doctrine.md` / `profiles.yaml` | Allowed only when `mode: complete` |
+| `policy` | Partial `policy:` block | Overlaid onto every posture when `mode: layer` |
+
+See [Org policy & team scoping](/guides/org-policy-and-team-scoping) for the full rollout walkthrough and [Known limitations](/gates/concepts/known-limitations) for scoping boundaries.
 
 ## Org floor keys (`mandated.yaml`)
 
