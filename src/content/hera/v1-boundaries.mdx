@@ -151,6 +151,7 @@ export const verifySession = verifier(verifyTransition, (input: Presented) =>
 
 - **`doorRouter(door, routes, options?)`**: binds a validated, frozen `DoorSpec` (`.door`) to `Hera.router` with optional `prefix`, `notFound`, `methodNotAllowed`, and `telemetry`. `trace` defaults to `"internal"` for `exposure: "binding"` doors and `"external"` for `"public"` / `"webhook"` doors.
 - **`queueDoor({ door, decode?, handle, onInvalid?, retryDelaySeconds?, logger?, telemetry? })`**: binds a frozen queue `DoorSpec` (`.door`) over `queueConsumer`, validates `QueueWireMessage` payloads against `door.accepts` (`"undeclared_object"`) and `door.envelope` (`"envelope_mismatch"`, failing closed if the envelope is missing or mismatched), decodes with Effect `Schema.Top` or a sync/Effect decoder (`"decode_failed"`), and fails closed (`400 bad_request` → batch retry/DLQ) whenever `onInvalid` is omitted.
+- **Streaming replies on `"public"` doors**: a `"public"` door handler may return a live `Response` whose body is still being written (such as `text/event-stream`); `doorRouter` and `Hera.createWorker` `dispatch` hand it back chunk by chunk without buffering. Do not return a streaming `Response` across a service binding's RPC (see [Streaming from a public door](/hera/workers-routes-and-rpc#streaming-from-a-public-door)).
 
 ```ts
 import * as Effect from "effect/Effect";
