@@ -292,6 +292,9 @@ two endpoints handle submission and batch preflight lookups.
 - **Accepted payloads:** Dual-compatible with `gate-attestation@2` (stored
   as unverified Tier-D, never skip-eligible) and `gate-attestation@3`
   (signature and provenance verified on ingest).
+- **Currently accepted signers:** Hosted Olympus Gates currently accepts
+  Tier-A (Demeter) and Mandate-delegated (`--sign-proof`) records. GitHub/CI
+  OIDC-signed records are refused until hosted workflow pinning ships.
 - **Failure behavior:** Invalid ES256 signatures or malformed signed claims
   are rejected with HTTP `422`.
 
@@ -299,8 +302,32 @@ two endpoints handle submission and batch preflight lookups.
 
 - **Auth scope:** `gates:read`
 - **Batch limit:** At most `100` target checks per request.
+- **Required target fields:** `check_id`, `pack`, `inputs_sha`, `env_digest`,
+  and `min_tier` (`"tier-a"`, `"tier-b"`, or `"tier-c"`). Optional:
+  `max_age_seconds`.
 - **Revocation:** Live [Mandate](/mandate/reference/sdk-and-middleware)
   revocation is checked on every lookup request before returning a `hit`.
+
+```json title="Example request"
+{
+  "targets": [
+    {
+      "check_id": "unit/payments",
+      "pack": "acme-ci@1",
+      "inputs_sha": "7c31d8a4b9e201f56789abcdef0123456789abcdef012345",
+      "env_digest": "e4a19c7b2d5f081a34567890abcdef1234567890abcdef12",
+      "min_tier": "tier-b"
+    },
+    {
+      "check_id": "unit/ledger",
+      "pack": "acme-ci@1",
+      "inputs_sha": "a9f0c1d2e3b4056789abcdef0123456789abcdef01234567",
+      "env_digest": "e4a19c7b2d5f081a34567890abcdef1234567890abcdef12",
+      "min_tier": "tier-b"
+    }
+  ]
+}
+```
 
 ```json title="Example response"
 {
@@ -309,7 +336,7 @@ two endpoints handle submission and batch preflight lookups.
     {
       "check_id": "unit/payments",
       "status": "hit",
-      "verified_tier": "tier-b:oidc-runner",
+      "verified_tier": "tier-a:hermetic-sandbox",
       "attestation": {
         "schema": "gate-attestation@3",
         "attestation_sha": "5b1e8c3d9a7f20468ace13579bdf02468ace13579bdf"
@@ -318,11 +345,17 @@ two endpoints handle submission and batch preflight lookups.
     {
       "check_id": "unit/ledger",
       "status": "miss",
-      "reason": "inputs_sha_mismatch"
+      "reason": "not_found"
     }
   ]
 }
 ```
+
+Exact hosted lookup `reason` values on a `miss` are: `not_found`, `expired`,
+`tier_too_low`, `verdict_not_pass`, `signature_invalid`, `signer_untrusted`,
+`signer_revoked`, `usage_capped`, and `reply_too_large`. (Local `gates plan`
+computes richer diff diagnostics such as `inputs_sha_mismatch` and
+`env_digest_mismatch` after lookup.)
 
 ## Mandate `ci:attest` scope contract
 

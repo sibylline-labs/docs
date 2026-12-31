@@ -41,6 +41,15 @@ Plan Attested CI rollouts around these explicit operational boundaries of the
 
 ## Revocation and preview rollout boundaries
 
+- **Hosted cache currently excludes GitHub/CI OIDC records:** Hosted Olympus
+  Gates currently accepts Tier-A (Demeter) and Mandate-delegated
+  (`--sign-proof`) records, and refuses GitHub/CI OIDC-signed records until
+  hosted workflow pinning ships. Zero-SaaS artifact bundles already support
+  pinned GitHub OIDC Tier-B verification locally in `gates-action`.
+- **Hosted cache is opt-in via `api-url` + `token`:** In `gates-action`,
+  `api-url` defaults to empty so bearer tokens are never sent to a default
+  host unless you explicitly pass `api-url` (or `--api-url` on the CLI)
+  alongside `token` / `--token` / `--token-env`.
 - **Offline revocation relies on short TTLs:** Zero-SaaS offline
   `mandate-proof@1` chains cannot query live revocation state without a
   network call and therefore rely on their bounded `<= 8h` TTL (plus static

@@ -52,7 +52,7 @@ Because the control plane holds the signing keyring outside the microVM, the cod
         api-url: https://api.sibylline.group
     ```
 
-    Lookup accepts batches of up to `100` target `(check_id, pack, inputs_sha, env_digest)` tuples, checks live Mandate revocation on every request with zero cross-request revocation cache, and returns the full signed `gate-attestation@3` record so CI re-verifies provenance and JWS signatures locally before skipping:
+    Lookup accepts batches of up to `100` target `(check_id, pack, inputs_sha, env_digest, min_tier)` tuples (optional `max_age_seconds`). Note that `api-url` defaults to empty in `gates-action`—setting **both** `api-url` and `token` enables the hosted attestation cache. On every request, hosted Gates checks live Mandate revocation with zero cross-request revocation cache and returns the full signed `gate-attestation@3` record so CI re-verifies provenance and JWS signatures locally before skipping:
 
     ```json title="Example lookup payload"
     {
@@ -61,13 +61,22 @@ Because the control plane holds the signing keyring outside the microVM, the cod
           "check_id": "acme-ci/unit-payments",
           "pack": "acme-ci@1",
           "inputs_sha": "7c31d8a4b2...",
-          "env_digest": "e4a19c05f1..."
+          "env_digest": "e4a19c05f1...",
+          "min_tier": "tier-b"
         }
       ]
     }
     ```
 
-    If a record passes server-side revocation checks, the response includes the unmodified `gate-attestation@3` record, its compact ES256 JWS, and any `mandate_proof` chain. If its signer was revoked, the target returns `signer_revoked` and CI executes the check.
+    If a record passes server-side verification and revocation checks, the response includes the unmodified `gate-attestation@3` record, its compact ES256 JWS, and any `mandate_proof` chain. Misses return one of the exact hosted reasons: `not_found`, `expired`, `tier_too_low`, `verdict_not_pass`, `signature_invalid`, `signer_untrusted`, `signer_revoked`, `usage_capped`, or `reply_too_large`.
+
+    <Aside type="note" title="Currently accepted hosted signers">
+      Hosted Olympus Gates currently accepts Tier-A (Demeter) and
+      Mandate-delegated (`--sign-proof`) records. GitHub/CI OIDC-signed
+      records are refused by hosted ingest until hosted workflow pinning
+      ships; use zero-SaaS artifact bundles for OIDC-signed Tier-B skips in
+      the meantime.
+    </Aside>
   </Step>
 
   <Step title="Enable attest_on_complete for Demeter Tier-A signing">
@@ -115,12 +124,12 @@ Because the control plane holds the signing keyring outside the microVM, the cod
     Hosted caching is an accelerator, never a merge blocker. When `POST /v1/gates/attestations/lookup` returns `503`, `429`, `402`, or times out, CI prints a warning to `stderr` and executes all required checks normally:
 
     ```text title="Example output"
-    warning: hosted attestation lookup unavailable (503); running all checks
+    warning: attestation_cache_unavailable: hosted lookup failed (HTTP 503); running the 3 check(s) it was asked about
     gates plan: 3 to run, 0 skipped (plan=c19a04e7f812)
       [RUN] acme-ci/unit-payments (acme-ci@1) — not_attested
     ```
 
-    If your compliance posture requires hard failure whenever the cache is unreachable, pass `--require-cache` to opt into strict fail-closed behavior.
+    If your compliance posture requires hard failure whenever the cache is unreachable, pass `--require-cache` on the CLI (or `require-cache: "true"` in `gates-action`) to opt into strict fail-closed behavior.
   </Step>
 </Steps>
 

@@ -106,7 +106,7 @@ Need the workflow install first? Complete the [Formal Gates quickstart](/gates/q
     ```sh
     gates plan \
       --policy gates.yaml \
-      --attestations-in .gates/att.json \
+      --skip-attested .gates/att.json \
       --explain
     ```
 
@@ -123,7 +123,7 @@ Need the workflow install first? Complete the [Formal Gates quickstart](/gates/q
 
 <CopyPrompt
   label="Ask your coding agent to add Attested CI config"
-  text="Add .github/gates/ci-pack.yaml (check-pack@1) declaring inputs.workspace_package, inputs.paths, and inputs.env_profile (runtime, os_arch, env_allowlist) for each test check. Update gates.yaml (gates-policy@2) to opt eligible unit suites into accept_attestation (min_tier: tier-b, max_age_seconds: 604800, sample_rerun_rate: 0.05) while keeping Tier-1 security surfaces no_skip: true, then verify with gates plan --policy gates.yaml --attestations-in .gates/att.json --explain."
+  text="Add .github/gates/ci-pack.yaml (check-pack@1) declaring inputs.workspace_package, inputs.paths, and inputs.env_profile (runtime, os_arch, env_allowlist) for each test check. Update gates.yaml (gates-policy@2) to opt eligible unit suites into accept_attestation (min_tier: tier-b, max_age_seconds: 604800, sample_rerun_rate: 0.05) while keeping Tier-1 security surfaces no_skip: true, then verify with gates plan --policy gates.yaml --skip-attested .gates/att.json --explain."
 />
 
 ## Next steps

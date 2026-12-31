@@ -12,14 +12,14 @@ preflight planning, signed evaluation, and digest verification for
 Attested CI. See [CLI reference](/gates/reference/cli) for hosted `eris`
 commands.
 
-<Aside type="note" title="Preview CLI surface">
-  The `gates plan`, `--attestations-in`, `--skip-attested`, and
-  `--require-cache` surfaces documented here describe the Preview Attested
-  CI contract. Local builds also accept `--skip-attested <path>` to supply
-  a file or directory of signed `gate-attestation@3` records.
+<Aside type="note" title="CLI flag vs Action input">
+  The standalone `gates` CLI (including `gates-action` `v2.2.0`) takes
+  `--skip-attested <path>` to supply a file or directory of signed
+  `gate-attestation@3` records. The GitHub Action input name is
+  `attestations-in`, which maps directly to `--skip-attested`.
 </Aside>
 
-## CLI verbs & flags (Preview)
+## CLI verbs & flags
 
 ### `gates plan`
 
@@ -29,24 +29,28 @@ check commands.
 ```sh
 gates plan \
   --policy <path> \
-  [--attestations-in <path>] \
+  [--skip-attested <path>] \
   [--format text|json|github-matrix] \
   [--explain] \
+  [--api-url <url> --token <token> | --token-env <name>] \
   [--require-cache]
 ```
 
 | Flag | Default | Purpose |
 |---|---|---|
-| `--policy <path>` | `gates.yaml` | Path to a `gates-policy@2` file |
-| `--attestations-in <path>` | — | Signed `gate-attestation@3` file or directory |
+| `--policy <path>` | `gates.yaml` | Path to a `gates-policy@2` file (when present) |
+| `--skip-attested <path>` | — | Signed `gate-attestation@3` file or directory |
 | `--format <fmt>` | `text` | <ul><li><code>text</code> (human summary)</li><li><code>json</code> (<code>gates-plan@1</code> object)</li><li><code>github-matrix</code> (<code>strategy.matrix</code> payload)</li></ul> |
 | `--explain` | `false` | Show miss reasons and up to `10` changed input paths |
-| `--require-cache` | `false` | Fail closed instead of falling back on cache errors |
+| `--api-url <url>` | — | Hosted attestation cache URL (`https` or loopback). Needs `--token` or `--token-env` |
+| `--token <token>` | — | Bearer for `--api-url` (`gates:read` to look up, `gates:attest` to upload) |
+| `--token-env <name>` | — | Environment variable name holding the bearer for `--api-url` |
+| `--require-cache` | `false` | Exit `1` instead of falling back on cache errors (needs `--api-url`) |
 
 Additional filters accepted by `gates plan`: `--pack <ref>`, `--base <ref>`,
 `--head <ref>`, `--check <id>`, `--file <path>`, `--label <name>`,
-`--surface <name>`, `--cwd <dir>`, `--github-step-summary <path>`, and
-`--github-output <path>`.
+`--surface <name>`, `--cwd <dir>`, `--json`, `--github-step-summary <path>`,
+and `--github-output <path>`.
 
 ### `gates eval`
 
@@ -56,24 +60,29 @@ fresh `gate-attestation@3` records on a clean working tree.
 ```sh
 gates eval \
   --policy <path> \
-  [--sign-key <jwk>] \
-  [--skip-attested] \
-  [--attestations-in <path>] \
+  [--sign-key <file|ephemeral>] \
+  [--skip-attested <path>] \
   [--out <path>] \
+  [--api-url <url> --token <token> | --token-env <name>] \
   [--require-cache]
 ```
 
 | Flag | Default | Purpose |
 |---|---|---|
-| `--policy <path>` | `gates.yaml` | Path to a `gates-policy@2` file |
-| `--sign-key <jwk>` | — | Private P-256 JWK file (or `ephemeral` with OIDC) |
-| `--skip-attested` | — | Enable skipping checks backed by verified records |
-| `--attestations-in <path>` | — | Input bundle or directory of signed records |
-| `--out <path>` | — | Write canonical attestation bundle JSON |
-| `--require-cache` | `false` | Fail instead of executing checks on cache errors |
+| `--policy <path>` | `gates.yaml` | Path to a `gates-policy@2` file (when present) |
+| `--sign-key <file\|ephemeral>` | — | Private P-256 JWK file, or `ephemeral` with GitHub Actions OIDC |
+| `--skip-attested <path>` | — | Skip checks backed by verified records in a file or directory (needs `--base`) |
+| `--out <path>` | — | Write canonical attestation bundle JSON (`@3` when signing) |
+| `--api-url <url>` | — | Hosted attestation cache URL (`https` or loopback). Needs `--token` or `--token-env` |
+| `--token <token>` | — | Bearer for `--api-url` (`gates:read` to look up, `gates:attest` to upload) |
+| `--token-env <name>` | — | Environment variable name holding the bearer for `--api-url` |
+| `--require-cache` | `false` | Exit `1` instead of executing checks on cache errors (needs `--api-url`) |
 
-For deterministic signing, `gates eval` also supports `--sign-proof <path>`,
-`--sign-tier <tier-b|tier-c>`, `--base <ref>`, and `--check <id>`.
+For delegated signing, `gates eval` also supports `--sign-proof <path>` and
+`--sign-tier <tier-b|tier-c>` (both require `--sign-key`), plus
+`--base <ref>` and `--check <id>`. The CLI never sends a bearer token to a
+default host: `--token`, `--token-env`, and `--require-cache` all require
+`--api-url`, and `--token` cannot be combined with `--token-env`.
 
 ### `gates verify-attestation`
 
@@ -104,12 +113,13 @@ non-attested inputs.
 | Input | Default | Description |
 |---|---|---|
 | `mode` | `auto` | Set `plan` to emit matrix outputs without running checks |
-| `attestations-in` | `""` | File or directory of signed `gate-attestation@3` records |
+| `attestations-in` | `""` | File or directory of signed `gate-attestation@3` records (passed as `--skip-attested`) |
 | `attestations-out` | `""` | Output path for the emitted attestation bundle JSON |
 | `policy` | `""` | Path to `gates-policy@2` (for example `gates.yaml`) |
 | `check` | `""` | Comma-separated check IDs (for example one matrix entry) |
-| `token` | `""` | Read-only service token (`gates:read`) for hosted lookup |
-| `api-url` | `https://api.sibylline.group` | Base URL for hosted attestation lookups |
+| `token` | `""` | Service token (`gates:read` / `gates:attest`); pairs with `api-url` to enable the hosted attestation cache |
+| `api-url` | `""` | Base URL for the hosted attestation cache (`v1` and `v2` receipt fallback default to `https://api.sibylline.group` when empty; empty disables the hosted attestation cache) |
+| `require-cache` | `"false"` | Set `"true"` to fail the run when the hosted attestation cache cannot be read (needs `api-url` and `token`) |
 
 Pair `attestations-in` with `base-ref` (`fetch-depth: 0`) so the Action
 judges against the base branch policy and trust pins. Keep
