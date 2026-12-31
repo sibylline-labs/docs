@@ -93,18 +93,28 @@ export class ImportFailedError extends HeraError.define("ImportFailedError", {
 }) {}
 ```
 
-`error.reason` still reads on the instance, and `error.internalFields` returns `{ reason }` (or `undefined` when no internal field is set). The RPC envelope, the `application/problem+json` body, and `toJSON()` carry `step` alone. A logger writes internal fields only under `errorMessages: "scrubbed"`, as `error.internal` (scrubbed and not truncated; see [Automatic Redaction Rules & Never-Throw Contract](#automatic-redaction-rules--never-throw-contract)).
+`error.reason` and `error.cause` still read on the instance, and `error.internalFields` returns `{ reason }` (or `undefined` when no internal field is set). The RPC envelope, the `application/problem+json` body, and `toJSON()` carry `step` alone. Because `internal` fields and `cause` are read through getters over private fields rather than stored as own properties, `Object.keys(error)` and `{ ...error }` leave them out. A logger writes internal fields only under `errorMessages: "scrubbed"`, as `error.internal` (scrubbed and not truncated; see [Automatic Redaction Rules & Never-Throw Contract](#automatic-redaction-rules--never-throw-contract)).
 
 A name that is not a declared field is a type error, and so are `requestId`, `retryAfter`, `retry_after`, and `retryable` (which Hera reads itself), as well as any field on a widened `Fields` record whose keys are not known statically.
 
-Hera's four Durable Object storage errors—`HeraSqlError`, `HeraMigrationError`, `SyncTxAsyncViolationError`, and `TenantIdentityError`—declare `internal: ["reason"]` so SQLite's own text (which names tables and columns) never reaches HTTP or RPC replies.
+Hera's four Durable Object storage errors—`HeraSqlError`, `HeraMigrationError`, `SyncTxAsyncViolationError`, and `TenantIdentityError`—declare `internal: ["reason"]` so SQLite's own text (which names tables and columns) never reaches HTTP, RPC, or raw stub replies.
+
+#### Errors from a raw stub method
+
+When a public method of a Durable Object or a `WorkerEntrypoint` throws without going through `Hera.rpcMethod`, `workerd` copies the error's own properties to the caller. An `internal` field and the `cause` of a `HeraError` or a class made with `HeraError.define` or `HeraError.codes` are not own properties, so they stay in process here too. Everything else crosses as it is:
+
+- The other declared fields, plus `requestId`, `retryAfter`, and `issues`. A field whose name looks like a credential is not masked, as the RPC envelope would mask it.
+- The message and the stack.
+- Every property of an error that is not one of these classes. In particular, `HeraHttpError` still carries its `cause` and the upstream's `body`.
+
+Answer through [`Hera.rpcMethod`](/hera/workers-routes-and-rpc#callee-herarpcmethod--caller-herarpcclient), or wrap the call in [`Hera.entry`](/hera/telemetry-and-authority#durable-object-entries-and-heraentry), to choose what the caller reads.
 
 ### Per-Service Domain Registries (`HeraError.codes`)
 
 Services frequently need domain-specific error codes (such as `invoice_locked` or OAuth RFC 8628 `slow_down`) without polluting the global `HERA_ERROR_CATALOG`. `HeraError.codes(service, spec)` builds a validated domain code registry:
 
 - Enforces `lower_snake_case` keys and forbids collisions with `HERA_ERROR_CATALOG` or template suffixes (`_unconfigured`, `_invalid_config`, `_unavailable`) at both compile time and module init.
-- `define(tag, { code, publicMessage?, fields?, internal? })` also accepts `internal` to keep declared fields in process, with the same restrictions as `HeraError.define`.
+- `define(tag, { code, publicMessage?, fields?, internal? })` also accepts `internal` to keep declared fields in process (and keeps `cause` in process), with the same restrictions as `HeraError.define`.
 - Preserves the custom `code`, `status`, and `fields` across `Hera.rpcMethod` → `Hera.rpcClient` hops when the caller passes `codes: [BillingCodes]` to `rpcClient` (unknown codes fail safely to `503 <service>_unavailable`).
 
 ```ts
@@ -170,7 +180,7 @@ Responses carry:
 ### Wire Sanitization Guarantees
 
 1. **`type` and `code` parity**: `type` is always `urn:hera:error:<code>`, and `code` is included as a top-level extension member so clients can branch cleanly on `problem.code`.
-2. **Sanitized extension `fields` & `internal` omission**: Custom `fields` from `HeraError.define` or `HeraError.codes` are scrubbed by `sanitizeErrorFields`—stripping reserved RFC 7807 keys and any secret-like property names (`secret`, `token`, `password`, `authorization`, `cookie`, `api_key`, `private_key`)—before appearing under `fields` and at the top level. Any field named in `internal` is omitted from the RPC envelope, the `application/problem+json` body, and `toJSON()`; Hera's storage errors keep `reason` internal so a failed statement returns `500 internal_error` without SQLite's text.
+2. **Sanitized extension `fields` & `internal` omission**: Custom `fields` from `HeraError.define` or `HeraError.codes` are scrubbed by `sanitizeErrorFields`—stripping reserved RFC 7807 keys and any secret-like property names (`secret`, `token`, `password`, `authorization`, `cookie`, `api_key`, `private_key`)—before appearing under `fields` and at the top level. Any field named in `internal` is omitted from the RPC envelope, the `application/problem+json` body, and `toJSON()`, and stays off the instance's own properties so a raw Durable Object or `WorkerEntrypoint` method does not copy it either; Hera's storage errors keep `reason` internal so a failed statement returns `500 internal_error` without SQLite's text.
 3. **Retryable `503` semantics**: Setting `retryAfter` or `fields: { retryable: true }` on `HeraError.serviceUnavailable` signals downstream callers (`Hera.rpcClient`, `Hera.queueConsumer`, and HTTP clients) when backoff-and-retry is safe.
 4. **Closed `503` defect boundary**: Any unhandled defect (`Effect.die` or thrown exception) is logged internally with only its safe class name and answered on the wire as a generic `503 internal_unavailable` problem document—never leaking stack traces or SQL text. On `Hera.publicRoute` and `Hera.authedRoute` (including via `Hera.router`), `onDefect` runs inside the calling fiber before the route span and context layers exit, and any throw from `onDefect` is trapped so the boundary still returns `503 internal_unavailable`.
 

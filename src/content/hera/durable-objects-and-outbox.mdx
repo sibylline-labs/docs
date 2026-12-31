@@ -69,10 +69,48 @@ const runStub = getTenantRunStub(env.RUNS, orgId, "resolve:epic-1:1", { jurisdic
 Constructing or reading a `TenantDurableObject` or `KeyedDurableObject` that has never stored state performs **zero SQLite writes**. Probing a nonexistent or forged tenant claim leaves `sqlite_master` completely empty and allocates zero billable Durable Object storage:
 
 - **On wake (`blockConcurrencyWhile`)**: If `_hera_migrations` (or an adopted `legacyMigrationLedger`) already exists, Hera runs any new monotonic `HeraMigration` entries before serving requests. Fresh objects stay untouched.
+- **A migration that fails on wake**: The constructor throws, so every call fails until a deploy fixes the migration, and nothing is applied. Because `workerd` copies own properties of an error thrown from a constructor and `HeraMigrationError` keeps `reason` in process (not as an own property), callers receive `version` and `migrationName` without SQLite's text (any other error becomes a fixed-message `HeraBoundaryDefect`). Hera logs one `hera.entry.defect` line with `entrypoint: "do.migrations"`; its `error` field keeps SQLite's text only under a logger with [`errorMessages: "scrubbed"`](/hera/errors-and-logging#automatic-redaction-rules--never-throw-contract). (A migration that fails on the first write still raises that write's `HeraMigrationError` in process.)
 - **On first write**: `transactSync`, `transactWithOutbox`, `db.exec`, `db.enqueueOutbox`, and `scheduleDomainAlarm` create `_hera_migrations`, `_hera_outbox`, `_hera_outbox_seq`, `_hera_outbox_dead_letter`, and `_hera_alarm_meta` and apply all migrations atomically inside the write transaction itself—rolling back schema creation if the first write rolls back.
 - **Guarding pure reads (`isInitialized()`, `hasSqlTable`, `hasSqlTableTx`)**: Use `this.isInitialized()` before running `this.db.query(...)` on user tables so reads on brand-new tenants return empty state without touching SQLite.
   - `hasSqlTable(storage.sql, name)` probes `sqlite_master` directly without creating storage.
   - `hasSqlTableTx(db | tx, name)` runs as a `SyncEffect` inside `transactSync` so it reads the exact same transaction snapshot as surrounding statements.
+
+### A Constructor That Throws
+
+Hera guards a Durable Object's `ctx.waitUntil` automatically: a rejected promise is caught and logged as `hera.worker.wait_until_rejected` with `entrypoint: "do.waitUntil"`, `defect_name`, `exception_fingerprint`, and the object's own log fields (see [Telemetry & Authority](/hera/telemetry-and-authority#wiring-heratelemetry-and-heraworker)). The `waitUntil` imported from `cloudflare:workers` does not go through `ctx`, so it is not guarded.
+
+Hera does **not** guard a Durable Object's constructor. What your constructor throws reaches the caller of the stub with its raw message, on every call until a construction succeeds, and Hera logs nothing. The base constructor cannot catch it, because subclass code runs after `super()` has returned.
+
+Keep work that can fail out of the constructor and run it in the method that needs it. If it must run in the constructor, catch the error and throw one with a fixed message:
+
+```ts
+import { Hera } from "@sibylline-labs/hera";
+
+interface Env {
+  readonly ROOM_LIMITS: string;
+}
+
+declare const parseLimits: (raw: string) => { readonly maxMembers: number };
+
+export class LimitedRoom extends Hera.TenantDurableObject<Env> {
+  readonly limits: { readonly maxMembers: number };
+
+  constructor(ctx: DurableObjectState, env: Env) {
+    super(ctx, env, { service: "limited-room" });
+    try {
+      this.limits = parseLimits(env.ROOM_LIMITS);
+    } catch {
+      throw new Error("ROOM_LIMITS is not valid");
+    }
+  }
+}
+```
+
+### A `blockConcurrencyWhile` Callback That Rejects
+
+Hera guards a Durable Object's `ctx.blockConcurrencyWhile` automatically. A callback that rejects makes the platform reset the object, whether called in a method or in your constructor. Hera logs it once as `hera.entry.defect` with `entrypoint: "do.blockConcurrencyWhile"`, `defect_name`, `exception_fingerprint`, and the object's own log fields. Both the caller and the runtime's exception record receive the fixed message of `HeraBoundaryDefect`, not your error's text.
+
+A `try` / `catch` around the call does not help: `workerd` resets the object before the `catch` runs. To recover from a failure, catch inside the callback and return a value. In the in-memory test harness nothing is reset, so the `catch` runs there and reads your own error.
 
 ## Synchronous Atomic Transactions (`SyncTx`) & Outbox
 
@@ -82,7 +120,7 @@ Hera enforces synchronous atomicity in the type system via `SyncTx`:
 
 - `this.db.transactSync(function* (tx) { ... })` and `this.db.transactWithOutbox(function* (tx) { ... })` accept generators that can **only** yield synchronous `SyncEffect` operations (`tx.exec`, `tx.query`, `tx.enqueueOutbox`, `tx.enqueueOperation`, `hasSqlTableTx`, `HeraRateLimit.sqlStore`, `this.jobs.schedule`, `SyncTx.gen`, `SyncTx.fail`).
 - Attempting to `yield*` an async `Effect` (`Effect.promise`, `Effect.sleep`, `HeraHttp.get`) inside a transaction is a **compile-time TypeScript error** (and triggers `SyncTxAsyncViolationError` + full rollback if forced at runtime).
-- A failed statement raises `HeraSqlError`. `HeraSqlError`, `HeraMigrationError`, `SyncTxAsyncViolationError`, and `TenantIdentityError` declare `internal: ["reason"]`, so SQLite's own text (which names tables and columns) never reaches HTTP or RPC replies; it stays readable on the error instance and is logged as `error.internal.reason` when using `errorMessages: "scrubbed"` ([Errors & Logging](/hera/errors-and-logging#fields-that-stay-in-process-internal)).
+- A failed statement raises `HeraSqlError`. `HeraSqlError`, `HeraMigrationError`, `SyncTxAsyncViolationError`, and `TenantIdentityError` declare `internal: ["reason"]`, so SQLite's own text (which names tables and columns) never reaches HTTP, RPC, or raw stub replies; it stays readable on the error instance and is logged as `error.internal.reason` when using `errorMessages: "scrubbed"` ([Errors & Logging](/hera/errors-and-logging#fields-that-stay-in-process-internal)).
 - `transactWithOutbox` commits your domain SQL mutations and `_hera_outbox` rows in the exact same SQLite commit, then immediately syncs Cloudflare's Durable Object alarm to drain the outbox.
 
 ```ts
@@ -215,7 +253,7 @@ export class StreamTenantDO extends Hera.TenantDurableObject.configure({ service
 - **Oversize record protection**: A single event exceeding the 128 KB single-message ceiling cannot ever be accepted by Cloudflare Queues. Rather than wedging the tenant's FIFO outbox forever, `queueSink` logs `hera.outbox.event_rejected` (metadata only, zero payload leaks), invokes optional `onOversize`, acknowledges the oversize row, and delivers the rest of the batch.
 - **W3C `traceparent` propagation (`trace: true`)**: Every outbox row records the enqueuing span's W3C `traceparent` (`record.traceparent`) and `requestId`. With `trace: true` (when using default encoding), `queueSink` wraps each message as `{ __heraTrace: { v: 1, traceparent?, requestId? }, payload }` so `Hera.queueConsumer` unwraps it and creates `SpanLink`s back to the producer traces. Leave `trace` off if any consumer on the queue is not `Hera.queueConsumer`.
 
-To put the outbox's queue on the architecture graph, declare it beside the sink with [`Hera.defineEventProducer`](/hera/workers-routes-and-rpc#event-flow-descriptors--typed-producers), for example `Hera.defineEventProducer({ queue: "events", emits: ["ticket.answered@1"] })`. Consumers declare `Hera.defineEventConsumer` and pass it as `Hera.queueConsumer({ flow })`.
+To put the outbox's queue on the architecture graph, declare it beside the sink with [`Hera.defineEventProducer`](/hera/workers-routes-and-rpc#event-flow-descriptors--typed-producers), for example `Hera.defineEventProducer({ queue: "events", emits: ["ticket.answered@1"] })`. Consumers declare `Hera.defineEventConsumer` and pass it as `Hera.queueConsumer({ flow })`. For a stateless Worker that sends one message without a Durable Object or outbox, use [`Hera.queueSend`](/hera/workers-routes-and-rpc#sending-one-message-from-a-worker-heraqueuesend).
 
 ## Keyed Non-Tenant Durable Objects (`KeyedDurableObject`)
 
@@ -474,6 +512,7 @@ When a Worker calls a Durable Object method over a plain stub that returns a raw
 - Reads the caller's trailing marked invoke meta from `callArgs` to parent under its `traceparent` when present, or starts a fresh root trace otherwise.
 - Hands `within: HeraDoorWithin` to `body` so nested `this.runWithTenantCtx(within(effect))` or `Effect.runPromise` calls inherit the door's span, tracer, and OTLP log capture instead of falling back to `console`.
 - On the caller side, wrap the stub with `propagatingStub(stub, traceparent)` (`HeraFilledStub<T>`) from `@sibylline-labs/hera/rpc` so every optional parameter is explicit (`X | undefined`) and the trailing meta never collides with an omitted optional argument; read optional arguments in the door with `givenOptional(arg)`.
+- Plain-stub methods reject to their caller with their own error; wrap raw work in `Hera.entry` when you need a scrubbed `hera.entry.defect` log and fixed rejection. Platform-called `fetch`, `alarm`, and `webSocket*` methods on a Hera Durable Object are guarded automatically (see [Durable Object Entries and `Hera.entry`](/hera/telemetry-and-authority#durable-object-entries-and-heraentry)).
 
 ```ts
 import * as Effect from "effect/Effect";
