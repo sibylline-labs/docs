@@ -512,6 +512,7 @@ When a Worker calls a Durable Object method over a plain stub that returns a raw
 - Reads the caller's trailing marked invoke meta from `callArgs` to parent under its `traceparent` when present, or starts a fresh root trace otherwise.
 - Hands `within: HeraDoorWithin` to `body` so nested `this.runWithTenantCtx(within(effect))` or `Effect.runPromise` calls inherit the door's span, tracer, and OTLP log capture instead of falling back to `console`.
 - On the caller side, wrap the stub with `propagatingStub(stub, traceparent)` (`HeraFilledStub<T>`) from `@sibylline-labs/hera/rpc` so every optional parameter is explicit (`X | undefined`) and the trailing meta never collides with an omitted optional argument; read optional arguments in the door with `givenOptional(arg)`.
+- Plain-stub methods reject to their caller with their own error; wrap raw work in `Hera.entry` when you need a scrubbed `hera.entry.defect` log and fixed rejection. Platform-called `fetch`, `alarm`, and `webSocket*` methods on a Hera Durable Object are guarded automatically (see [Durable Object Entries and `Hera.entry`](/hera/telemetry-and-authority#durable-object-entries-and-heraentry)).
 
 ```ts
 import * as Effect from "effect/Effect";
