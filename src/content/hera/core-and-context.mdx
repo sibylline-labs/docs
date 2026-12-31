@@ -171,6 +171,90 @@ export const originFor = (configured: string): URL | undefined =>
   Result.getOrUndefined(HeraHttp.bearerOrigin(configured));
 ```
 
+### Logfire SQL Query (`HeraHttp.logfireQuery`)
+
+`logfireQuery(options)` (exported from `@sibylline-labs/hera/http`, `@sibylline-labs/hera/core`, and the root barrel as both `logfireQuery` and `HeraHttp.logfireQuery`) runs one SQL query against Logfire's `GET /v1/query` with a read key and answers the column-major `{ columns: [{ name, values }] }` reply as `Array<HeraLogfireRow>` (`Record<string, unknown>`).
+
+```ts
+import * as Redacted from "effect/Redacted";
+import { HeraHttp } from "@sibylline-labs/hera";
+
+export const recentServices = (readKey: string) =>
+  HeraHttp.logfireQuery({
+    base: "https://logfire-us.pydantic.dev",
+    token: Redacted.make(readKey),
+    sql: "SELECT DISTINCT service_name FROM records",
+    minTimestamp: new Date("2026-01-01T00:00:00Z"),
+    limit: 100,
+  });
+```
+
+| Option | Notes |
+| --- | --- |
+| `base` | Required Logfire API base for the key's region (no default). Trailing slashes are stripped before `/v1/query`. Refused before sending if [`bearerOrigin`](#bearer-origin-check-herahttpbearerorigin) rejects it. |
+| `token` | `Redacted.Redacted<string>` read key for one Logfire project, sent as `Authorization: Bearer …`. |
+| `sql` | Sent verbatim in the query string — escape values you interpolate and keep secrets out of it. |
+| `minTimestamp` | Lower time bound (`Date`), sent as ISO 8601 `min_timestamp`. |
+| `maxTimestamp?` | Optional upper time bound (`Date`), sent as ISO 8601 `max_timestamp`. |
+| `limit?` | Optional row cap. Logfire applies its own default when omitted. |
+| `timeoutMs?` | Whole-exchange deadline in milliseconds (default `10_000`). |
+| `maxBytes?` | Maximum reply size in bytes (default `2_000_000`). A larger reply fails instead of truncating. |
+| `fetch?` | Optional `fetch` implementation for tests or custom runtimes. |
+
+- **No retries or redirects**: Sends one `GET` with `redirect: "manual"`. Any `3xx` redirect fails closed.
+- **Strict column pivot**: Returns `[]` for `columns: []`. Columns with unequal lengths or repeated names fail instead of padding or dropping values.
+- **Secret-safe failures**: Every failure—including transport errors, non-2xx statuses, redirects, oversized replies, invalid dates, illegal header characters, malformed shapes, and runtime defects—becomes a single `HeraError` (`upstream_error`, `502`) with no `cause`, so the key, SQL, and reply body are never exposed.
+
+### Outbound WebSockets (`HeraWebSocket.session`)
+
+Unlike `HeraHttp.request` (which fails closed on `101 Switching Protocols`), `HeraWebSocket.session(options, use)` (exported from `@sibylline-labs/hera/http`, `@sibylline-labs/hera/core`, and the root barrel) opens an outbound WebSocket from a Worker using a `fetch` upgrade, runs your Effect over the session, and closes the socket (`accept()` if needed, then `close(1000)`) on every exit path—including interrupts and late `101` replies after a timeout.
+
+```ts
+import * as Effect from "effect/Effect";
+import { HeraWebSocket } from "@sibylline-labs/hera/http";
+
+export const runCommand = (endpoint: string, token: string, start: Uint8Array) =>
+  HeraWebSocket.session(
+    {
+      url: endpoint,
+      protocols: ["vendor.v2", `vendor.token.${token}`],
+      acceptProtocols: ["vendor.v2"],
+      allowUrl: (url) => url.hostname.endsWith(".vendor.example"),
+      timeoutMs: 120_000,
+      maxBytes: 1024 * 1024,
+    },
+    (socket) =>
+      Effect.gen(function* () {
+        yield* socket.send(start);
+        for (;;) {
+          const frame = yield* socket.receive;
+          if (frame === "done") return;
+        }
+      }),
+  );
+```
+
+- **URL check before send**: `wss:` / `ws:` are converted to `https:` / `http:` for `fetch` and validated with `bearerOrigin` (`https:`/`wss:` anywhere; `http:`/`ws:` on `localhost`, `127.0.0.1`, or `[::1]` only). Userinfo is refused, and optional `allowUrl(url)` receives a fresh `URL` copy. Any refusal fails with `ws-url-refused` without calling `fetch`. Upgrades always pass `redirect: "manual"` and never follow redirects.
+- **Upgrade & subprotocols**: Sets `upgrade: "websocket"` and `sec-websocket-protocol` (when `protocols` is non-empty). The upgrade `AbortSignal` is aborted only while the reply is pending (on `workerd`, aborting it after `101` tears down the socket). A `429` upgrade fails with `RateLimitedError` (`http-rate-limited`), a `3xx` fails with `RedirectRefused` (`http-redirect-refused`), and any other non-`101` or missing `reply.webSocket` cancels the body unread and fails with `ws-upgrade-refused`. When `protocols` is omitted or empty, the reply must select no subprotocol; otherwise the selected protocol must appear in `acceptProtocols` (default: `protocols`), or the call fails with `ws-protocol-mismatch`.
+- **Session handle (`HeraWebSocketSession`)**: Exposes `protocol` (`string | null`), `send(data)` (`string | ArrayBuffer | Uint8Array`), `receive`, and `messages` (an Effect `Stream` backed by the same queue). Text frames arrive as `string`; binary frames (`Blob` on `workerd`, `ArrayBuffer` or `Uint8Array` elsewhere) are normalized to `Uint8Array`. Frames and terminal errors share one promise chain so frames—including async `Blob` reads—drain in arrival order before any close failure.
+- **"Done" means `use` returned**: `messages` never ends on its own; stop when your protocol finishes. Any close observed before `use` returns (including code `1000`) fails with `ws-closed-early` (`cause: { closeCode }`). Calling `send` after the socket has ended also fails with `ws-closed-early`.
+- **Bounds & single attempt**: `handshakeTimeoutMs` defaults to `10_000` (`DEFAULT_HTTP_TIMEOUT_MS`); `timeoutMs` covers the entire session (handshake + `use`) and defaults to `60_000` (`DEFAULT_WEBSOCKET_SESSION_TIMEOUT_MS`); `maxBytes` caps total inbound bytes over the session (default `65_536` / `64 KiB`, with empty frames counting as `1` byte). There is no automatic reconnect or ping. Pass `fetch` to route upgrades through a service binding or test double.
+- **Error redaction**: All failures are `HeraHttpError` (`RateLimitedError` on `429`) carrying the URL's origin and path only (never userinfo, query, fragment, headers, subprotocols, or raw thrown error text; `ws-connect-failed` keeps only `cause.name` when `cause instanceof Error`).
+
+| Reason | Slug | When it fires |
+| --- | --- | --- |
+| `NetworkError` | `ws-url-refused` | URL failed `bearerOrigin`, carried userinfo, or `allowUrl` returned `false` (nothing sent) |
+| `NetworkError` | `ws-connect-failed` | Upgrade `fetch` threw (`cause` is `Error.name` when available) |
+| `HttpStatusError` | `ws-upgrade-refused` | Reply was not `101` with a socket (`3xx` is `http-redirect-refused`; `429` is `http-rate-limited`) |
+| `NetworkError` | `ws-protocol-mismatch` | Server selected a subprotocol outside `acceptProtocols` (or selected one when none was requested) |
+| `Timeout` | `ws-handshake-timeout` | No upgrade reply within `handshakeTimeoutMs` |
+| `Timeout` | `ws-session-timeout` | Whole session exceeded `timeoutMs` |
+| `PayloadTooLarge` | `ws-payload-too-large` | Total inbound bytes exceeded `maxBytes` |
+| `NetworkError` | `ws-closed-early` | Socket closed before `use` returned (`cause.closeCode` when present), or `send` after end |
+| `NetworkError` | `ws-socket-failed` | `socket.accept()` threw or the socket fired an `error` event |
+| `NetworkError` | `ws-send-failed` | `socket.send()` threw |
+| `DecodeError` | `ws-frame-unreadable` | Frame was neither text nor binary, or reading its `Blob` failed |
+
 ### Idempotent Creates & Complete Pagination (`createOnce`, `connectionPages`)
 
 Two GraphQL/HTTP helpers prevent split-brain writes and silent partial reads:
@@ -376,6 +460,59 @@ export async function* readEvents(
 ```
 
 A public Worker route can return the live `Response` directly — see [Streaming from a public door](/hera/workers-routes-and-rpc#streaming-from-a-public-door).
+
+### Relaying a Request to Another Origin (`HeraHttp.forward`)
+
+`HeraHttp.forward(request, options)` (also exported as `forward` with `HeraForwardOptions` and `HeraForwardUpstream` from `@sibylline-labs/hera/http`, `@sibylline-labs/hera/core`, and the root barrel) relays an incoming `Request` to one pinned origin with your credentials and returns a rebuilt `Response`. HTTP, Server-Sent Events, and WebSocket `101` upgrades all flow through it without buffering or capping either body. For a proxy that needs a Unix socket or an idle deadline and filters headers itself, use [`HeraHttp.stream`](#streaming-replies-herahttpstream) with `relay` (which refuses `101`).
+
+```ts
+import type * as Redacted from "effect/Redacted";
+import { Hera, HeraHttp } from "@sibylline-labs/hera";
+
+export const relayToSandbox = Hera.fn("Sandbox.relay")(function* (
+  request: Request,
+  sandbox: { readonly origin: string; readonly path: string; readonly token: Redacted.Redacted<string> },
+) {
+  return yield* HeraHttp.forward(request, {
+    origin: sandbox.origin,
+    path: sandbox.path,
+    dropHeaders: ["x-internal-*"],
+    setHeaders: { "x-sandbox-token": sandbox.token },
+    allowResponseHeaders: ["etag", "last-modified", "location"],
+    forceResponseHeaders: {
+      "cache-control": "no-store, no-transform",
+      "content-security-policy": "sandbox; default-src 'none'",
+    },
+  });
+});
+```
+
+- **Origin and path pinning**: `origin` must be a single bare origin accepted by [`HeraHttp.bearerOrigin`](#bearer-origin-check-herahttpbearerorigin) with no path, query, fragment, or userinfo. For upstreams with multiple hosts, select the origin and its credential together per call. `path` and `search` default to the request's own (`search: ""` sends no query). `path` is sent verbatim or refused before `fetch`—dot segments (including `%2e%2e`), backslashes, raw `?` or `#`, or a missing leading `/` are rejected, while `//host/x` stays a path on `origin`.
+- **Request headers and body**: Drops `authorization`, `cookie`, `proxy-authorization`, `host`, `cf-*`, `x-forwarded-*`, `forwarded`, `x-real-ip`, `true-client-ip`, `accept-encoding`, `content-length`, `transfer-encoding`, caller `dropHeaders` (exact names or `prefix-*`), and every key in `setHeaders` (even when its value is `undefined`), then applies `setHeaders` (including `Redacted<string>` values). `referer` is forwarded unless you drop it. `GET` and `HEAD` never send a body; other methods stream `request.body` or a replacement `options.body` (sending `ReadableStream` bodies with `duplex: "half"`).
+- **Response rebuilding**: Every response is rebuilt—including `101` upgrades via `new Response(null, { status: 101, headers, webSocket })`—and reason phrases never cross. `204`, `205`, `304`, and null-body responses are rebuilt with `null` bodies.
+
+| Response header | Relayed |
+| --- | --- |
+| Listed in `allowResponseHeaders` | Yes, by exact name (none by default) |
+| `set-cookie`, `access-control-*`, `www-authenticate` | Never, even when allow-listed; send your own via `forceResponseHeaders` |
+| `content-encoding`, `content-length`, `transfer-encoding` | Never: `fetch` decodes the body and the runtime frames it again |
+| `content-type` | Canonical media type (plus optional `charset=utf-8`) if in `allowContentTypes` (default: `application/json`, `text/event-stream`, `text/plain`, `application/octet-stream`), else `application/octet-stream` |
+| `location` | Only when allow-listed and origin-relative (normalised); absolute URLs are dropped |
+| `sec-websocket-protocol` | Always on a `101` |
+| `x-content-type-options: nosniff` | Always set |
+| `forceResponseHeaders` | Always set last, over anything from upstream |
+
+- **Statuses, transforms, and failures**: All `200`–`599` statuses (including `3xx`, `4xx`, and `5xx`) succeed and are relayed without following redirects (`redirect: "manual"`). `transformBody({ status, headers })` receives unfiltered upstream headers and may return a `TransformStream` or `undefined` (skipped for `101`, `204`, `205`, `304`, or null bodies; a throw is a defect). Refusals before `fetch` fail with `HeraHttpError` (`NetworkError`, no `status`, `cause` starting `HeraHttp.forward:`); thrown `fetch` errors keep only `{ name, code? }`; a `1xx` without a usable `webSocket` or a status outside `200`–`599` fails with `HttpStatusError`. Error `url` never includes the query.
+- **Timeouts and `signal`**: Wrap the call in `Effect.timeout` to bound the wait for response headers; it does not limit a streaming body. Passing `signal` also ends an already-streaming body (piping through a pass-through `TransformStream` when `transformBody` returns `undefined`). On `workerd`, `signal` closes a relayed `101` WebSocket only while the request is held open with `ctx.waitUntil`:
+
+```ts
+import { HeraHttp } from "@sibylline-labs/hera";
+
+export const relaySocket = (request: Request, ctx: ExecutionContext, revoked: AbortSignal) => {
+  ctx.waitUntil(new Promise((resolve) => revoked.addEventListener("abort", resolve, { once: true })));
+  return HeraHttp.forward(request, { origin: "https://sandbox.example", signal: revoked });
+};
+```
 
 ### `HeraOAuth2` Token Lifecycle Client
 
