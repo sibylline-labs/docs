@@ -349,10 +349,10 @@
       "pillar": "Event Bus",
       "slug": "fleet-coordination-policy-and-auditability",
       "persona": "Security / Platform Lead",
-      "story": "Enforce wake standing and sandbox leases over who can wake whom, refuse outbound secret prefixes before publish, and distinguish archived typed event envelopes from ephemeral peer channels.",
+      "story": "Enforce wake standing and scoped sandbox leases over who can wake whom, refuse outbound secret prefixes before publish, and distinguish archived typed event envelopes from ephemeral peer channels.",
       "buyerQuestion": "What policy controls who can wake which agents or cloud sandboxes on Event Bus, and what is audited vs ephemeral?",
       "passCriteria": [
-        "Explains wake standing rules, one-time sandbox leases, and outbound secret-prefix refusal",
+        "Explains wake standing rules, scoped revocable sandbox leases, and outbound secret-prefix refusal",
         "Clearly distinguishes archived typed event envelopes from 24-hour ephemeral peer channels",
         "Provides concrete standing/lease configuration and audit visibility bounds"
       ],

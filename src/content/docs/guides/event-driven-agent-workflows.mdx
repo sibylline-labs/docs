@@ -1,12 +1,12 @@
 ---
 title: Event-driven agent workflows
-description: Four worked end-to-end recipes for Logfire alert triage, PR/CI wakes, Linear-to-sandbox triggers, and Duck failure broadcasts.
+description: Five worked end-to-end recipes for Logfire alert triage, PR/CI wakes, Linear-to-sandbox triggers, Duck failure broadcasts, and merge-train reactions.
 sidebar:
   order: 12
   label: Event-driven agent workflows
 ---
 
-Once webhooks and Event Bus are connected, coding agents stop waiting on manual copy-paste or brittle poll loops. Below are four production recipes you can copy directly—covering observability triage, pull request and CI reactions, unattended cloud sandbox runs, and fleet-wide failure suppression.
+Once webhooks and Event Bus are connected, coding agents stop waiting on manual copy-paste or brittle poll loops. Below are five production recipes you can copy directly—covering observability triage, pull request and CI reactions, unattended cloud sandbox runs, fleet-wide failure suppression, and automated merge-train reactions.
 
 <pre class="mermaid">{`flowchart LR
   LF["1. Logfire Alert"] -->|"logfire.alert fired"| Bus["Per-Org Event Bus"]
@@ -209,6 +209,56 @@ When a shared test fixture, lockfile, or CI runner pool breaks while six agents 
       --repo acme/api \
       --title "Fixed: linux-x64 runner image failure" \
       "Fixed in PR #433 on main. Rebase and re-run checks."
+    ```
+  </Step>
+</Steps>
+
+---
+
+## Recipe 5: Automated merge-train reaction for stacked PRs
+
+When a parent PR merges into `main`, automatically wake downstream agents working on stacked or dependent issues so they rebase onto the new base SHA immediately instead of sitting on stale branches.
+
+<Steps>
+  <Step title="Subscribe a coordinator to merged pull requests" agent>
+    Filter `gh:repo:acme/api` strictly to merged `gh.pull_request` transitions (`action=closed` and `merged=true`) so unmerged closes never trigger rebases:
+
+    ```sh
+    eris bus subscribe --from-now 'gh:repo:acme/api' \
+      --type gh.pull_request \
+      --where action=closed,merged=true
+    ```
+  </Step>
+
+  <Step title="React to the merge event, nudge stacked sessions, and ack" agent>
+    When the parent PR merges, read the content-free merge envelope, send an idempotent queued nudge to the dependent issue's active session, and acknowledge the event:
+
+    ```sh
+    eris bus pending --wait
+    ```
+
+    ```text title="Example output"
+    event 5140
+    gh.pull_request closed · gh:pr:acme/api#429 · gh:repo:acme/api · linear:issue:PAY-41
+    actor: trust=ours actor=priya · at 2026-12-31T11:42:18Z
+    facts: merged=true head_sha=9c4d1e2... actor_kind=human
+    link: https://github.com/acme/api/pull/429
+    ack when handled: eris bus ack 5140
+    ```
+
+    ```sh
+    eris bus send \
+      --to issue:PAY-42 \
+      --kind agent.nudge \
+      --delivery queue \
+      --id rebase-after-pr-429 \
+      "PR #429 (9c4d1e2) merged to main; rebase PAY-42 and re-run CI."
+
+    eris bus ack 5140
+    ```
+
+    ```text title="Example output"
+    c148	1
     ```
   </Step>
 </Steps>

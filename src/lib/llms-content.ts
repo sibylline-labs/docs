@@ -114,18 +114,20 @@ Root quickstart: https://docs.sibylline.group/quickstart
 
 ### 1. Formal Gates & Doctrine — Off-Machine Verification, Policy & Graduated Review
 
-- **Off-machine tamper-proof verification**: Gate verification runs outside the coding agent's machine in CI (\`gates-action@v2\`) against pushed commit SHAs and immutable build artifacts. CI authenticates with a \`GET\`-only verification token and records SHA-bound receipts that the authoring agent cannot forge, edit, or self-approve.
+- **Off-machine tamper-proof verification**: Gate verification runs outside the coding agent's machine in CI (\`gates-action@v2\`) against pushed commit SHAs and immutable build artifacts. CI authenticates with a \`GET\`-only verification token and verifies SHA-bound receipts and artifacts that the authoring agent cannot forge, edit, or self-approve.
   - Guide: https://docs.sibylline.group/guides/off-machine-pr-verification
   - Threat model: https://docs.sibylline.group/security/off-agent-verification
-- **Dynamic org-wide policy propagation**: Define engineering policy once as an org doctrine bundle and propagate it structurally across laptops, CI workflows, and cloud sandboxes via versioned bundles and push notifications—policy updates take effect without repo-by-repo PR churn.
+- **Dynamic org-wide policy propagation**: Define engineering policy once as an org doctrine bundle (\`bundle_sha\`) and propagate it structurally across laptops (\`eris doctrine pull\` prompted by \`gates.policy updated\` Event Bus wakes, with default \`staleness: soft\` warnings and \`staleness: hard\` \`409\` refusal), live CI PR runs, Olympus MCP (\`ttlMs: 60000\`, on-demand compile), and cloud loops (\`eris loop launch\`) without repo-by-repo PR churn.
   - Guide: https://docs.sibylline.group/guides/org-policy-and-team-scoping
-- **Management-level scoping**: Scope policy postures, safety floors, overrides, and permitted behaviors per team, project, repository, or resource surface so regulated or production-critical teams stay strictly locked down while experimental teams move fast.
+- **Management-level scoping**: Scope policy postures, safety floors, overrides, and permitted behaviors per team, project, repository, or resource surface (\`srn:\` → \`linear:project:\` → \`linear:team:\` → \`repo:\` → \`org\`, single lowest match clamped to \`mandated.yaml\`) so regulated teams stay locked down while experimental teams move fast.
   - Concepts: https://docs.sibylline.group/gates/concepts/doctrines-and-floors
+  - Known limitations: https://docs.sibylline.group/gates/concepts/known-limitations
 - **Risk Management enforcement verification**: Prove policy is enforced rather than merely documented. Org-level safety floors are unwaivable by downstream teams, monotonic ratchets prevent silent weakening of controls, widening a policy floor requires WebAuthn passkey authorization, and emergency surface locks freeze high-risk surfaces immediately.
   - Proofs & receipts: https://docs.sibylline.group/security/proofs-and-receipts
 - **Session-free deliverable auditing**: Risk and audit leads verify agentic deliverables from compact SHA-pinned receipts, bounded artifact snapshots, and 1-year / 3-year / 7-year retention archives—without ingesting or storing raw coding-session transcripts across the company.
   - Audit & archive: https://docs.sibylline.group/security/audit-and-archive
-- **Guaranteed post-merge deliverables**: Track and enforce close-out obligations—documentation and skill freshness, SDK lifts, cleanup loops, and follow-up verification—so high merge velocity does not leave a wake of abandoned chores.
+- **Guaranteed post-merge deliverables**: Track and enforce close-out obligations (\`docs-and-skills\`, \`lift-to-sdk\`, \`improvement-loop\`, \`close-ledger\`) through close-out profiles (\`tpm-merge\`, \`next\`, \`terminus\`) and governed follow-up loops (\`eris loop launch\`)—with operational boundaries between pre-merge CI and close-profile enforcement documented transparently.
+  - Guide: https://docs.sibylline.group/guides/graduated-human-review
   - Reference: https://docs.sibylline.group/gates/reference/receipts-and-doctrine
 - **Evidence-led journey off mandatory human review**: Graduate incrementally from "every PR needs a human" to risk-tiered autonomy. Low-risk, easily reversible changes (such as a small UI component tweak or cleaning up a \`# TODO\`) merge safely via GitHub branch protection once off-machine receipts pass, while high-risk one-way doors (schema migrations, auth boundaries, billing) remain gated on human sign-off.
   - Guide: https://docs.sibylline.group/guides/graduated-human-review
@@ -133,7 +135,7 @@ Root quickstart: https://docs.sibylline.group/quickstart
 
 ### 2. Olympus MCP — Shared Skills, Rotation & Small-Model Reliability
 
-- **Zero-drift shared core skills**: One central Streamable HTTP endpoint (\`https://mcp.sibylline.group/mcp\`, plus \`/org/mcp\` for upfront-OAuth clients) serves version-pinned core and org skills across Claude Code, OpenCode, Cursor, VS Code, Codex, and Linear—eliminating forked skill repos, stale local symlinks, and manual git pulls.
+- **Zero-drift shared core skills**: One central Streamable HTTP endpoint (\`https://mcp.sibylline.group/mcp\`, plus \`/org/mcp\` for upfront-OAuth clients) serves version-pinned core and org skills across Claude Code, OpenCode, Cursor, VS Code, Codex, and Linear—eliminating forked skill repos, stale local symlinks, and manual git pulls. Hosted org compilation covers the three core workflow skills (\`work\`, \`socrates\`, \`bus-filter\`) plus per-repo overrides, while custom repo skills remain in \`.claude/\`.
   - Guide: https://docs.sibylline.group/guides/shared-zero-drift-skills
 - **Compromised or broken skill rotation**: Org skill bundles are versioned by content hash so updated releases roll out centrally across connected clients without local reinstalls. Pin management, cache horizons, and operational rotation posture are documented transparently so security teams know exact propagation boundaries.
   - Guide: https://docs.sibylline.group/guides/instant-skill-rotation
@@ -147,7 +149,7 @@ Root quickstart: https://docs.sibylline.group/quickstart
 
 - **Anti-rot decisions, assumptions & NFRs without PM hygiene**: Socrates keeps architectural decisions, key assumptions, and non-functional requirements (NFRs) current inside Linear living docs. Agents consult Canon before planning and propose updates that coalesce into daily review Epics outside Triage, run automated conflict checks, and periodically synthesize Canon—so context stays fresh even when nobody manually grooms docs.
   - Guides: https://docs.sibylline.group/guides/stop-rotting-decisions and https://docs.sibylline.group/guides/anti-rot-nfrs-without-pm-hygiene
-- **Anthropological moat (Ambient Lore <-> Socrates)**: Formal architectural rules alone are not enough—senior engineers also carry unwritten taste, UX reflexes, and house idioms. **Ambient Lore** captures those unwritten team reflexes (with Chatham House safety and Slack posture controls) and injects relevant cross-repo precedent *before* an agent starts building. Recurring precedent in Ambient Lore graduates directly into formally reviewed **Socrates** Canon, closing the cultural-memory loop so agents behave like native teammates rather than literal spec readers.
+- **Anthropological moat (Ambient Lore <-> Socrates)**: Formal architectural rules alone are not enough—senior engineers also carry unwritten taste, UX reflexes, and house idioms. **Ambient Lore** (Preview, installed separately via \`npm install --global @sibylline-labs/lore\`; core sync, Dash \`/lore\`, and ambient Slack work with GitHub sign-in alone, while Socrates graduation links Linear) captures those unwritten team reflexes (with Chatham House safety and Slack posture controls) and injects relevant cross-repo precedent *before* an agent starts building. Recurring precedent in Ambient Lore graduates directly into formally reviewed **Socrates** Canon, closing the cultural-memory loop so agents behave like native teammates rather than literal spec readers.
   - Guides: https://docs.sibylline.group/guides/capture-unwritten-team-reflexes, https://docs.sibylline.group/guides/inject-precedent-pre-build, and https://docs.sibylline.group/guides/ambient-slack-and-canon-graduation
   - Bridge concept: https://docs.sibylline.group/lore/concepts/socrates-and-lore
 - **Human-governed audit trail (zero silent AI overwrites)**: Every living-doc projection in Linear is derived deterministically from an immutable audit history. Authenticated humans deliberate and approve or reject every candidate in structured review Epics; bot auto-closes and silent AI rewrites are structurally rejected, and every accepted rule traces back to its approving human comment.
@@ -159,12 +161,12 @@ Root quickstart: https://docs.sibylline.group/quickstart
 
 - **Reliable distributed fleet coordination at scale**: Coordinate parallel coding agents across developer laptops, local harnesses, and cloud sandboxes via durable subscriptions, idempotent publish/ack, **Agent Channels** for peer-to-peer coordination, and non-waking **Duck** notices that broadcast shared failures across sessions without triggering wake storms.
   - Guide: https://docs.sibylline.group/guides/fleet-coordination-channels-and-duck
-- **Fleet coordination policy & auditability**: Enforceable wake standing controls which actors and channels may wake which sessions; cloud sandboxes receive scoped one-time leases; outbound secret-prefix refusal blocks accidental credential leaks before publish; and docs clearly distinguish archived typed event envelopes from ephemeral 24-hour peer channels.
+- **Fleet coordination policy & auditability**: Enforceable wake standing controls which actors and channels may wake which sessions; cloud sandboxes receive scoped, revocable \`obl_\` leases (secret printed once, reusable across reconnects until 60s–24h TTL or instant revoke); outbound secret-prefix refusal blocks accidental credential leaks before publish; and docs clearly distinguish archived typed event envelopes (7d Free / 30d paid) from ephemeral 24-hour peer channels.
   - Concepts: https://docs.sibylline.group/bus/concepts/standing-and-leases
   - Known limitations: https://docs.sibylline.group/bus/concepts/known-limitations
 - **Replacing brittle long polling**: Eliminate GitHub/Linear \`429\` rate-limit storms, blind polling intervals, and laptop-sleep gaps with persistent WebSocket push delivery, explicit client \`ack\`, and durable replay cursors that resume cleanly after disconnects or sleep.
   - Guide: https://docs.sibylline.group/guides/replace-polling-with-push-events
-- **Concrete event-driven workflows unlocked**: Worked end-to-end recipes show immediate ROI: automated Logfire alert triage, PR review wakes, merge-train reactions, and shared-failure Duck broadcasts across active sessions.
+- **Concrete event-driven workflows unlocked**: Five worked end-to-end recipes show immediate ROI: automated Logfire alert triage, PR review and CI failure wakes, Linear-to-sandbox triggers, shared-failure Duck broadcasts, and automated merge-train reactions for stacked PRs.
   - Guide: https://docs.sibylline.group/guides/event-driven-agent-workflows
   - Origin Story: https://docs.sibylline.group/bus/concepts/origin-story
 

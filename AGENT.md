@@ -22,7 +22,7 @@ src/
 │   ├── [...slug].astro
 │   ├── [...slug]/index.md.ts   # Markdown version of every page, all collections
 │   ├── [...slug]/index.mdx.ts  # authored source of every page, all collections
-│   ├── [...section]/llms.txt.ts  # per-section llms.txt, nested sections included
+│   ├── [section]/llms.txt.ts   # flattened per-section llms.txt listing all nested pages directly
 │   ├── 404.astro
 │   ├── llms.txt.ts
 │   ├── llms-full.txt.ts
