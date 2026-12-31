@@ -1,0 +1,117 @@
+---
+title: Inputs & environment digests
+description: Understand how canonical gate-inputs@1 and gate-env@1 digests replace commit SHAs so unchanged suites skip reliably across kernels while any real edit busts the cache.
+sidebar:
+  order: 3
+  label: Inputs & env digests
+---
+
+A commit SHA identifies an entire repository snapshot at one point in history.
+For CI skipping, that key is both too broad (an edit to `README.md` busts
+unrelated tests) and too narrow (the same package tested after a clean rebase
+produces a brand-new SHA).
+
+Attested CI replaces `subject_sha` lookup with a three-part cache identity:
+`(check_id, inputs_sha, env_digest)`. A signed verdict stands in for a check
+only when all three match exactly.
+
+<pre class="mermaid">{`flowchart LR
+  Check["Check definition<br/>id + command + patterns"]
+  Files["Tracked files<br/>(path, mode, blob_sha)"]
+  Closure["Workspace closure<br/>deps + lockfile"]
+  Inputs["inputs_sha<br/>gate-inputs@1"]
+  Env["env_digest<br/>gate-env@1"]
+  Key["Cache identity<br/>(check_id, inputs_sha, env_digest)"]
+
+  Check --> Inputs
+  Files --> Inputs
+  Closure --> Inputs
+  Inputs --> Key
+  Env --> Key`}</pre>
+
+## How `inputs_sha` (`gate-inputs@1`) is computed
+
+Every `check-pack@1` shell check declares its `inputs` block with strict
+unknown-key rejection—a misspelt field is refused with `pack_invalid` rather
+than silently omitting files from the hash.
+
+```yaml
+inputs:
+  workspace_package: packages/payments
+  paths:
+    - tsconfig.base.json
+    - "!packages/payments/README.md"
+  env_profile:
+    os_arch: linux-x64
+    runtime:
+      - bun
+      - node
+    env_allowlist:
+      - TZ
+```
+
+From that declaration, `computeInputsSha()` hashes canonical JSON containing
+`schema: "gate-inputs@1"`, the declared `check` object (id, command, input
+patterns), and the resolved `files` array as `[path, mode, blob_sha]` triples:
+
+- **UTF-16 code-unit sorting.** File paths are sorted using raw UTF-16 code
+  unit comparison (`a < b ? -1 : a > b ? 1 : 0`), never `localeCompare()`.
+  Locale collation varies across hosts and would produce divergent hashes for
+  the exact same repository tree.
+- **Explicit Git modes (`100644`, `100755`, `120000`).** Regular files,
+  executables, and symbolic links are part of the hash triple. A `chmod` flip
+  or symlink swap changes `inputs_sha` even when file bytes stay identical.
+- **Repository-relative validation.** Every path must use `/` separators with
+  no empty, `.`, or `..` segments, no backslashes, and no null bytes.
+  Duplicate paths and malformed 40- or 64-character Git blob SHAs are refused.
+- **Cardinality bounds and empty-set refusal.** A check accepts between `1`
+  and `100,000` (`INPUT_FILES_MAX`) files. An empty file set is rejected
+  outright because it would hash to a constant that matches every commit.
+- **`workspace_package` closure vs. explicit `paths`.** Setting
+  `workspace_package` pulls in the named workspace directory plus every
+  workspace package it depends on transitively and its lockfile closure.
+  Non-JS ecosystems use explicit `paths` globs (1 to 256 entries, with leading
+  `!` negation supported) to capture source trees and lockfiles.
+
+## How `env_digest` (`gate-env@1`) is computed
+
+Two machines running the exact same files can still disagree if the platform,
+runtime version, or environment variables differ. Yet hashing raw `uname -a`
+or full container metadata destroys portability across runner fleets.
+
+`computeEnvDigest()` hashes canonical JSON containing `schema: "gate-env@1"`
+and only three normalized fields:
+
+| Field | Contract | Why it is shaped this way |
+| --- | --- | --- |
+| `os_arch` | `linux` / `darwin` / `windows` + `x64` / `arm64` (e.g. `linux-x64`) | Omits kernel and distro versions so Archil, self-hosted, and GitHub-hosted Linux runners match identically |
+| `runtimes` | Exact version map (e.g. `bun: "1.4.4"`) | Queries each declared program with `--version`; rejects non-exact strings so minor bumps bust cleanly |
+| `env` | Allowlisted variables only (`string` or `null`) | Keeps `null` (unset) distinct from `""` (empty string) and refuses `ACTIONS_ID_TOKEN_REQUEST_*` names |
+
+```json title="Canonical gate-env@1 payload"
+{
+  "env": {
+    "TZ": "UTC"
+  },
+  "os_arch": "linux-x64",
+  "runtimes": {
+    "bun": "1.4.4",
+    "node": "22.14.0"
+  },
+  "schema": "gate-env@1"
+}
+```
+
+## When a suite hits versus misses
+
+- **Cache hit (`SKIP`):** Clean rebase on `main`, edits to an unrelated
+  package, or moving from a self-hosted `6.12.114+` kernel to `ubuntu-latest`
+  `7.0.0-1024-azure` with identical `os_arch` and runtime versions.
+- **Cache miss (`RUN`):** A 1-byte change in any direct or transitive
+  dependency, a `chmod +x` / `chmod -x` change, a symlink retarget, a runtime
+  patch bump, or a change to an allowlisted variable between `null` and `""`.
+
+For practical steps when an unexpected miss occurs, see
+[Debugging cache misses](/gates/attested-ci/guides/debugging-cache-misses) or
+inspect the full schema in
+[Wire & policy reference](/gates/attested-ci/reference/wire-and-policy).

@@ -1,0 +1,205 @@
+---
+title: CLI, Action outputs & miss reasons
+description: Reference for gates plan, attested eval and verify commands, GitHub Action matrix outputs, cache fallback behavior, and all 13 miss reason slugs.
+sidebar:
+  order: 2
+  label: CLI & miss reasons
+---
+
+The standalone `gates` CLI (`dist/gates.mjs` in
+`sibylline-labs/gates-action`, Node `>= 20`) and GitHub Action v2 expose
+preflight planning, signed evaluation, and digest verification for
+Attested CI. See [CLI reference](/gates/reference/cli) for hosted `eris`
+commands.
+
+<Aside type="note" title="CLI flag vs Action input">
+  The standalone `gates` CLI (including `gates-action` `v2.2.0`) takes
+  `--skip-attested <path>` to supply a file or directory of signed
+  `gate-attestation@3` records. The GitHub Action input name is
+  `attestations-in`, which maps directly to `--skip-attested`.
+</Aside>
+
+## CLI verbs & flags
+
+### `gates plan`
+
+Reports which checks would skip and which must run without executing any
+check commands.
+
+```sh
+gates plan \
+  --policy <path> \
+  [--skip-attested <path>] \
+  [--format text|json|github-matrix] \
+  [--explain] \
+  [--api-url <url> --token <token> | --token-env <name>] \
+  [--require-cache]
+```
+
+| Flag | Default | Purpose |
+|---|---|---|
+| `--policy <path>` | `gates.yaml` | Path to a `gates-policy@2` file (when present) |
+| `--skip-attested <path>` | — | Signed `gate-attestation@3` file or directory |
+| `--format <fmt>` | `text` | <ul><li><code>text</code> (human summary)</li><li><code>json</code> (<code>gates-plan@1</code> object)</li><li><code>github-matrix</code> (<code>strategy.matrix</code> payload)</li></ul> |
+| `--explain` | `false` | Show miss reasons and up to `10` changed input paths |
+| `--api-url <url>` | — | Hosted attestation cache URL (`https` or loopback). Needs `--token` or `--token-env` |
+| `--token <token>` | — | Bearer for `--api-url` (`gates:read` to look up, `gates:attest` to upload) |
+| `--token-env <name>` | — | Environment variable name holding the bearer for `--api-url` |
+| `--require-cache` | `false` | Exit `1` instead of falling back on cache errors (needs `--api-url`) |
+
+Additional filters accepted by `gates plan`: `--pack <ref>`, `--base <ref>`,
+`--head <ref>`, `--check <id>`, `--file <path>`, `--label <name>`,
+`--surface <name>`, `--cwd <dir>`, `--json`, `--github-step-summary <path>`,
+and `--github-output <path>`.
+
+### `gates eval`
+
+Evaluates required checks, optionally skipping verified hits and signing
+fresh `gate-attestation@3` records on a clean working tree.
+
+```sh
+gates eval \
+  --policy <path> \
+  [--sign-key <file|ephemeral>] \
+  [--skip-attested <path>] \
+  [--out <path>] \
+  [--api-url <url> --token <token> | --token-env <name>] \
+  [--require-cache]
+```
+
+| Flag | Default | Purpose |
+|---|---|---|
+| `--policy <path>` | `gates.yaml` | Path to a `gates-policy@2` file (when present) |
+| `--sign-key <file\|ephemeral>` | — | Private P-256 JWK file, or `ephemeral` with GitHub Actions OIDC |
+| `--skip-attested <path>` | — | Skip checks backed by verified records in a file or directory (needs `--base`) |
+| `--out <path>` | — | Write canonical attestation bundle JSON (`@3` when signing) |
+| `--api-url <url>` | — | Hosted attestation cache URL (`https` or loopback). Needs `--token` or `--token-env` |
+| `--token <token>` | — | Bearer for `--api-url` (`gates:read` to look up, `gates:attest` to upload) |
+| `--token-env <name>` | — | Environment variable name holding the bearer for `--api-url` |
+| `--require-cache` | `false` | Exit `1` instead of executing checks on cache errors (needs `--api-url`) |
+
+For delegated signing, `gates eval` also supports `--sign-proof <path>` and
+`--sign-tier <tier-b|tier-c>` (both require `--sign-key`), plus
+`--base <ref>` and `--check <id>`. The CLI never sends a bearer token to a
+default host: `--token`, `--token-env`, and `--require-cache` all require
+`--api-url`, and `--token` cannot be combined with `--token-env`.
+
+### `gates verify-attestation`
+
+Checks JSON structure and recomputes canonical digests (`evidence_sha`,
+`attestation_sha`, and `bundle_sha`) on `gate-attestation@2`,
+`gate-attestation-bundle@2`, and `gate-attestation-bundle@3` files.
+
+```sh
+gates verify-attestation <file> [--json]
+```
+
+<Aside type="caution" title="Digest check only">
+  `gates verify-attestation` does not validate ES256 signer provenance,
+  trust pins, Mandate chains, or revocation. Only `gates plan` and
+  `gates eval` with a pinned base-ref `attestation_trust` file may decide
+  whether a record can skip a check.
+</Aside>
+
+## GitHub Action (`sibylline-labs/gates-action@v2`)
+
+Attested CI adds preflight planning and signed evaluation inputs and
+outputs to the existing composite Action. See
+[gates.yaml & GitHub Action reference](/gates/reference/gates-yaml) for
+non-attested inputs.
+
+### Attested CI inputs
+
+| Input | Default | Description |
+|---|---|---|
+| `mode` | `auto` | Set `plan` to emit matrix outputs without running checks |
+| `attestations-in` | `""` | File or directory of signed `gate-attestation@3` records (passed as `--skip-attested`) |
+| `attestations-out` | `""` | Output path for the emitted attestation bundle JSON |
+| `policy` | `""` | Path to `gates-policy@2` (for example `gates.yaml`) |
+| `check` | `""` | Comma-separated check IDs (for example one matrix entry) |
+| `token` | `""` | Service token (`gates:read` / `gates:attest`); pairs with `api-url` to enable the hosted attestation cache |
+| `api-url` | `""` | Base URL for the hosted attestation cache (`v1` and `v2` receipt fallback default to `https://api.sibylline.group` when empty; empty disables the hosted attestation cache) |
+| `require-cache` | `"false"` | Set `"true"` to fail the run when the hosted attestation cache cannot be read (needs `api-url` and `token`) |
+
+Pair `attestations-in` with `base-ref` (`fetch-depth: 0`) so the Action
+judges against the base branch policy and trust pins. Keep
+`attestations-in` outside the checkout or inside a gitignored directory.
+
+### Attested CI outputs
+
+| Output | Mode | Description |
+|---|---|---|
+| `run-matrix` | `plan` | JSON `{"include":[{"check","pack","reason","sampled"}]}` |
+| `skipped-checks` | `plan` | JSON array of check IDs covered by a valid record |
+| `sampled-checks` | `plan` | JSON array of covered check IDs chosen for audit re-run |
+| `plan-sha` | `plan` | SHA-256 digest of the canonical `gates-plan@1` output |
+| `verdict` | `eval` | Overall evaluation verdict (`pass` or `fail`) |
+| `attestations-path` | `eval` | File path of the written attestation bundle |
+| `attestations-sha` | `eval` | SHA-256 digest of the written attestation bundle |
+
+The Action also exports `run-count` in `plan` mode. Guard downstream
+matrix jobs with `if: needs.plan.outputs.run-count != '0'` because GitHub
+Actions rejects an empty `strategy.matrix.include` array.
+
+```json title="Example run-matrix output"
+{
+  "include": [
+    {
+      "check": "unit/ledger",
+      "pack": "acme-ci@1",
+      "reason": "inputs_sha_mismatch",
+      "sampled": false
+    }
+  ]
+}
+```
+
+## Exit semantics & cache fallback
+
+| Condition | Exit code | Behavior |
+|---|---|---|
+| Plan complete or all checks pass/skip | `0` | Normal completion; matrix and summary written |
+| Check failed or runtime error | `1` | Fails CI; details redacted before output |
+| Invalid flag, format, or argument | `2` | Fails before any network call or check run |
+| Hosted cache `503` / `429` / `402` / timeout | `0` (default) | Warns on `stderr` and executes checks normally |
+| Cache error with `--require-cache` | `1` | Fails closed instead of falling back to execution |
+
+Unavailability of the hosted cache never causes a silent skip: the CLI
+writes a warning to `stderr` and runs every affected check as a miss unless
+`--require-cache` is explicitly set.
+
+## Miss reason slugs
+
+Every `RUN` decision in `gates plan` and `gates eval` reports a stable
+reason slug ordered from most actionable to least. Every doubt fails closed
+to executing the check.
+
+| Reason slug | Exact trigger | Resolution |
+|---|---|---|
+| `inputs_sha_mismatch` | Computed `inputs_sha` differs from every valid record (file edit, chmod, dep change, or check def change) | Run the suite; check `--explain` for changed paths; re-attest on the new commit |
+| `env_digest_mismatch` | Normalized `os_arch`, exact runtime `--version`, or allowlisted env var differs from the attested record | Align runner OS/runtime versions or run and attest on the target `env_profile` |
+| `tier_too_low` | Verified signer tier is weaker than `accept_attestation.min_tier` (or `tier-c` attempted on a Tier-1 surface) | Re-run and sign from a higher-trust runner (`tier-b` OIDC or `tier-a` sandbox) |
+| `signature_invalid` | Malformed compact JWS, bad ES256 signature, unknown claim, or claims mismatching the enclosing record | Do not edit bundles post-signing; re-generate and re-sign from a clean run |
+| `signer_untrusted` | Signing key, OIDC workflow ref, `org_id`, `demeter_run_id`, or Mandate scope/root key is not pinned on base ref | Pin the issuer/workflow/root key in the base branch `attestation_trust` file |
+| `signer_revoked` | Attestation SHA, issuer URI, Mandate `chain_digest`, or `root_digest` appears in the revocation list or live check | Re-run and sign with an active, unrevoked key or Mandate delegation |
+| `expired` | Record `iat`/`exp` outside validity window (`60s` clock skew), older than tier max age, or past `max_age_seconds` | Re-run the check to mint a fresh attestation within policy TTL limits |
+| `sampled_audit` | Valid record matched, but CI run `HMAC-SHA256` entropy selected this check for audit re-run (or workflow re-run) | Expected behavior; let the check run and compare the fresh result |
+| `dirty_tree` | Working tree differs from `HEAD`, contains tracked/untracked changes, or uses flags like `--assume-unchanged` | Commit or clean local edits, remove index flags, and run from a clean checkout |
+| `no_skip_policy` | Requirement omits `accept_attestation`, sets `no_skip: true`, or is a non-shell check without declared `inputs` | Intentional fail-closed default; opt eligible shell checks into `accept_attestation` |
+| `not_attested` | No candidate record existed for this `check_id` and `pack` in local inputs or hosted cache | Run the check with `--sign-key` (or Tier-A auto-attest) to populate the cache |
+| `verdict_not_pass` | A verified record on the same `inputs_sha` and `env_digest` recorded `fail` or `waived` instead of `pass` | Fix the underlying failure; a signed fail outweighs any pass on identical inputs |
+| `check_mismatch` | Candidate record `check_id` or `pack` does not match the target requirement being evaluated | Pass the matching bundle or re-run the check under the declared pack and ID |
+
+<Aside type="tip" title="Additional preflight diagnostics">
+  Malformed records and unconfigured trust pins may also surface as
+  `attestation_invalid`, `attestation_tampered`, `trust_unpinned`, or
+  `inputs_unresolved` in `gates plan --explain`. Like the 13 slugs above,
+  each forces the check to run.
+</Aside>
+
+## Related references
+
+- [Wire & policy schema](/gates/attested-ci/reference/wire-and-policy)
+- [Debugging cache misses](/gates/attested-ci/guides/debugging-cache-misses)
+- [Zero-SaaS GitHub Actions](/gates/attested-ci/guides/zero-saas-github-actions)
+- [Known limitations](/gates/attested-ci/concepts/known-limitations)

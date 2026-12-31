@@ -1,0 +1,133 @@
+---
+title: Attested CI quickstart
+description: Declare inputs-addressed checks, sign a clean attestation bundle, and verify a fail-closed CI skip plan in four steps.
+sidebar:
+  order: 1
+  label: Quickstart
+---
+
+Need the workflow install first? Complete the [Formal Gates quickstart](/gates/quickstart) to add `sibylline-labs/gates-action` to your repository.
+
+**End state:** Running `gates plan --explain` prints `SKIP` on unchanged `unit/payments`, and `RUN` on changed `unit/ledger` plus Tier-1 `security/auth-e2e`.
+
+<Steps>
+  <Step title="Declare check inputs in .github/gates/ci-pack.yaml">
+    Add an `inputs:` block to each shell check in your `check-pack@1` pack.
+    `workspace_package` takes a repository directory (auto-expanding transitive
+    workspace dependencies and the lockfile), `paths` adds shared globs, and
+    `env_profile` pins runtimes, `os_arch`, and allowlisted variables:
+
+    ```yaml title=".github/gates/ci-pack.yaml"
+    schema: check-pack@1
+    pack: acme-ci@1
+    checks:
+      - id: unit/payments
+        kind: shell
+        run: bun test packages/payments/test
+        inputs:
+          workspace_package: packages/payments
+          paths:
+            - packages/shared/src/money-*.ts
+          env_profile:
+            runtime: [bun, node]
+            os_arch: linux-x64
+            env_allowlist: [TZ, NODE_ENV]
+      - id: unit/ledger
+        kind: shell
+        run: bun test packages/ledger/test
+        inputs:
+          workspace_package: packages/ledger
+          env_profile:
+            runtime: [bun, node]
+            os_arch: linux-x64
+            env_allowlist: [TZ, NODE_ENV]
+      - id: security/auth-e2e
+        kind: shell
+        run: bun test packages/auth/e2e
+    ```
+
+    Unrelated edits and rebases leave `unit/payments` intact, while a 1-byte
+    edit, file-mode change, or transitive dependency update busts its digest.
+  </Step>
+
+  <Step title="Opt checks into accept_attestation in gates.yaml">
+    Every check defaults to `no_skip: true`. Explicitly opt eligible unit suites
+    into `accept_attestation` while keeping Tier-1 security surfaces locked to
+    full CI execution:
+
+    ```yaml title="gates.yaml"
+    schema: gates-policy@2
+    packs:
+      - .github/gates/ci-pack.yaml
+    rules:
+      - id: unit-suites
+        when:
+          paths: ["packages/**"]
+        require:
+          - check: unit/payments
+            accept_attestation:
+              min_tier: tier-b
+              max_age_seconds: 604800
+              sample_rerun_rate: 0.05
+          - check: unit/ledger
+            accept_attestation:
+              min_tier: tier-b
+              max_age_seconds: 604800
+              sample_rerun_rate: 0.05
+      - id: tier1-surfaces
+        when:
+          surface: [auth, secrets, migrations, signing, billing]
+        require:
+          - check: security/auth-e2e
+            accept_attestation:
+              no_skip: true
+    ```
+  </Step>
+
+  <Step title="Sign a clean attestation bundle" agent>
+    Evaluate the policy on a clean working tree and sign the resulting
+    `gate-attestation@3` bundle with a delegated ES256 key:
+
+    ```sh
+    gates eval \
+      --policy gates.yaml \
+      --sign-key .gates/signer.jwk \
+      --out .gates/att.json
+    ```
+
+    Any dirty file or `--assume-unchanged` edit fails closed with `dirty_tree`
+    instead of minting a skip-eligible record.
+  </Step>
+
+  <Step title="Inspect the skip plan" agent>
+    Simulate a pull request that modified `packages/ledger/src/balance.ts` and
+    run `gates plan --explain` against your signed bundle:
+
+    ```sh
+    gates plan \
+      --policy gates.yaml \
+      --skip-attested .gates/att.json \
+      --explain
+    ```
+
+    ```text title="Example output"
+    check              decision  tier    reason
+    unit/payments      SKIP      tier-b  attested (a344555c -> inputs match)
+    unit/ledger        RUN       -       inputs_sha_mismatch (1 file changed)
+      changed: packages/ledger/src/balance.ts
+    security/auth-e2e  RUN       -       no_skip_policy (tier-1 surface)
+    plan-sha: 9b4e7c6a5f0123456789abcdef0123456789abcd
+    ```
+  </Step>
+</Steps>
+
+<CopyPrompt
+  label="Ask your coding agent to add Attested CI config"
+  text="Add .github/gates/ci-pack.yaml (check-pack@1) declaring inputs.workspace_package, inputs.paths, and inputs.env_profile (runtime, os_arch, env_allowlist) for each test check. Update gates.yaml (gates-policy@2) to opt eligible unit suites into accept_attestation (min_tier: tier-b, max_age_seconds: 604800, sample_rerun_rate: 0.05) while keeping Tier-1 security surfaces no_skip: true, then verify with gates plan --policy gates.yaml --skip-attested .gates/att.json --explain."
+/>
+
+## Next steps
+
+- Wire a two-job Actions matrix with offline proofs in [Zero-SaaS GitHub Actions](/gates/attested-ci/guides/zero-saas-github-actions).
+- Review provenance rules and adversarial defenses in [Trust model & threats](/gates/attested-ci/concepts/trust-model-and-threats).
+- Upgrade to cross-PR caching and Tier-A auto-attestation in [Hosted cache & Demeter](/gates/attested-ci/guides/hosted-cache-and-demeter).

@@ -1,0 +1,68 @@
+---
+title: Origin Story
+description: Why commit-SHA caches collapse under agent-heavy monorepos and agent-signed results turn CI into security theatre—and how Attested CI solves both halves without a new service boundary.
+sidebar:
+  order: 1
+  label: Origin Story
+---
+
+When teams put dozens of coding agents to work in a single monorepo, CI stops
+being a background safety net and becomes the primary throughput bottleneck.
+Every pull request rebases against a fast-moving `main`, edits one package,
+and watches CI re-run identical test suites that another runner or sandbox
+already passed minutes earlier.
+
+The obvious workarounds fail in two opposite directions.
+
+## Why the obvious alternatives break down
+
+- **Commit-SHA caches collapse to near-zero hit rate.** Any cache keyed on
+  `HEAD` treats a trivial rebase or an edit in `packages/docs/` as a brand-new
+  world for `packages/payments/`. As merge frequency climbs, hit rate drops
+  toward `0%` and compute spend scales linearly with agent concurrency.
+- **Skipping based on agent claims turns CI into security theatre.** Letting
+  a coding agent self-report `"tests passed"` inside the same environment it
+  can edit invites every failure mode of reward hacking: skipped assertions,
+  dirty working trees masked by `git status`, `chmod` or symlink tricks, and
+  forged JSON summaries signed with a key sitting inside the agent's process.
+
+Both shortcuts try to trade rigor for speed. One wastes compute without
+catching anything new; the other cuts compute by removing the independent
+verification boundary that makes CI meaningful in the first place.
+
+## The structural insight: separate what changed from who ran it
+
+Attested CI resolves the tension by splitting a test verdict into two
+independent proofs that already belong to the existing stack:
+
+1. **Content-addressed equivalence (`inputs_sha` + `env_digest`).** Instead
+   of asking *"did this exact commit SHA pass?"*, ask *"did this exact check
+   definition, every file and mode it reads, its transitive workspace closure,
+   and its declared runtime environment already pass?"* A rebase or unrelated
+   package edit preserves the digest; a 1-byte imported edit or executable-bit
+   flip breaks it immediately.
+2. **Cryptographic provenance derived outside the agent.** A record is never
+   trusted because it claims to be `tier-a` or `tier-b`. The verifier derives
+   the signer's trust tier from an independent credential—a pinned out-of-VM
+   issuer, a protected-branch GitHub OIDC token, or a passkey-rooted
+   [Mandate](/mandate) delegation chain—before considering a skip.
+
+## Composing existing primitives without a new service
+
+Rather than standing up a standalone cache-authority service with its own
+trust model, Attested CI composes three primitives teams already run:
+
+- **[Formal Gates](/gates)** supplies the `gate-attestation@3` wire format,
+  strict `accept_attestation` policy evaluation, and fail-closed skip logic
+  (`gates plan` / `gates eval --skip-attested`).
+- **[Mandate](/mandate)** supplies narrowed `ci:attest` delegation, short
+  offline TTL bounds, and instant root or chain revocation when a runner or
+  key is retired.
+- **[Cloud Agents](/cloud-agents)** supplies out-of-VM execution so Tier-A
+  attestations come from a clean checkout the coding agent cannot modify or
+  extract signing keys from.
+
+Continue to [Trust model & threats](/gates/attested-ci/concepts/trust-model-and-threats)
+to inspect the four trust tiers and every adversarial trap the design closes,
+or read [Inputs & environment digests](/gates/attested-ci/concepts/inputs-and-env-digests)
+for the exact hashing mechanics.

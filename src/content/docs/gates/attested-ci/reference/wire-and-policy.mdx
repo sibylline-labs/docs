@@ -1,0 +1,384 @@
+---
+title: Wire & policy schema
+description: Exact gate-attestation@3, gate-inputs@1, gate-env@1, check-pack@1 inputs, accept_attestation policy, hosted endpoint, and Mandate ci:attest contracts.
+sidebar:
+  order: 1
+  label: Wire & policy schema
+---
+
+Attested CI addresses each check by its committed inputs and normalized
+environment, wraps verdicts in a compact ES256 JWS signed outside the coding
+agent, and skips execution only when verified provenance satisfies the base
+branch policy.
+
+<Aside type="note" title="Preview wire contract">
+  The `gate-attestation@3`, `gate-attestation-bundle@3`, `gate-inputs@1`,
+  and `gate-env@1` schemas are implemented in
+  `sibylline-labs/gates-action`. Parsing proves structure and digests only;
+  skip decisions require signature and provenance verification against
+  pinned trust roots.
+</Aside>
+
+## Schema overview
+
+| Schema | Purpose | Ordering & size limits |
+|---|---|---|
+| `gate-attestation@3` | Single signed, inputs-addressed check record | <ul><li>Max canonical JSON: `1,048,576` chars</li><li>Compact JWS max: `8,192` chars</li></ul> |
+| `gate-attestation-bundle@3` | Collection of signed records across commits | <ul><li>Sorted by UTF-16 code units on `check_id`, then `attestation_sha`</li><li>Carries `bundle_sha` digest</li></ul> |
+| `gate-inputs@1` | Canonical input digest (`inputs_sha`) | <ul><li>Max `100,000` files</li><li>Sorted by UTF-16 code units on repo-relative path</li><li>Empty file list refused</li></ul> |
+| `gate-env@1` | Canonical environment digest (`env_digest`) | <ul><li>`os_arch`: `(linux\|darwin\|windows)-(x64\|arm64)`</li><li>Unset allowlisted vars encoded as `null`</li></ul> |
+
+## Compact ES256 JWS (`gate-attestation+jws`)
+
+Every `gate-attestation@3` record carries a compact JWS (`signature.jws`)
+signed with `ES256` (ECDSA P-256). Verifiers reject unknown claims and
+compare every shared field against the surrounding record.
+
+### Protected header
+
+```json
+{
+  "alg": "ES256",
+  "typ": "gate-attestation+jws",
+  "kid": "demeter-attest-2026-01"
+}
+```
+
+### Payload (`AttestationClaims`)
+
+| Claim | Type | Required | Contract |
+|---|---|---|---|
+| `attestation_sha` | hex string | Yes | SHA-256 of canonical `corePayload` (64 lowercase hex) |
+| `inputs_sha` | hex string | Yes | SHA-256 of `gate-inputs@1` payload |
+| `env_digest` | hex string | Yes | SHA-256 of `gate-env@1` payload |
+| `check_id` | string | Yes | Must match record `check_id` |
+| `verdict` | enum | Yes | `pass`, `fail`, or `waived` |
+| `runner_class` | enum | Yes | <ul><li><code>tier-a:hermetic-sandbox</code></li><li><code>tier-b:oidc-runner</code></li><li><code>tier-c:local-delegated</code></li></ul> |
+| `iat` | integer | Yes | Issued-at epoch seconds matching `signed_at` |
+| `exp` | integer | Yes | Expiry epoch seconds matching `expires_at` |
+| `iss` | string | Yes | Verified issuer URI or JWK thumbprint URI |
+| `org_id` | string | Tier-A | Required for Tier-A; must match pinned `org_id` if set |
+| `mandate_chain_digest` | string | Mandate | Must match verified Mandate `chain_digest` |
+| `demeter_run_id` | string | Tier-A | Run ID that produced a Tier-A sandbox attestation |
+
+`runner_class` inside the JWS grants nothing on its own. Verifiers derive
+the tier strictly from the verified signing key or credential and refuse
+any mismatch with `signer_untrusted`.
+
+## `gate-attestation@3` record fields
+
+Unknown top-level keys and unknown keys inside `signature` are rejected.
+The canonical digest `attestation_sha` hashes `schema`, `subject_sha`,
+`inputs_sha`, `env_digest`, `check_id`, `pack`, `verdict`, `evidence_sha`,
+`actor`, and optional `policy_sha`. Timestamps (`signed_at`, `expires_at`)
+stay outside `attestation_sha` so identical results share a digest while
+the JWS binds `iat` and `exp`.
+
+| Field | Required | Format & validation |
+|---|---|---|
+| `schema` | Yes | Literal `"gate-attestation@3"` |
+| `subject_sha` | Yes | Full commit SHA (`40` or `64` lowercase hex) |
+| `inputs_sha` | Yes | SHA-256 hex digest (`64` lowercase hex) |
+| `env_digest` | Yes | SHA-256 hex digest (`64` lowercase hex) |
+| `check_id` | Yes | `1`–`256` chars; lowercase slash-delimited check ID |
+| `pack` | Yes | `1`–`256` chars; `<name>@<major>` (for example `acme-ci@1`) |
+| `verdict` | Yes | <ul><li><code>pass</code></li><li><code>fail</code></li><li><code>waived</code></li></ul> |
+| `evidence_sha` | Yes | SHA-256 of secret-redacted canonical `evidence` |
+| `attestation_sha` | Yes | SHA-256 of canonical core fields |
+| `signed_at` | Yes | UTC `YYYY-MM-DDTHH:MM:SSZ` |
+| `expires_at` | Yes | UTC `YYYY-MM-DDTHH:MM:SSZ`, strictly after `signed_at` |
+| `actor` | Yes | `1`–`256` chars (secret-redacted before hashing) |
+| `evidence` | Yes | Object with string `kind` and `summary` (optional details) |
+| `signature` | Yes | <ul><li><code>alg</code>: literal <code>"ES256"</code></li><li><code>jws</code>: compact JWS (<code>&lt;= 8,192</code> chars)</li><li><code>mandate_proof</code>: optional Mandate reference</li><li><code>credential</code>: optional <code>oidc-token@1</code> or Mandate proof</li></ul> |
+| `policy_sha` | No | SHA-256 hex digest of evaluated `gates-policy@2` |
+
+### `gate-attestation-bundle@3`
+
+```json
+{
+  "schema": "gate-attestation-bundle@3",
+  "attestations": [],
+  "bundle_sha": "8f2b...64-hex-sha256..."
+}
+```
+
+### Complete `gate-attestation@3` example
+
+This example illustrates a signed `acme/payments-api` record carrying an
+offline Mandate reference for `tier-b`:
+
+```json
+{
+  "schema": "gate-attestation@3",
+  "subject_sha": "9e4f1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b",
+  "inputs_sha": "7c31d8a4b9e201f56789abcdef0123456789abcdef012345",
+  "env_digest": "e4a19c7b2d5f081a34567890abcdef1234567890abcdef12",
+  "check_id": "unit/payments",
+  "pack": "acme-ci@1",
+  "verdict": "pass",
+  "evidence_sha": "2a9d4e7f1b8c3056789abcdef0123456789abcdef01234",
+  "attestation_sha": "5b1e8c3d9a7f20468ace13579bdf02468ace13579bdf",
+  "signed_at": "2026-12-30T14:20:00Z",
+  "expires_at": "2026-12-30T22:20:00Z",
+  "actor": "ci/acme-payments",
+  "policy_sha": "c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f6071829",
+  "evidence": {
+    "kind": "check-output",
+    "summary": "bun test packages/payments passed (142 tests)"
+  },
+  "signature": {
+    "alg": "ES256",
+    "jws": "eyJhbGciOiJFUzI1NiJ9.<claims>.<es256-sig>",
+    "mandate_proof": {
+      "kind": "mandate-proof@1",
+      "chain_digest": "sha256:41f0c9e8d7b6a5...",
+      "root_digest": "sha256:09a8b7c6d5e4f3...",
+      "scope": "sr:us:mandate:ci:attest?pack=acme-ci:1&repo=acme/payments-api&tier=tier-b",
+      "depth": 1
+    }
+  }
+}
+```
+
+## Input & environment digest schemas
+
+### `gate-inputs@1`
+
+```json
+{
+  "schema": "gate-inputs@1",
+  "check": {
+    "id": "unit/payments",
+    "command": ["bun", "test", "packages/payments"],
+    "inputs": {
+      "workspace_package": "packages/payments",
+      "paths": ["tsconfig.base.json"]
+    }
+  },
+  "files": [
+    ["packages/payments/index.ts", "100644", "a1b2c3...40-hex-blob..."],
+    ["tsconfig.base.json", "100644", "d4e5f6...40-hex-blob..."]
+  ]
+}
+```
+
+Each entry in `files` is a `[path, mode, blob_sha]` tuple where `mode` is
+`100644`, `100755`, or `120000` (symlink). Absolute paths, `..` segments,
+backslashes, duplicate paths, empty lists, and counts above `100,000` are
+refused.
+
+### `gate-env@1`
+
+```json
+{
+  "schema": "gate-env@1",
+  "os_arch": "linux-x64",
+  "runtimes": {
+    "bun": "1.4.4"
+  },
+  "env": {
+    "NODE_ENV": "test",
+    "TZ": null
+  }
+}
+```
+
+Kernel and distro versions are omitted so identical toolchains produce the
+same `env_digest` across hosts. Unset allowlisted variables hash as `null`,
+distinct from an empty string `""`.
+
+## `check-pack@1` `inputs:` schema
+
+Shell checks in a [custom `check-pack@1`](/gates/reference/gates-yaml)
+declare what they read using `inputs:`. Unknown keys are rejected so a
+typo cannot silently omit an input file.
+
+```yaml
+schema: check-pack@1
+pack: acme-ci@1
+checks:
+  - id: unit/payments
+    kind: shell
+    command: ["bun", "test", "packages/payments"]
+    inputs:
+      workspace_package: packages/payments
+      paths:
+        - "tsconfig.base.json"
+        - "!packages/payments/**/*.md"
+      env_profile:
+        runtime: ["bun"]
+        os_arch: linux-x64
+        env_allowlist:
+          - NODE_ENV
+          - TZ
+```
+
+| Field | Required | Validation & limits |
+|---|---|---|
+| `workspace_package` | One of this or `paths` | Repo-relative directory; transitive workspace deps included |
+| `paths` | One of this or `workspace_package` | `1`–`256` repo-relative globs (`!negation` supported) |
+| `env_profile.runtime` | Yes | `1`–`256` executable names reporting exact `--version` |
+| `env_profile.os_arch` | No | `^(linux\|darwin\|windows)-(x64\|arm64)$` |
+| `env_profile.env_allowlist` | No | `1`–`256` env names; `ACTIONS_ID_TOKEN_REQUEST_*` refused |
+
+Any `env_allowlist` entry matching `^ACTIONS_ID_TOKEN_REQUEST_` (case
+insensitive) is refused because a check holding those variables could mint
+its own OIDC identity token and self-sign verdicts. File resolution is
+capped at `100,000` files (`INPUT_FILES_MAX`).
+
+## `gates-policy@2` `accept_attestation` schema
+
+Only a requirement carrying `accept_attestation` (with `no_skip: false`)
+may skip execution. Requirements that omit `accept_attestation` are never
+skipped (defaulting to `no_skip_policy`).
+
+```yaml
+schema: gates-policy@2
+attestation_trust: .gates/trust.json
+packs:
+  - ./checks/acme-ci.yaml
+rules:
+  - id: unit-payments
+    when:
+      paths: ["packages/payments/**"]
+    require:
+      - check: unit/payments
+        accept_attestation:
+          min_tier: tier-b
+          max_age_seconds: 604800
+          sample_rerun_rate: 0.05
+          no_skip: false
+```
+
+| Field | Default | Allowed values & cap |
+|---|---|---|
+| `min_tier` | `tier-b` | <ul><li><code>tier-a</code></li><li><code>tier-b</code></li><li><code>tier-c</code> (rejected on Tier-1 surfaces)</li></ul> |
+| `max_age_seconds` | Tier cap | Positive integer; clamped to tier max age below |
+| `sample_rerun_rate` | `0` | Float from `0` to `1` (`HMAC-SHA256` audit sample) |
+| `no_skip` | `true` (when block omitted) | Boolean; `true` forces execution even with valid record |
+
+<Aside type="note" title="Tier max age caps">
+  Regardless of a record's own `expires_at` or a higher `max_age_seconds`,
+  verifiers enforce hard upper bounds by signer tier:
+
+  - **Tier-A (`tier-a:hermetic-sandbox`):** `7d` (`604,800` seconds)
+  - **Tier-B (`tier-b:oidc-runner`):** `7d` (`604,800` seconds)
+  - **Tier-C (`tier-c:local-delegated`):** `24h` (`86,400` seconds)
+  - **Offline Mandate chain:** `8h` (`28,800` seconds) max chain TTL
+</Aside>
+
+When multiple matched rules name the same check, acceptance merges
+monotonically: the strictest `min_tier`, lowest `max_age_seconds`, highest
+`sample_rerun_rate`, and `no_skip: true` dominate. If any matching rule
+omits `accept_attestation`, skipping is disabled. Tier-1 surfaces (`auth`,
+`secrets`, `migrations`, `signing`, `billing`) reject `min_tier: tier-c`.
+
+### `attestation_trust` file
+
+Referenced from the base ref's `gates.yaml` only (so a pull request cannot
+trust its own keys). Allowed keys: `org_id`, `issuer` (`iss`, `jwks`),
+`oidc` (`iss`, `jwks`, `workflows`), `mandate` (`repository`,
+`enrolledRootKeys`, `adminRootKeys`, `expectedRpId`, `expectedOrigin`),
+and `revoked` (list of attestation SHAs, chain/root digests, or issuers).
+
+## Hosted HTTP endpoints
+
+When running in hosted cache mode against `https://api.sibylline.group`,
+two endpoints handle submission and batch preflight lookups.
+
+### `POST /v1/gates/attestations`
+
+- **Auth scope:** `gates:attest`
+- **Accepted payloads:** Dual-compatible with `gate-attestation@2` (stored
+  as unverified Tier-D, never skip-eligible) and `gate-attestation@3`
+  (signature and provenance verified on ingest).
+- **Currently accepted signers:** Hosted Olympus Gates currently accepts
+  Tier-A (Demeter) and Mandate-delegated (`--sign-proof`) records. GitHub/CI
+  OIDC-signed records are refused until hosted workflow pinning ships.
+- **Failure behavior:** Invalid ES256 signatures or malformed signed claims
+  are rejected with HTTP `422`.
+
+### `POST /v1/gates/attestations/lookup`
+
+- **Auth scope:** `gates:read`
+- **Batch limit:** At most `100` target checks per request.
+- **Required target fields:** `check_id`, `pack`, `inputs_sha`, `env_digest`,
+  and `min_tier` (`"tier-a"`, `"tier-b"`, or `"tier-c"`). Optional:
+  `max_age_seconds`.
+- **Revocation:** Live [Mandate](/mandate/reference/sdk-and-middleware)
+  revocation is checked on every lookup request before returning a `hit`.
+
+```json title="Example request"
+{
+  "targets": [
+    {
+      "check_id": "unit/payments",
+      "pack": "acme-ci@1",
+      "inputs_sha": "7c31d8a4b9e201f56789abcdef0123456789abcdef012345",
+      "env_digest": "e4a19c7b2d5f081a34567890abcdef1234567890abcdef12",
+      "min_tier": "tier-b"
+    },
+    {
+      "check_id": "unit/ledger",
+      "pack": "acme-ci@1",
+      "inputs_sha": "a9f0c1d2e3b4056789abcdef0123456789abcdef01234567",
+      "env_digest": "e4a19c7b2d5f081a34567890abcdef1234567890abcdef12",
+      "min_tier": "tier-b"
+    }
+  ]
+}
+```
+
+```json title="Example response"
+{
+  "contract": "gates-attestations/v1",
+  "results": [
+    {
+      "check_id": "unit/payments",
+      "status": "hit",
+      "verified_tier": "tier-a:hermetic-sandbox",
+      "attestation": {
+        "schema": "gate-attestation@3",
+        "attestation_sha": "5b1e8c3d9a7f20468ace13579bdf02468ace13579bdf"
+      }
+    },
+    {
+      "check_id": "unit/ledger",
+      "status": "miss",
+      "reason": "not_found"
+    }
+  ]
+}
+```
+
+Exact hosted lookup `reason` values on a `miss` are: `not_found`, `expired`,
+`tier_too_low`, `verdict_not_pass`, `signature_invalid`, `signer_untrusted`,
+`signer_revoked`, `usage_capped`, and `reply_too_large`. (Local `gates plan`
+computes richer diff diagnostics such as `inputs_sha_mismatch` and
+`env_digest_mismatch` after lookup.)
+
+## Mandate `ci:attest` scope contract
+
+Delegated signers prove authorization with an exact three-parameter
+`ci:attest` Mandate scope. Wildcards, omitted parameters, and extra
+parameters are refused because they would either widen authority or carry
+unverified conditions.
+
+| Form | Exact scope pattern |
+|---|---|
+| Regional (hosted) | `sr:us:mandate:ci:attest?pack=<name>:<major>&repo=<owner/repo>&tier=<tier-b\|tier-c>` |
+| Offline proof | `mandate:ci:attest?repo=<owner/repo>&pack=<pack>&tier=<tier-b\|tier-c>` |
+
+- Pack references replace `@` with `:` (for example `acme-ci@1` becomes
+  `acme-ci:1`) because Mandate scope syntax reserves `@`.
+- `tier` must be stated explicitly (`tier-b` or `tier-c`).
+- Offline Mandate chains are capped at `8h` (`28,800` seconds) because
+  offline verifiers cannot query live revocation.
+
+## Related references
+
+- [CLI, Action outputs & miss reasons](/gates/attested-ci/reference/cli-and-reasons)
+- [Inputs & env digests](/gates/attested-ci/concepts/inputs-and-env-digests)
+- [Trust model & threats](/gates/attested-ci/concepts/trust-model-and-threats)
+- [gates.yaml & GitHub Action reference](/gates/reference/gates-yaml)
+- [Mandate SDK & middleware reference](/mandate/reference/sdk-and-middleware)

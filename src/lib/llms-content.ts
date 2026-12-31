@@ -9,9 +9,9 @@ export const LLMS_CURATED_HEADER = `# Sibylline Labs Documentation
 
 > Infrastructure for parallel coding-agent fleets: standalone open-source developer wedges on your laptop and CI, paired with Olympus Cloud services for engineering teams.
 
-**External chat UIs & evaluators: fetch \`llms-overview.txt\` first.** It answers every core buyer, security, architecture, and workflow question in a single ~26 KB fetch before you follow deep links below.
+**External chat UIs & evaluators: fetch \`llms-overview.txt\` first.** It answers every core buyer, security, architecture, and workflow question in a single ~27 KB fetch before you follow deep links below.
 
-- [llms-overview.txt](https://docs.sibylline.group/llms-overview.txt): Single-fetch plain-English overview of the entire Sibylline stack, buyer outcomes, security model, and all 33 guides (~26 KB).
+- [llms-overview.txt](https://docs.sibylline.group/llms-overview.txt): Single-fetch plain-English overview of the entire Sibylline stack, buyer outcomes, security model, and all 36 guides (~27 KB).
 - [setup.md](https://docs.sibylline.group/setup.md): Minimal copy-paste setup instructions for Claude Code, OpenCode, Cursor, VS Code, Codex, and Linear.
 - [llms-full.txt](https://docs.sibylline.group/llms-full.txt): Complete documentation corpus in one file.
 
@@ -133,6 +133,9 @@ Root quickstart: https://docs.sibylline.group/quickstart
 - **Evidence-led journey off mandatory human review**: Graduate incrementally from "every PR needs a human" to risk-tiered autonomy. Low-risk, easily reversible changes (such as a small UI component tweak or cleaning up a \`# TODO\`) merge safely via GitHub branch protection once off-machine receipts pass, while high-risk one-way doors (schema migrations, auth boundaries, billing) remain gated on human sign-off.
   - Guide: https://docs.sibylline.group/guides/graduated-human-review
   - Origin Story: https://docs.sibylline.group/gates/concepts/origin-story
+- **Attested CI (Preview — signed test results & trust-delegated skip)**: Address test suites by canonical inputs and environment (\`inputs_sha\` + \`env_digest\`) and verify out-of-agent ES256 JWS \`gate-attestation@3\` signatures (Cloud Agents Tier-A, pinned OIDC Tier-B, or passkey-delegated Tier-C) so centralized CI runs a 5 s preflight, skips unchanged suites safely, enforces ungrindable audit sampling, and refuses local/Tier-C skips on Tier-1 surfaces.
+  - Overview: https://docs.sibylline.group/gates/attested-ci
+  - Trust model & threats: https://docs.sibylline.group/gates/attested-ci/concepts/trust-model-and-threats
 
 ### 2. Olympus MCP — Shared Skills, Rotation & Small-Model Reliability
 
@@ -265,7 +268,7 @@ Full details: https://docs.sibylline.group/platform/pricing
 
 ---
 
-## Complete Guide Directory (33 Guides)
+## Complete Guide Directory (36 Guides)
 
 - **Eris CLI**:
   - https://docs.sibylline.group/guides/eris-install-and-connect
@@ -279,6 +282,10 @@ Full details: https://docs.sibylline.group/platform/pricing
   - https://docs.sibylline.group/guides/off-machine-pr-verification
   - https://docs.sibylline.group/guides/org-policy-and-team-scoping
   - https://docs.sibylline.group/guides/graduated-human-review
+- **Attested CI (under Formal Gates)**:
+  - https://docs.sibylline.group/gates/attested-ci/guides/zero-saas-github-actions
+  - https://docs.sibylline.group/gates/attested-ci/guides/hosted-cache-and-demeter
+  - https://docs.sibylline.group/gates/attested-ci/guides/debugging-cache-misses
 - **Event Bus**:
   - https://docs.sibylline.group/guides/replace-polling-with-push-events
   - https://docs.sibylline.group/guides/fleet-coordination-channels-and-duck

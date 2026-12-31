@@ -100,6 +100,26 @@ Keep architectural decisions, NFRs, and unwritten team taste current inside Line
 
 Verify pull requests outside the agent's machine, enforce org-wide safety floors, and graduate low-risk changes off mandatory human review without losing auditability.
 
+### Attested CI
+
+<CardGrid>
+  <LinkCard
+    title="Zero-SaaS GitHub Actions"
+    description="Split CI into a 5 s preflight plan job and a reduced strategy.matrix using signed gate-attestation@3 bundles with zero account."
+    href="/gates/attested-ci/guides/zero-saas-github-actions"
+  />
+  <LinkCard
+    title="Hosted cache & Demeter Tier-A"
+    description="Share verified attestations across rebases and PRs, revoke compromised signers instantly via Mandate, and auto-attest outside Demeter VMs."
+    href="/gates/attested-ci/guides/hosted-cache-and-demeter"
+  />
+  <LinkCard
+    title="Debugging cache misses"
+    description="Diagnose exact miss reason slugs, changed transitive files, env drift, and audit re-runs with gates plan --explain."
+    href="/gates/attested-ci/guides/debugging-cache-misses"
+  />
+</CardGrid>
+
 ### Formal Gates
 
 <CardGrid>

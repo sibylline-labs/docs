@@ -1,0 +1,139 @@
+---
+title: Trust model & threats
+description: Learn how Attested CI derives runner trust tiers solely from verified cryptographic provenance and closes seven concrete bypass vectors fail-closed.
+sidebar:
+  order: 2
+  label: Trust model & threats
+---
+
+An attestation record's own `runner_class` claim grants nothing. Every skip
+decision starts by cloning the untrusted record, verifying its ES256 JWS
+(`typ: "gate-attestation+jws"`), and deriving the signer's trust tier purely
+from the cryptographic credential attached to the signature and the verifier's
+pinned trust configuration. Anything that fails any check drops straight to
+`Tier D` and runs the check normally.
+
+## Trust tiers and hard ceilings
+
+| Tier | `runner_class` | Provenance credential | Hard age & surface limits |
+| --- | --- | --- | --- |
+| **Tier A** | `tier-a:hermetic-sandbox` | <ul><li>Pinned issuer JWKS + `org_id`</li><li>Signed `demeter_run_id` claim</li><li>Clean out-of-VM checkout</li></ul> | <ul><li>`7d` max age ceiling</li><li>No local agent key exposure</li><li>Eligible for all opted-in suites</li></ul> |
+| **Tier B** | `tier-b:oidc-runner` | <ul><li>GitHub OIDC (`oidc-token@1`)</li><li>Exact pinned workflow + protected ref</li><li>Or admin-root Mandate grant</li></ul> | <ul><li>`7d` max age ceiling</li><li>`<= 8h` offline Mandate chain TTL</li><li>Trusted events only (`push`, `schedule`, `workflow_dispatch`)</li></ul> |
+| **Tier C** | `tier-c:local-delegated` | <ul><li>Passkey-rooted Mandate (`mandate-proof@1`)</li><li>Exact `ci:attest` scope (`repo`, `pack`, `tier`)</li><li>Enrolled root key</li></ul> | <ul><li>`24h` max age ceiling</li><li>`<= 8h` offline Mandate chain TTL</li><li>Refused on Tier-1 surfaces (`auth`, `secrets`, `migrations`, `signing`, `billing`)</li></ul> |
+| **Tier D** | Unsigned / `gate-attestation@2` | <ul><li>No verified credential</li><li>Tampered, expired, or revoked record</li><li>Unknown issuer or wrong `org_id`</li></ul> | <ul><li>Never eligible to skip</li><li>Audit evidence only</li><li>Always fails closed to `RUN`</li></ul> |
+
+Notice two monotonic rules enforced on top of the table: policy defaults to
+`no_skip: true`, and any requirement that omits `accept_attestation` forbids
+skipping even when another rule accepts the same check. When two rules overlap,
+the stricter `min_tier`, shorter `max_age_seconds`, and higher
+`sample_rerun_rate` win.
+
+<Aside
+  type="tip"
+  title="Observed cross-kernel proof (sibylline-labs/gates-action run 53029833189)"
+>
+  - Byte-identical `inputs_sha` and `env_digest` across 3 Linux kernels:
+    Archil `6.18.39`, `sib-8vcpu` `6.12.114+`, and `ubuntu-latest`
+    `7.0.0-1024-azure`.
+  - `150 ms` OIDC token request and `191 ms` signature verification.
+  - Two-job skip loop busting on a 1-byte imported edit, tampered signature,
+    dirty tree, and `--assume-unchanged`.
+</Aside>
+
+## Why this is not security theatre
+
+Each heading below names a real bypass vector and shows how Attested CI closes
+it structurally rather than relying on prompt rules or honour-system checks.
+
+### Threat vector: Bypassing `git status --porcelain` on a dirty working tree
+
+Naive cache scripts ask `git status --porcelain` whether a tree is clean before
+signing. Empirically, `git status --porcelain` misses **6 of 8** adversarial
+working-tree edits, including `git update-index --assume-unchanged`, entries
+hidden in `.git/info/exclude`, local git config overrides, and restored mtimes.
+
+Attested CI never trusts `git status` alone. It verifies actual file contents
+and modes directly against `HEAD` and fails closed with `dirty_tree` if any
+tracked or relevant file diverges. At `Tier A`, execution happens on a clean
+checkout outside the coding agent's VM altogether.
+
+### Threat vector: Stripping executable bits or swapping symlinks (`chmod -x`)
+
+Content hashes that read only raw file bytes ignore POSIX permissions and
+symlink targets. Flipping `chmod -x` on a test runner script or replacing a
+file with a symlink can turn a failing suite green without changing bytes.
+
+`inputs_sha` hashes canonical `(path, mode, blob_sha)` triples limited to
+explicit Git modes (`100644`, `100755`, and `120000`), sorted deterministically
+by UTF-16 code unit. Any permission flip or symlink swap immediately changes
+`inputs_sha` and busts the cache. Empty input file sets are refused outright
+because an empty hash would match every commit.
+
+### Threat vector: Forging Tier-B from a PR-mutable GitHub workflow
+
+On a `pull_request` event, a contributor can edit `.github/workflows/` to run
+arbitrary commands inside a workflow that has `id-token: write`. GitHub OIDC
+encodes that run with `job_workflow_ref = ...@refs/pull/<n>/merge`.
+
+Tier-B rejects pull-request refs outright. The verifier requires an exact
+pinned `owner/repo/.github/workflows/<file>.yml@refs/heads/<protected>` (no
+wildcards or glob patterns), `ref_protected == "true"`, matching run `ref` and
+`sha == subject_sha`, and an event in `push`, `schedule`, or
+`workflow_dispatch`. The OIDC token's audience must also equal the RFC 9278
+JWK thumbprint URI of the signing key (`urn:ietf:params:oauth:jwk-thumbprint:sha-256:...`),
+preventing token replay across keys or services.
+
+### Threat vector: Untrusted test subprocess stealing GitHub OIDC tokens
+
+Even inside a protected workflow, test code or third-party dependencies run
+as child processes. If signing credentials or OIDC request variables leak into
+the subprocess environment, untrusted code can mint its own JWT and sign
+arbitrary `pass` verdicts.
+
+`env_allowlist` actively refuses every `ACTIONS_ID_TOKEN_REQUEST_*` variable
+name (case-insensitive). Check subprocesses never receive OIDC request tokens
+or private signing keys, so untrusted code cannot self-attest.
+
+### Threat vector: TOCTOU mutation and forged in-memory skip objects
+
+In JavaScript and TypeScript runtimes, mutating an input object between async
+WebCrypto awaits can pass signature verification on one payload and skip using
+another. Worse, a plain `{ action: "skip" }` object literal can slip past
+structural TypeScript checks via `any` or type casts.
+
+Attested CI calls `structuredClone(raw)` before parsing or async WebCrypto
+awaits so caller mutations cannot affect verification. Only
+`verifySignedAttestation()` and `attestedSkip()` can mint the deep-frozen,
+private `WeakSet`-tracked `VerifiedSignedAttestation` and `AttestedSkip`
+tokens, and callers must verify membership via `isAttestedSkip()`. Static
+`ast-grep` rules reject forged brands and casts outside the verifier module.
+
+### Threat vector: Grinding commit timestamps to dodge audit re-runs
+
+If random audit sampling derives solely from `subject_sha` or commit
+timestamps, an author can grind commits locally until a flaky or compromised
+check lands outside the sample bucket.
+
+`sample_rerun_rate` derives its draw from
+`HMAC-SHA256(ci_seed, [check_id, inputs_sha, subject_sha])`, where `ci_seed`
+is built from unpredictable CI run entropy (`GITHUB_RUN_ID`,
+`GITHUB_RUN_ATTEMPT`, and optional `GATES_AUDIT_SEED`). Re-running attempt `2`
+or later forces every sampled check to execute rather than granting a fresh
+dice roll. Any disagreement between a cached `pass` attestation and an audit
+re-run fails CI and emits `gates.attestation_audit_mismatch@1`.
+
+### Threat vector: Hosted cache outage causing false skips or blocking merges
+
+A flaky remote cache must neither skip unverified code nor halt every pull
+request during an incident.
+
+When a hosted lookup returns `503`, `429`, `402`, or times out, Attested CI
+prints a warning on `stderr` and executes the full suite normally. It never
+converts an outage into a skip, and teams that prefer strict fail-closed
+cache dependence can opt in explicitly with `--require-cache`.
+
+## Next steps
+
+- Inspect canonical hashing rules in [Inputs & environment digests](/gates/attested-ci/concepts/inputs-and-env-digests).
+- Review exact schemas and `accept_attestation` fields in [Wire & policy reference](/gates/attested-ci/reference/wire-and-policy).
+- Understand operational bounds in [Known limitations](/gates/attested-ci/concepts/known-limitations).

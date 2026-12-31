@@ -23,29 +23,29 @@ sidebar:
 ## Use cases of the moment
 
 <div class="not-prose mt-4 grid grid-cols-1 gap-4 lg:grid-cols-12">
-  <Card href="/guides/replace-polling-with-push-events" class="flex flex-col justify-between lg:col-span-5">
+  <Card href="/gates/attested-ci" class="flex flex-col justify-between lg:col-span-5">
     <div>
       <div class="flex items-center justify-between gap-2">
-        <span class="inline-flex items-center gap-2 type-note text-ink-2"><ProductMark product="bus" class="size-4 shrink-0" /> Event Bus</span>
+        <span class="inline-flex items-center gap-2 type-note text-ink-2"><ProductMark product="gates" class="size-4 shrink-0" /> Attested CI</span>
         <Badge text="Featured" variant="success" />
       </div>
-      <h3 class="mt-4 type-h3 text-ink transition-colors group-hover:text-accent">Inter-agent messaging without polling or wake storms</h3>
-      <p class="mt-3 type-ui font-normal text-ink-2">Stop burning tokens on retry loops. Stream typed events from Linear, GitHub, Logfire, and Executor directly to waiting agents, coordinate fleets through Agent Channels and Duck broadcasts, and keep delivery durable with replay cursors and sandbox leases.</p>
+      <h3 class="mt-4 type-h3 text-ink transition-colors group-hover:text-accent">Skip unchanged CI suites with cryptographic proof</h3>
+      <p class="mt-3 type-ui font-normal text-ink-2">Stop burning CI minutes re-running suites your sandboxes already proved—without letting agents self-attest. Address checks by canonical inputs and runtime profile, sign outside the agent with Mandate and Cloud Agents, and enforce fail-closed floors with ungrindable audit sampling.</p>
     </div>
     <div class="mt-6 flex items-center justify-between border-t border-hairline pt-4 type-ui text-accent">
-      <span>Read the guide</span>
+      <span>Explore Attested CI</span>
       <span aria-hidden="true" class="transition-transform group-hover:translate-x-0.5">→</span>
     </div>
   </Card>
 
   <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:col-span-7">
-    <Card href="/guides/zero-secret-cloud-sandboxes" class="flex flex-col justify-between">
+    <Card href="/guides/replace-polling-with-push-events" class="flex flex-col justify-between">
       <div>
         <div class="flex items-center justify-between gap-2">
-          <span class="inline-flex items-center gap-2 type-note text-ink-2"><ProductMark product="cloud-agents" class="size-4 shrink-0" /> Cloud Agents</span>
+          <span class="inline-flex items-center gap-2 type-note text-ink-2"><ProductMark product="bus" class="size-4 shrink-0" /> Event Bus</span>
         </div>
-        <h3 class="mt-3 type-control text-ink transition-colors group-hover:text-accent">Zero-secret cloud coding agents</h3>
-        <p class="mt-1.5 type-ui font-normal text-ink-2">Run untrusted agent code in Firecracker microVMs where real credentials never enter the sandbox, and teleport dirty worktrees live.</p>
+        <h3 class="mt-3 type-control text-ink transition-colors group-hover:text-accent">Inter-agent messaging without polling or wake storms</h3>
+        <p class="mt-1.5 type-ui font-normal text-ink-2">Stream typed events from Linear, GitHub, Logfire, and Executor over sleep-proof WebSockets with replay cursors, Agent Channels, and Duck broadcasts.</p>
       </div>
       <span class="mt-4 type-note font-medium text-accent">Read guide →</span>
     </Card>

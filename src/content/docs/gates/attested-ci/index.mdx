@@ -1,0 +1,104 @@
+---
+title: Attested CI
+description: Skip unchanged CI suites safely using inputs-addressed cryptographic attestations signed outside the coding agent.
+sidebar:
+  order: 0
+  label: Overview
+---
+
+<Badge text="Preview" variant="warning" />
+
+<Aside type="note" title="Active preview">
+  The signed `gate-attestation@3`, `gate-inputs@1`, and `gate-env@1` wire
+  contract and cross-kernel verification proof are merged in
+  `sibylline-labs/gates-action`. The `gates plan` and `--skip-attested` CLI
+  flags, GitHub Actions matrix outputs, and hosted lookup endpoints reflect
+  the locked contract currently rolling out.
+</Aside>
+
+Agent-heavy teams hit a wall where CI burns minutes re-running suites
+sandboxes and developers already proved. Yet letting a coding agent sign its
+own test verdicts is security theatre—reward-hacking, skipped assertions, and
+dirty working trees slip straight through.
+
+**Attested CI** skips only what cryptography proves unchanged, starting
+zero-SaaS on GitHub Actions (`contents: read`, fork-PR safe, offline
+`mandate-proof@1` artifacts) and upgrading seamlessly to hosted cross-PR
+caches, instant [Mandate](/mandate) revocation, and Tier-A out-of-VM
+auto-attestation in [Cloud Agents](/cloud-agents).
+
+<div class="my-5 flex flex-wrap gap-3">
+  <LinkButton href="/gates/attested-ci/quickstart" variant="primary" icon>
+    Quickstart
+  </LinkButton>
+  <LinkButton
+    href="/gates/attested-ci/concepts/trust-model-and-threats"
+    variant="secondary"
+  >
+    Trust model & threats
+  </LinkButton>
+</div>
+
+## How Attested CI works
+
+- **Inputs-addressed suites (`inputs_sha` + `env_digest`).** Canonical
+  UTF-16 sorted `(path, mode, blob_sha)` triples plus transitive workspace
+  dependencies, normalized `os_arch` (`linux-x64`), exact runtime versions,
+  and allowlisted env. Rebases and unrelated edits never bust unchanged
+  suites; a 1-byte edit or `chmod` does.
+- **Out-of-agent signer boundaries.** Signing keys never enter an unisolated
+  agent process or VM. Trust tier (`tier-a:hermetic-sandbox`,
+  `tier-b:oidc-runner`, `tier-c:local-delegated`, `tier-d`) is derived solely
+  from verified cryptographic provenance—never untrusted JSON fields.
+- **Fail-closed skip with ungrindable audit sampling.** A ~5 s preflight
+  (`gates plan` / `gates eval --skip-attested`) verifies ES256 JWS
+  (`typ: "gate-attestation+jws"`), Mandate chain, and revocation before
+  shrinking the Actions matrix. Randomly sampled audit re-runs
+  (`HMAC-SHA256` from CI run entropy) catch silent drift.
+
+<pre class="mermaid">{`flowchart LR
+  Run["Out-of-Agent Run<br/>Tier-A · OIDC · Delegated"]
+  Hash["Inputs & Env Digest<br/>inputs_sha + env_digest"]
+  Sign["ES256 JWS + Mandate<br/>gate-attestation@3"]
+  Plan["CI Preflight (~5 s)<br/>gates plan --explain"]
+  Skip["SKIP Unchanged<br/>Audit Sample Re-runs"]
+  Miss["RUN Misses<br/>Changed · Tier-1 · Fail-Closed"]
+
+  Run --> Hash
+  Hash --> Sign
+  Sign --> Plan
+  Plan --> Skip
+  Plan --> Miss`}</pre>
+
+<Aside type="tip" title="Observed cross-kernel proof (sibylline-labs/gates-action run 53029833189)">
+
+- Byte-identical `inputs_sha` and `env_digest` across 3 Linux kernels: Demeter Archil `6.18.39`, self-hosted `sib-8vcpu` `6.12.114+`, and `ubuntu-latest` `7.0.0-1024-azure`.
+- `150 ms` OIDC token request and `191 ms` signature verification.
+- Two-job skip loop busting on a 1-byte edit (`inputs_sha_mismatch`), tampered signature (`signature_invalid`), dirty tree, and `--assume-unchanged` (`dirty_tree`).
+
+</Aside>
+
+## Explore Attested CI
+
+<CardGrid>
+  <LinkCard
+    title="Quickstart"
+    description="Declare suite inputs, sign a clean bundle, and inspect a fail-closed skip plan in four steps."
+    href="/gates/attested-ci/quickstart"
+  />
+  <LinkCard
+    title="Zero-SaaS GitHub Actions"
+    description="Wire a two-job matrix preflight using actions artifacts, read-only tokens, and offline Mandate proofs."
+    href="/gates/attested-ci/guides/zero-saas-github-actions"
+  />
+  <LinkCard
+    title="Trust model & threats"
+    description="See why agent-signed verdicts fail, how trust tiers derive from provenance, and how sampling holds the line."
+    href="/gates/attested-ci/concepts/trust-model-and-threats"
+  />
+  <LinkCard
+    title="Wire & policy reference"
+    description="Inspect gate-attestation@3, gate-inputs@1, gate-env@1, and accept_attestation policy schemas."
+    href="/gates/attested-ci/reference/wire-and-policy"
+  />
+</CardGrid>

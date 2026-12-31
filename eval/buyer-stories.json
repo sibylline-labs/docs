@@ -35,6 +35,8 @@
       ],
       "primaryRoutes": [
         "/guides/off-machine-pr-verification",
+        "/gates/attested-ci",
+        "/gates/attested-ci/concepts/trust-model-and-threats",
         "/security/off-agent-verification",
         "/gates/reference/gates-yaml"
       ],
