@@ -205,6 +205,56 @@ export const recentServices = (readKey: string) =>
 - **Strict column pivot**: Returns `[]` for `columns: []`. Columns with unequal lengths or repeated names fail instead of padding or dropping values.
 - **Secret-safe failures**: Every failure—including transport errors, non-2xx statuses, redirects, oversized replies, invalid dates, illegal header characters, malformed shapes, and runtime defects—becomes a single `HeraError` (`upstream_error`, `502`) with no `cause`, so the key, SQL, and reply body are never exposed.
 
+### Outbound WebSockets (`HeraWebSocket.session`)
+
+Unlike `HeraHttp.request` (which fails closed on `101 Switching Protocols`), `HeraWebSocket.session(options, use)` (exported from `@sibylline-labs/hera/http`, `@sibylline-labs/hera/core`, and the root barrel) opens an outbound WebSocket from a Worker using a `fetch` upgrade, runs your Effect over the session, and closes the socket (`accept()` if needed, then `close(1000)`) on every exit path—including interrupts and late `101` replies after a timeout.
+
+```ts
+import * as Effect from "effect/Effect";
+import { HeraWebSocket } from "@sibylline-labs/hera/http";
+
+export const runCommand = (endpoint: string, token: string, start: Uint8Array) =>
+  HeraWebSocket.session(
+    {
+      url: endpoint,
+      protocols: ["vendor.v2", `vendor.token.${token}`],
+      acceptProtocols: ["vendor.v2"],
+      allowUrl: (url) => url.hostname.endsWith(".vendor.example"),
+      timeoutMs: 120_000,
+      maxBytes: 1024 * 1024,
+    },
+    (socket) =>
+      Effect.gen(function* () {
+        yield* socket.send(start);
+        for (;;) {
+          const frame = yield* socket.receive;
+          if (frame === "done") return;
+        }
+      }),
+  );
+```
+
+- **URL check before send**: `wss:` / `ws:` are converted to `https:` / `http:` for `fetch` and validated with `bearerOrigin` (`https:`/`wss:` anywhere; `http:`/`ws:` on `localhost`, `127.0.0.1`, or `[::1]` only). Userinfo is refused, and optional `allowUrl(url)` receives a fresh `URL` copy. Any refusal fails with `ws-url-refused` without calling `fetch`. Upgrades always pass `redirect: "manual"` and never follow redirects.
+- **Upgrade & subprotocols**: Sets `upgrade: "websocket"` and `sec-websocket-protocol` (when `protocols` is non-empty). The upgrade `AbortSignal` is aborted only while the reply is pending (on `workerd`, aborting it after `101` tears down the socket). A `429` upgrade fails with `RateLimitedError` (`http-rate-limited`), a `3xx` fails with `RedirectRefused` (`http-redirect-refused`), and any other non-`101` or missing `reply.webSocket` cancels the body unread and fails with `ws-upgrade-refused`. When `protocols` is omitted or empty, the reply must select no subprotocol; otherwise the selected protocol must appear in `acceptProtocols` (default: `protocols`), or the call fails with `ws-protocol-mismatch`.
+- **Session handle (`HeraWebSocketSession`)**: Exposes `protocol` (`string | null`), `send(data)` (`string | ArrayBuffer | Uint8Array`), `receive`, and `messages` (an Effect `Stream` backed by the same queue). Text frames arrive as `string`; binary frames (`Blob` on `workerd`, `ArrayBuffer` or `Uint8Array` elsewhere) are normalized to `Uint8Array`. Frames and terminal errors share one promise chain so frames—including async `Blob` reads—drain in arrival order before any close failure.
+- **"Done" means `use` returned**: `messages` never ends on its own; stop when your protocol finishes. Any close observed before `use` returns (including code `1000`) fails with `ws-closed-early` (`cause: { closeCode }`). Calling `send` after the socket has ended also fails with `ws-closed-early`.
+- **Bounds & single attempt**: `handshakeTimeoutMs` defaults to `10_000` (`DEFAULT_HTTP_TIMEOUT_MS`); `timeoutMs` covers the entire session (handshake + `use`) and defaults to `60_000` (`DEFAULT_WEBSOCKET_SESSION_TIMEOUT_MS`); `maxBytes` caps total inbound bytes over the session (default `65_536` / `64 KiB`, with empty frames counting as `1` byte). There is no automatic reconnect or ping. Pass `fetch` to route upgrades through a service binding or test double.
+- **Error redaction**: All failures are `HeraHttpError` (`RateLimitedError` on `429`) carrying the URL's origin and path only (never userinfo, query, fragment, headers, subprotocols, or raw thrown error text; `ws-connect-failed` keeps only `cause.name` when `cause instanceof Error`).
+
+| Reason | Slug | When it fires |
+| --- | --- | --- |
+| `NetworkError` | `ws-url-refused` | URL failed `bearerOrigin`, carried userinfo, or `allowUrl` returned `false` (nothing sent) |
+| `NetworkError` | `ws-connect-failed` | Upgrade `fetch` threw (`cause` is `Error.name` when available) |
+| `HttpStatusError` | `ws-upgrade-refused` | Reply was not `101` with a socket (`3xx` is `http-redirect-refused`; `429` is `http-rate-limited`) |
+| `NetworkError` | `ws-protocol-mismatch` | Server selected a subprotocol outside `acceptProtocols` (or selected one when none was requested) |
+| `Timeout` | `ws-handshake-timeout` | No upgrade reply within `handshakeTimeoutMs` |
+| `Timeout` | `ws-session-timeout` | Whole session exceeded `timeoutMs` |
+| `PayloadTooLarge` | `ws-payload-too-large` | Total inbound bytes exceeded `maxBytes` |
+| `NetworkError` | `ws-closed-early` | Socket closed before `use` returned (`cause.closeCode` when present), or `send` after end |
+| `NetworkError` | `ws-socket-failed` | `socket.accept()` threw or the socket fired an `error` event |
+| `NetworkError` | `ws-send-failed` | `socket.send()` threw |
+| `DecodeError` | `ws-frame-unreadable` | Frame was neither text nor binary, or reading its `Blob` failed |
+
 ### Idempotent Creates & Complete Pagination (`createOnce`, `connectionPages`)
 
 Two GraphQL/HTTP helpers prevent split-brain writes and silent partial reads:
