@@ -1,0 +1,121 @@
+---
+title: Debugging cache misses
+description: Pinpoint why Attested CI ran a check using --explain, changed input paths, digest diffs, and HMAC audit-sampling diagnostics.
+sidebar:
+  order: 3
+  label: Debugging cache misses
+---
+
+When an unchanged-looking check refuses to skip, guessing whether a file, runtime, policy rule, or random audit triggered the re-run wastes time. Attested CI fails closed on every doubt and reports the exact reason slug so you can trace every miss in seconds.
+
+## Run the explain view
+
+Pass `--explain` to `gates plan` alongside your base ref and attestation bundle or directory. `plan` prints each check's decision, the highest-priority miss reason, and up to `10` changed input paths on `inputs_sha_mismatch`:
+
+```sh
+gates plan \
+  --policy gates.yaml \
+  --base origin/main \
+  --skip-attested .gates/in \
+  --explain
+```
+
+```text title="Example output"
+gates plan: 3 to run, 1 skipped (plan=5d4b22c91a03)
+  [SKIP] acme-ci/unit-format (acme-ci@1) — attested
+         SKIP (attested tier-b) from 8a12cc... record 309e41...
+  [RUN]  acme-ci/unit-payments (acme-ci@1) — inputs_sha_mismatch
+         changed: packages/shared/src/money.ts
+         changed: packages/payments/bin/check.sh
+  [RUN]  acme-ci/unit-ledger (acme-ci@1) — env_digest_mismatch
+  [RUN]  acme-ci/unit-tax (acme-ci@1) — sampled_audit
+```
+
+Need JSON for a script or CI bot? Add `--json` to inspect `checks[].reason`, `checks[].sampled`, `checks[].detail`, and `checks[].changed_paths`.
+
+## Diagnostic playbooks
+
+### 1. Unexpected `inputs_sha_mismatch`
+
+`inputs_sha` hashes the canonical `gate-inputs@1` document: check definition plus UTF-16 sorted `[path, mode, blob_sha]` triples across declared `paths` and every direct or transitive dependency of `workspace_package`.
+
+- **Transitive workspace dependency:** If `changed:` lists a package outside your edited folder (like `packages/shared/src/money.ts`), the target suite imports it through workspace resolution. That miss is intentional—its behavior could have changed.
+- **File mode diff (`100644` vs `100755`):** Content-identical scripts bust `inputs_sha` if someone ran `chmod +x` or `chmod -x`. Check the mode delta between commits:
+
+```sh
+git diff --summary "$ATTESTED_SHA" HEAD -- packages/payments
+```
+
+```text title="Example output"
+ mode change 100644 => 100755 packages/payments/bin/check.sh
+```
+
+- **Check definition edit or removed dependency:** When `changed_paths` is empty and `detail` reports no differing input file, either the check's `run` command/globs changed or a workspace dependency was removed.
+
+### 2. `env_digest_mismatch`
+
+`env_digest` hashes `gate-env@1` (`os_arch`, exact `--version` output for every declared `runtime`, and each `env_allowlist` variable). Kernel patch levels and distro strings are excluded, so cross-kernel runners match automatically—two things routinely bust it:
+
+- **Minor or patch runtime drift:** Check `bun --version` and `node --version` on both the signing runner and the PR runner. `1.4.4` and `1.4.5` intentionally produce different digests.
+- **Unset (`null`) vs empty string (`""`):** An unset allowlisted variable hashes as `null`, which differs from `NODE_ENV=""`. Inspect the exact allowlisted values on the failing runner:
+
+```sh
+node -e '
+for (const k of ["TZ", "NODE_ENV"]) {
+  console.log(k, JSON.stringify(process.env[k] ?? null));
+}
+'
+```
+
+```text title="Example output"
+TZ null
+NODE_ENV ""
+```
+
+Normalize workflow `env:` blocks explicitly (or omit empty overrides) so signing and verifying runners agree on `null` versus `""`.
+
+### 3. `dirty_tree`
+
+`gates` never trusts `git status` alone because local index flags can hide edits from the process that made them. It hashes every tracked file directly on disk, verifies symlink targets and executable bits, and checks untracked files against `.gitignore` rules committed in `HEAD`.
+
+Common triggers:
+
+- **Hidden index flags:** Someone ran `git update-index --assume-unchanged` or `--skip-worktree`, then modified a tracked file. Restore normal tracking and reset:
+
+```sh
+git ls-files -v | grep -E '^[a-zS]'
+git update-index --no-assume-unchanged packages/payments/src/fees.ts
+```
+
+- **Local exclude rules:** Files hidden only by `.git/info/exclude` or global excludes still fail `dirty_tree` because those rules are not in `HEAD`. Either delete the stray build artifact or add it to a tracked `.gitignore`.
+- **Bundle placed inside the checkout:** Store downloaded `.gates/in` artifacts outside the repo root or in a gitignored directory.
+
+### 4. `sampled_audit` and `gates.attestation_audit_mismatch@1`
+
+When `sample_rerun_rate > 0`, CI deterministically draws audited checks using `HMAC-SHA256(ci_seed, check_id || inputs_sha || subject_sha)`, where `ci_seed` combines `GITHUB_RUN_ID`, `GITHUB_RUN_ATTEMPT`, and optional `GATES_AUDIT_SEED`. A manual workflow re-run (`attempt > 1`) re-runs audited checks instead of drawing a fresh coin flip, so you cannot grind a failure away.
+
+If a sampled audit re-run **fails** where a valid passing attestation existed, CI fails closed and emits `gates.attestation_audit_mismatch@1`. Triage flake versus tampering in three steps:
+
+<Steps>
+  <Step title="Re-run the check on the attested commit SHA">
+    Compare the failing output on `HEAD` with the original `attested_from` SHA recorded in `plan --explain`. If the check fails intermittently on identical bits, isolate the nondeterminism (clock, network, port collision, or test ordering) and fix the flake.
+  </Step>
+
+  <Step title="Inspect the signer tier and input scope">
+    If the check fails deterministically on `HEAD`, check whether an undeclared input (such as a floating lockfile, external API, or unallowlisted env var) leaked into the suite. Add the missing input or tighten `env_profile`.
+  </Step>
+
+  <Step title="Revoke compromised credentials immediately" agent>
+    If neither flake nor undeclared input explains the disagreement—for example, a passing verdict was signed for a suite that deterministically fails—revoke the signer's Mandate via `POST /v1/mandates/:id/revoke` (see [Hosted cache & Demeter](/gates/attested-ci/guides/hosted-cache-and-demeter)) and promote the check to `no_skip: true` while investigating.
+  </Step>
+</Steps>
+
+## All 13 miss reasons
+
+This guide focused on the four most frequent operational surprises. For the complete 13-slug reference—covering `tier_too_low`, `signature_invalid`, `signer_untrusted`, `signer_revoked`, `expired`, `no_skip_policy`, `not_attested`, `verdict_not_pass`, and `check_mismatch`—plus JSON schemas and exit codes, see [CLI & miss reasons](/gates/attested-ci/reference/cli-and-reasons).
+
+## Next steps
+
+- Review how `inputs_sha` and `env_digest` are canonicalized in [Inputs & environment digests](/gates/attested-ci/concepts/inputs-and-env-digests).
+- Adjust `sample_rerun_rate`, `max_age_seconds`, and Tier-1 rules in [Wire & policy reference](/gates/attested-ci/reference/wire-and-policy).
+- Understand why offline proofs and unallowlisted env fail closed in [Known limitations](/gates/attested-ci/concepts/known-limitations).

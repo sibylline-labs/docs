@@ -1,0 +1,173 @@
+---
+title: Zero-SaaS GitHub Actions
+description: Run a fail-closed two-job GitHub Actions matrix that skips unchanged checks using read-only tokens, pinned OIDC provenance, and offline Mandate proofs.
+sidebar:
+  order: 1
+  label: Zero-SaaS GitHub CI
+---
+
+Re-running every test suite on every pull request push burns runner minutes even when only one package changed—yet handing write credentials or self-signed skip flags to PR jobs breaks your trust boundary.
+
+This guide wires **Attested CI** directly on GitHub Actions with zero hosted services. A fast `plan` job verifies `gate-attestation@3` records (`typ: "gate-attestation+jws"`, compact ES256 JWS) against pinned base-branch trust, emits a shrunk matrix for unchanged suites, and runs safely on fork pull requests with `permissions: { contents: read }`.
+
+## Two-job preflight flow
+
+<pre class="mermaid">{`flowchart LR
+  Att["Signed Bundle<br/>.gates/in (*.json)"]
+  Plan["plan job (~5 s)<br/>gates-action@v2 mode: plan"]
+  Out["GITHUB_OUTPUT<br/>run-matrix + plan-sha"]
+  Skip["SKIP Unchanged<br/>Listed in skipped-checks"]
+  Test["test job (matrix)<br/>Runs misses & sampled"]
+
+  Att --> Plan
+  Plan --> Out
+  Out --> Skip
+  Out --> Test`}</pre>
+
+The `plan` job never executes test code. Only checks that miss, bust their inputs digest, touch a Tier-1 surface, or get drawn by audit sampling enter the downstream `test` matrix.
+
+<Steps>
+  <Step title="Declare check inputs">
+    Add a `check-pack@1` manifest at `.github/gates/ci-pack.yaml` that binds each shell check to its workspace directory, explicit paths, and normalized runtime profile:
+
+    ```yaml
+    schema: check-pack@1
+    pack: acme-ci@1
+    checks:
+      - id: acme-ci/unit-payments
+        kind: shell
+        run: bun test packages/payments
+        inputs:
+          workspace_package: packages/payments
+          paths:
+            - "packages/payments/**"
+            - "tsconfig.base.json"
+          env_profile:
+            runtime: [bun, node]
+            os_arch: linux-x64
+            env_allowlist: [TZ, NODE_ENV]
+    ```
+
+    `gates` automatically expands direct and transitive workspace dependencies from `workspace_package`. It refuses `ACTIONS_ID_TOKEN_REQUEST_*` in `env_allowlist` so a check can never mint its own OIDC token and self-attest.
+  </Step>
+
+  <Step title="Configure gates.yaml and pin trusted signers">
+    `gates-policy@2` defaults to `no_skip: true`. Opt eligible checks into `accept_attestation` while leaving Tier-1 surfaces (`auth`, `secrets`, `migrations`, `signing`, `billing`) pinned to `no_skip: true`—Tier-1 surfaces unconditionally refuse `tier-c` signers:
+
+    ```yaml
+    schema: gates-policy@2
+    attestation_trust: .github/gates/trust.json
+    defaults:
+      no_skip: true
+    rules:
+      - id: acme-ci/unit-payments
+        require:
+          - pack: acme-ci@1
+            accept_attestation:
+              no_skip: false
+              min_tier: tier-b
+              max_age_seconds: 604800
+              sample_rerun_rate: 0.05
+    ```
+
+    In `.github/gates/trust.json` on your protected base branch, pin exact Tier-B OIDC workflows (`owner/repo/.github/workflows/<file>.yml@refs/heads/<protected>` with `ref_protected == "true"` and trusted events `push`, `schedule`, or `workflow_dispatch`). Wildcards are rejected so a feature-branch workflow can never earn Tier-B:
+
+    ```json
+    {
+      "oidc": {
+        "iss": "https://token.actions.githubusercontent.com",
+        "workflows": [
+          {
+            "repository": "acme/payments-api",
+            "job_workflow_ref": "acme/payments-api/.github/workflows/ci.yml@refs/heads/main"
+          }
+        ]
+      }
+    }
+    ```
+
+    For offline Tier-C developer or local runs, enroll passkey-rooted `mandate-proof@1` public keys under the same trust file. Because offline chains cannot be revoked centrally, they cap at `<= 8h` chain TTL and `24h` maximum attestation age. Any workflow or PR change attempting to edit `trust.json` is ignored because `plan` reads trust pins strictly from `base-ref`.
+  </Step>
+
+  <Step title="Wire the two-job workflow">
+    Use `fetch-depth: 0` so `plan` reads `gates.yaml` and `trust.json` from the base branch instead of the PR head. Keep the `plan` job read-only so fork PRs work safely without secrets:
+
+    ```yaml
+    name: Attested CI
+    on: [pull_request]
+    permissions: { contents: read }
+    jobs:
+      plan:
+        runs-on: ubuntu-latest
+        outputs:
+          run-matrix: ${{ steps.p.outputs.run-matrix }}
+          run-count: ${{ steps.p.outputs.run-count }}
+        steps:
+          - uses: actions/checkout@v4
+            with: { fetch-depth: 0 }
+          - uses: actions/download-artifact@v4
+            with: { name: gates-attestations, path: .gates/in }
+            continue-on-error: true
+          - id: p
+            uses: sibylline-labs/gates-action@v2
+            with:
+              mode: plan
+              policy: gates.yaml
+              base-ref: origin/${{ github.base_ref }}
+              attestations-in: .gates/in
+      test:
+        needs: plan
+        if: >-
+          needs.plan.outputs.run-count != '0' &&
+          needs.plan.outputs.run-matrix != '[]'
+        runs-on: ubuntu-latest
+        strategy:
+          matrix: ${{ fromJson(needs.plan.outputs.run-matrix) }}
+        steps:
+          - uses: actions/checkout@v4
+            with: { fetch-depth: 0 }
+          - uses: sibylline-labs/gates-action@v2
+            with:
+              policy: gates.yaml
+              check: ${{ matrix.check }}
+    ```
+
+    The `plan` step writes `run-matrix`, `run-count`, `skipped-checks`, `sampled-checks`, and `plan-sha` to `$GITHUB_OUTPUT` and appends a Markdown decision table to `$GITHUB_STEP_SUMMARY`. Checking both `run-count != '0'` and `run-matrix != '[]'` prevents GitHub Actions from rejecting an empty matrix when every check skips.
+
+    <Aside type="tip" title="Signing Tier-B records on main">
+      In your protected `push` workflow on `main`, set `permissions: { contents: read, id-token: write }`, pass `sign-key: ephemeral` and `attestations-out: .gates/att.json`, and upload the `gate-attestation-bundle@3` artifact for downstream PRs.
+    </Aside>
+  </Step>
+
+  <Step title="Verify skip and bust behavior" agent>
+    Run `gates plan` locally against a downloaded bundle with `--explain`, then touch one byte in `packages/payments/` and confirm the plan flips from `SKIP` to `RUN`:
+
+    ```sh
+    gates plan \
+      --policy gates.yaml \
+      --base origin/main \
+      --skip-attested .gates/in \
+      --explain
+    ```
+
+    ```text title="Example output"
+    gates plan: 1 to run, 1 skipped (plan=8f3c91a4b2d0)
+      [SKIP] acme-ci/unit-ledger (acme-ci@1) — attested
+             SKIP (attested tier-b) from 4a9e1b... record 72c01f...
+      [RUN]  acme-ci/unit-payments (acme-ci@1) — inputs_sha_mismatch
+             changed: packages/payments/src/fees.ts
+    ```
+  </Step>
+</Steps>
+
+## How to confirm it is working
+
+- On a docs-only PR, the `plan` step summary marks unchanged checks **SKIP** and the `test` job skips cleanly without launching runners.
+- On a PR modifying a single file or file mode inside `packages/payments/`, `test` runs only `acme-ci/unit-payments` and lists the changed path under `inputs_sha_mismatch`.
+- On a PR from a fork or with a tampered `.gates/in/*.json` file, `plan` stays read-only, rejects the record with `signature_invalid` or `signer_untrusted`, and runs the check.
+
+## Next steps
+
+- Upgrade to cross-PR caching, live Mandate revocation, and Tier-A sandbox signing in [Hosted cache & Demeter](/gates/attested-ci/guides/hosted-cache-and-demeter).
+- Diagnose unexpected cache busts in [Debugging cache misses](/gates/attested-ci/guides/debugging-cache-misses).
+- Review provenance guarantees and offline TTL bounds in [Trust model & threats](/gates/attested-ci/concepts/trust-model-and-threats).

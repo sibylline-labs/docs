@@ -75,6 +75,13 @@ const steps = stepMode ? content.slice(firstStep) : content;
     padding-bottom: 0;
   }
 
+  /* On the final step no vertical connector continues below the marker, so expand
+     its body flush-left to align cleanly with the rest of the page column. */
+  .steps > :global(ol > li:last-child:has(> [data-slot="step-title"]) > [data-slot="step-content"]) {
+    margin-inline-start: calc(-1 * (var(--_agent-lane) + var(--_marker) + 0.75rem));
+    margin-top: 0.75rem;
+  }
+
   /* Unboxed agent icon to the left of the number badge, with hover/focus tooltip. */
   .steps :global(.nb-step-agent) {
     position: absolute;

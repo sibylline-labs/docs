@@ -1,0 +1,137 @@
+---
+title: Hosted cache, Mandate revocation & Demeter Tier-A
+description: Share signed attestations across pull requests, enforce instant Mandate revocation with zero stale cache, and auto-attest clean sandbox runs outside the VM.
+sidebar:
+  order: 2
+  label: Hosted cache & Demeter
+---
+
+Artifact-based CI caches only reach pull requests that share a branch workflow, and offline `mandate-proof@1` chains cannot be revoked before their `<= 8h` TTL expires.
+
+Connecting **Attested CI** to hosted Olympus adds three upgrades without changing your local verification model: cross-PR `gate-attestation@3` ingest and batch lookup, live [Mandate](/mandate) revocation checked on every lookup, and Tier-A out-of-VM attestation signing from [Cloud Agents](/cloud-agents) (Demeter). CI still receives the full signed `@3` record and re-verifies every signature end to end.
+
+## Artifact cache vs hosted upgrade
+
+| Capability | Zero-SaaS artifacts | Hosted Olympus cache |
+|---|---|---|
+| Cross-PR sharing | Branch-workflow artifacts | Shared across all PRs in org |
+| Revocation | Offline `<= 8h` TTL bound | Live Mandate check on every lookup |
+| Tier-A sandbox signing | Not included | Out-of-VM signing on clean `HEAD` |
+| Outage behavior | Local artifact only | Warns on `stderr`; runs all checks |
+
+## Hosted architecture
+
+<pre class="mermaid">{`flowchart LR
+  VM["Demeter MicroVM<br/>Agent finishes work"]
+  CP["Control Plane (Tier-A)<br/>fence → quiesce → run"]
+  Cache["Hosted Attestation API<br/>@3 ingest + live revocation"]
+  Mandate["Mandate Revocation<br/>zero cross-request cache"]
+  CI["CI Preflight<br/>re-verifies full @3 JWS"]
+
+  VM -->|"clean HEAD"| CP
+  CP -->|"POST /attestations"| Cache
+  Mandate -->|"checked every lookup"| Cache
+  Cache -->|"POST /lookup (<= 100)"| CI`}</pre>
+
+Because the control plane holds the signing keyring outside the microVM, the coding agent never sees signing keys and cannot mint its own passing verdict.
+
+<Steps>
+  <Step title="Enable hosted attestation lookup with GATES_TOKEN">
+    Provision two scoped tokens: `gates:attest` for trusted publishers writing to `POST /v1/gates/attestations` (which accepts verified `@3` records and remains dual-compatible with `@2` as untrusted Tier-D), and `gates:read` for CI runners querying `POST /v1/gates/attestations/lookup`.
+
+    Store the read token as `GATES_TOKEN` in your repository secrets and pass it to `sibylline-labs/gates-action@v2` alongside your base-branch policy:
+
+    ```yaml
+    - id: p
+      uses: sibylline-labs/gates-action@v2
+      with:
+        mode: plan
+        policy: gates.yaml
+        base-ref: origin/${{ github.base_ref }}
+        token: ${{ secrets.GATES_TOKEN }}
+        api-url: https://api.sibylline.group
+    ```
+
+    Lookup accepts batches of up to `100` target `(check_id, pack, inputs_sha, env_digest)` tuples, checks live Mandate revocation on every request with zero cross-request revocation cache, and returns the full signed `gate-attestation@3` record so CI re-verifies provenance and JWS signatures locally before skipping:
+
+    ```json title="Example lookup payload"
+    {
+      "targets": [
+        {
+          "check_id": "acme-ci/unit-payments",
+          "pack": "acme-ci@1",
+          "inputs_sha": "7c31d8a4b2...",
+          "env_digest": "e4a19c05f1..."
+        }
+      ]
+    }
+    ```
+
+    If a record passes server-side revocation checks, the response includes the unmodified `gate-attestation@3` record, its compact ES256 JWS, and any `mandate_proof` chain. If its signer was revoked, the target returns `signer_revoked` and CI executes the check.
+  </Step>
+
+  <Step title="Enable attest_on_complete for Demeter Tier-A signing">
+    Turn on `attest_on_complete` for your repository in [Cloud Agents](/cloud-agents) so every completed agent run can emit a `tier-a:hermetic-sandbox` attestation:
+
+    ```yaml
+    # repository Cloud Agents configuration
+    repo: acme/payments-api
+    attest_on_complete: true
+    pack: acme-ci@1
+    ```
+
+    After the agent stops, the control plane executes `fence → quiesce → run` **outside** the microVM on clean `HEAD`. It hashes the resulting `attestation_sha`, signs the compact ES256 JWS using the organization's keyring in the control plane (never mounted inside the VM), and uploads the record to `POST /v1/gates/attestations`.
+
+    Verifiers validate the signature against `/.well-known/jwks.json`, binding `iss`, `org_id`, and `demeter_run_id` inside the signed claims. Upload failures log a warning and never block the agent's PR push—CI simply runs the check normally.
+  </Step>
+
+  <Step title="Delegate and revoke ci:attest Mandates" agent>
+    Delegate signing authority to a workflow or local runner using the canonical regional Mandate scope (note `:` separating pack name and major version):
+
+    ```text
+    sr:us:mandate:ci:attest?pack=acme-ci:1&repo=acme/payments-api&tier=tier-b
+    ```
+
+    Use `tier=tier-c` for local delegated signers (still unconditionally refused on Tier-1 surfaces). When a key or runner is compromised, revoke the Mandate immediately instead of waiting for expiry:
+
+    ```sh
+    curl -sS -X POST \
+      -H "Authorization: Bearer $MANDATE_ADMIN_TOKEN" \
+      "https://api.sibylline.group/v1/mandates/<mandate-id>/revoke"
+    ```
+
+    ```json title="Example output"
+    {
+      "id": "mnd_01J9X8K3M4N5P6Q7R8S9",
+      "status": "revoked",
+      "revoked_at": "2026-11-12T14:22:08Z"
+    }
+    ```
+
+    Because the lookup endpoint keeps zero cross-request revocation cache, the very next `POST /v1/gates/attestations/lookup` rejects every attestation chained to that Mandate with `signer_revoked`.
+  </Step>
+
+  <Step title="Verify graceful fallback on cache outage">
+    Hosted caching is an accelerator, never a merge blocker. When `POST /v1/gates/attestations/lookup` returns `503`, `429`, `402`, or times out, CI prints a warning to `stderr` and executes all required checks normally:
+
+    ```text title="Example output"
+    warning: hosted attestation lookup unavailable (503); running all checks
+    gates plan: 3 to run, 0 skipped (plan=c19a04e7f812)
+      [RUN] acme-ci/unit-payments (acme-ci@1) — not_attested
+    ```
+
+    If your compliance posture requires hard failure whenever the cache is unreachable, pass `--require-cache` to opt into strict fail-closed behavior.
+  </Step>
+</Steps>
+
+## How to confirm it is working
+
+- Trigger a Cloud Agents run on `acme/payments-api` with `attest_on_complete: true`; open its PR and confirm `gates plan --explain` reports `SKIP (attested tier-a)` for unchanged suites whose `org_id` and `demeter_run_id` verify against `/.well-known/jwks.json`.
+- Revoke a test Mandate via `POST /v1/mandates/:id/revoke` and re-run lookup immediately; confirm the response flags `signer_revoked` and CI executes the check.
+- Point `api-url` at an unreachable endpoint without `--require-cache`; confirm CI warns on `stderr` and executes every check with exit code `0` from `plan`.
+
+## Next steps
+
+- Review how input digests stay identical across kernels in [Inputs & environment digests](/gates/attested-ci/concepts/inputs-and-env-digests).
+- Inspect `POST /v1/gates/attestations` and `POST /v1/gates/attestations/lookup` schemas in [Wire & policy reference](/gates/attested-ci/reference/wire-and-policy).
+- Understand sandbox isolation boundaries in [Zero-secret cloud sandboxes](/guides/zero-secret-cloud-sandboxes).

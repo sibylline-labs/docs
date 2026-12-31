@@ -88,11 +88,41 @@ export const PRODUCT_BLOCKS: SidebarConfigItem[] = [
     label: "Formal Gates",
     overview: "/gates",
     quickstart: "/gates/quickstart",
+    extras: [
+      {
+        label: "Attested CI",
+        collapsed: false,
+        items: [
+          link("Overview", "/gates/attested-ci"),
+          link("Quickstart", "/gates/attested-ci/quickstart"),
+          link("Zero-SaaS GitHub CI", "/gates/attested-ci/guides/zero-saas-github-actions"),
+          link("Hosted cache & Demeter", "/gates/attested-ci/guides/hosted-cache-and-demeter"),
+          link("Debugging cache misses", "/gates/attested-ci/guides/debugging-cache-misses"),
+          {
+            label: "Concepts",
+            collapsed: false,
+            items: [
+              link("Origin Story", "/gates/attested-ci/concepts/origin-story"),
+              link("Trust model & threats", "/gates/attested-ci/concepts/trust-model-and-threats"),
+              link("Inputs & env digests", "/gates/attested-ci/concepts/inputs-and-env-digests"),
+              link("Known limitations", "/gates/attested-ci/concepts/known-limitations"),
+            ],
+          },
+          {
+            label: "Reference",
+            collapsed: true,
+            items: [
+              link("Wire & policy schema", "/gates/attested-ci/reference/wire-and-policy"),
+              link("CLI & miss reasons", "/gates/attested-ci/reference/cli-and-reasons"),
+            ],
+          },
+        ],
+      },
+    ],
     guides: [
       link("Off-machine gates", "/guides/off-machine-pr-verification"),
       link("Team policy scope", "/guides/org-policy-and-team-scoping"),
       link("Graduated review", "/guides/graduated-human-review"),
-      link("Attested CI", "/guides/attested-ci"),
     ],
     concepts: [
       link("Origin Story", "/gates/concepts/origin-story"),

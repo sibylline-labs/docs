@@ -1,0 +1,56 @@
+---
+title: Known limitations
+description: Account for workspace closure scope, size and age ceilings, offline revocation bounds, and preview rollout status before adopting Attested CI.
+sidebar:
+  order: 4
+  label: Known limitations
+---
+
+Plan Attested CI rollouts around these explicit operational boundaries of the
+`gate-attestation@3`, `gate-inputs@1`, and `gate-env@1` contract.
+
+## Input resolution boundaries
+
+- **Automatic workspace closure targets JS/TS workspaces:** Resolving
+  transitive dependencies and lockfiles automatically via `workspace_package`
+  covers JavaScript and TypeScript monorepos today. Python and other
+  ecosystems declare explicit `inputs.paths` globs (for example `uv.lock` and
+  source directories) to cover their dependency graph.
+- **Undeclared runtime dependencies stay invisible:** `env_digest` captures
+  only the runtimes listed in `env_profile.runtime`, normalized `os_arch`, and
+  variables in `env_profile.env_allowlist`. External network services, system
+  libraries outside `--version` checks, and unallowlisted env vars are not
+  part of the digest—use `sample_rerun_rate` or `no_skip: true` for suites
+  that depend on external state.
+
+## Size, batch, and age bounds
+
+- **Single attestation record ceiling (`1 MiB`):** Canonical JSON for any
+  signed `gate-attestation@3` record caps at `1,048,576` characters
+  (`ATTESTATION_MAX_CHARS`).
+- **Input file ceiling (`100,000` files):** Each check may address at most
+  `100,000` tracked files (`INPUT_FILES_MAX`). List-typed fields in
+  `check-pack@1` (`paths`, `runtime`, `env_allowlist`) cap at `256` entries
+  each.
+- **Hosted lookup batch cap (`100` targets):** Hosted batch cache lookups
+  accept at most `100` target checks per request.
+- **Hard skip age ceilings:** Verifiers enforce `7d` max age for Tier-A and
+  Tier-B records, `24h` max age for Tier-C records, and `<= 8h` max lifetime
+  for offline Mandate chains regardless of longer `expires_at` values inside a
+  record.
+
+## Revocation and preview rollout boundaries
+
+- **Offline revocation relies on short TTLs:** Zero-SaaS offline
+  `mandate-proof@1` chains cannot query live revocation state without a
+  network call and therefore rely on their bounded `<= 8h` TTL (plus static
+  `revoked` pins in `attestation_trust`). Instant mid-TTL revocation requires
+  hosted lookup.
+- **Preview rollout boundary:** The `gate-attestation@3`, `gate-inputs@1`,
+  and `gate-env@1` wire contract and verification core are merged in
+  `sibylline-labs/gates-action`. The `gates plan` and `--skip-attested` CLI
+  flags, GitHub Actions matrix outputs, and hosted lookup endpoints are in
+  active preview rollout.
+
+For broader Formal Gates boundaries (such as branch-protection wiring and
+surface defaults), see [Formal Gates known limitations](/gates/concepts/known-limitations).
