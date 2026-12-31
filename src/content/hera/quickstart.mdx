@@ -46,7 +46,7 @@ For Cloudflare Worker projects and Vitest suites, add the type definitions and t
 
     export const InvoiceId = HeraSchema.brandedId(
       "InvoiceId",
-      /^inv_[0-9A-HJKMNP-TV-Z]{26}$/,
+      /^inv_[0-9A-HJKMNP-TV-Z]{26}$/u,
       { description: "Prefixed ULID invoice identifier (inv_<ULID>)" },
     );
     export type InvoiceId = typeof InvoiceId.Type;

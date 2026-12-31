@@ -39,7 +39,7 @@ import { HeraSchema } from "@sibylline-labs/hera/schema";
 
 export const ProjectId = HeraSchema.brandedId(
   "ProjectId",
-  /^prj_[0-9A-HJKMNP-TV-Z]{26}$/,
+  /^prj_[0-9A-HJKMNP-TV-Z]{26}$/u,
   {
     identifier: "ProjectId",
     description: "Prefixed ULID project identifier (prj_<ULID>)",
