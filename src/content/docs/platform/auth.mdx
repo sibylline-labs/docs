@@ -75,7 +75,7 @@ See [Lazy Auth & OAuth 2.1](/mcp/concepts/lazy-auth-oauth) for full MCP client s
 
 Engineers who use **Linear** for a company workspace and **GitHub** for personal or open-source organizations can unify both providers without duplicating credentials:
 
-- **Active browser session required:** Linking runs from Dash (**Settings**) with the provider account picker forced. **Email addresses are never used as an identity join key.**
+- **Active browser session required:** Linking runs from Dash (**Settings → Account**) with the provider account picker forced. **Email addresses are never used as an identity join key.**
 - **Fail-closed duplicate protection:** Linking a GitHub account already held by another member in the same organization—or adding a second GitHub user to a member who already holds one—fails closed with `409 github_already_linked`.
 - **Linear app install authority stays Linear-derived:** Accepting a GitHub invite or holding an Olympus admin grant never grants permission to install the workspace's Linear OAuth app.
 
