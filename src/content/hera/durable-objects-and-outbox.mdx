@@ -313,6 +313,7 @@ Use durable operations when work is a sequence of external calls that must all f
 Declare each operation under `static readonly operations` with `HeraOperation.define`, and enqueue it inside `transactWithOutbox`:
 
 ```ts
+import { Hera } from "@sibylline-labs/hera";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import {
@@ -335,7 +336,7 @@ export class OrgDO extends TenantDurableObject<Env> {
       attemptTimeoutMs: 30_000,
       retentionMs: 7 * 86_400_000,
       run: ({ org }, ctx, self: OrgDO) =>
-        Effect.gen(function* () {
+        Hera.fn("Org.delete")(function* () {
           const receipt = yield* ctx.memoize(
             "cancel-billing",
             Schema.String,
@@ -349,7 +350,7 @@ export class OrgDO extends TenantDurableObject<Env> {
             Effect.tryPromise(() => self.env.FILES.removeAll(org)),
           );
           return { receipt };
-        }),
+        })(),
     }),
   };
   declare readonly operations: HeraOperations<typeof OrgDO.operations>;

@@ -76,7 +76,7 @@ Advancing time with `HeraTest.advanceClock` or `HeraTest.setClock` triggers toke
 ```ts
 import { describe, expect, it } from "vitest";
 import * as Effect from "effect/Effect";
-import { HeraCache, HeraRateLimit } from "@sibylline-labs/hera";
+import { Hera, HeraCache, HeraRateLimit } from "@sibylline-labs/hera";
 import { HeraTest } from "@sibylline-labs/hera/testing";
 
 describe("Controllable Clock testing", () => {
@@ -89,7 +89,7 @@ describe("Controllable Clock testing", () => {
     const limiter = HeraRateLimit.memory({ capacity: 1, refillPerSecond: 1 });
 
     await HeraTest.runTest(
-      Effect.gen(function* () {
+      Hera.fn("Clock.test")(function* () {
         // Spend the single token; immediate second call fails with 429 rate_limited
         yield* limiter.take();
         const refused = yield* Effect.flip(limiter.take());
@@ -106,7 +106,7 @@ describe("Controllable Clock testing", () => {
         expect(yield* cache.get("org_1")).toBe("org_1:1");
         yield* HeraTest.advanceClock("1 second");
         expect(yield* cache.get("org_1")).toBe("org_1:2");
-      }),
+      })(),
       HeraTest.layer({
         env: {
           TOKEN_SIGNING_KEY: HeraTest.makeTestHexKey(32),

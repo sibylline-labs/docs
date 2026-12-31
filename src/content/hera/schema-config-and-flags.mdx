@@ -24,7 +24,7 @@ Hera wraps `effect/Schema` (`HeraSchema`) with nominal brands so an `OrgId`, `Ac
 | `HeraSchema.KeyHash` / `HeraSchema.KeyPrefix` | 64-hex SHA-256 key digest / key prefix | `"sib_test_01234567"` |
 | `HeraSchema.YakId` | `yak-<hex>` (4 to 16 lowercase hex chars) | `"yak-0123abcd"` |
 | `HeraSchema.LinearIdentifier` | `<TEAM>-<NUMBER>` (team key may carry digits; `SAMPLE_IDS.linearIdentifier` is `"ABC-123"`) | `"ABC-123"`, `"4U-12"` |
-| `HeraSchema.Srn` (`Srn`) | `srn:sibylline:<service>:<env>:<kind>:<id>` or compact `srn:<kind>:<locator>` (parsed via `parseSrn`) | `"srn:sibylline:billing-api:prod:secret:STRIPE_KEY"` |
+| `HeraSchema.Srn` (`Srn`) | `srn:sibylline:<service>:<env>:<kind>:<id>` or compact `srn:<kind>:<locator>` (parsed via `parseSrn`). A runtime resource name, not the [current graph grammar](/hera/v1-boundaries#flat-8-scheme-srn-grammar): it rejects `srn:svc:` and `srn:door:` | `"srn:sibylline:billing-api:prod:secret:STRIPE_KEY"` |
 | `HeraSchema.ServiceName` (`ServiceName`) | Lowercase kebab-case service identifier | `"billing-api"` |
 | `HeraSchema.EnvName` (`EnvName`) | Kebab-case environment slug (`local`, `dev`, `staging`, `prod`, `prod-uc1`, `preview`, `test`, `global`) | `"prod"` |
 | `HeraSchema.KeyName` (`KeyName`) | `UPPER_SNAKE_CASE` configuration or secret slot name | `"BILLING_MASTER_KEY"` |

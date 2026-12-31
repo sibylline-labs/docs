@@ -132,6 +132,8 @@ export const cli = HeraCli.program(
 
 ## Typed CLI Verbs, Authority & Exit Codes (`HeraCli.verb`)
 
+`HeraCli.verb` is overloaded. With `load` (and `summary`, `flags`) it declares a lazy verb for a manifest that `HeraCli.program` runs, as in the plugin example above; that value is a declaration, not a function. With `handler` (and `args`, a schema) it builds a standalone callable verb, as below.
+
 For standalone single-command verbs, `HeraCli.verb` wraps a subcommand in a complete Effect v4 boundary runner:
 
 1. Decodes raw CLI flags/positional arguments through value-stripping `HeraSchema` (`decodeResult`), turning invalid arguments into `ErisError.usage` (exit code `2`) without echoing secret flag values.
