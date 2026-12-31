@@ -183,7 +183,7 @@ Missing credentials fail `403` (`slug: "authority-credential-missing"`), verifie
 - **Default envelope**: Returning a plain object wraps it as `{ ok: true, data: value, request_id }` (spreading object keys at the top level) with `Cache-Control: no-store` and `X-Request-Id`.
 - **Bare JSON (`HeraHttp.raw`)**: Returning `HeraHttp.raw(value, { status?, cacheControl? })` serializes `JSON.stringify(value)` directly while keeping RFC 7807 `application/problem+json` on every error path.
 - **Server-Sent Events (`HeraHttp.sse`)**: Returning `HeraHttp.sse(source, options?)` streams `200 text/event-stream; charset=utf-8` (`cache-control: no-store`) with data frames, idle keepalives, an optional terminal sentinel (`[DONE]`), static error frames, and `disconnect: request.signal` cancellation while stamping `x-request-id` (see [Functions, Context & HTTP](/hera/core-and-context#server-sent-events-herahttpsse)).
-- **WebSocket `101` upgrades**: Returning a `Response` with `status: 101` or a non-null `webSocket` passes the runtime `Response` through untouched so `workerd` preserves the upgraded socket.
+- **WebSocket `101` upgrades**: Returning a `Response` with `status: 101` or a non-null `webSocket` passes the runtime `Response` through untouched so `workerd` preserves the upgraded socket. To reverse-proxy HTTP, SSE, and WebSocket upgrades to a pinned upstream origin with header allow-listing, use [`HeraHttp.forward`](/hera/core-and-context#relaying-a-request-to-another-origin-herahttpforward).
 
 #### Streaming from a public door
 
@@ -191,10 +191,10 @@ Missing credentials fail `403` (`slug: "authority-credential-missing"`), verifie
 
 | Caller | Return |
 | --- | --- |
-| HTTP client behind a `"public"` door (SSE, long download, proxy) | A streaming `Response`:<ul><li><code>HeraHttp.sse(...)</code></li><li>a <a href="/hera/core-and-context#streaming-replies-herahttpstream"><code>HeraHttp.stream</code></a> reply</li><li><code>new Response(readable)</code></li></ul> |
+| HTTP client behind a `"public"` door (SSE, long download, proxy) | A streaming `Response`:<ul><li><code>HeraHttp.sse(...)</code></li><li>a <a href="/hera/core-and-context#streaming-replies-herahttpstream"><code>HeraHttp.stream</code></a> reply</li><li>a <a href="/hera/core-and-context#relaying-a-request-to-another-origin-herahttpforward"><code>HeraHttp.forward</code></a> reply</li><li><code>new Response(readable)</code></li></ul> |
 | Another Worker over a service binding's RPC | A buffered `HttpRpcReply` from `Hera.httpRpcMethod` — it holds the whole body, so an endless stream never answers. A raw streaming `Response` over RPC hits `cloudflare/workerd#8674` |
 
-On Workers, a client disconnect does not cancel the response body; it aborts `request.signal` when the `enable_request_signal` compatibility flag is set. Pass `request.signal` as `disconnect` to `HeraHttp.sse` or `signal` to `HeraHttp.stream` so upstream work stops too. Failures after headers are sent cannot become `application/problem+json`: the client sees the body break off, or `HeraHttp.sse`'s error frame.
+On Workers, a client disconnect does not cancel the response body; it aborts `request.signal` when the `enable_request_signal` compatibility flag is set. Pass `request.signal` as `disconnect` to `HeraHttp.sse` or `signal` to `HeraHttp.stream` / `HeraHttp.forward` so upstream work stops too (for a relayed `101` WebSocket, hold the request open with `ctx.waitUntil` until `signal` aborts). Failures after headers are sent cannot become `application/problem+json`: the client sees the body break off, or `HeraHttp.sse`'s error frame.
 
 ### In-Fiber `onDefect` Correlation
 

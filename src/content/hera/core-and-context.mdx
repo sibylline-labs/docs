@@ -461,6 +461,59 @@ export async function* readEvents(
 
 A public Worker route can return the live `Response` directly — see [Streaming from a public door](/hera/workers-routes-and-rpc#streaming-from-a-public-door).
 
+### Relaying a Request to Another Origin (`HeraHttp.forward`)
+
+`HeraHttp.forward(request, options)` (also exported as `forward` with `HeraForwardOptions` and `HeraForwardUpstream` from `@sibylline-labs/hera/http`, `@sibylline-labs/hera/core`, and the root barrel) relays an incoming `Request` to one pinned origin with your credentials and returns a rebuilt `Response`. HTTP, Server-Sent Events, and WebSocket `101` upgrades all flow through it without buffering or capping either body. For a proxy that needs a Unix socket or an idle deadline and filters headers itself, use [`HeraHttp.stream`](#streaming-replies-herahttpstream) with `relay` (which refuses `101`).
+
+```ts
+import type * as Redacted from "effect/Redacted";
+import { Hera, HeraHttp } from "@sibylline-labs/hera";
+
+export const relayToSandbox = Hera.fn("Sandbox.relay")(function* (
+  request: Request,
+  sandbox: { readonly origin: string; readonly path: string; readonly token: Redacted.Redacted<string> },
+) {
+  return yield* HeraHttp.forward(request, {
+    origin: sandbox.origin,
+    path: sandbox.path,
+    dropHeaders: ["x-internal-*"],
+    setHeaders: { "x-sandbox-token": sandbox.token },
+    allowResponseHeaders: ["etag", "last-modified", "location"],
+    forceResponseHeaders: {
+      "cache-control": "no-store, no-transform",
+      "content-security-policy": "sandbox; default-src 'none'",
+    },
+  });
+});
+```
+
+- **Origin and path pinning**: `origin` must be a single bare origin accepted by [`HeraHttp.bearerOrigin`](#bearer-origin-check-herahttpbearerorigin) with no path, query, fragment, or userinfo. For upstreams with multiple hosts, select the origin and its credential together per call. `path` and `search` default to the request's own (`search: ""` sends no query). `path` is sent verbatim or refused before `fetch`—dot segments (including `%2e%2e`), backslashes, raw `?` or `#`, or a missing leading `/` are rejected, while `//host/x` stays a path on `origin`.
+- **Request headers and body**: Drops `authorization`, `cookie`, `proxy-authorization`, `host`, `cf-*`, `x-forwarded-*`, `forwarded`, `x-real-ip`, `true-client-ip`, `accept-encoding`, `content-length`, `transfer-encoding`, caller `dropHeaders` (exact names or `prefix-*`), and every key in `setHeaders` (even when its value is `undefined`), then applies `setHeaders` (including `Redacted<string>` values). `referer` is forwarded unless you drop it. `GET` and `HEAD` never send a body; other methods stream `request.body` or a replacement `options.body` (sending `ReadableStream` bodies with `duplex: "half"`).
+- **Response rebuilding**: Every response is rebuilt—including `101` upgrades via `new Response(null, { status: 101, headers, webSocket })`—and reason phrases never cross. `204`, `205`, `304`, and null-body responses are rebuilt with `null` bodies.
+
+| Response header | Relayed |
+| --- | --- |
+| Listed in `allowResponseHeaders` | Yes, by exact name (none by default) |
+| `set-cookie`, `access-control-*`, `www-authenticate` | Never, even when allow-listed; send your own via `forceResponseHeaders` |
+| `content-encoding`, `content-length`, `transfer-encoding` | Never: `fetch` decodes the body and the runtime frames it again |
+| `content-type` | Canonical media type (plus optional `charset=utf-8`) if in `allowContentTypes` (default: `application/json`, `text/event-stream`, `text/plain`, `application/octet-stream`), else `application/octet-stream` |
+| `location` | Only when allow-listed and origin-relative (normalised); absolute URLs are dropped |
+| `sec-websocket-protocol` | Always on a `101` |
+| `x-content-type-options: nosniff` | Always set |
+| `forceResponseHeaders` | Always set last, over anything from upstream |
+
+- **Statuses, transforms, and failures**: All `200`–`599` statuses (including `3xx`, `4xx`, and `5xx`) succeed and are relayed without following redirects (`redirect: "manual"`). `transformBody({ status, headers })` receives unfiltered upstream headers and may return a `TransformStream` or `undefined` (skipped for `101`, `204`, `205`, `304`, or null bodies; a throw is a defect). Refusals before `fetch` fail with `HeraHttpError` (`NetworkError`, no `status`, `cause` starting `HeraHttp.forward:`); thrown `fetch` errors keep only `{ name, code? }`; a `1xx` without a usable `webSocket` or a status outside `200`–`599` fails with `HttpStatusError`. Error `url` never includes the query.
+- **Timeouts and `signal`**: Wrap the call in `Effect.timeout` to bound the wait for response headers; it does not limit a streaming body. Passing `signal` also ends an already-streaming body (piping through a pass-through `TransformStream` when `transformBody` returns `undefined`). On `workerd`, `signal` closes a relayed `101` WebSocket only while the request is held open with `ctx.waitUntil`:
+
+```ts
+import { HeraHttp } from "@sibylline-labs/hera";
+
+export const relaySocket = (request: Request, ctx: ExecutionContext, revoked: AbortSignal) => {
+  ctx.waitUntil(new Promise((resolve) => revoked.addEventListener("abort", resolve, { once: true })));
+  return HeraHttp.forward(request, { origin: "https://sandbox.example", signal: revoked });
+};
+```
+
 ### `HeraOAuth2` Token Lifecycle Client
 
 `HeraOAuth2.client({ tokenUrl, revokeUrl, clientId, clientSecret })` wraps authorization-code exchange (`exchangeCode`), token rotation (`refresh`), and RFC 7009 revocation (`revoke`).
