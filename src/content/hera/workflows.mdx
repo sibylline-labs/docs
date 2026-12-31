@@ -84,7 +84,62 @@ Bind `OrderWorkflow` in your Worker configuration as you would any Cloudflare Wo
 | `step.sleep(name, duration)` | Durably sleeps for a `WorkflowSleepDuration` |
 | `step.sleepUntil(name, at)` | Durably sleeps until a `Date` or epoch timestamp in milliseconds |
 
-Because `run` replays from the top after every sleep, wait, or isolate eviction—and finished steps replay their stored results—keep side effects, clock reads, and random draws inside `step.do`.
+Because `run` replays from the top after every sleep, wait, or isolate eviction—and finished steps replay their stored results—keep side effects, clock reads, and random draws inside `step.do`. For the same reason, never race steps or wrap one in `Effect.timeout`; see [Races & Timeouts](#races--timeouts).
+
+## Races & Timeouts
+
+On a replay, every finished step answers from storage at once, so which step settled first is lost. A race over steps that returned `fast` on the first run can return `slow` after a pause and resume, and a step that lost to `Effect.timeout` can return its result instead.
+
+Put the race inside a single `step.do` so the winner is stored and replayed unchanged:
+
+```ts
+import * as Effect from "effect/Effect";
+import { HeraError } from "@sibylline-labs/hera/errors";
+import { Hera } from "@sibylline-labs/hera/workflow";
+
+interface Env {
+  readonly QUOTES: { from(supplier: string): Promise<number> };
+}
+
+export class QuoteWorkflow extends Hera.workflow<Env>()({
+  name: "Orders.quote",
+  run: (_event, step, env) => {
+    const from = (supplier: string) =>
+      Effect.tryPromise({
+        try: () => env.QUOTES.from(supplier),
+        catch: () => HeraError.badGateway(),
+      }).pipe(
+        Effect.timeoutOrElse({
+          duration: "5 seconds",
+          orElse: () => Effect.fail(HeraError.badGateway()),
+        }),
+      );
+
+    // Refused, because nothing stores the winner:
+    // Effect.raceAll([
+    //   step.do("quote a", () => from("a")),
+    //   step.do("quote b", () => from("b")),
+    // ])
+
+    // The step stores the winner, and every replay reads it back.
+    return step.do("quote", () => Effect.raceAll([from("a"), from("b")]));
+  },
+}) {}
+```
+
+The raced effects share the step's attempts: a retry starts the race again. When each effect must be stored separately, run the steps together with `Effect.all` and choose from the results.
+
+Limit a step with a timeout of its own:
+
+- **`config: { timeout }` on `step.do`** limits each attempt; a retry gets the full duration again.
+- **`Effect.timeoutOrElse` inside the step body** (as above) limits a single call. Plain `Effect.timeout` does not compile there, because a step may fail only with a `HeraError`.
+- **`timeout` on `step.waitForEvent`** limits the wait. To wait for whichever of two events arrives first, send both with one `type` and distinguish them by payload.
+
+<Aside type="note" title="Static enforcement (hera-no-step-race)">
+  Hera's shipped `ast-grep` rule `hera-no-step-race` refuses `Effect.race`, `raceFirst`, `raceAll`, `raceAllFirst`, `timeout`, `timeoutOption`, `timeoutOrElse` (any namespace or named import), `Promise.race`, and `Promise.any` over a workflow step (`do`, `waitForEvent`, `sleep`, or `sleepUntil`), whether passed directly, referenced through up to two declarations in the same file, or earlier in the same pipe. In a file that imports `@sibylline-labs/hera/workflow`, it also flags any receiver of `do`, `waitForEvent`, or `sleepUntil` and helpers handed `step` (such as `approval(step)` or `approval({ step })`).
+
+  It does not catch steps pushed into an array or destructured from an object, a renamed step passed to a helper, a timeout held in a `const` or wrapper, forked steps, or `Stream` combinators—keep to the form above in those shapes as well.
+</Aside>
 
 ## Retry Semantics & `Hera.nonRetryable`
 
