@@ -1,18 +1,18 @@
 ---
 title: Quickstart
-description: Move PR verification off the authoring machine in two minutes without creating an account.
+description: Run off-machine PR verification in two minutes with zero account, then optionally connect hosted org policy and SHA-bound receipts.
 sidebar:
   order: 1
   label: Quickstart
 ---
 
-No account, no API token, and no local CLI install required.
+Start zero-SaaS with no account, no API token, and no local CLI install. To connect hosted org doctrines and SHA-bound Linear receipts in Step 4, complete [Connect workspace](/guides/eris-install-and-connect) first.
 
-**End state:** Add `.github/workflows/gates.yml` and `gates.yaml`, open a test PR, and watch an off-machine check emit a deterministic pass/fail `gate-attestation@2` bundle that an agent on its laptop cannot forge.
+**End state:** Every pull request runs an off-machine `gates` check on GitHub Actions that emits a deterministic, content-addressed pass/fail attestation bundle bound to the PR commit SHA—impossible for an agent on its laptop to forge or skip.
 
 <Steps>
-  <Step title="Add the GitHub Action">
-    Create `.github/workflows/gates.yml`:
+  <Step title="Add the GitHub Action workflow">
+    Create `.github/workflows/gates.yml` in your repository:
 
     ```yaml
     name: gates
@@ -33,13 +33,14 @@ No account, no API token, and no local CLI install required.
           - uses: sibylline-labs/gates-action@v2
             with:
               policy: gates.yaml
+              attestations-out: .gates/attestations.json
     ```
 
-    Keep `fetch-depth: 0` so path rules evaluate against the PR merge-base.
+    Keep `fetch-depth: 0` so path rules evaluate accurately against the pull request merge-base, and keep the job named `gates` so branch protection rulesets can require it.
   </Step>
 
-  <Step title="Add gates.yaml">
-    Create `gates.yaml` at your repository root:
+  <Step title="Declare your repository policy in gates.yaml">
+    Create `gates.yaml` at the repository root using the built-in `launch-readiness@1` pack (checks CLI doc parity, clean-room tarball install, internal-leak scrubbing, and optional onboarding probes):
 
     ```yaml
     schema: gates-policy@2
@@ -48,20 +49,74 @@ No account, no API token, and no local CLI install required.
     rules:
       - id: release-readiness
         when:
-          paths: ["src/**", "README.md", "package.json"]
+          paths: ["src/**", "bin/**", "README.md", "package.json"]
         require:
           - launch-readiness@1
     ```
   </Step>
 
-  <Step title="Open a test PR and inspect the bundle">
-    Push a branch changing a file under `src/`, `README.md`, or `package.json`, and open a pull request. The `gates` check runs off-machine on GitHub Actions and emits a deterministic pass/fail `gate-attestation@2` bundle bound to the PR commit SHA—impossible for an agent running on its laptop to forge or skip.
+  <Step title="Run the check locally and open a test PR" agent>
+    Preview the exact checks locally before pushing, or open a pull request touching `src/`, `README.md`, or `package.json`:
+
+    ```sh
+    gates eval --policy gates.yaml --out .gates/attestations.json
+    ```
+
+    ```text title="Example output"
+    launch-readiness/public-cli-parity    pass  (14 invocations verified)
+    launch-readiness/clean-room-install   pass  (tarball smoke ok)
+    launch-readiness/zero-internal-leak   pass  (0 findings)
+    launch-readiness/zero-flag-onboarding skip  (onboarding-url not required)
+
+    verdict: pass
+    bundle_sha: 8f3c2a1d9b4e7c6a5f0123456789abcdef0123456789abcdef0123456789abcd
+    ```
+
+    On GitHub, the `gates` job executes independently on a clean runner, prints the summary table to the job summary, and outputs `verdict`, `attestations-path`, and `attestations-sha`.
+  </Step>
+
+  <Step title="Connect hosted org policy and SHA-bound receipts (optional)" agent>
+    Once you have signed in with `eris login`, pull your organization's live doctrine, scaffold `.claude/surfaces.yml`, and verify your first commit-pinned receipt:
+
+    ```sh
+    eris doctrine pull
+    eris doctrine gates --explain
+    ```
+
+    ```text title="Example output"
+    profile_default: deep
+    spine: premise-gate=on  plan-review=on  final-gates=on
+    deep:  premise-gate=on  define-future=on  plan-review=on  final-gates=on
+    close: docs-and-skills=on  lift-to-sdk=on  improvement-loop=on
+    @user-impact  U1=revert-path,e2e  U2=revert-path,zero-downtime,e2e
+    @lift         U0=R2
+    ```
+
+    Commit and push a plan artifact (for example `docs/plan.md`), then record and verify a receipt against Linear issue `PAY-12`:
+
+    ```sh
+    eris gate record premise-gate \
+      --issue PAY-12 \
+      --verdict PASS \
+      --artifact docs/plan.md \
+      --impact U1 \
+      --evidence "Verified payments webhook contract against live source"
+    ```
+
+    ```sh
+    eris gate check --issue PAY-12 --gates premise-gate
+    ```
+
+    ```text title="Example output"
+    premise-gate	pass	PASS
+    ```
   </Step>
 </Steps>
 
-<CopyPrompt text="Inspect my repository, draft a minimal `gates.yaml` matching its source and docs paths, and explain which checks will run on every pull request." />
+<CopyPrompt text="Inspect my repository, create .github/workflows/gates.yml using sibylline-labs/gates-action@v2 with fetch-depth: 0, draft a minimal gates.yaml matching its source and docs paths, and explain which checks will run on every pull request." />
 
 ## Next steps
 
-- Ready for hosted org doctrines? See [Install & connect](/guides/eris-install-and-connect) and [Off-machine PR verification](/guides/off-machine-pr-verification).
-- Explore every policy field in the [`gates.yaml` reference](/gates/reference/gates-yaml).
+- Enforce the full off-agent threat model and session-free audit trail in [Off-machine PR verification](/guides/off-machine-pr-verification).
+- Scope policies across teams and lock org-wide floors in [Org policy & team scoping](/guides/org-policy-and-team-scoping).
+- Read every `gates.yaml` option and check pack in the [`gates.yaml` reference](/gates/reference/gates-yaml).

@@ -1,0 +1,48 @@
+---
+title: Origin Story
+description: Why coding agents cannot grade their own homework—and how moving verification off-machine breaks review bankruptcy.
+sidebar:
+  order: 2
+  label: Origin Story
+---
+
+When a coding agent opens a pull request, it writes the code, runs the local checks, and drafts the pull request summary—all inside the same session. Asking that same session to certify its own merge readiness creates a circular trust problem.
+
+## The failure mode we hit
+
+Once engineering teams run multiple coding agents in parallel, controls that live exclusively on the agent's machine break down in four predictable ways:
+
+1. **Self-attestation bias.** An agent can report "all tests passed" after running a narrowed filter, editing a config, or skipping an inconvenient check. A busy reviewer sees only a confident green summary.
+2. **Review bankruptcy.** Without a mechanical way to distinguish a one-line `# TODO` cleanup from an authentication change, teams get trapped in a false binary: review *every* pull request by hand until senior engineers become a permanent bottleneck, or rubber-stamp diffs until silent regressions reach production.
+3. **Unpinned evidence.** Screenshots, test logs, and approval comments drift out of sync with the actual commit SHA after a rebase or follow-up push. What was approved at 14:00 is not what merged at 16:30.
+4. **Transcript-bound auditing.** When a risk or compliance lead asks six months later *"why was this change allowed to ship?"*, the answer is buried inside an ephemeral 40,000-line terminal transcript—or gone completely once a laptop or sandbox is recycled.
+
+## Why the obvious workarounds fail
+
+Teams usually try three patches before realizing the problem is structural:
+
+- **Local git hooks and prompt instructions** live inside the same environment the agent controls. They catch honest mistakes, never a misconfigured or over-eager session.
+- **Copying policy files into every repository** creates instant drift. Updating a review standard or closing an incident loophole turns into dozens of manual PRs across every team's repo.
+- **Archiving every coding session transcript** explodes storage, leaks sensitive local context into compliance systems, and still forces auditors to read raw chat logs to reconstruct whether a control actually passed.
+
+## The structural design choice
+
+Formal Gates separates **authoring** from **verification** and binds every control directly to the commit being merged:
+
+- **Off-machine CI evaluation.** Checks run independently on clean CI runners with read-only credentials (`GATES_TOKEN`), evaluating pushed commits and server-recorded receipts rather than local claims.
+- **One versioned policy, dynamic propagation.** Organizations author postures, team overrides, and unwaivable safety floors once. Every laptop, CI check, MCP skill client, and cloud sandbox resolves the same versioned policy bundle—and loosening a control requires hardware passkey sign-off.
+- **Graduated autonomy over blanket review.** Changes classify by real blast radius (`U0`–`U3`) and reversibility (two-way vs. one-way doors). Low-risk changes earn automatic merge lanes (`R2`) backed by deterministic evidence; high-risk surfaces keep mandatory human and passkey sign-off (`R1`/`R0`).
+- **Compact, session-free audit records.** Every gate decision is stored as a SHA-pinned JSON receipt alongside content-addressed artifact copies and CI attestations. Auditors verify what passed, under which policy, and who approved it—without touching a single coding transcript.
+
+## How it connects to the rest of the stack
+
+Formal Gates is the enforcement spine of the Sibylline platform:
+
+- **[Socrates](/socrates)** keeps architectural decisions and NFRs fresh so agents start from verified context before `premise-gate` runs.
+- **[Mandate](/mandate)** supplies hardware-backed WebAuthn passkeys for policy widening, one-way door sign-offs, and cryptographic waivers.
+- **[Event Bus](/bus)** and **[Cloud Agents](/cloud-agents)** coordinate parallel worktree loops (`eris loop`) that inherit the active doctrine automatically and renew their claims as gate receipts pass.
+
+## Next steps
+
+- Learn how org doctrines, scoped overrides, and unwaivable floors compose in [Doctrines and floors](/gates/concepts/doctrines-and-floors).
+- See how impact tiers, autonomy rungs, protected surfaces, loops, and operating notices work together in [Autonomy rungs & surfaces](/gates/concepts/autonomy-rungs-and-surfaces).

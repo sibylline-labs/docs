@@ -1,6 +1,6 @@
 ---
 title: Event-Triggered Cloud Runs
-description: Turn incoming bugs and production alerts into draft fixes before a human opens a laptop.
+description: Turn incoming Yak backlog bugs and Logfire production alerts into draft fixes and RCAs automatically from the Event Bus.
 sidebar:
   order: 15
   label: Event-triggered cloud runs
@@ -8,49 +8,134 @@ sidebar:
 
 <Badge text="Preview" variant="warning" />
 
-Move from manual `eris demeter run` commands to unattended, budget-bounded automation driven by **[Olympus Bus](/bus)** events.
+Waiting for a human to notice a triage issue or a production alert—and hoping their laptop stays awake while an agent investigates—breaks down as soon as your fleet scales past one engineer.
 
-## 1. Warm the target repository
+Pairing **[Event Bus](/bus)** deliveries with declarative Cloud Agents triggers turns incoming `linear.issue` and `logfire.alert` events into unattended, budget-bounded Firecracker sandbox runs automatically. Every run forks from a pre-warmed checkpoint in seconds, operates with zero plaintext secrets in the VM, and belongs to the organization rather than a single member's laptop.
 
-Triggers fork directly from warm checkpoints so alert triage starts in seconds instead of waiting on cold dependency installs:
+## Event-to-sandbox flow
+
+<pre class="mermaid">{`flowchart LR
+  Src["Linear Issue or<br/>Logfire Alert"] -->|"Webhook ingest"| Bus["Event Bus<br/>Archive + 7d dedup"]
+  Bus -->|"Match preset + cooldown"| Fork["Warm Checkpoint Fork<br/>$0/hr sealed template"]
+  Fork --> VM["Zero-Secret MicroVM<br/>Org-policy · $5 cap"]
+  VM -->|"Draft PR or RCA"| Out["GitHub Draft PR /<br/>Linear Comment"]`}</pre>
+
+## Walkthrough
+
+<Steps>
+  <Step title="Pre-warm the target repository checkpoint">
+    Warm the repository first so triggered runs fork in seconds instead of waiting on cold dependency installs:
+
+    ```sh
+    eris demeter templates warm acme/payments
+    eris demeter templates list
+    ```
+
+    ```text title="Example output"
+    acme/payments	warm	checkpoint	-	01J9X7A2B3C4D5E6F7G8H9J0K1	0.14.2	sha256:9f8e7d6c	fresh
+    ```
+  </Step>
+
+  <Step title="Create a Yak backlog pickup trigger">
+    Create a trigger from the `yak-backlog-pickup` preset that picks up new triage issues labeled `Yak` while skipping anything labeled `routine:skip`:
+
+    ```sh
+    eris demeter triggers create \
+      --repo acme/payments \
+      --preset yak-backlog-pickup \
+      --team PAY
+    ```
+
+    ```text title="Example output"
+    labels_any: Yak = 11111111-2222-3333-4444-555555555555
+    labels_none: routine:skip = 66666666-7777-8888-9999-aaaaaaaaaaaa
+    01J9X9A1B2C3D4E5F6G7H8J9K0	enabled	yak-backlog-pickup	acme/payments	Yak backlog pickup
+    ```
+
+    Because Event Bus envelopes carry Linear label UUIDs only, `--team PAY` resolves each label name via your organization's Linear connection before saving. If a label is missing, ambiguous, or appears in both `--label` and `--labels-none`, `eris` aborts (`exit 3`, `demeter-label-unresolved`) so a typo can never silently widen a trigger.
+  </Step>
+
+  <Step title="Create a Logfire alert triage trigger with a cooldown">
+    Add a `logfire-alert-triage` trigger scoped to one Logfire project with a 30-minute per-alert cooldown (`1800` seconds) so noisy alert storms never spawn duplicate sandboxes:
+
+    ```sh
+    eris demeter triggers create \
+      --repo acme/payments \
+      --preset logfire-alert-triage \
+      --project-slug acme-prod \
+      --cooldown-seconds 1800
+    ```
+
+    ```text title="Example output"
+    01J9X9B2C3D4E5F6G7H8J9K0L1	enabled	logfire-alert-triage	acme/payments	Logfire alert triage
+    ```
+
+    Alert triage runs unlock the read-only `logfire` egress leg (`GET /v1/query` with the query token injected outside the VM), inspect the repository source, and post a structured RCA back to Linear without pushing code unless asked.
+  </Step>
+
+  <Step title="Monitor triggers and org-policy runs" agent>
+    List active triggers and watch incoming org-policy runs (default `$5.00` budget, `45`-minute wall clock):
+
+    ```sh
+    eris demeter triggers list
+    ```
+
+    ```text title="Example output"
+    01J9X9A1B2C3D4E5F6G7H8J9K0	enabled	yak-backlog-pickup	acme/payments	Yak backlog pickup
+    01J9X9B2C3D4E5F6G7H8J9K0L1	enabled	logfire-alert-triage	acme/payments	Logfire alert triage
+    ```
+
+    ```sh
+    eris demeter runs --status running
+    ```
+
+    ```text title="Example output"
+    01J9X9C3D4E5F6G7H8J9K0L1M2	running	acme/payments	$0.31/$5.00	-
+    ```
+
+    Org-policy runs are owned by the organization rather than an individual member, so they continue executing uninterrupted even if the admin who created the trigger leaves the team. Transient start failures redrive automatically every `5` minutes for up to `24` hours.
+  </Step>
+
+  <Step title="Adjust cooldowns or pause triggers safely">
+    Preview an in-place update with `--dry-run`, or disable a trigger without deleting its configuration:
+
+    ```sh
+    eris demeter triggers update 01J9X9B2C3D4E5F6G7H8J9K0L1 \
+      --cooldown-seconds 3600 \
+      --dry-run
+    eris demeter triggers disable 01J9X9B2C3D4E5F6G7H8J9K0L1
+    ```
+
+    ```text title="Example output"
+    cooldown_seconds: 1800 -> 3600
+    01J9X9B2C3D4E5F6G7H8J9K0L1	disabled	logfire-alert-triage	acme/payments	Logfire alert triage
+    ```
+  </Step>
+</Steps>
+
+## How to confirm it's working
+
+File a test triage issue labeled `Yak` in team `PAY` (or let a scheduled Logfire alert fire), then check `eris demeter runs --limit 5`:
 
 ```sh
-eris demeter templates warm acme/app
+eris demeter runs --limit 5
 ```
 
-## 2. Pick up Yak backlog issues automatically
-
-Create a trigger that watches for issues carrying the `Yak` label and skips anything marked `routine:skip`:
-
-```sh
-eris demeter triggers create \
-  --repo acme/app \
-  --preset yak-backlog-pickup \
-  --team PLAT
+```text title="Example output"
+01J9X9C3D4E5F6G7H8J9K0L1M2	succeeded	acme/payments	$0.94/$5.00	-
 ```
 
-`--team PLAT` resolves label names to exact Linear UUIDs before saving, failing closed if a label is missing or ambiguous.
+Confirm that:
+- A new run appeared automatically without running `eris demeter run` locally.
+- Re-triggering the same issue or alert within the cooldown window did not spawn a second run.
+- Any code change landed as a **draft pull request** on `demeter/<run_id>/work`, ready for off-machine CI checks and human review.
 
-## 3. Triage Logfire alerts with a cooldown
+<Aside type="tip" title="Confirm paid cloud runs straight from Slack">
+  Want human confirmation before dispatching ad-hoc cloud runs from chat? Pair Cloud Agents with **[Ambient Lore](/lore)** so `@Dionysus` proposes paid runs gated behind a live team member `:+1:`.
+</Aside>
 
-```sh
-eris demeter triggers create \
-  --repo acme/app \
-  --preset logfire-alert-triage \
-  --project-slug acme-prod \
-  --cooldown-seconds 1800
-```
+## Next steps
 
-Logfire alert runs unlock the read-only `logfire` query leg with tokens injected outside the VM, while the `1800`-second per-alert cooldown prevents noisy alert storms from spawning duplicate sandboxes.
-
-## 4. Monitor and toggle safely
-
-Trigger runs execute as org-policy runs (`$5.00` default budget, `45`-minute wall clock) and keep working even if individual members leave the team. Inspect or pause anytime:
-
-```sh
-eris demeter triggers list
-eris demeter runs --status running
-eris demeter triggers disable <triggerId>
-```
-
-Want to confirm cloud runs straight from Slack? Pair triggers with **[Ambient Lore](/lore)** so `@Dionysus` proposes paid runs gated behind a live member `:+1:`.
+- Review all preset filters, cooldown bounds, and template sealing steps in [Triggers & Templates](/cloud-agents/reference/triggers-and-templates).
+- Explore webhook ingestion and durable subscriptions in [Event Bus](/bus).
+- Review the zero-secret network boundary in [Security: Zero-Secret Sandboxes](/security/zero-secret-sandboxes).

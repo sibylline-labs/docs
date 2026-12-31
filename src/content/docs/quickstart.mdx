@@ -10,7 +10,7 @@ sidebar:
 
 <Steps>
   <Step title="Install — or point your agent at it">
-    Hand your coding agent the bootstrap prompt below so it wires Olympus MCP and installs the Eris CLI for you. Prefer to install by hand? Follow [Install & connect](/guides/eris-install-and-connect).
+    Hand your coding agent the bootstrap prompt below so it wires Olympus MCP and installs `@sibylline-labs/eris` for you. Prefer to configure a specific client or install by hand? See [Connect your coding agent](/agent-setup) or [Install & connect](/guides/eris-install-and-connect).
 
     <CopyPrompt
       label="Have your agent install Sibylline"
@@ -18,17 +18,42 @@ sidebar:
     />
   </Step>
 
-  <Step title="Let your agent configure your org">
-    Once signed in (`eris login`), let your agent inspect your workspace and configure your settings (`eris settings notifications`, `eris whoami --json`, and tracker connections). If you prefer clicking through settings yourself, open [dash.sibylline.group](https://dash.sibylline.group).
+  <Step title="Let your agent configure your org" agent>
+    Once you approve the browser device code (`eris login`), your agent verifies your organization, active entitlements, and notification preferences in one pass. Prefer clicking through settings yourself? Open [dash.sibylline.group](https://dash.sibylline.group).
 
     ```sh
     eris whoami --json
+    ```
+
+    ```json title="Example output"
+    {
+      "org_id": "org_01acme0000",
+      "org_name": "Acme Payments",
+      "role": "owner",
+      "tier": "team",
+      "linear": { "status": "connected" },
+      "entitlements": {
+        "bus": "active",
+        "gates": "active",
+        "socrates": "active",
+        "yaks": "active"
+      }
+    }
+    ```
+
+    ```sh
     eris settings notifications
+    ```
+
+    ```text title="Example output"
+    push   on
+    slack  on
+    email  off
     ```
   </Step>
 
-  <Step title="File a vendor yak and check its status">
-    Verify that you and your agents can reach Sibylline directly in one non-blocking line whenever anything gets in your way, then check its tracked status:
+  <Step title="File a vendor yak and check its status" agent>
+    Confirm that you and your agents can report tooling friction to Sibylline in one non-blocking line (with local secret redaction before anything leaves your machine), then inspect its tracked status:
 
     ```sh
     eris yak suggest --vendor \
@@ -36,10 +61,16 @@ sidebar:
       --body "Confirming vendor yak delivery from the root quickstart."
     eris yak reports
     ```
+
+    ```text title="Example output"
+    recorded: yak_01j8acme9f2k
+    issue    state   submitted   summary
+    PAY-12   Triage  2026-12-31  Completed Sibylline quickstart
+    ```
   </Step>
 
-  <Step title="Ask your agent what has the highest impact right now">
-    Olympus MCP responses carry structured HAL `_links` and public skills so your agent can walk our docs and map them directly onto your codebase. Ask it to inspect your repo and tell you which single Sibylline product will remove your biggest bottleneck today:
+  <Step title="Ask your agent what has the highest impact right now" agent>
+    Olympus MCP responses carry structured HAL `_links` and public skills so your agent can map our stack directly onto your repository. Ask it to inspect your codebase and recommend the single highest-impact product to turn on first:
 
     <CopyPrompt
       label="Ask your agent where to start"
@@ -50,5 +81,6 @@ sidebar:
 
 ## What's next
 
-- Jump into the product your agent recommended from the left rail, or browse outcome playbooks in [Guides](/guides).
-- Review how your data and credentials stay isolated in [Security & Data Protection](/security/data-protection).
+- Jump into the product your agent recommended from the left rail, or browse outcome playbooks in [Guides & use cases](/guides).
+- Wire additional clients (Claude Code, OpenCode, Cursor, VS Code, Codex, Linear) in [Connect your coding agent](/agent-setup).
+- Review how your data, tokens, and sandboxes stay isolated in [Data protection](/security/data-protection).

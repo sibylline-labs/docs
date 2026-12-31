@@ -1,39 +1,69 @@
 ---
 title: Skills Catalog Reference
-description: Pin agents to immutable, verifiable skills so every run executes the exact guidance you reviewed.
+description: Pin agents to immutable, SHA-256-verified skills across SEP-2640, MCP Resources, and universal tools.
 sidebar:
   order: 1
   label: Skills Catalog
 ---
 
-Every skill served by Olympus MCP lives in immutable, content-addressed storage and verifies its SHA-256 digest on every read—never mutating bytes behind a pinned URI.
+Every skill served by Olympus MCP lives in immutable, content-addressed storage and verifies its SHA-256 digest on every read—bytes behind a pinned `skill://` URI never mutate in place.
 
 ## Triple wire exposure
 
-One manifest backs three interfaces so every client reads identical bytes:
+One manifest backs three MCP wire interfaces so every client—from native SEP-2640 harnesses to tool-only models—reads identical bytes:
 
-- **Skills extension:** `skills/list` and `skills/get` (native in OpenCode with `OPENCODE_FLAGS=mcp_skills`).
-- **MCP Resources:** `resources/list`, `resources/read`, and `resources/directory/read` (`gates:read`).
-- **Universal tools:** `public_catalog` and `sibylline_guide` (works on every tool-capable model).
+| Wire surface | Methods / tools | Auth on `/mcp` | Response shape |
+|---|---|---|---|
+| **SEP-2640 Skills Extension** (`io.modelcontextprotocol/skills`) | <ul><li><code>skills/list</code></li><li><code>skills/get</code></li></ul> | <ul><li><code>skills/list</code>: anonymous (adds org skills when signed in)</li><li><code>skills/get</code>: anonymous for <code>skill://public/...</code>, <code>gates:read</code> for <code>skill://org/...</code></li></ul> | `skills/list` → `{ skills }`; `skills/get` → `{ skill }` |
+| **Standard MCP Resources** | <ul><li><code>resources/list</code></li><li><code>resources/read</code></li><li><code>resources/directory/read</code></li></ul> | <ul><li><code>resources/list</code>: anonymous</li><li><code>resources/read</code>: anonymous for public, <code>gates:read</code> for org</li><li><code>resources/directory/read</code>: always <code>gates:read</code></li></ul> | `resources/read` returns `text/markdown` for valid UTF-8, or `application/octet-stream` with base64 `blob` for binary assets |
+| **Universal Tools (`noauth`)** | <ul><li><code>public_catalog</code></li><li><code>sibylline_guide</code></li></ul> | <ul><li><code>public_catalog</code>: anonymous</li><li><code>sibylline_guide</code>: anonymous for public, <code>gates:read</code> for org</li></ul> | HAL-shaped `structuredContent` + mirrored JSON text carrying `_links.next` and `_links.auth` |
 
-## URI grammar
+A failed skills store or policy read returns JSON-RPC `-32003` on HTTP `503` rather than silently returning an empty skill list.
 
-| Scope | URI pattern | Notes |
+## `skill://` URI grammar & integrity
+
+| Scope | URI pattern | Version segment |
 |---|---|---|
-| Public release | `skill://public/<release>/<name>/<path...>` | Semver tag (e.g. `skill://public/v0.2.0/install/SKILL.md`). |
-| Org default | `skill://org/<bundle_sha>/<name>/<path...>` | 12-hex SHA-256 prefix of the active Gates policy bundle. |
-| Repo override | `skill://org/<bundle_sha>/repo/<owner>/<repo>/<name>/<path...>` | Scoped override for one repository. |
+| **Public release** | `skill://public/<release>/<name>/<path...>` | Semver tag `vX.Y.Z` (optional pre-release), e.g. `skill://public/v0.2.0/install/SKILL.md`. |
+| **Org-default policy bundle** | `skill://org/<bundle_sha>/<name>/<path...>` | 12-hex SHA-256 prefix of the active Gates policy bundle, e.g. `skill://org/a1b2c3d4e5f6/work/SKILL.md`. |
+| **Repo-scoped org override** | `skill://org/<bundle_sha>/repo/<owner>/<repo>/<name>/<path...>` | Same 12-hex `bundle_sha`, with `<owner>/<repo>` lowercased. |
 
-Every `skill://` read checks the blob's SHA-256 digest and fails closed on mismatch. Tenant isolation is derived from the verified caller's org ID, never from the URI.
+Integrity and isolation invariants:
+
+- **Reserved name `repo`:** `<name>` matches `1`–`64` lowercase alphanumeric/hyphen characters and may never be `"repo"`, keeping repo-scoped org URIs unambiguous.
+- **No path traversal:** Empty segments, `.`, and `..` are rejected with JSON-RPC `-32602`.
+- **SHA-256 verification on every read:** Every resource entry declares `{ uri, digest: "sha256:<64-hex>", size }`. Each blob is re-hashed on read; any mismatch fails closed with `503 digest_mismatch`.
+- **Strict tenant isolation:** Org URIs carry a `bundle_sha` version, never an org ID. Tenant storage lookup always derives from the verified caller's organization, so another organization's URI returns `-32002 Resource not found`.
+- **Publish bounds:** Public releases are write-once per semver tag (different content under an existing tag is refused with `release_exists`), require exact YAML frontmatter equality, and cap payloads at `2 MiB` total body, `64` skills per release, `64` files per skill, and `1 MiB` per file.
 
 ## Policy-compiled org skills
 
-When an organization saves a **[Formal Gates](/gates)** policy bundle, Olympus deterministically compiles three org skills tagged with `{ bundle_sha, posture }`:
+When an organization saves a [Formal Gates](/gates) policy bundle, Olympus deterministically compiles three core workflow skills tagged with `metadata: { bundle_sha, posture }`:
 
-- **`work`**: Active posture, ordered stage files for enabled gates, org loops, and closing check command.
-- **`socrates`**: Org-consistent consult and capture workflow.
-- **`bus-filter`**: Narrow subscription, ack, and unwatch discipline for **[Olympus Bus](/bus)**.
+| Skill | Compiled contents |
+|---|---|
+| `work` | Active posture name and bullets, ordered `stages/<gate>.md` files for every enabled gate in the active profile (gates turned `off` emit no stage file), loop files under `loops/<loop>.md`, and the closing `eris gate check` instruction. |
+| `socrates` | Org-consistent consult (`eris socrates consult --brief`) and capture (`eris socrates submit`) workflow. |
+| `bus-filter` | Narrow subscription (`eris bus subscribe --from-now`), acknowledgment, and unwatch discipline for [Event Bus](/bus). |
 
-## Public catalog highlights
+When your policy defines an entry under `overrides["repo:<owner>/<name>"]`, Olympus compiles a dedicated manifest under `skill://org/<bundle_sha>/repo/<owner>/<repo>/...`. Repositories without an explicit override receive the org-default manifest. Cloud runs in [Cloud Agents](/cloud-agents) access your org's compiled skills automatically through zero-secret egress brokering with no credentials stored inside the sandbox.
 
-The public release ships `install`, `getting-started`, `agent-bus`, `teleport`, `demeter`, `mandate`, `gates-v2`, `formal-gates`, `pragma`, `socrates`, `eris-yaks`, `eris-doctor`, `linear-workbench`, `lore`, and `docs`.
+## Public catalog skills (15 skills)
+
+| Skill | Purpose |
+|---|---|
+| `install` | Connect Claude Code, OpenCode, VS Code, Cursor, Codex, or Linear to `mcp.sibylline.group/mcp` and optionally install `@sibylline-labs/eris`. |
+| `getting-started` | Onboard across Sibylline OSS tools and Olympus Cloud, verify workspace state, and navigate `llms.txt`. |
+| `agent-bus` | Wire coding agents onto [Event Bus](/bus) (`eris bus`) and `@sibylline-labs/agent-bus`. |
+| `teleport` | Teleport dirty local OpenCode sessions into BYO servers or [Cloud Agents](/cloud-agents). |
+| `demeter` | Connect GitHub repos, pre-warm templates, configure triggers, and run zero-secret cloud sandboxes. |
+| `mandate` | Inspect, verify, and narrow passkey-signed authority with [Mandate](/mandate) and Mandate Pay. |
+| `gates-v2` | Configure zero-SaaS Composable Gates in GitHub CI and locally. |
+| `formal-gates` | Inspect hosted org doctrines, record SHA-bound receipts, and manage tier-1 surface locks. |
+| `pragma` | Author and verify [Pragma](/pragma) primitives, resolve the six static gates, and render architecture graphs. |
+| `socrates` | Consult living docs and Canon, classify locally, submit candidates, and resolve closed review Epics. |
+| `eris-yaks` | Configure Intelligent Yak Routing and file, triage, or retry redacted tooling friction reports. |
+| `eris-doctor` | Run local zero-account setup and quota checkups (`eris doctor`) and install reversible guardrails. |
+| `linear-workbench` | Configure OpenCode or Claude Code ACP runtimes and register Linear Workbench loops. |
+| `lore` | Read surface reflexes, clarify house idioms, sync hosted [Ambient Lore](/lore), and operate Slack postures. |
+| `docs` | Navigate and fetch Markdown pages and section `llms.txt` indexes from `https://docs.sibylline.group`. |

@@ -1,62 +1,92 @@
 ---
 title: System Topology
-description: Map every network boundary between laptops, Olympus, and your systems in one defensible picture.
+description: Map every network boundary between developer laptops, CI runners, cloud sandboxes, Olympus, and your systems of record.
 sidebar:
   order: 0
   label: System Topology
 ---
 
-Sibylline partitions every runtime interaction across three explicit trust zones: **Local / CI Execution**, the **Olympus Control Plane** (isolated US-pinned Workers and SQLite Durable Objects), and **Customer Systems of Record**. Source repositories never rest inside Olympus Cloud.
+Sibylline partitions every runtime interaction across three explicit trust zones: **Customer Execution** (developer laptops, CI runners, and ephemeral cloud microVMs), the **Olympus Control Plane** (US-pinned edge, identity, policy, and egress brokering), and **Customer Systems of Record** (GitHub, Linear, Slack, and observability tools). Proprietary source code never rests inside Olympus Cloud.
 
 ## Three-Plane Trust Topology
 
 <pre class="mermaid">{`flowchart LR
-  subgraph ZoneA["Trust Zone 1: Local Machine / CI"]
-    Agent["Coding Agent & CLI<br/>Gitleaks + 13-Class Redactor"]
-    Sandbox["Firecracker MicroVM<br/>Zero Long-Lived Secrets"]
+  subgraph ZoneA["Zone 1: Local Machine, CI & Cloud MicroVM"]
+    Dev["Developer Machine & CI<br/>Agents · eris CLI · OSS Wedges"]
+    VM["Cloud Firecracker MicroVM<br/>Zero Long-Lived Secrets"]
   end
 
-  subgraph ZoneB["Trust Zone 2: Olympus Control Plane (US)"]
-    GW["Edge Gateway<br/>api.sibylline.group<br/>SHA-256 Hash · Strip Headers"]
-    MCP["MCP Edge<br/>mcp.sibylline.group<br/>OAuth 2.1 AS · R2 Skills"]
-    Acct["Accounts Org DO<br/>Identity · Roles · Sealed OAuth"]
-    Prod["Per-Org Product DOs<br/>Bus · Gates · Mandate<br/>Socrates · Yaks · Graph"]
-    Ingest["Signed Ingest Workers<br/>Linear · GitHub · Logfire"]
-    Egress["demeter-egress Proxy<br/>6 Allowlisted Legs"]
+  subgraph ZoneB["Zone 2: Olympus Control Plane (US)"]
+    Edge["Edge Gateway & MCP<br/>api · mcp · dash.sibylline.group"]
+    Tenants["Isolated Per-Org Stores (US)<br/>Identity · Policy · Receipts · Bus"]
+    Proxy["Allowlisted Egress Proxy<br/>6 Hardened Legs · Scrubber"]
+    Ingest["Signed Webhook Ingest<br/>Signature Verify · Queue"]
   end
 
-  subgraph ZoneC["Trust Zone 3: Customer Systems of Record"]
-    GH["GitHub<br/>Repos · PRs · CI"]
-    Lin["Linear<br/>Docs · Triage · IssueHistory"]
-    Ext["Slack · Logfire · Rails"]
+  subgraph ZoneC["Zone 3: Customer Systems of Record"]
+    SOR["GitHub · Linear<br/>Slack · Logfire"]
   end
 
-  Agent -->|"1. HTTPS + Bearer sib_"| GW
-  Agent -->|"2. OAuth 2.1 / PKCE"| MCP
-  Sandbox -->|"3. X-Egress-Token (external inject)"| Egress
-  GW -->|"4. verify(orgId, tokenHash)"| Acct
-  GW -->|"5. Verified ProductCtx"| Prod
-  MCP -->|"6. Service Binding"| Prod
-  Prod -->|"7. leaseLinearToken (allowlisted)"| Acct
-  Egress -->|"8. Scrubbed allowlisted call"| GH
-  Prod <-->|"9. Scoped App / OAuth"| Lin
-  GH -->|"10. Signed webhook"| Ingest
-  Lin -->|"10. Signed webhook"| Ingest
-  Ext -->|"10. Signed webhook"| Ingest
+  Dev -->|"1. HTTPS + Bearer / OAuth 2.1"| Edge
+  VM -->|"2. Deny-default + external token"| Proxy
+  Edge -->|"3. SHA-256 hash · stripped headers"| Tenants
+  Proxy -->|"4. Scrubbed allowlisted call"| SOR
+  Tenants <-->|"5. Scoped App / sealed OAuth"| SOR
+  SOR -->|"6. Signed webhooks"| Ingest
+  Ingest -->|"7. Content-free envelope"| Tenants
 
   style ZoneA stroke:#1a6b3c,stroke-width:2px,stroke-dasharray:5 5
   style ZoneB stroke:#1a6b3c,stroke-width:2px,stroke-dasharray:5 5
   style ZoneC stroke:#8b8a87,stroke-width:2px,stroke-dasharray:5 5`}</pre>
 
-### Numbered Hop Legend
+### Network Hops & Controls
 
-| Hop | Path | Control Enforced |
+| Hop | Path | Security Control Enforced |
 | --- | --- | --- |
-| **1–2** | Local / CI → Edge Gateway & MCP | TLS 1.2+ only; CLI refuses non-loopback HTTP before opening a socket. |
-| **3** | MicroVM → `demeter-egress` | Deny-by-default firewall; `X-Egress-Token` injected outside the VM. |
-| **4–5** | Gateway → Accounts → Product DO | Plaintext bearer hashed to SHA-256 at edge; `Authorization` and `Cookie` stripped; typed context passed over private binding. |
-| **6–7** | MCP / Product → Accounts | Uncached membership and scope check; only explicitly leasable products can request a short-lived Linear token. |
-| **8–9** | Proxy / Product → GitHub & Linear | Outbound JSON secret scrubbing; branch-scoped pushes; draft-only PRs. |
-| **10** | Vendors → Ingest Workers | Cryptographic webhook signature verification before queuing content-free envelopes. |
+| **1** | Local / CI → `api` & `mcp.sibylline.group` | <ul><li>TLS 1.2+ mandatory; CLI refuses non-loopback `http:` before opening a socket (`login-url-refused`)</li><li>Local Gitleaks `v8.30.1` scan + 13-class redaction runs before egress</li><li>Per-IP edge rate limit (`600 req/60s`) and fixed-width `sib_` syntax check</li></ul> |
+| **2** | Cloud MicroVM → Egress Proxy | <ul><li>VM boots with `default: "deny"` firewall and zero long-lived secrets in memory or disk</li><li>Opaque per-run egress token injected outside the guest VM by the host layer</li><li>Verified in constant time against token SHA-256 hash and sandbox instance ID</li></ul> |
+| **3** | Edge → Isolated Per-Org Stores | <ul><li>Plaintext bearer hashed with SHA-256 at the edge; raw `Authorization` and `Cookie` headers stripped</li><li>Uncached synchronous check of membership, revocation, scope, RFC 8707 audience, and entitlement</li><li>Cross-org ULID tampering rejected immediately with `401 org_mismatch`</li></ul> |
+| **4** | Egress Proxy → GitHub / LLM / Olympus | <ul><li>Fail-closed JSON secret scrubber (`<= 256 KiB`; compressed or non-JSON bodies rejected)</li><li>Single-repo git push inspection (`refs/heads/demeter/<run_id>/*` only) and forced `draft: true` on PRs</li><li>Hard per-run micro-USD inference budget with `$0.25` in-flight holds</li></ul> |
+| **5** | Isolated Per-Org Stores ↔ Customer Systems | <ul><li>Linear OAuth tokens stored envelope-encrypted (AES-256-GCM) and leased only to allowlisted Linear-backed products</li><li>Linear-free products (Bus, Mandate, Ambient Lore) can never lease a Linear token</li><li>Dedicated write-capable GitHub App double-gated by installation and org admin allowlist</li></ul> |
+| **6–7** | Customer Systems → Webhook Ingest → Per-Org Stores | <ul><li>Each external webhook source terminates in a dedicated signature-verifying endpoint</li><li>Verified events enqueue as content-free metadata envelopes with cursor-based replay</li></ul> |
 
-See [Control Plane vs. Data Plane](/security/planes) and [Trust Boundaries](/security/trust-boundaries) for deeper isolation invariants.
+## Why Code Stays in Customer Repos
+
+Olympus is architected so that adopting agent governance, event coordination, or cloud execution never requires mirroring your repositories onto Sibylline storage:
+
+- **Local & CI execution stays local:** Standalone open-source tools — `@sibylline-labs/eris`, `sibylline-labs/gates-action@v2`, `@sibylline-labs/pragma`, `@sibylline-labs/mandate*`, `@sibylline-labs/agent-bus`, and `@sibylline-labs/opencode-teleport` — read source trees directly on your workstation or CI runner. Only scrubbed text, content-free event notifications, and SHA-256 digests cross to Olympus.
+- **Cloud sandboxes are ephemeral and isolated:** When a team runs autonomous sessions in [Cloud Agents](/cloud-agents), code checks out into a dedicated US-pinned Firecracker KVM microVM for the life of the run and pushes draft branches back to your GitHub repository. Failed or budget-exceeded forks expire automatically after `24` hours.
+- **Your tools remain authoritative:** Pull requests and branch protections live in GitHub; living documents, Canon, triage clusters, `Harmonize` review Epics, and gate receipt comments live in Linear; team notifications live in Slack.
+
+## Zero-Account Entry & Graceful Degradation
+
+Security and platform teams can adopt Sibylline incrementally without making Olympus a single point of failure for local development or CI:
+
+- **Zero-account open-source wedges:** Static boundary checks (`pragma check`), composable PR check packs (`gates-action@v2`), offline WebAuthn passkey verification (`@sibylline-labs/mandate`), and BYO session teleportation run with zero Olympus account and zero network calls to Sibylline.
+- **Non-blocking developer tooling:** Friction capture (`eris yak issue|suggest|fatal`) exits `0` with a `stderr` warning on network outages, timeouts, or lapsed entitlements so developer and agent sessions never stall.
+- **Deterministic `$0` baselines:** Core verification, redaction, clustering fallback, and living-doc rubric checks execute deterministically without sending source code or decision text to any third-party LLM.
+
+## Next Steps
+
+<CardGrid>
+  <LinkCard
+    title="Control Plane vs. Data Plane"
+    description="See exactly what stays on your machines vs. what metadata crosses into Olympus."
+    href="/security/planes"
+  />
+  <LinkCard
+    title="Trust Boundaries"
+    description="Inspect edge header stripping, uncached authorization, and bounded-context isolation."
+    href="/security/trust-boundaries"
+  />
+  <LinkCard
+    title="Zero-Secret Sandboxes"
+    description="Review how Firecracker microVMs run untrusted code with zero credentials inside the guest."
+    href="/security/zero-secret-sandboxes"
+  />
+  <LinkCard
+    title="Data Protection"
+    description="Check encryption in transit, at rest, and in use alongside exact retention windows."
+    href="/security/data-protection"
+  />
+</CardGrid>

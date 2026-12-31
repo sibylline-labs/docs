@@ -1,63 +1,148 @@
 ---
 title: Replace polling with push events
-description: Cut wasted API calls and stalled handoffs by waking watchers only when real transitions happen.
+description: Eliminate 429 rate-limit walls, blind sleep intervals, and missed laptop-sleep webhooks with explicit replay cursors.
 sidebar:
   order: 10
   label: Replace polling with push events
 ---
 
-If your automation runs `while true; do gh pr view ...; sleep 30; done`, you are trading API quota and latency for stale snapshots. Switch to cursor-backed push events instead.
+If your background coding loops run `while true; do gh pr view ...; sleep 30; done`, you are trading API quota and wall-clock latency for stale snapshots. Multiply that loop by ten concurrent agents and you hit three failures at once:
 
-## 1. Replace your poll loop with one subscription
+| Failure mode | Polling loop (`sleep 30`) | Event Bus push + replay cursor |
+| --- | --- | --- |
+| **API quotas** | Burns GitHub and Linear rate limits into `429` walls | Zero polling calls; fetches full details only when a transition happens |
+| **Reaction latency** | Waits blind between sleep intervals, pushing stale rebases | Wakes subscribed sessions in `<1s` over one persistent WebSocket |
+| **Laptop sleep & crashes** | Misses transitions or drops localhost webhooks completely | Replays every missed `seq` in order on reconnect until explicit `ack` |
 
-Start the daemon once and subscribe to the exact pull requests, issues, or teams you care about:
+<pre class="mermaid">{`flowchart LR
+  Webhook["GitHub · Linear<br/>Logfire · Executor"] --> Hub["Event Bus Log<br/>seq #4821 · #4822 · #4823"]
+  Hub -->|"Laptop wakes & reconnects"| Replay["hello + replay after cursor"]
+  Replay --> Agent["Coding Agent<br/>Fetches details on demand"]
+  Agent -->|"After work succeeds"| Ack["eris bus ack 4821 4822 4823"]`}</pre>
 
-```sh
-eris bus run --detach
-eris bus subscribe --from-now \
-  'gh:pr:acme/api#*' \
-  'linear:issue:PAY-42' \
-  gates:policy:org
+## Step-by-step migration
+
+<Steps>
+  <Step title="Start the local daemon once per machine">
+    One local daemon multiplexes all coding sessions on your workstation over a single persistent WebSocket:
+
+    ```sh
+    eris bus run --detach
+    eris bus status
+    ```
+
+    ```text title="Example output"
+    daemon:   running (pid 41820, v0.14.2, uptime 12s)
+    hub:      connected (machine: dev-laptop-1, cursor: 4820, head: 4820)
+    sessions: 1 attached
+    patterns: (none)
+    ```
+  </Step>
+
+  <Step title="Replace your poll loop with one filtered subscription" agent>
+    Subscribe to the exact pull requests, issues, or policy streams your session cares about, and drop non-actionable noise before it ever wakes the session:
+
+    ```sh
+    # Watch a repo's PRs and high-priority issues with the built-in tpm preset
+    eris bus subscribe --from-now --preset tpm \
+      'gh:pr:acme/api#*' \
+      'linear:issue:*'
+
+    # Drop draft PR opens and mute one noisy issue under the wildcard
+    eris bus subscribe --from-now 'gh:pr:acme/api#*' \
+      --exclude 'type=gh.pull_request&action=opened&draft=true'
+    eris bus subscribe --from-now 'linear:issue:*' \
+      '!linear:issue:PAY-99' \
+      --where priority=1,2
+    ```
+
+    `--from-now` starts cleanly at the current log head with zero historical backlog. Omit `--from-now` (or pass `--backlog` on a glob) if you want the newest 100 matching stored events replayed immediately.
+  </Step>
+
+  <Step title="Wait, fetch context on demand, then ack explicitly" agent>
+    Block until a real transition arrives, fetch authoritative details directly from GitHub or Linear only when woken, and advance your cursor **only after the action succeeds**:
+
+    ```sh
+    # Block until a matching event arrives
+    eris bus pending --wait
+    ```
+
+    ```text title="Example output"
+    event 4821
+    gh.pull_request_review submitted · gh:pr:acme/api#42 · linear:issue:PAY-12
+    actor: trust=ours actor=octocat actor_kind=human · at 2026-12-31T10:15:02Z
+    facts: review_state=changes_requested
+    link: https://github.com/acme/api/pull/42#pullrequestreview-9001
+    ack when handled: eris bus ack 4821
+    ```
+
+    ```sh
+    # Advance the cursor only after handling the review
+    eris bus ack 4821
+    ```
+
+    Because the hub never advances your cursor on push or disconnect, a crashed worker or a laptop waking from sleep automatically replays event `4821` and everything after it in ascending `seq` order.
+  </Step>
+
+  <Step title="Clean up finished watches" agent>
+    Drop subscriptions when a task closes so idle sessions stay quiet:
+
+    ```sh
+    eris bus unwatch --all
+    ```
+  </Step>
+</Steps>
+
+## Sleep-proof replay for custom scripts (`@sibylline-labs/agent-bus`)
+
+If you run a custom TypeScript or Node/Bun automation—or need sleep-proof cursor replay for webhook-only **Executor MCP Events**—use the MIT-licensed [`@sibylline-labs/agent-bus`](https://github.com/sibylline-labs/agent-bus) SDK:
+
+```ts
+import {
+  connect,
+  FileCursorStore,
+  LocalWakeBridge,
+} from "@sibylline-labs/agent-bus";
+
+const store = new FileCursorStore("./.agent-bus/cursor.json");
+const client = connect({
+  url: "https://api.sibylline.group",
+  token: process.env.OLYMPUS_TOKEN!,
+  machine: "dev-laptop-1",
+  store,
+});
+
+const bridge = new LocalWakeBridge(client, {
+  patterns: ["executor:*", "gh:pr:acme/api#*"],
+  onWake: async (wake) => {
+    console.log("Woke on:", wake.seq, wake.envelope.type);
+    // Returning cleanly commits ack(wake.seq).
+    // Throwing keeps the event pending in FileCursorStore for replay.
+  },
+});
+
+await bridge.start();
 ```
 
-## 2. Drop non-actionable noise at the daemon
+<Aside type="tip" title="One-shot read-only inspection without a cursor">
+  Need to check recent transitions from a CI job or ad-hoc shell without creating a persistent machine cursor? Run `eris bus pull 'gh:pr:acme/api#*' --since 1h --limit 20`. It opens an ephemeral read and exits cleanly.
+</Aside>
 
-Keep wakes high-signal using presets or conjunctive `--where` / `--exclude` filters:
+## How to confirm it's working
 
-```sh
-# Built-in preset drops routine bot edits while keeping actionable updates
-eris bus subscribe --from-now --preset tpm 'linear:issue:*'
+1. Run `eris bus machines` and verify your workstation shows `connected` with `lag: 0`:
 
-# Skip draft PR opens and focus on high-priority issues
-eris bus subscribe --from-now 'gh:pr:acme/api#*' \
-  --exclude 'type=gh.pull_request&action=opened&draft=true'
-eris bus subscribe --from-now 'linear:issue:*' --where priority=1,2
-```
+   ```sh
+   eris bus machines
+   ```
 
-Mute a single noisy ticket under a wildcard with `'!linear:issue:PAY-99'`.
+   ```text title="Example output"
+   dev-laptop-1	connected	0	2026-12-31T10:16:00Z	mem_01J9X8K3M4N5P6Q7R8S9T0V1W2
+   ```
 
-## 3. Process, act, then acknowledge explicitly
+2. Close your laptop lid (or stop the daemon with a pending event unacknowledged), post a comment on your watched PR, restart with `eris bus run --detach`, and run `eris bus pending`—the missed event replays immediately with its exact `seq` number intact.
 
-Fetch full details on demand from GitHub or Linear only when a matching event arrives—then acknowledge:
+## Next steps
 
-```sh
-# Block until new events arrive (or list immediately)
-eris bus pending --wait
-
-# Acknowledge only after processing succeeds
-eris bus ack 42 43
-```
-
-Because cursors only move on `ack`, a laptop waking from sleep or a crashed worker never silently drops a review comment or failed CI run.
-
-## 4. Clean up finished watches
-
-Drop completed subscriptions so idle sessions stay quiet:
-
-```sh
-eris bus unwatch --all
-```
-
-## Next guide
-
-Ready to coordinate multiple coding agents across Claude Code, OpenCode, and cloud sandboxes? Continue to [Fleet coordination: channels & Duck](/guides/fleet-coordination-channels-and-duck).
+- Coordinate parallel sessions across Claude Code, OpenCode, and cloud sandboxes in [Fleet coordination with channels and Duck](/guides/fleet-coordination-channels-and-duck).
+- Review all 22 event types and filter fields in the [Events catalog](/bus/reference/events-catalog).

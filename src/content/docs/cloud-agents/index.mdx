@@ -1,6 +1,6 @@
 ---
 title: Cloud Agents
-description: Keep coding agents shipping after you close your laptop without ever handing them plaintext secrets.
+description: Run autonomous coding agents in zero-secret Firecracker sandboxes and teleport live dirty worktrees between laptop and cloud.
 sidebar:
   order: 0
   label: Overview
@@ -12,38 +12,48 @@ Closing your laptop should not kill a coding session mid-flight—and moving an 
 
 **Cloud Agents** unifies two capabilities under one runtime:
 
-- **Zero-secret Firecracker sandboxes:** Ephemeral 2 vCPU / 4 GiB microVMs that copy-on-write fork from pre-warmed repository checkpoints in seconds. Outbound traffic traverses a deny-by-default egress proxy that injects credentials *outside* the VM, enforces micro-USD budgets, restricts pushes to feature branches, and forces draft PRs.
-- **Live dirty-worktree Teleport:** Move an active OpenCode V2 session—unpushed commits, staged and unstaged edits, untracked files, and full conversation history—between your laptop, your own remote servers (zero account required), and Sibylline Cloud with a single-writer lease.
+- **Zero-secret Firecracker microVMs:** Ephemeral 2 vCPU / 4 GiB sandboxes fork copy-on-write from pre-warmed repository checkpoints in seconds. Real LLM keys, GitHub tokens, and vendor credentials **never** enter the VM—an external egress broker injects them only on allowlisted legs, enforces micro-USD spend caps, scrubs outbound JSON bodies, restricts pushes to feature branches, and forces draft PRs.
+- **Event-triggered unattended runs:** Pair declarative [Event Bus](/bus) triggers with warm checkpoints so incoming Yak backlog issues and Logfire production alerts spin up isolated fixes and RCAs automatically—with zero laptop daemon required.
+- **Live dirty-worktree Teleport:** Move an active OpenCode V2 session—unpushed commits, staged and unstaged binary diffs, non-ignored untracked files, and full conversation history—between your laptop, your own BYO servers (zero account required), and Sibylline Cloud under a single-writer lease.
+
+<pre class="mermaid">{`flowchart LR
+  Laptop["Laptop or BYO Devbox<br/>teleport push / pull"] --> VM["Firecracker MicroVM<br/>0 secrets · deny-all"]
+  Bus["Event Bus Triggers<br/>Linear · Logfire"] --> VM
+  VM -->|"Opaque egress token"| Broker["External Egress Broker<br/>Inject · Scrub · Budget"]
+  Broker --> GH["GitHub<br/>Branch-Scoped Draft PR"]
+  Broker --> LLM["Managed Inference<br/>Micro-USD Cap"]`}</pre>
 
 <CopyPrompt text="Install @sibylline-labs/opencode-teleport globally (`bun add -g @sibylline-labs/opencode-teleport@latest`), check my local session leases with `teleport status`, and inspect my cloud templates with `eris demeter templates list`." />
 
 ```sh
-# Teleport a live local session to the cloud and attach
+# Teleport a live local session with dirty edits to the cloud and attach
 teleport cloud --session "$SESSION_ID"
 
-# Or dispatch an unattended sandbox run directly
-eris demeter run --repo acme/app --issue ABC-123
+# Or dispatch an unattended zero-secret sandbox run directly
+eris demeter run --repo acme/payments --issue PAY-12
 ```
+
+See [Zero-Secret Sandboxes](/security/zero-secret-sandboxes) for the full trust-boundary architecture and [Event Bus](/bus) for webhook-driven dispatch.
 
 <CardGrid>
   <LinkCard
     title="Quickstart"
-    description="Connect GitHub, warm a repository checkpoint, run your first cloud sandbox, or teleport a live worktree."
+    description="Dispatch a zero-secret sandbox run or teleport a live dirty worktree in minutes."
     href="/cloud-agents/quickstart"
   />
   <LinkCard
-    title="Why we built Cloud Agents"
-    description="Keep sessions alive when your laptop sleeps without exposing plaintext secrets to agent code."
-    href="/cloud-agents/concepts/why"
+    title="Origin Story"
+    description="Why laptop-bound sessions and plaintext-secret containers both break down at scale."
+    href="/cloud-agents/concepts/origin-story"
   />
   <LinkCard
-    title="Zero-Secret Egress"
-    description="How deny-by-default Firecracker networking and six allowlisted proxy legs isolate credentials."
-    href="/cloud-agents/concepts/zero-secret-egress"
+    title="Guide: Zero-Secret Cloud Sandboxes"
+    description="Configure repo allowlists, warm sealed checkpoints, and prove zero credentials inside the VM."
+    href="/guides/zero-secret-cloud-sandboxes"
   />
   <LinkCard
-    title="Guide: Teleport a Live Worktree"
-    description="Hand off uncommitted edits and active OpenCode V2 history to the cloud and pull them back cleanly."
-    href="/guides/teleport-live-worktree"
+    title="CLI Reference"
+    description="Verified commands, flags, exit codes, and error slugs for eris demeter and teleport."
+    href="/cloud-agents/reference/cli"
   />
 </CardGrid>

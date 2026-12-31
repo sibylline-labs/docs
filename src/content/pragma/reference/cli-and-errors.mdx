@@ -1,41 +1,198 @@
 ---
 title: CLI and Error Reference
-description: Fix blocked boundary findings in one pass with exact failure slugs and remediation paths.
+description: Every @sibylline-labs/pragma command, flag, exit code, GitHub Action option, and error slug with exact remediation steps.
 sidebar:
   order: 10
   label: CLI & Errors
 ---
 
+`pragma` provides four graph/gate commands (`lint`, `graph`, `check`, `diff`) and three pre-verified `pragma.ts` authoring commands (`inspect`, `add`, `scaffold`). None reads a token or opens a network connection. `pragma-v1` is an alias for `pragma`, a leading `v1` argument (`pragma v1 lint`) is accepted, and `pragma --version` prints the graph schema version (`1.0.0-alpha1`).
+
 ## Commands
 
-| Command | Purpose |
-| --- | --- |
-| `pragma lint <dir> [--json] [--pin-cache <file>] [--observations <file>] [--strict] [--only <dirs>] [--include-tests]` | Run on a snapshot:<ul><li><code>G-Boundary</code></li><li><code>G-Mint</code></li><li><code>G-Trust</code></li><li><code>G-Contract</code></li><li><code>G-Coherence</code></li></ul> |
-| `pragma graph <dir> [--format json\|mermaid\|html] [--out <file>]` | Assemble and export the `1.0.0-alpha1` architecture graph. |
-| `pragma check --base <ref\|json> [--json] [--strict]` | Compare base to head including `G-Posture` regression checks. |
-| `pragma diff --base <ref\|json> [--format md\|text\|json\|mermaid\|html] [--out <file>]` | Render an architectural diff suitable for PR comments. |
-
-**Exit codes:** `0` pass · `1` gate violation (error-tier finding) · `2` unreadable manifest, invalid config, or usage error.
-
-## Common Finding Slugs
-
-| Slug | Gate | Fix |
+| Command | Flags | Purpose |
 | --- | --- | --- |
-| `boundary-raw-transport` | `G-Boundary` | Replace raw `fetch` / `send` / `httpx` / `requests` calls with a declared client. |
-| `boundary-type-missing` / `obj-type-unresolvable` | `G-Boundary` | Annotate boundary types with `@pragma:obj` or `@pragma:wire`. |
-| `via-config-mismatch` | `G-Boundary` | Remove redundant or conflicting `via`/`exposure` against Worker config. |
-| `mint-owner-violation` | `G-Mint` | Mint the state only inside its owning `service` via a verifier. |
-| `mint-unanchored` | `G-Mint` | Attach a non-null `srn:secret:` or probed `srn:res:` anchor. |
-| `anchor-unprobed` / `anchor-probe-invalid` | `G-Mint` | Provide a valid probe:<ul><li><code>deploy:</code></li><li><code>infra:</code></li><li><code>https:</code></li><li><code>eth_call:</code></li></ul> |
-| `trust-unanchored-path` | `G-Trust` | Place an anchored verifier along the path, or mark the door `open: { because }`. |
-| `trust-anchor-unobserved` | `G-Trust` | Record a fresh `observed: true` entry in `pragma.observations.json`. |
-| `trust-self-forgeable` | `G-Trust` | Add an external `srn:res:` anchor for `independent: true` states. |
-| `contract-target-missing` / `contract-*-mismatch` | `G-Contract` | Align caller with the target door:<ul><li><code>in</code></li><li><code>out</code></li><li><code>@version</code></li><li><code>envelope</code></li></ul> |
-| `contract-pin-unmeasured` | `G-Contract` | Refresh `pragma.pins.json` or resolve remote reachability. |
-| `posture-trust-lost` / `posture-state-widened` / `posture-guard-removed` | `G-Posture` | Restore the removed anchor, stricter state, or guard before merging. |
-| `posture-new-unanchored-path` / `posture-open-unjustified` | `G-Posture` | Anchor the new path or supply a non-empty `open.because` reason. |
-| `obj-state-orphaned` / `derived-param-missing` / `env-anchor-mismatch` | `G-Coherence` | Mark sink states `terminal: true`, add `@pragma:key`, or align anchor `env`. |
-| `pragma-ts-unreadable` / `pragma-ts-unresolved` / `pragma-ts-duplicate` | Manifest | Replace dynamic expressions with static literals and deduplicate IDs. |
-| `yaml-manifest-deprecated` | Manifest | Migrate legacy YAML manifests to `pragma.ts` and remove them. |
+| `pragma lint [dir]` | <ul><li><code>--cwd &lt;dir&gt;</code></li><li><code>--json</code> / <code>--format text\|json</code></li><li><code>--strict</code></li><li><code>--observations &lt;file&gt;</code></li><li><code>--pin-cache &lt;file&gt;</code></li><li><code>--graph &lt;file&gt;</code></li><li><code>--only &lt;dirs&gt;</code></li><li><code>--include-tests</code></li><li><code>--github-annotations</code></li></ul> | Run the five single-snapshot gates (`G-Boundary`, `G-Mint`, `G-Trust`, `G-Contract`, `G-Coherence`) and `pragma.ts` directory rules. |
+| `pragma graph [dir]` | <ul><li><code>--cwd &lt;dir&gt;</code></li><li><code>--graph &lt;file&gt;</code></li><li><code>--format json\|mermaid\|html</code></li><li><code>--direction LR\|TB</code></li><li><code>--out &lt;file&gt;</code></li><li><code>--with-findings</code></li><li><code>--include-reads</code></li><li><code>--observations &lt;file&gt;</code></li><li><code>--pin-cache &lt;file&gt;</code></li><li><code>--strict</code></li><li><code>--only &lt;dirs&gt;</code></li><li><code>--include-tests</code></li></ul> | Assemble a deterministic `1.0.0-alpha1` graph or re-render a saved JSON graph via `--graph`. |
+| `pragma check` | <ul><li><code>&lt;base-graph.json&gt; &lt;head-dir&gt;</code></li><li><code>--base &lt;ref\|file&gt;</code></li><li><code>--cwd &lt;dir&gt;</code></li><li><code>--json</code> / <code>--format text\|json</code></li><li><code>--observations &lt;file&gt;</code></li><li><code>--only &lt;dirs&gt;</code></li><li><code>--include-tests</code></li></ul> | Run `G-Posture` comparing a base git ref (detached worktree inside `.git/`) or saved graph JSON against head. |
+| `pragma diff` | <ul><li><code>&lt;base-graph.json&gt; &lt;head-dir&gt;</code></li><li><code>--base &lt;ref\|file&gt;</code></li><li><code>--cwd &lt;dir&gt;</code></li><li><code>--format md\|text\|json\|mermaid\|html</code></li><li><code>--out &lt;file&gt;</code></li><li><code>--observations &lt;file&gt;</code></li><li><code>--only &lt;dirs&gt;</code></li><li><code>--include-tests</code></li></ul> | Render the base-to-head architecture diff (Markdown PR comment, text, JSON, Mermaid, or standalone HTML). |
+| `pragma inspect <target>` | <ul><li><code>--cwd &lt;dir&gt;</code></li></ul> | Print a compact slice (≤ 10 lines) for a `pragma.ts` service name, door SRN / `<service>/<key>`, or object symbol/ID. |
+| `pragma add door <service>` | <ul><li><code>--key &lt;k&gt;</code> (required)</li><li><code>--accepts &lt;srn,...&gt;</code> (required)</li><li><code>--door &lt;srn&gt;</code></li><li><code>--entrypoint &lt;E&gt;</code></li><li><code>--exposure public\|webhook\|binding\|queue\|cron</code></li><li><code>--callers &lt;svc,...&gt;</code></li><li><code>--guards &lt;g,...&gt;</code></li><li><code>--cwd &lt;dir&gt;</code></li></ul> | Insert a `defineDoor` entry into `<service>`'s `pragma.ts`, verify, and roll back byte-for-byte on any new error. |
+| `pragma add client <service>` | <ul><li><code>--key &lt;k&gt;</code> (required)</li><li><code>--to &lt;srn&gt;</code> (required)</li><li><code>--via binding\|https\|queue:push\|ws</code></li><li><code>--entrypoint &lt;E&gt;</code></li><li><code>--cwd &lt;dir&gt;</code></li></ul> | Insert a `defineClient` entry into `<service>`'s `pragma.ts`, verify, and roll back byte-for-byte on any new error. |
+| `pragma scaffold service <name>` | <ul><li><code>--archetype DomainWorker\|IngestWorker</code> (required)</li><li><code>--dir &lt;dir&gt;</code></li><li><code>--domain &lt;d&gt;</code></li><li><code>--queue &lt;srn&gt;</code></li><li><code>--cwd &lt;dir&gt;</code></li></ul> | Create `<dir>/pragma.ts` and `<dir>/cloudflare.config.ts` for a new bounded-context Worker, verify, and clean up on any error. |
+
+### JSON Output Shapes
+
+- `pragma lint --json`: `{ ok, errors, warnings, findings, overrides?, obligations?, pin_statuses? }`
+- `pragma check --json`: `{ status, ok, findings, blocking }`
+
+### Exit Codes
+
+| Code | Meaning |
+| --- | --- |
+| `0` | Pass (`pragma graph` and `pragma diff` exit `0` once rendered). |
+| `1` | Blocking findings (`lint` or `check` error-tier finding) or refused authoring command (`inspect` target missing, `add` / `scaffold` rolled back). |
+| `2` | Usage error, unreadable manifest, or runtime error (`wrangler-invalid`, `verbose-fetch-set`, YAML manifest on `graph` / `diff`). |
+
+<Aside type="tip" title="Agent authoring loop">
+  Coding agents can call `pragma inspect <service>` to read a service's declared boundaries in under 10 lines, then mutate `pragma.ts` through `pragma add door|client` or `pragma scaffold service`. On refusal, Pragma restores bytes on disk and prints one `refused: <reason>` line naming the right architectural move (for example suggesting `pragma scaffold service <vendor>-ingest --archetype IngestWorker`). The same helpers are exported from `@sibylline-labs/pragma/io` (`addDoor`, `addClient`, `scaffoldService`).
+</Aside>
+
+## GitHub Action (`sibylline-labs/pragma@v1`)
+
+| Input | Default | Meaning |
+| --- | --- | --- |
+| `working-directory` | `.` | Repository directory to scan |
+| `base-ref` | `""` | Base git ref or SHA for `G-Posture` and architecture diff |
+| `observations` | `""` | Optional JSON file of external trust-anchor observations |
+| `pin-cache` | `""` | Optional JSON file of cross-repo object-scoped pin entries |
+| `strict` | `"true"` | Fail closed on degraded cross-repo pins |
+| `run-lint` | `"true"` | Run single-snapshot gates on HEAD |
+| `run-check` | `"true"` | Run base-to-HEAD `G-Posture` check |
+| `comment` | `"true"` | Post or update a sticky Mermaid architecture diff PR comment |
+| `dry-run` | `"false"` | Render the PR comment to disk without calling the GitHub API |
+| `token` | `github.token` | GitHub token with `pull-requests: write` |
+
+**Outputs:** `lint-errors` (HEAD error-tier count), `boundary-findings` (blocking base-to-HEAD count), `comment-body-file` (path to rendered Markdown diff).
+
+---
+
+## Gate Finding Slugs
+
+### `boundary-raw-transport`
+A raw transport call outside a declared client: in TypeScript, `.fetch(...)`, `.send(...)`, or `.sendBatch(...)` outside `defineClient`, `bffClient`, `rpcBoundary`, or `queueClient`; in Python, `httpx`, `requests`, `aiohttp`, `urllib.request`, `urllib3`, `http.client`, or queue/broker publisher calls outside `@client`, `define_client`, `@queue_client`, or `queue_client`.
+**Fix:** Wrap the call in `defineClient(...)` / `queueClient(...)` (TS) or `@client(...)` / `define_client(...)` / `@queue_client(...)` (Python).
+
+### `boundary-type-missing`
+A boundary method parameter or return type omits an explicit type annotation (including FastAPI routes using only `response_model=` without `->`), uses `*args` / `**kwargs`, uses an unparameterized `@pragma:wire` envelope, or uses an untyped type (`any`, `unknown`, `Any`, `Response`, `JSONResponse`, `Request`, `Record<...>`, `dict`, `Mapping`, scalar primitive, or inline object literal).
+**Fix:** Annotate parameters and return types with registered `@pragma:obj` types (and a parameterized `@pragma:wire` envelope, or `-> None` for void/queue doors).
+
+### `obj-type-unresolvable`
+Bounded AST resolution could not resolve a boundary type to a `@pragma:obj` or `@pragma:wire` declaration (missing import/export or cyclic barrel re-export past the depth cap).
+**Fix:** Annotate the type with `@pragma:obj` / `@pragma:wire` and export it along a non-cyclic module path.
+
+### `via-config-mismatch`
+A door's `exposure` or queue consumer binding, or a client's `via` or queue producer binding, contradicts (error) or redundantly restates (warning) `cloudflare.config.ts` or `wrangler.{json,jsonc,toml}`.
+**Fix:** Align Worker config with the declared transport, or omit redundant `exposure` / `via` fields.
+
+### `mint-owner-violation`
+A transition, verifier, or direct Python construction (`Cls(...)`, `.model_validate*`, `.model_construct`, `.parse_*`, `.from_orm`, `TypeAdapter`, `cast`, `.model_copy`, `__new__`, or foreign subclass) in one service constructs or mints a `minted` state owned by another service.
+**Fix:** Move the transition into the state's owning service, or obtain the state via `defineClient` / `@client`.
+
+### `mint-unanchored`
+A transition or verifier mints a state with a `null` or missing trust anchor.
+**Fix:** Declare a cryptographic `srn:secret:...` or probed external `srn:res:...` anchor formula (`allOf` / `anyOf`).
+
+### `anchor-unprobed`
+An external `srn:res:...` trust anchor leaf (not held via estate `reads`) declares no non-empty `probe` string.
+**Fix:** Attach a non-empty `probe` to the external anchor leaf or resource node.
+
+### `anchor-probe-invalid`
+An external `srn:res:...` trust anchor declares a `probe` that matches none of the four allowed prefixes.
+**Fix:** Use `deploy:<substrate>/<resource>`, `infra:<check>`, `https://<url>` (loopback `http://` allowed for dev/test), or `eth_call:<chain>:<addr>:<calldata>[:<expectedPrefix>]`.
+
+### `trust-unanchored-path`
+An external (`public` or `webhook`) door reaches a non-open internal door, service, or `srn:res:public-web/...` target with empty derived `trust_anchors`.
+**Fix:** Require a minted state from an anchored verifier before this hop, or declare `open: { because }` if intentionally unauthenticated.
+
+### `trust-anchor-unobserved`
+An external `srn:res:...` trust anchor has `observed: false` (or is stale past `ttl_seconds`) in the supplied observations.
+**Fix:** Run the registered probe and record a fresh `observed: true` entry in `pragma.observations.json`.
+
+### `trust-self-forgeable`
+A state marked `independent: true` is backed by a `trust_anchors` formula that estate-held secrets alone can satisfy (such as an `anyOf` branch containing a secret a service reads).
+**Fix:** Require an external, non-estate-held anchor via `allOf`.
+
+### `contract-target-missing`
+A `defineClient` edge targets a `srn:door:...` that no `defineDoor` in the workspace declares and carries no cross-repo `pin`.
+**Fix:** Declare the target door with `defineDoor(...)` in the owning service, or fix the door SRN.
+
+### `contract-in-mismatch`
+A caller or queue producer sends an input `srn:obj:...` state the target door does not list in `accepts`, or sends no input objects when the non-open door requires them.
+**Fix:** Send a state the door accepts, or update the door's `accepts`.
+
+### `contract-out-mismatch`
+A caller expects a return `srn:obj:...` state the target door does not list in `returns`.
+**Fix:** Align the client return type with the door's `returns`.
+
+### `contract-version-mismatch`
+A caller or producer and the target door share an object or envelope base SRN but disagree on `@<ver>`.
+**Fix:** Align the `@<major>` version on both sides of the boundary.
+
+### `contract-envelope-mismatch`
+A caller or producer and the target door (or clients merging onto the same `(from, to)` edge) disagree on their `srn:wire:...` envelope.
+**Fix:** Standardize on one `@pragma:wire` envelope on both sides.
+
+### `contract-pin-unmeasured`
+A pinned cross-repo call could not verify the remote door contract and has no object-scoped `unchanged-at-pin` cache match. Warning locally; error under `--strict`.
+**Fix:** Refresh `pragma.pins.json` so the pinned door contract or object digests are verified, or run locally without `--strict`.
+
+### `posture-trust-lost`
+Between base and head, a `calls` edge or transition dropped a mandatory trust anchor or became self-forgeable by estate-held secrets.
+**Fix:** Restore the mandatory anchors on the path or transition.
+
+### `posture-state-widened`
+Between base and head, a door or `calls` edge widened its accepted state to a strictly weaker one (along `order`, from `minted` to `entry`, or by dropping a `minted` requirement without a `minted` replacement).
+**Fix:** Restore the stricter required state.
+
+### `posture-guard-removed`
+Between base and head, a door or `calls` edge removed a declared guard SRN.
+**Fix:** Restore the guard.
+
+### `posture-new-unanchored-path`
+Between base and head, a new path from an external door reaches a non-open internal target or `srn:res:public-web/...` with empty `trust_anchors`.
+**Fix:** Require a minted state from an anchored verifier before the internal target.
+
+### `posture-open-unjustified`
+A door or client declares `open` without a non-empty static string literal `open.because` (≤ 512 chars).
+**Fix:** Provide `open: { because: "<justification>" }` or remove `open`.
+
+### `posture-exposure-widened`
+Advisory warning: between base and head, a door widened its exposure (e.g. `binding` to `public`), became `open`, or a new `public` / `webhook` door appeared. Never blocks `pragma check`.
+**Fix:** Confirm the wider exposure is intended.
+
+### `obj-state-orphaned`
+A non-terminal `minted` state has no downstream consumer across doors, `calls` edges, and later transitions.
+**Fix:** Consume the state at a downstream boundary, or mark it `terminal: true`.
+
+### `derived-param-missing`
+A service participating in a `derived_from` object has no `reads` edge (`@pragma:key`) for one or more parameter SRNs.
+**Fix:** Declare `@pragma:key <param-srn>` on the service's `Env` or `BaseSettings`.
+
+### `env-anchor-mismatch`
+A transition or `calls` edge mixes anchors from different environments, or carries an anchor observed in one environment (e.g. `dev`) into a service in another (e.g. `prod`).
+**Fix:** Bind only anchors observed in the matching environment.
+
+---
+
+## Manifest, Workflow & Runtime Slugs
+
+### `pragma-ts-unreadable` / `pragma-ts-unresolved` / `pragma-ts-duplicate`
+A `pragma.ts` file uses spreads, computed keys, dynamic variables, or unknown fields (`unreadable`), references an unknown symbol or pack (`unresolved`), or declares a duplicate archetype, object ID, service name, or door SRN (`duplicate`).
+**Fix:** Replace dynamic expressions with static literals, import/register missing symbols or packs, and deduplicate identifiers.
+
+### `yaml-manifest-deprecated`
+A legacy `pragma.yaml`, `eris.yaml`, or `pragma.boundaries.yaml` manifest was found on HEAD.
+**Fix:** Migrate service declarations to `pragma.ts` (`defineEstate` / `defineService`) and delete the legacy YAML files.
+
+### `ci-unreviewed-tag-deploy`
+Reported by `verifyVirtualWorkflows` (`@sibylline-labs/pragma/browser`). A workflow triggered on tag pushes deploys without a protected `environment:` or without checking `git merge-base --is-ancestor`.
+**Fix:** Add a protected `environment:` to each deploy job and verify the tagged commit is on `main`.
+
+### `ci-unprotected-secret-workflow`
+Reported by `verifyVirtualWorkflows`. A workflow triggered on pull requests or non-main branch pushes reads a secret other than `GITHUB_TOKEN` without a protected `environment:`.
+**Fix:** Add a protected `environment:` or restrict the trigger to pushes on `main`.
+
+### `ci-workflow-unparseable`
+Reported by `verifyVirtualWorkflows`. A workflow YAML file is invalid, not a mapping, or over `1,048,576` characters.
+**Fix:** Fix the YAML syntax so the workflow can be parsed.
+
+### `wrangler-invalid`
+A service's `wrangler.{json,jsonc,toml}` or `cloudflare.config.ts` could not be read statically.
+**Fix:** Write the named field as a static literal.
+
+### `verbose-fetch-set`
+`BUN_CONFIG_VERBOSE_FETCH` is set, which causes Bun to print HTTP headers (including bearer tokens) to stderr.
+**Fix:** Unset `BUN_CONFIG_VERBOSE_FETCH` before running `pragma`.
 
 Interactive simulations for these violations live in the [Compromise Lab](/pragma/compromise-lab).

@@ -1,76 +1,120 @@
 ---
-title: Receipts and doctrine schema
-description: Audit any merge decision months later against immutable, commit-pinned proof instead of chat logs.
+title: Receipts, doctrine & Dash reference
+description: Complete schema reference for doctrine.md, overrides.yaml, mandated.yaml, .claude/surfaces.yml, org settings, stored receipts, and Dash permalinks.
 sidebar:
   order: 8
-  label: Receipts & doctrine
+  label: Receipts & Dash
 ---
 
-This reference summarizes the `doctrine.md` file format, key policy fields, and stored receipt guarantees.
+This reference covers the hosted policy bundle files (`doctrine.md`, `profiles.yaml`, `overrides.yaml`, `mandated.yaml`, `loops/*.md`), `.claude/surfaces.yml`, org settings, stored receipt guarantees, and Dash URLs.
 
-## `doctrine.md` structure
+## Local policy bundle layout
 
-A valid doctrine file starts with `active: <slug>` before the first `## <slug>` heading. Each posture section may carry one fenced `yaml` block containing a top-level `policy:` key:
+Running `eris doctrine pull` materializes your organization's verified bundle under `~/.eris/doctrine/<orgId>/` and validates every file against `manifest.json`:
 
-````markdown
-active: business-as-usual
-
-## business-as-usual
-Business as usual
-- Steady delivery with pre-code review and synchronized docs.
-
-```yaml
-policy:
-  profile_default: deep
-  escalate_on: [one-way-door, cross-repo-seam, U2, U3]
-  gates:
-    plan-review: on
-    final-gates: on
-  close:
-    docs-and-skills: on
-    lift-to-sdk: on
-  signoff:
-    one-way: human
-    two-way: self
-    unlock: on
-  review:
-    mechanism: adversarial-review
-    one-way: both
-  ceilings:
-    U3: R1
-  lifts:
-    U1: R2
-  user_impact:
-    U1: [revert-path, e2e]
-    U2: [revert-path, zero-downtime, e2e]
-    U3: [revert-path, zero-downtime, e2e, rollback-rehearsal]
+```text
+~/.eris/doctrine/<orgId>/
+├── manifest.json     # { contract, org, bundle_sha, settings, files, pulled_at }
+├── doctrine.md       # active: <slug> + named ## <slug> postures
+├── profiles.yaml     # work and close-out profiles (require / forbid)
+├── overrides.yaml    # optional: per-SRN, project, team, or repo overrides
+├── mandated.yaml     # optional: org-mandated policy floor
+└── loops/<slug>.md   # optional: org-authored loop runbooks (<= 256 KiB each)
 ```
-````
 
-Validate locally anytime with `eris doctrine check` and print the full JSON Schema with `eris doctrine schema`.
+## `policy:` fields (`doctrine.md`)
 
-## Key `policy:` fields
+Run `eris doctrine schema` to print the full JSON Schema (draft 2020-12).
 
 | Key | Accepted values | Effect |
 |---|---|---|
-| `profile_default` | <ul><li><code>spine</code></li><li><code>deep</code></li><li>or custom name</li></ul> | Starting work profile |
-| `escalate_on` | <ul><li><code>one-way-door</code></li><li><code>cross-repo-seam</code></li><li><code>U1</code>–<code>U3</code></li></ul> | Triggers escalation to `deep` |
-| `gates` | `<gate>: on \| lite \| once-at-end \| off` | Mode override; never <code>off</code> for:<ul><li><code>final-gates</code></li><li><code>user-impact</code></li></ul> |
-| `close` | `<stage>: on \| file-only \| off` | Close-out stage behavior (e.g. `docs-and-skills`) |
-| `signoff` | <ul><li><code>one-way</code></li><li><code>two-way</code></li><li><code>unlock</code></li><li><code>raise</code></li></ul> | Approval rules and surface gate escalations |
-| `review` | <ul><li><code>mechanism</code></li><li><code>one-way</code> (never <code>none</code>)</li></ul> | PR review mechanism |
-| `ceilings` | <ul><li><code>all</code></li><li><code>U0</code>–<code>U3</code> → <code>R0 &#124; R1 &#124; R2</code></li></ul> | Maximum autonomy rung (`U3` capped at `R1`) |
-| `lifts` | `U0 \| U1` → `R1 \| R2` | Low-risk autonomy lift |
-| `user_impact` | `U0`–`U3` → evidence list | Extra evidence on top of platform floor |
-| `ask` | <ul><li><code>two_way_timeout</code></li><li><code>digest</code></li><li><code>session_budget</code></li></ul> | Operator ask pacing |
-| `tpm` | <ul><li><code>pulse_days</code></li><li><code>harmonize_days</code></li><li><code>stale_wip_days</code></li><li>etc.</li></ul> | Hygiene audit thresholds |
+| `profile_default` | <ul><li><code>spine</code></li><li><code>deep</code></li><li>custom profile name</li></ul> | Starting work profile for new issues |
+| `escalate_on` | <ul><li><code>one-way-door</code></li><li><code>cross-repo-seam</code></li><li><code>U1</code>–<code>U3</code></li></ul> | Conditions that escalate an issue to `deep` |
+| `gates` | `<gate>: on \| lite \| once-at-end \| off` | Mode override; never `off` for:<ul><li><code>final-gates</code></li><li><code>user-impact</code></li></ul> |
+| `close` | `<stage>: on \| file-only \| off` | Close-out stage mode (for example `docs-and-skills`, `lift-to-sdk`, `improvement-loop`) |
+| `signoff` | <ul><li><code>one-way</code> (<code>human \| self</code>)</li><li><code>two-way</code> (<code>human \| self</code>)</li><li><code>unlock</code> (<code>on \| off</code>)</li><li><code>raise</code> (surface → gate list)</li></ul> | Door approval and surface-unlock controls (`signoff.waive` is refused) |
+| `review` | <ul><li><code>mechanism</code> (<code>adversarial-review \| linear-review \| both \| none</code>)</li><li><code>one-way</code> (never <code>none</code>)</li></ul> | PR review mechanism for general and one-way merges |
+| `routing` | <ul><li><code>runtime</code> (<code>claude \| opencode</code>)</li><li><code>model</code></li><li><code>effort</code> (<code>low \| medium \| high \| xhigh \| max</code>)</li><li><code>roles.tpm</code></li><li><code>roles.loop</code></li><li><code>roles.review</code></li></ul> | Runtime, model, and effort routing for agent sessions |
+| `ceilings` | `all \| U0..U3 \| U<n>:<crossing>` → `R0 \| R1 \| R2` | Maximum autonomy rung (`U3` capped at `R1`) |
+| `lifts` | `U0 \| U1` (optional `:<crossing>`) → `R1 \| R2` | Autonomy lift for low-risk changes |
+| `remediate` | <ul><li><code>on</code> (<code>final-gates-fail</code>, <code>unlock-gate-fail</code>)</li><li><code>loop</code> (default <code>follow-up</code>)</li><li><code>runtime</code> (<code>default</code>, <code>escalate</code>)</li><li><code>max_rounds</code> (<code>1</code>–<code>5</code>)</li><li><code>scope</code> (<code>findings-only</code>)</li></ul> | Bounded remediation loop after a failing gate |
+| `ask` | <ul><li><code>two_way_timeout</code> (<code>4h</code>–<code>720h</code> or <code>none</code>)</li><li><code>digest</code> (<code>off \| hourly \| daily</code>)</li><li><code>session_budget</code> (<code>1</code>–<code>20</code>, default <code>5</code>)</li></ul> | Operator Ask pacing and auto-timeout bounds |
+| `tpm` | <ul><li><code>pulse_days</code> (7)</li><li><code>harmonize_days</code> (3)</li><li><code>harmonize_min_children</code> (5)</li><li><code>stale_wip_days</code> (5)</li><li><code>capture_days</code> (7)</li><li><code>exempt_labels</code></li></ul> | Hygiene audit thresholds |
+| `user_impact` | `U0`–`U3` → evidence list (`revert-path`, `zero-downtime`, `e2e`, `rollback-rehearsal`) | Additional evidence on top of the immutable platform floor |
 
-## Receipt guarantees
+## Org floor keys (`mandated.yaml`)
 
-Every `eris gate record` call stores a structured JSON receipt bound to:
+| Floor key | Effect |
+|---|---|
+| `gates` | Minimum gate mode per kebab-case gate (`on \| once-at-end \| lite`; never `off`) |
+| `required_gates` | Gates that must remain required across every scope |
+| `signoff` | Minimum door controls (`one-way: human`, `two-way: human`, `unlock: off`, `raise`) |
+| `review` | Minimum PR review mechanism (`mechanism`, `one-way`) |
+| `user_impact` | Additional required evidence per `U0`–`U3` tier on top of the platform floor |
+| `close` | Minimum close-out stage mode (`on \| file-only`; never `off`) |
+| `ceilings` | Maximum allowed autonomy rung per door class |
+| `escalate_on` | Escalation conditions that always trigger `deep` |
+| `forbid_lifts` | Low-risk classes (`U0`, `U1`, or `U<0\|1>:<crossing>`) disallowed from rung lifts |
 
-- **Artifact identity:** `{ repo, branch, commit, path }` and SHA-256 digest (plus a compressed copy up to `48 KiB` for post-branch verification).
-- **Inline evidence:** `--evidence`, `--log`, `--test-run`, `--e2e`, and `--review-report` (`<= 16 KiB`), plus optional screenshots/videos (`<= 25 MiB`).
-- **Policy provenance:** Winning scope key, override mode, and count of dials clamped by the org floor.
-- **Idempotency:** Retries use a deterministic comment ID so rate limits never create duplicate Linear comments.
-- **Human authorization:** Optional passkey-backed mandate stamping marks the receipt as cryptographically authorized.
+## Surface registry (`.claude/surfaces.yml`)
+
+```yaml
+surfaces:
+  auth:
+    paths:
+      - "src/auth/**"
+      - "src/middleware/session.ts"
+    class_taxonomy: ".claude/vocabularies/auth.md"
+    severity_floor: high               # critical | high | medium | low
+    description: "Authentication and session verification boundaries."
+    one_way_unlock:
+      merge:
+        - posture-check
+        - linear-review:clean
+    entrypoints:
+      - srn:door:api/session           # graph door id linked to this surface
+    audit_ttl: 30d                     # <n>d or <n>h (default: 30d)
+    change_budget: 10                  # unlocked merges per audit (default: 10)
+    ledger: PAY-100                    # distinct Linear issue key per surface
+
+review_skills:
+  posture-check:
+    checklist: "skills/posture-check/references/classes.md"
+```
+
+- Linking a door under `entrypoints:` ensures any runtime file change reaching that external door owes the surface's lock and merge bar even when no `paths:` glob matches. Adding a link is a tightening; removing one is a loosening (`gate-monotone-wider`).
+- Unknown keys, YAML anchors/aliases, merge keys (`<<`), and multi-document files are rejected (`gate-surfaces-invalid`).
+
+## Org settings (`eris doctrine settings`)
+
+| Setting key | Valid values | Purpose |
+|---|---|---|
+| `skills_repo` | `<owner>/<repo>` or `unset` | Optional custom org skills repository installed via `eris org-skills install` |
+| `staleness` | <ul><li><code>soft</code></li><li><code>hard</code></li></ul> | Whether machines on an older `bundle_sha` receive a warning (`soft`) or a `409` refusal (`hard`) on receipt writes |
+| `ci.check_profile_in_ci` | <ul><li><code>on</code></li><li><code>off</code></li></ul> | Whether `eris gate ci` enforces the posture's `profile_default` leg on PRs |
+| `ci.untracked_prs` | <ul><li><code>block</code></li><li><code>warn</code></li><li><code>allow</code></li></ul> | How `eris gate ci` handles PRs without a Linear issue key |
+| `ci.bot_allowlist` | Comma-separated logins or `none` | GitHub logins permitted to open untracked PRs (still blocked on registered surfaces) |
+| `spend_cap_calls` | Positive integer or `unset` | Monthly ceiling on billable `POST /v1/gates/*` writes (`402 spend_cap_reached`) |
+
+## Stored receipt & archive guarantees
+
+- **Commit-pinned artifacts:** Git artifacts record `{ repo, branch, commit, path }` and SHA-256 (`gate-artifact-uncommitted` if dirty or unpushed), plus a gzipped copy up to `48 KiB` for post-branch re-verification.
+- **Inline evidence & media:** Inline `--evidence`, `--log`, `--test-run`, `--e2e`, and `--review-report` cap at `16 KiB`; `--screenshot` and `--video` cap at `25 MiB`.
+- **Policy provenance:** Every receipt stamps `scope`, `mode`, and `clamped_count` from the resolved policy bundle.
+- **Mandate stamping:** Passing `--mandate <handle>` (or `ERIS_MANDATE`) stamps a cryptographically verified passkey receipt; widening policy pushes require passkey sign-off (`403 policy_widening_requires_passkey`). See [Mandate](/mandate).
+- **Operator Asks:** `eris ask` binds blocking human decisions to Linear issues and PRs, delivering interactive buttons to Dash (`https://dash.sibylline.group/asks`) and Slack. One-way asks never time out and require a human principal.
+- **Forensic retention archive:** Admins set retention to `off`, `1y`, `3y`, or `7y` via `eris gates retention set <window>`. `eris gates archive` (`GET /v1/gates/archive?after=&limit=`) pages oldest-first confirmed receipts and stored CI attestations with exact stored JSON and SHA-256 digests.
+
+## Dash views & permalinks
+
+| URL | Contents |
+|---|---|
+| `https://dash.sibylline.group/gates` | Active posture, recent receipts, policy version history, and monthly usage |
+| `https://dash.sibylline.group/gates/doctrines` | Visual posture editor, Scope Switcher, Org Floor panel, and Review Changes diff |
+| `https://dash.sibylline.group/gates/workflows` | Work/close profiles and org-authored loop runbooks |
+| `https://dash.sibylline.group/gates/settings` | Policy staleness, CI rules, spend cap, and forensic archive download |
+| `https://dash.sibylline.group/gates/approve` | Manual passkey approval page for widening policy changes |
+| `https://dash.sibylline.group/gates/receipt/<id>` | Permanent receipt permalink (by 64-hex SHA or 12+ hex prefix) |
+| `https://dash.sibylline.group/gates/doctrine/<id>` | Doctrine posture snapshot cited by a receipt |
+| `https://dash.sibylline.group/gates/review/<id>` | Machine-checked review report breakdown |
+| `https://dash.sibylline.group/gates/artifact/<id>` | Content-addressed stored artifact copy |

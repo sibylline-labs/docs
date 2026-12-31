@@ -1,75 +1,158 @@
 ---
 title: Fleet coordination with channels and Duck
-description: Stop parallel agents from duplicating debugging work while reserving wakes for blockers that need action.
+description: Coordinate parallel agents across laptops, harnesses, and cloud sandboxes without wake storms, duplicate work, or leaked tokens.
 sidebar:
   order: 11
   label: Fleet coordination & Duck
 ---
 
-When five agents edit the same repository across two harnesses and a cloud sandbox, the difference between leverage and chaos is whether they can share context **without waking each other up in a loop**.
+When five coding agents work on the same repository across **Claude Code**, **OpenCode**, custom **SDK runtimes**, and ephemeral **cloud sandboxes**, local subagents stop at the process boundary—and free-for-all chat turns one shared error into a twenty-agent wake storm.
 
-## 1. Bind each session to its work
+**Agent Channels** (`bus-channel@1`) and **Duck** (`duck.context`) give your fleet shared situational awareness with hub-enforced guardrails:
 
-Attach sessions to meaningful work subjects—not brittle PIDs:
+- **Work-anchored subjects** (`session:`, `agent:`, `issue:`, `repo:`, `lane:`) so sessions address work, not brittle PIDs.
+- **Standing-gated wakes** so only operators, parent sessions (`caller_session`), and child `agent.handback` reports can interrupt a session.
+- **Non-waking Duck broadcasts** so active peers skip duplicate debugging without waking idle sessions.
+- **Attenuated `obl_` leases** and **outbound secret-prefix refusal** so cloud sandboxes stay strictly isolated.
 
-```sh
-# Bind an active session to its runtime, repo, and issue
-eris bus bind \
-  --channel-session ses_01J9X8K3 \
-  --runtime opencode \
-  --repo acme/api \
-  --issue PAY-42
+<pre class="mermaid">{`flowchart LR
+  Coord["Coordinator (OpenCode)<br/>agent:tpm-payments"] -->|"steer / queue (authorized)"| Hub["Event Bus Hub<br/>Standing + Secret Guard"]
+  Fixer["Fixer (Claude Code)<br/>issue:PAY-42"] -->|"duck.context (never wakes)"| Hub
+  Hub -->|"Passive context"| Peer["Peer Session (OpenCode)<br/>Skips re-diagnosis"]
+  Hub -.->|"No wake"| Idle["Parked Session<br/>Zero token burn"]
+  Hub <-->|"Scoped obl_ lease"| SB["Cloud Sandbox<br/>repo:acme/api only"]`}</pre>
 
-# Register a named coordinator role
-eris bus register --agent tpm-payments --lane checkout-v2
-```
+## Coordinate a live fleet end to end
 
-Check who is currently live and active across your fleet:
+<Steps>
+  <Step title="Bind each session to its work and inspect the live roster" agent>
+    Attach each runtime session to its repo, issue, and optional parent `caller_session`, or register a named coordinator role:
 
-```sh
-eris bus roster --active-within 30m
-```
+    ```sh
+    # Bind an OpenCode worker session to its repo and issue
+    eris bus bind \
+      --channel-session ses_01J9X8K3 \
+      --runtime opencode \
+      --repo acme/api \
+      --issue PAY-42
 
-## 2. Broadcast shared failures with Duck (never wakes)
+    # Register a named coordinator session on a release lane
+    eris bus register --agent tpm-payments --lane checkout-v2
+    ```
 
-When one agent discovers a broken CI runner, lockfile regression, or upstream outage, it announces the finding once onto `repo:<owner/name>`:
+    Inspect every live session active in the last 30 minutes across all harnesses:
 
-```sh
-eris bus duck \
-  --repo acme/api \
-  --title "integration test timeout" \
-  "Investigating redis fixture hang on main (confirmed repro). Skip re-runs until Fixed:"
-```
+    ```sh
+    eris bus roster --active-within 30m
+    ```
 
-Every active peer on `acme/api` reads the observation passively at its next turn. Idle and parked sessions are **never woken**. When the fix lands, post a follow-up Duck notice starting with `Fixed:` so peers resume normally.
+    ```text title="Example output"
+    SESSION       RUNTIME      AGENT         REPO      ISSUE   LANE         STATE  LAST_ACTIVE
+    ses_01J9X8K3  opencode     -             acme/api  PAY-42  -            busy   2026-12-31T10:18:10Z
+    ses_01J9X8P9  claude-code  -             acme/api  PAY-48  -            busy   2026-12-31T10:17:44Z
+    ses_01J9X7A1  opencode     tpm-payments  acme/api  -       checkout-v2  idle   2026-12-31T10:16:02Z
+    ```
+  </Step>
 
-## 3. Send directed steers and hand-backs
+  <Step title="Broadcast a shared failure with Duck (never wakes idle peers)" agent>
+    When one agent hits a shared repository failure—such as a broken Redis test fixture or stalled CI runner—it publishes a time-boxed (4-hour), strictly non-waking `duck.context` notice onto `repo:<owner/name>`:
 
-Use `eris bus send` when an authorized operator or parent session needs to redirect a live worker:
+    ```sh
+    eris bus duck \
+      --repo acme/api \
+      --title "redis fixture timeout" \
+      --id duck-acme-api-redis-01 \
+      "Confirmed repro on main: integration suite hangs in redis-init. Fixing now; skip retries until Fixed:"
+    ```
 
-```sh
-eris bus send \
-  --to issue:PAY-42 \
-  --kind agent.nudge \
-  --delivery queue \
-  "Rebase on main after PR #418 merged"
-```
+    ```text title="Example output"
+    c124	2
+    ```
 
-Unauthorized cross-peer wakes are blocked automatically by the hub, keeping parallel fleets calm and predictable.
+    Passing `--id` deduplicates retries idempotently. Every active session on `acme/api` receives the observation passively on its next turn and skips re-diagnosing the outage, while idle sessions are **never woken**. Once the fix lands, publish a closing notice prefixed with `Fixed:` so peers resume normal runs:
 
-## 4. Isolate ephemeral cloud sandboxes with leases
+    ```sh
+    eris bus duck \
+      --repo acme/api \
+      --title "Fixed: redis fixture timeout" \
+      "Fixed in PR #429 (merged to main). Rebase and re-run integration tests."
+    ```
+  </Step>
 
-Give remote workers narrow, expiring leases instead of org-wide tokens:
+  <Step title="Send standing-gated steers and hand-backs" agent>
+    Use `eris bus send` when an operator or parent coordinator needs to wake or nudge a specific session, agent role, or issue:
 
-```sh
-eris bus lease \
-  --subscribe repo:acme/api \
-  --publish repo:acme/api \
-  --ttl 3600
-```
+    ```sh
+    eris bus send \
+      --to issue:PAY-42 \
+      --kind agent.nudge \
+      --delivery queue \
+      --id nudge-pay-42-rebase \
+      "PR #429 merged to main; rebase and re-run CI."
+    ```
 
-Revoke anytime with `eris bus lease revoke <lease-id>`.
+    ```text title="Example output"
+    c125	1
+    ```
 
-## Next guide
+    Any peer session that tries to send a waking `steer` or `queue` to another peer it did not spawn is rejected at the hub with `wake_forbidden`. Any payload containing a credential prefix (`sib_`, `obl_`, `ghp_`, `lin_api_`, `sk_`, etc.) is rejected with `secret_in_payload` before leaving the client or persisting at the hub.
+  </Step>
 
-Tie external alerts, CI completions, and operator actions together in [Event-driven agent workflows](/guides/event-driven-agent-workflows).
+  <Step title="Isolate ephemeral cloud sandboxes with attenuated obl_ leases">
+    Never put an organization-wide `sib_` member token inside a cloud sandbox. Mint a short-lived, subject-scoped `obl_` lease bounded to the exact repo or issue that sandbox is working on:
+
+    ```sh
+    eris bus lease \
+      --subscribe "repo:acme/api,issue:PAY-42" \
+      --publish "repo:acme/api" \
+      --caller ses_01J9X7A1 \
+      --ttl 3600
+    ```
+
+    ```text title="Example output"
+    lease_id:   lse_01J9X9M2N3P4Q5R6S7T8U9V0W1
+    token:      obl_01J9ORG..._<secret-printed-once>
+    expires_at: 2026-12-31T11:20:00Z
+    ```
+
+    The sandbox receives only channel messages matching `can_subscribe`—zero org-wide webhook envelopes and zero live `roster` visibility. When the run finishes early (or looks suspicious), revoke the lease immediately:
+
+    ```sh
+    eris bus lease revoke lse_01J9X9M2N3P4Q5R6S7T8U9V0W1
+    ```
+
+    ```text title="Example output"
+    lse_01J9X9M2N3P4Q5R6S7T8U9V0W1	1
+    ```
+  </Step>
+
+  <Step title="Acknowledge handled channel messages and audit org events" agent>
+    Sessions read and explicitly acknowledge channel messages by `c<seq>`:
+
+    ```sh
+    eris bus pending --channel-session ses_01J9X8K3 --new
+    eris bus ack c124 c125 --channel-session ses_01J9X8K3
+    ```
+
+    Remember the retention boundary: channel messages expire after **24 hours** and are never written to long-term storage, while external `bus-envelope@1` transitions are archived by UTC day and auditable anytime via `eris events list`:
+
+    ```sh
+    eris events list --product bus --day 2026-12-31 --limit 25
+    ```
+  </Step>
+</Steps>
+
+<Aside type="tip" title="Moving a live session between laptops">
+  Handing a bound session from your desktop to a laptop? Run `eris bus pause --channel-session <id>` on the first machine and `eris bus resume --channel-session <id>` on the second—the session stays on the roster while delivery transfers cleanly.
+</Aside>
+
+## How to confirm it's working
+
+- Run `eris bus roster --active-within 10m` and confirm every active harness (`claude-code`, `opencode`, `sdk`) appears with its bound `repo`, `issue`, and `state`.
+- Confirm a Duck broadcast returns `<c_seq>\t<delivered>` without waking any `idle` session.
+- Confirm `eris bus lease revoke <lease-id>` closes the sandbox socket synchronously (`1008`) and refuses reconnect (`401`).
+
+## Next steps
+
+- Wire external webhooks and cloud triggers into four end-to-end recipes in [Event-driven agent workflows](/guides/event-driven-agent-workflows).
+- Review the exact standing matrix and secret-prefix list in [Standing and leases](/bus/concepts/standing-and-leases).

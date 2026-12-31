@@ -1,24 +1,46 @@
 ---
 title: Teleport Mobility
-description: Move messy, in-flight agent work between laptop and cloud without losing edits or risking secret leaks.
+description: Move messy, in-flight OpenCode V2 sessions between laptop, BYO servers, and cloud without losing edits or causing split-brain forks.
 sidebar:
   order: 2
   label: Teleport Mobility
 ---
 
-`@sibylline-labs/opencode-teleport` moves an active OpenCode V2 session across machines without losing unpushed commits, uncommitted edits, or a single conversation turn.
+`@sibylline-labs/opencode-teleport` moves an active OpenCode V2 session across machines without losing unpushed commits, staged or unstaged edits, non-ignored untracked files, or a single conversation turn. It works both with **BYO remote servers** (zero Sibylline account required, MIT open source) and with **Sibylline Cloud** zero-secret sandboxes.
+
+## Single-writer lease lifecycle
+
+Every teleported session is tracked in `.git/teleport-leases.json` using an atomic `O_EXCL` lockfile and temp-file rename. Only one machine owns the active writer lease at any time:
+
+<pre class="mermaid">{`stateDiagram-v2
+  [*] --> local_active
+  local_active --> handing_off: teleport push / cloud
+  handing_off --> handed_off: remote commit ok
+  handing_off --> local_active: push failed (rollback)
+  handed_off --> local_active: teleport pull / local`}</pre>
+
+- **Prompt-admission guard:** While a session is `handed_off`, the OpenCode V2 plugin refuses new local prompts (`lease_handed_off`) so your laptop and remote copy cannot diverge into split-brain edits.
+- **Compensating rollback:** If `teleport push` or `teleport cloud` fails before the remote target commits, the local `handing_off` lock automatically reverts to `local_active`. On the destination side, any patch-apply or session-import failure rolls back the destination worktree and restores its prior session backup.
+- **Divergence guard on return:** Before `teleport pull` pauses or exports a remote run, it computes your local workspace fingerprint. If uncommitted local edits were made after handoff, it refuses with `workspace_diverged`—leaving the remote session untouched until you commit, stash, or pass `--force`.
 
 ## The `teleport-bundle@1` pipeline
 
-1. **Quiesce & drain:** Interrupts and waits for the local OpenCode V2 session so no in-flight message is dropped during export.
-2. **Atomic workspace capture:** Bundles unpushed commits (`base_sha..HEAD`), exact staged and unstaged binary diffs, and non-ignored untracked files into a deterministic gzipped POSIX ustar archive.
-3. **Fail-closed safety scan:** Before any network call, scans diff additions and untracked files—blocking `.env`, `.secret.env`, `.dev-credentials`, private keys, provider tokens, high-entropy assignments, binary untracked files, symlinks, and path-traversal entries without echoing secret values.
-4. **Single-writer lease handoff:** Atomically transitions `.git/teleport-leases.json` under an `O_EXCL` lockfile:
-   - `local_active` → `handing_off(op_token)` → `handed_off(lease_id, remote, handoff_fingerprint)`.
-   - While `handed_off`, the OpenCode plugin blocks new local prompts (`lease_handed_off`) to prevent split-brain forks.
-   - If the remote push fails before committing, the local lease automatically rolls back to `local_active`.
-5. **Lossless pull back home:** `teleport pull` computes the current local workspace fingerprint and refuses (`workspace_diverged`) if edits occurred after handoff unless `--force` is passed. Otherwise it restores remote commits, diffs, untracked files, and the updated transcript under the exact `ses_...` ID.
+Every handoff walks five deterministic stages:
+
+1. **Quiesce & drain:** Interrupts and waits for the local OpenCode V2 session so no in-flight message or tool call is dropped during export.
+2. **Atomic workspace capture:** Bundles unpushed commits (`base_sha..HEAD`), exact staged and unstaged binary diffs, and non-ignored untracked files into a deterministic gzipped POSIX ustar archive alongside the full session transcript.
+3. **Fail-closed pre-flight safety scan:** Before a single byte leaves your machine, Teleport scans diff additions, untracked files, unpushed commit history (paths, content, and metadata), branch names, and `origin` URLs. It blocks `.env`, `.secret.env`, `.dev-credentials`, private keys, cloud/provider tokens, high-entropy assignments, binary untracked files (`binary_file_refused`), symlinks, and path-traversal entries (`unsafe_archive_entry`)—without ever printing raw secret values.
+4. **Remote materialization & attach:** Restores the git bundle, patches, untracked files, and transcript on the destination (`rpc`, `ssh`, `local`, or `cloud`). In Sibylline Cloud mode, the ephemeral microVM receives your code and transcript with zero local `.env` files or personal SSH/GitHub tokens, and attaches via a short-lived in-memory password that is never written to `.git/teleport-leases.json` or stdout logs.
+5. **Lossless pull back home:** `teleport pull` (or `teleport local` for the sole handed-off session) restores remote commits, patches, untracked files, and the updated transcript under the exact original `ses_...` ID, then reclaims `local_active`.
 
 ## Origin-bound credentials
 
-Basic auth passwords (`OPENCODE_SERVER_PASSWORD`, `TELEPORT_REMOTE_PASSWORD`) and cloud bearer tokens are pinned strictly to their configured origin and never forwarded across unexpected HTTP redirects (`auth_origin_mismatch`).
+Basic auth passwords (`OPENCODE_SERVER_PASSWORD`, `TELEPORT_REMOTE_PASSWORD`) and cloud bearer tokens (`TELEPORT_CLOUD_TOKEN` or `~/.config/opencode-teleport/credentials.json` with mode `0600`) are pinned strictly to their configured origin. Local passwords are never sent to remote servers, and authenticated requests never follow unexpected HTTP redirects (`auth_origin_mismatch`).
+
+## Transcript-only and multi-session handoffs
+
+- **Transcript-only mode (`--clean` / `--session-only`):** Skip dirty local files and transfer only the clean `origin` branch plus conversation history when you want a fresh workspace on the destination.
+- **Batch offload (`teleport offload`):** Offload multiple active local sessions in the background (`--all-active` or repeatable `--session <ses_id>`) before closing your laptop.
+- **Fleet lift (`teleport fleet`):** Lift a lead session and the child sessions it launched via the [Event Bus](/bus) to Sibylline Cloud together (`teleport fleet push`, `teleport fleet status`, `teleport fleet pull`). Every member is pre-scanned first; if one fails, nothing moves.
+
+Walk through a full handoff end to end in [Teleport a Live Worktree](/guides/teleport-live-worktree), or configure your own remote devbox in [BYO Server Reference](/cloud-agents/reference/byo-server).

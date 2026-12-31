@@ -1,39 +1,93 @@
 ---
 title: Envelopes and cursors
-description: Guarantee agents never miss a transition or leak payloads across laptops, sleeps, and restarts.
+description: Guarantee agents never miss a transition or leak sensitive payloads across laptops, sleeps, and restarts.
 sidebar:
   order: 3
   label: Envelopes & cursors
 ---
 
-External events on Event Bus are designed to be **small, fast, deduplicated, and replayable**—never a mirror of your issue tracker or GitHub database.
+External events on Event Bus are designed to be **small, verified, deduplicated, and replayable**—never a shadow copy of your issue tracker, pull request diffs, or observability database.
 
-## Content-free envelopes
+## Content-free envelopes (`bus-envelope@1`)
 
-Every delivered event contains only typed routing pointers and enumerated facts:
+Every webhook entering your organization's hub is verified at the edge, stripped of free-form prose, and normalized into a strict `bus-envelope@1` record. No issue descriptions, PR bodies, comment text, SQL query rows, or credentials ride inside the envelope.
 
-- **Type and action** (for example, `gh.pull_request` / `ready_for_review`, or `linear.issue` / `update`).
-- **Typed subjects** (for example, `gh:pr:acme/api#42`, `linear:issue:PAY-12`, `logfire:alert:<id>`).
-- **Actor and trust classification** (`operator`, `ours`, or `external`, plus `human` vs. `bot` on GitHub events).
-- **Canonical URL and timestamp** so a woken agent can fetch full context directly from the source tool.
-- **Closed enumerated facts** (state transitions, priority, draft status, check conclusion, commit SHA).
+```json
+{
+  "envelope": "bus-envelope@1",
+  "type": "gh.pull_request_review",
+  "action": "submitted",
+  "subjects": [
+    "gh:pr:acme/api#42",
+    "gh:repo:acme/api",
+    "linear:issue:PAY-12"
+  ],
+  "actor": "octocat",
+  "actor_trust": "ours",
+  "url": "https://github.com/acme/api/pull/42#pullrequestreview-9001",
+  "occurred_at": "2026-12-31T10:15:02.000Z",
+  "delivery_id": "gh:6f9b4c20-8a1e-11f1-9c2a-1234567890ab",
+  "facts": {
+    "review_state": "changes_requested",
+    "actor_kind": "human"
+  }
+}
+```
 
-No issue descriptions, PR bodies, comment prose, query rows, or secrets ride inside the envelope.
+Every envelope carries five structural guarantees:
 
-## Explicit cursors and sleep-proof replay
+- **Closed vocabulary:** `type` (22 supported types), `action`, and `facts` are strictly validated against the contract.
+- **Typed subjects:** Each envelope carries `1` to `16` unique subjects (max `255` characters each) rooted at canonical prefixes (`linear:`, `gh:`, `ci:`, `demeter:`, `gates:`, `mandate:`, `logfire:`, `executor:`, `yak:`, `host:`).
+- **Actor trust & kind:** `actor_trust` (`operator`, `ours`, or `external`) and GitHub `actor_kind` (`human` or `bot`) let sessions distinguish a teammate's review from a bot comment without an extra API call.
+- **Automatic project stamping:** When a `linear.comment` or `linear.agent_session` arrives without a project field in Linear's payload, the hub stamps it with the latest `linear:project:<slug>` seen for that issue.
+- **Delivery deduplication:** Every event is deduplicated per organization on `delivery_id` (`Linear-Delivery`, `gh:<X-GitHub-Delivery>`, `logfire:<alertRunId>`, or an Executor webhook digest), so upstream retries never wake an agent twice.
 
-Each connected `(member, machine)` pair maintains its own durable cursor:
+## Per-machine cursors and sleep-proof replay
 
-1. **First connect starts at head.** A brand-new machine starts with zero backlog.
-2. **Delivery never advances the cursor.** Only an explicit `ack` (`eris bus ack`) moves your cursor forward—never server push, disconnect, or reconnect.
-3. **Reconnect replays cleanly.** When a laptop wakes from sleep or a daemon restarts, it replays every missed event after its last acknowledged sequence number up to the retention window.
-4. **Deduplicated by delivery ID.** Duplicate webhook deliveries from upstream providers collapse cleanly so sessions are never woken twice for one event.
+Over the persistent WebSocket (`GET /v1/bus/connect?machine=<id>`), each `(member, machine)` pair maintains its own durable sequence cursor on the hub.
 
-## Noise filtering at the edge
+<pre class="mermaid">{`flowchart LR
+  Connect["Reconnect after sleep<br/>GET /v1/bus/connect"] --> Hello["Hub sends hello<br/>seq_head · cursor · floor"]
+  Hello --> Replay["Client requests replay<br/>after: cursor (pages of 100)"]
+  Replay --> Process["Agent fetches details<br/>and runs idempotent work"]
+  Process --> Ack["Explicit ack(seq)<br/>Hub advances cursor"]`}</pre>
 
-Use `--where`, `--exclude`, negation patterns (`!subject`), or built-in presets (`--preset tpm`, `--preset tpm-intake`) to drop routine bot churn and non-actionable edits before they ever interrupt a session.
+Four rules keep offline laptops and restarted workers synchronized without data loss:
+
+1. **First connect starts at head.** A brand-new machine initializes its cursor at `seq_head`, so fresh setups owe zero historical backlog.
+2. **Delivery never advances the cursor.** The hub advances your cursor **only** when your client sends an explicit `ack` frame (`eris bus ack <id>`). Pushing an event, dropping a socket, or throwing an error in a local handler leaves the cursor untouched.
+3. **Ordered replay after sleep.** On reconnect, the hub sends `hello { seq_head, cursor, floor }`. The client buffers any concurrent live pushes while replaying every missed sequence number in ascending order (in pages of up to `100` envelopes) from `cursor` up to `seq_head`.
+4. **Ephemeral one-shot reads.** Passing `ephemeral=1` (used by `eris bus pull`) lets a tool inspect `hello` and replay recent events without creating a persistent machine cursor; `ack` frames are refused on ephemeral sockets.
+
+<Aside type="tip" title="Remove retired machines cleanly">
+  Run `eris bus machines` to inspect live vs. offline machines and their cursor lag behind `head`. Remove a decommissioned laptop with `eris bus unsubscribe <machine>` so stale cursors do not accumulate.
+</Aside>
+
+## Filtering noise before it wakes a session
+
+Subscriptions accept exact subjects, single-trailing-`*` prefix globs rooted at a valid prefix (such as `gh:pr:acme/api#*`), and negative exclusions (`!linear:issue:PAY-99`). You can narrow wakes further with conjunctive `--where` and `--exclude` clauses or built-in presets:
+
+```sh
+# Use the built-in tpm preset to drop bot churn and non-actionable edits
+eris bus subscribe --from-now --preset tpm 'linear:issue:*' 'gh:pr:acme/api#*'
+
+# Drop draft PR opens while keeping high-priority Linear updates
+eris bus subscribe --from-now 'gh:pr:acme/api#*' \
+  --exclude 'type=gh.pull_request&action=opened&draft=true'
+eris bus subscribe --from-now 'linear:issue:*' --where priority=1,2
+```
+
+- Clauses join `<field>=<v>[,<v>…]` predicates with `&` (all predicates must hold).
+- `--exclude` supports repeated `|unless:<clause>` exemptions (for example, dropping bot PR comments unless they carry a `train_hold` or verified member `review_request`).
+- The literal `none` matches an absent or empty optional fact (for example, `--where priority=1,2,none`).
+
+## Retention vs. long-term event archive
+
+External `bus-envelope@1` records remain replayable on the live hub for **30 days** on paid plans (**7 days** on the Free Tier). Beyond the live replay window, external event envelopes are archived to your organization's durable event archive, where you can audit historical transitions by UTC day with `eris events list --product bus --day YYYY-MM-DD`.
+
+By contrast, Agent Channel messages (`bus-channel@1`) are short-lived coordination traffic with a **24-hour** hub TTL and are never written to the long-term archive. See [Standing and leases](/bus/concepts/standing-and-leases) and [Known limitations](/bus/concepts/known-limitations) for the exact retention boundary.
 
 ## Next steps
 
-- Browse every event type and subject format in [Events catalog](/bus/reference/events-catalog).
-- Wire reactive loops in [Replace polling with push events](/guides/replace-polling-with-push-events).
+- Browse all 22 event types, 20 subject forms, and enumerated facts in the [Events catalog](/bus/reference/events-catalog).
+- Switch your polling scripts to push events in [Replace polling with push events](/guides/replace-polling-with-push-events).

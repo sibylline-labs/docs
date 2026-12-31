@@ -1,52 +1,91 @@
 ---
-title: Pricing
-description: Start locally at zero cost and only pay as active seats scale beyond the free tier.
+title: Pricing & Plans
+description: Start with zero-account open-source wedges and an Always-On Free Tier (first 3 active seats free forever), then scale with transparent à la carte and bundle pricing.
 sidebar:
   order: 3
   label: Pricing
 ---
 
-Sibylline separates **zero-account open-source wedges** (`$0` forever) from **hosted Olympus Cloud**, where your first **`3` active seats per priced product are free forever**.
+Sibylline pairs **zero-account open-source wedges** (`$0` forever under MIT and Apache-2.0) with an **Always-On Free Tier** and transparent **à la carte + automatic bundle** pricing on **Olympus Cloud**—with zero surprise trial cliffs and zero data deletion on billing lapses.
 
-## Open-Source Wedges (`$0` Forever)
+<Aside type="tip" title="First 3 active seats per priced product are always free">
+  On every priced Olympus product, **seats `#1`–`#3` cost `$0 / month` forever**—on both the Always-On Free Tier and paid à la carte subscriptions. You pay only for seats **`#4` and above** (plus any live service tokens scoped to that product beyond your `3`-token free allowance):
 
-Run locally or in CI with zero Olympus account and zero seat fees:
+  - **`1`–`3` active seats** → **`0` billed seats** (`$0 / month` for seats forever)
+  - **`4` active seats** → **`1` billed seat** (seat `#4` only)
+  - **`10` active seats** → **`7` billed seats** (seats `#4`–`#10` only)
+</Aside>
 
-- **MIT:** `@sibylline-labs/mandate*`, `@sibylline-labs/pragma`, `@sibylline-labs/agent-bus`, `@sibylline-labs/opencode-teleport`, `@sibylline-labs/hera`
-- **Apache-2.0:** `@sibylline-labs/eris`, `sibylline-labs/gates-action@v2`
+## Zero-Account Open-Source Wedges (`$0` Forever)
 
-## Always-On Free Tier (`≤ 3` Active Seats)
+Run locally or in CI with zero Olympus account, zero API token, and zero seat fees:
 
-On every priced Olympus product, **seats `#1`–`#3` cost `$0 / month` forever** — both on the Always-On Free Tier and on paid à la carte subscriptions:
+- **Apache-2.0:** `@sibylline-labs/eris` (CLI, local Gitleaks/redaction, Workbench), `sibylline-labs/gates-action@v2` (composable PR check packs, `gates.yaml`, offline attestations).
+- **MIT:** `@sibylline-labs/mandate*` (offline WebAuthn ES256 passkey proofs, `< 1 ms` Edge HTTP PoP), `@sibylline-labs/pragma` (AST boundary gates and local graphs), `@sibylline-labs/agent-bus`, `@sibylline-labs/opencode-teleport`, and `@sibylline-labs/hera`.
+
+## All-10-Products Commercial Matrix
+
+Platform infrastructure (`Accounts` and `Linear Proxy`) is included at `$0` on every organization. The 8 commercial products are priced independently on a `$3 / $5 / $9` per-billed-seat ladder. Early Access products remain free while flagged prior to general availability.
+
+| Product | Status | Always-On Free (`≤ 3` Active Seats) | Paid À La Carte (Seats `#4+`) | Paid Included Usage (Per Billed Seat) | Metered Overage / Hosted LLM |
+| --- | --- | --- | --- | --- | --- |
+| **[Accounts](/platform/organizations)** | GA · Platform | Included (`$0`, `3` live service tokens) | Included (`$0`) | — | Excess live service tokens beyond `3` bill as seats on their scoped products |
+| **Linear Proxy** | GA · Platform | Included (`$0`, workspace Linear quota) | Included (`$0`) | — | None (bounded by workspace Linear quota) |
+| **[Eris Yaks](/yaks)** | GA | `150` yaks/mo *(AI routing included)* | **`$3`** / billed seat / mo | `2,500` yaks / billed seat / mo *(fair use)* | Fair-use ceiling; no per-yak overage |
+| **[Socrates](/socrates)** | GA | Deterministic `$0` (`2` projects, `$0` LLM) | **`$3`** / billed seat / mo | Deterministic `$0` baseline included | Optional hosted LLM **`1.25×`** cost |
+| **[Event Bus](/bus)** | GA *(Linear-free)* | `25,000` events/mo · `6` sockets · `7d` retention | **`$3`** / billed seat / mo | `250,000` events / billed seat / mo · `30d` retention | **`$0.50`** / `100,000` events |
+| **[Multi-Tenant Graph](/pragma)** | Early Access | `3` repos · `100` pushes/mo | **`$3`** / billed seat / mo | `5,000` pushes / billed seat / mo | **`$1.00`** / `10,000` pushes |
+| **[Formal Gates](/gates)** | GA | `25,000` calls/mo · `30d` retention · `0` decisions | **`$5`** / billed seat / mo | `200,000` calls / billed seat / mo | <ul><li>**`$1.50`** / `100,000` calls</li><li>**`1.25×`** cost on `POST /v1/decisions`</li></ul> |
+| **[Mandate](/mandate)** | Early Access *(Linear-free)* | `1,000` verifications/mo · `50` passkeys | **`$5`** / billed seat / mo | `50,000` verifications / billed seat / mo | **`$0.50`** / `50,000` verifications |
+| **[Ambient Lore](/lore)** | Early Access *(Linear-free)* | Local sync + `$0.50`/org/mo LLM cap | **`$5`** / billed seat / mo | `$1.00` / billed seat / mo *(min `$5.00`/org/mo)* | Hosted LLM **`1.25×`** cost or BYOK |
+| **[Cloud Agents](/cloud-agents)** | Early Access | `2` compute-hours/mo *(BYOK-only)* | **`$9`** / billed seat / mo | `10` compute-hours / billed seat / mo | <ul><li>**`$0.35`** / compute-hour</li><li>**`1.25×`** cost hosted LLM</li></ul> |
+
+## Seats, Pooled Usage & Bundle Math
+
+A **seat** is an active organization member holding at least one live CLI `user` token scoped to that product. Browser-only Dash viewers never consume a seat, and one developer signed in on multiple machines counts as **one seat**.
 
 ```text
 billableSeats = max(0, activeSeats - 3) + max(0, scopedServiceTokens - 3)
+includedUsage = freeTierBase + (billedSeats × paidPerSeatAllowance)
 ```
 
-Browser-only portal viewers never consume a seat, and `3` live Service Tokens are included at `$0`.
+For example, on **Formal Gates** (`25,000` free base + `200,000` calls per billed seat per UTC month):
 
-## Paid À La Carte (Seats `#4+`)
+| Active Seats | Billed Seats | Monthly Seat Cost *(list)* | Pooled Included Calls / Month |
+| --- | --- | --- | --- |
+| **`1`–`3` seats** | `0` | **`$0.00`** | **`25,000`** calls |
+| **`4` seats** | `1` | **`$5.00`** | **`225,000`** calls (`25,000 + 200,000`) |
+| **`10` seats** | `7` | **`$35.00`** | **`1,425,000`** calls (`25,000 + 1,400,000`) |
 
-| Tier | Products | Monthly List Price / Billed Seat |
-| --- | --- | --- |
-| **Platform** | Accounts, Linear Proxy | **`$0` included** |
-| **`$3` tier** | Eris Yaks, Socrates, Olympus Bus, Multi-Tenant Graph *(Early Access)* | **`$3` / billed seat / mo** |
-| **`$5` tier** | Formal Gates, Hosted Mandate *(Early Access)*, Dionysus / Lore *(Early Access)* | **`$5` / billed seat / mo** |
-| **`$9` tier** | Demeter Cloud *(Early Access)* | **`$9` / billed seat / mo** |
+### Automatic Seat-Only Bundle Discounts
 
-Growing past `3` active seats triggers a **14-day Team Upgrade Trial** per product with no card upfront. Metered overages (events, calls, verifications, pushes, compute-hours) and optional hosted LLM usage (`1.25×` cost-plus) bill in arrears. Teams on `≤ 3` seats can opt into metered usage alone while keeping seats free.
+Paying for multiple commercial products applies an automatic discount to recurring **seat line items**—no sales call or SKU switch required:
 
-## Automatic Seat-Only Bundle Discounts
+| Active Paid Products | Automatic Seat Discount | Example Stack | List / Billed Seat | Net / Billed Seat |
+| --- | --- | --- | --- | --- |
+| **1 product** | `0%` | Formal Gates only | `$5.00` | **`$5.00`** |
+| **2–3 products** | **`15%`** | Yaks + Socrates + Gates | `$11.00` | **`$9.35`** |
+| **4–5 products** | **`25%`** | Yaks + Socrates + Gates + Bus + Graph | `$17.00` | **`$12.75`** |
+| **6+ products (Full Suite)** | **`35%`** | All 8 commercial products | `$36.00` | **`$23.40`** |
 
-| Active Paid Products | Automatic Seat Discount |
-| --- | --- |
-| **1 product** | `0%` |
-| **2–3 products** | **`15%`** |
-| **4–5 products** | **`25%`** |
-| **6+ products** | **`35%`** |
-
-<Aside type="note" title="Seat lines only">
-  Automatic bundle discounts apply strictly to recurring seat line items — metered overages and `1.25×` hosted LLM usage are billed at list rates.
+<Aside type="caution" title="Bundle discounts apply to seat lines only">
+  Automatic `15%`, `25%`, and `35%` discounts apply strictly to recurring seat items—never to metered overages or pass-through `1.25×` hosted LLM usage. Usage-only opt-in lines (`0` billed seats) do not count toward the bundle tier.
 </Aside>
 
-On **Hosted Mandate**, safety controls never lock on billing lapse: revocation, pending-request rejection, passkey removal, and audit reads stay open.
+### Usage-Only Opt-In on `≤ 3` Seats
+
+Small teams on `≤ 3` active seats (`$0` seat cost) who want metered hosted LLM inference (`1.25×` cost-plus) or uncapped usage on Socrates, Formal Gates (`POST /v1/decisions`), Cloud Agents, or Ambient Lore can opt in via Dash billing or Checkout with `{"usage": ["socrates", "gates"]}`—adding a payment method for metered lines while keeping seats `#1`–`#3` free forever.
+
+## Trials, Grace Windows & Non-Destructive Lapse
+
+Self-serve Stripe billing is managed at [dash.sibylline.group/settings/billing](https://dash.sibylline.group/settings/billing) or via CLI (`eris org billing checkout` and `eris org billing portal`, which print verified `https://*.stripe.com` URLs).
+
+- **Seat `#4` 14-day Team Upgrade Trial:** Activating a 4th active seat on a GA product with no card on file starts a one-time **14-day Team Upgrade Trial** with no card upfront.
+- **Generous renewal grace windows:** If a renewal payment fails, Olympus keeps the product **fully active** during its grace window—**`30` days** for **Formal Gates** and **`7` days** for every other priced product—with a warning banner in Dash.
+- **Zero data deletion on lapse:** Entering `payment_required` or `lapsed` never deletes customer data.
+  - **Formal Gates** becomes read-only at `4+` seats: all historical receipts, doctrines, reviews, artifacts, and forensic archive reads stay open, and zero-SaaS `gates-action@v2` continues running in CI.
+  - **Mandate** and **Cloud Agents** keep safety and cleanup operations open (mandate revocation, pending-request rejection, passkey removal, run cancellation, trigger deletion, and audit reads).
+  - **Eris Yaks** exits `0` with a non-fatal `stderr` warning so active agent sessions never crash.
+  - Dropping back to `≤ 3` active seats restores the **Always-On Free Tier** automatically.
+
+For custom enterprise procurement, higher service-token concurrency, or Early Access enrollment, contact **`contact@sibylline.group`** or **`support@sibylline.group`**.

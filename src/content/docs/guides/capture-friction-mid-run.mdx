@@ -1,65 +1,174 @@
 ---
 title: Capture Friction Mid-Run
-description: Surface broken tools and stale docs the moment agents hit them without derailing active tasks.
+description: Surface broken scripts, stale docs, and flaky hooks the exact turn coding agents hit them—without derailing active tasks or leaking secrets.
 sidebar:
   order: 10
   label: Capture friction mid-run
 ---
 
-Agents spot tooling friction in the middle of real work—exactly when you have the sharpest reproduction command and context. Wire `eris yak ready` once so every session captures that signal automatically without derailing its main task.
+Coding agents hit developer-tooling snags right in the middle of real feature work—the exact moment they have the failing command, the stderr trace, and a minimal reproduction in context. Without a frictionless side channel, agents burn extra turns working around the broken hook or outdated doc, finish the PR, and discard the signal forever.
 
-## 1. Add the `SessionStart` hook
+By wiring `eris yak ready` into your `SessionStart` hook, installing the bundled Yaks skills, and adding a short contract to `AGENTS.md`, every coding session captures tooling friction in one non-blocking command—scrubbing secrets locally before a byte leaves the machine and resuming the primary task immediately.
 
-Merge this entry into `~/.claude/settings.json` (or your repo's `.claude/settings.json`). Leaving `matcher` unset ensures the filing guide survives `/clear`, `--resume`, and context compaction:
+## How mid-run capture stays out of the agent's way
 
-```json title="~/.claude/settings.json"
-{
-  "hooks": {
-    "SessionStart": [
-      {
-        "hooks": [
+<pre class="mermaid">{`flowchart LR
+  Start["SessionStart Hook<br/>eris yak ready (<= 3s, exit 0)"]
+  Task["Agent Builds Feature<br/>Hits Broken Script or Doc"]
+  File["eris yak issue|suggest|fatal<br/>One Command, Inline"]
+  Scrub["Local Scrub + Hash<br/>Gitleaks + 13-Class Redact"]
+  Receipt["202 YakReceipt<br/>Exit 0 on Env/Net Warn"]
+  Resume["Agent Resumes Task<br/>Zero Context Loss"]
+
+  Start --> Task
+  Task --> File
+  File --> Scrub
+  Scrub --> Receipt
+  Receipt --> Resume`}</pre>
+
+## Step-by-step setup
+
+<Steps>
+  <Step title="Install the Yaks skills for your coding agents">
+    Install both bundled skills (`eris-yaks` for setup and `yak-filing` for mid-run reporting discipline) globally so every repo inherits the filing contract:
+
+    ```sh
+    eris skills install eris-yaks yak-filing
+    ```
+
+    Verify your machine is signed in and ready to file:
+
+    ```sh
+    eris yak ready
+    ```
+
+    ```text title="Example output"
+    yaks: ready (last filed PLAT-42)
+    File tooling friction in the turn you notice it:
+      eris yak issue   --summary "..." --body "..."
+      eris yak suggest --summary "..." --body "..."
+      eris yak fatal   --summary "..." --body "..."
+    ```
+
+    `eris yak ready` always exits `0` with empty `stderr` and times out at `3` seconds—so external contributors or offline machines never see a broken hook banner.
+  </Step>
+
+  <Step title="Wire eris yak ready into your SessionStart hook">
+    Merge this hook entry into `~/.claude/settings.json` (global across all repos) or `.claude/settings.json` (committed per repo), preserving any existing hooks:
+
+    ```json title="~/.claude/settings.json"
+    {
+      "hooks": {
+        "SessionStart": [
           {
-            "type": "command",
-            "command": "eris yak ready",
-            "timeout": 10
+            "hooks": [
+              {
+                "type": "command",
+                "command": "eris yak ready",
+                "timeout": 10
+              }
+            ]
           }
         ]
       }
-    ]
-  }
+    }
+    ```
+
+    <Aside type="tip" title="Leave matcher unset so instructions survive compaction">
+      Omitting `matcher` on `SessionStart` ensures `eris yak ready` runs on initial startup, `--resume`, `/clear`, and context compaction—keeping the filing guide in context during long multi-hour sessions.
+    </Aside>
+  </Step>
+
+  <Step title="Add the filing contract to AGENTS.md">
+    Drop a compact contract into your repository's `AGENTS.md` (or `CLAUDE.md`) so every coding agent—Claude Code, OpenCode, Cursor, or Codex—knows the three verbs and never uses Yaks for product feature bugs:
+
+    ```markdown title="AGENTS.md"
+    ## Reporting tooling friction (Eris Yaks)
+
+    When repo scripts, hooks, docs, or harness tooling get in your way mid-task,
+    file a yak in the turn you notice it (never for product feature bugs):
+
+    - `eris yak issue` — confirmed or suspected defect in scripts, hooks, or docs
+    - `eris yak suggest` — improvement, missing flag, or ceremony worth cutting
+    - `eris yak fatal` — the harness itself broke and the task already stopped
+
+    Include `--summary`, `--body` (or `--body-file -`), and `--repro` when you
+    have a one-liner. Filing is non-blocking, secret-scrubbed locally, and
+    deduplicated before Linear Triage.
+    ```
+  </Step>
+
+  <Step title="File a multi-line report with scrubbed evidence" agent agentTip="Agents pipe multi-line markdown via --body-file - so shell expansion never mangles backticks or code snippets.">
+    When an agent hits a broken script mid-run, it files inline using a single-quoted heredoc (`--body-file -`) and attaches the raw error in `--evidence` plus a one-line `--repro`:
+
+    ```sh
+    eris yak issue \
+      --summary "openapi:check fails when BUN_INSTALL is unset" \
+      --repro "env -u BUN_INSTALL bun run openapi:check" \
+      --repo acme/payments-api \
+      --evidence "scripts/check-openapi.sh: line 14: BUN_INSTALL: unbound variable" \
+      --body-file - <<'EOF'
+    Ran `bun run openapi:check` in a clean environment where `BUN_INSTALL` is unset.
+    `scripts/check-openapi.sh` sets `set -u` and reads `$BUN_INSTALL/bin` even when
+    `bun` is already on `PATH`. Expected fallback to `command -v bun`.
+    EOF
+    ```
+
+    ```text title="Example output"
+    recorded: yak_01JC5A9B2C3D4E5F6G7H8J9K0M
+    ```
+
+    If the pasted `--evidence` accidentally includes an API key, bearer token, or connection string, local redaction replaces it with `«redacted:<class>»` before computing the SHA-256 idempotency key or opening the socket—and prints the redaction count on `stderr` (or `redactions` under `--json`). See [Outbound Redaction](/security/redaction).
+  </Step>
+
+  <Step title="Enable headless CI and cloud sandbox agents (optional)">
+    For unattended CI runners or cloud sandboxes where no human can approve `eris login`, mint a write-only service token as an organization admin:
+
+    ```sh
+    eris tokens create --name ci-agents --scope yak:write
+    ```
+
+    Store the minted token in your CI secret manager and export **both** `ERIS_YAKS_TOKEN` and `ERIS_YAKS_URL` (Eris refuses to guess the endpoint host when authenticating via env var):
+
+    ```sh
+    export ERIS_YAKS_URL="https://api.sibylline.group"
+    export ERIS_YAKS_TOKEN="sib_01HZX3K5Q8W2N4R6T8V0Y2B4D6_..."
+    ```
+  </Step>
+</Steps>
+
+## Confirm it's working
+
+Run two quick checks to verify both machine readiness and end-to-end delivery:
+
+```sh
+eris --json yak ready
+eris yak status
+```
+
+```json title="Example output (eris --json yak ready)"
+{
+  "ready": true,
+  "signed_in": true,
+  "endpoint": "ok",
+  "configured": true,
+  "last_filed_issue_identifier": "PLAT-43",
+  "fix": null
 }
 ```
 
-`eris yak ready` runs with a 3-second timeout and always exits `0` with empty `stderr`, so unauthenticated contributors or offline laptops never see hook errors.
-
-## 2. Add the filing contract to `AGENTS.md`
-
-```markdown
-## Tooling Friction (Eris Yaks)
-
-When tooling, hooks, scripts, or docs fight back mid-task, file a yak in the turn you notice it and keep working:
-
-- Broken or misleading tool/doc: `eris yak issue --summary "<surface>: <failure>" --body "<actual vs expected>" --repro "<cmd>"`
-- Improvement idea: `eris yak suggest --summary "<surface>: <idea>" --body "<what would save turns>"`
-- Task already halted: `eris yak fatal --summary "<surface>: <blocker>" --body "<details>"`
-
-Never file product feature bugs as yaks.
+```text title="Example output (eris yak status)"
+configured:      yes
+observations:    2
+pending:         0
+oldest pending:  none
+last filed:      PLAT-43
 ```
 
-## 3. Write reports that cluster cleanly
+You should see `"ready": true`, `configured: yes`, `pending: 0`, and your newly filed issue key (`PLAT-43`) in Linear Triage.
 
-- **Keep `--summary` stable and ID-free:** Write `"pre-commit hook rejects ISO-dated migrations"` instead of including timestamps, PIDs, or local worktree paths.
-- **Pipe multi-line bodies cleanly:** Use `--body-file -` with a single-quoted heredoc so backticks stay literal and you never create scratch files in `/tmp`:
+## Next steps
 
-```sh
-eris yak issue \
-  --summary "openapi:check fails when BUN_INSTALL is unset" \
-  --repro "env -u BUN_INSTALL bun run openapi:check" \
-  --evidence "scripts/check-openapi.sh: line 14: BUN_INSTALL: unbound variable" \
-  --body-file - <<'EOF'
-Running `bun run openapi:check` with `BUN_INSTALL` unset fails under `set -u`
-even when `bun` is already on `PATH`.
-EOF
-```
-
-Next: keep parallel agents from flooding Triage in **[Deduplicate Swarm Triage](/guides/deduplicate-swarm-triage)**.
+- [Deduplicate Swarm Triage](/guides/deduplicate-swarm-triage) — Configure semantic project routing, label groups, and rolling flood caps before scaling to parallel fleets.
+- [Vendor Friction Routing](/guides/vendor-friction-routing) — Separate internal repository friction from upstream `eris` CLI bugs with `--vendor`.
+- [Troubleshooting](/yaks/reference/troubleshooting) — Resolve `yak-parked-unconfigured`, `eris-login-required` (exit `3`), or `yak-stdin-is-a-tty`.

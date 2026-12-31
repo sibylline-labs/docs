@@ -1,32 +1,109 @@
 ---
 title: Clustering & Redaction
-description: Fix the highest-impact tooling pain first while keeping local credentials strictly off your tracker.
+description: Understand how Eris Yaks classifies verbs, scrubs secrets locally, deduplicates swarm reports, preserves closed-issue lineage, and guarantees non-blocking exits.
 sidebar:
   order: 1
   label: Clustering & Redaction
 ---
 
-Four design invariants keep Eris Yaks high-signal and safe under parallel agent traffic.
+Eris Yaks is built around four load-bearing invariants: a closed three-verb taxonomy, local-first secret redaction before hashing, two-stage deduplication with closed-issue lineage, and an exit-code contract that never breaks an agent's primary task over environment hiccups.
 
-## The three verbs
+## The three verbs: `issue`, `suggest`, and `fatal`
 
-| Verb | When to use | Cluster pool | Linear title |
+Every yak uses one of three closed verbs. None of the three is for bugs in the product code an agent is building—they exist strictly for friction in the **tooling, docs, hooks, scripts, and harness** the agent relies on.
+
+| Verb | When an agent files it | Cluster pool | Linear title & priority |
 |---|---|---|---|
-| `issue` | Confirmed or suspected defect in tooling, hooks, scripts, or docs. | `report` | `[Yak] <summary>` |
-| `suggest` | Nothing is broken, but a better flag, script, or rule would save turns. | `report` | `[Yak] <summary>` |
-| `fatal` | The harness or substrate broke and the task already stopped. | `fatal` | `[Yak][Fatal] <summary>` (Urgent by default) |
+| `issue` | Confirmed or suspected defect in tooling, hooks, scripts, or docs (a command errors, a hook blocks a legal edit, a doc names a missing flag). | `report` | `[Yak] <summary>` (auto-labeled `Bug` when unmapped) |
+| `suggest` | Nothing is broken, but a missing flag, script, or rule change would save turns or reduce ceremony. | `report` | `[Yak] <summary>` (auto-labeled `Improvement` when unmapped) |
+| `fatal` | The harness or substrate broke and **the task already halted** (a required CLI crashes on startup, every shell call is blocked). | `fatal` | `[Yak][Fatal] <summary>` (marked **Urgent** when `fatal_urgent` is enabled) |
 
-Pooling `issue` and `suggest` under `report` lets related friction converge on one thread, while isolating `fatal` guarantees urgent outages never get buried inside routine suggestions.
+### Why `fatal` clusters separately from `issue` and `suggest`
 
-## Two-stage deduplication
+Clusters belong to one of two disjoint pools:
 
-1. **Exact replay key at ingress:** Before sending, the CLI hashes `device_id`, `execution_id`, `verb`, and the redacted `{ summary, body, evidence }`. Re-running the same command in the same session returns the existing receipt (`already recorded: <id>`) with zero duplicate writes. Enrichment flags (`--repro`, `--repo`, `--vendor`) stay outside the key so adding context never forks an observation.
-2. **Semantic clustering with deterministic fallback:** During background drain, Yaks matches each fresh observation against recent clusters of the same kind (`report` or `fatal`). Strong matches (`>= 0.75`) append a standard observation comment; possible matches (`0.55–0.74`) append a low-confidence comment noting the score; unmatched reports mint a new `[Yak]` issue. If semantic matching is unavailable or below floor, Yaks falls back immediately to normalized keyword overlap and Levenshtein similarity.
+- **`report` (`issue` + `suggest`):** One session hitting a confusing CLI failure (`issue`) and another asking for a clearer flag on the same command (`suggest`) converge onto one `[Yak]` thread.
+- **`fatal` (`fatal` only):** Keeping `fatal` isolated guarantees urgent harness outages never get swallowed inside a routine suggestion thread—and routine ideas never inherit Urgent priority.
 
-## Closed-issue lineage
+## Two-stage deduplication & closed-issue lineage
 
-If a new observation matches a cluster whose Linear issue is already closed (`completed` or `canceled`), Yaks never silently drops it or reopens finished work. It creates a fresh `[Yak]` issue in Triage and links it as `related` to the closed predecessor. Matches against `duplicate` issues automatically follow the duplicate link to the open survivor.
+Yaks prevents Linear Triage floods at two layers: **exact replay deduplication at ingress** and **semantic + deterministic clustering during background filing**.
 
-## Local-first 13-class redaction
+<pre class="mermaid">{`flowchart TD
+  In["POST /v1/yaks<br/>Post-Redaction Payload"] --> S1{"Stage 1: SHA-256<br/>Idempotency Key"}
+  S1 -->|"Same session replay"| Replay["202 YakReceipt<br/>replay: true"]
+  S1 -->|"Fresh observation"| Queue["202 Queued<br/>Pool: fatal vs report"]
+  Queue --> S2A{"Stage 2a: Semantic Dedup<br/>Strong >= 0.75 · Possible >= 0.55"}
+  S2A -->|"Fail-open fallback"| S2B{"Stage 2b: Deterministic Floor<br/>KW >= 0.60 or Lev >= 0.85"}
+  S2A -->|"Unmatched"| Mint["Mint New [Yak] Issue<br/>Auto-Route Project + Label"]
+  S2B -->|"No match"| Mint
+  S2A -->|"Match"| State{"Target Linear<br/>Issue State?"}
+  S2B -->|"Match"| State
+  State -->|"Open"| Comment["Append Occurrence Comment"]
+  State -->|"Duplicate"| Survivor["Relink to Open Survivor"]
+  State -->|"Closed"| Regress["New [Yak] Issue + related Link"]`}</pre>
 
-Before computing idempotency keys or opening a socket, `eris yak` scrubs credential-shaped strings in `summary`, `body`, `evidence`, `repro`, `--repo`, and git provenance using 13 ordered classes (`gcp-private-key`, `pem`, `jwt`, `sib-token`, `sibdc-code`, `aws-key`, `github-token`, `slack-token`, `google-api-key`, `sk-key`, `auth-header`, `conn-string`, and `assignment`), replacing matches with `«redacted:<class>»`. The ingestion endpoint runs the same scrubber server-side as defense in depth and purges full observation payloads 30 days after delivery while keeping deduplication keys intact.
+### Stage 1: Exact replay deduplication (`idempotency_key`)
+
+Before building the request, `eris yak` resolves two caller identifiers:
+
+1. **`device_id`:** A stable random UUID minted once at `~/.eris/device-id` (mode `0600`).
+2. **`execution_id`:** A task-scoped session identifier resolved down a deterministic ladder: `ERIS_YAK_EXECUTION_ID` → `CLAUDE_CODE_SESSION_ID` → `CLAUDE_CODE_HOST_SESSION_ID` → `ERIS_YAK_SHELL_ID` (`shell:<ppid>`) → `sh:<ppid>`.
+
+After local secret redaction runs, both the CLI and Olympus compute the SHA-256 hex `idempotency_key` over `device_id`, `execution_id`, `verb`, and the canonical JSON of `{ summary, body, evidence }` (omitting `evidence` when empty).
+
+- **Zero-duplicate replays:** Re-running the exact same `eris yak` command in the same session returns the original `202` receipt with `replay: true` (`already recorded: <id>` in text mode) and performs no duplicate write.
+- **Enrichment flags sit outside the hash:** `--repro`, `--repo`, and `--vendor` are excluded from `idempotency_key`, so adding a repo hint or repro command never forks a separate observation identity.
+
+<Aside type="caution" title="Pass --repro and --repo on the first filing">
+  Because `--repro` and `--repo` are excluded from the idempotency key, re-running identical `--summary`, `--body`, and `--evidence` inside the same session solely to add `--repro` resolves as a replay and does not overwrite stored provenance.
+</Aside>
+
+### Stage 2: Semantic clustering with fail-open deterministic fallback
+
+Accepted observations return HTTP `202` immediately and drain asynchronously in batches (up to `25` per pass) against existing clusters in the same pool (`report` or `fatal`):
+
+1. **Semantic paraphrase deduplication (`gemini-decision-1`):** Compares the post-redaction `summary` and `body` against the pool's most recently seen clusters (up to `100` candidates by default, capped at `254`, plus an `"unmatched"` catch-all, under a `9`-second deadline).
+2. **Fail-open deterministic floor:** If the model is disabled, unavailable, timed out, rate-limited, refused, or below the `0.55` confidence floor, Yaks logs an enum-only fallback event (zero yak text in logs or spans) and immediately scores normalized `--summary` tokens across all clusters in the pool using keyword overlap (`|A ∩ B| / min(|A|, |B|)`) and Levenshtein similarity (`1 - distance / max(|a|, |b|)`).
+
+| Match band | Semantic threshold | Deterministic fallback threshold | Linear action |
+|---|---|---|---|
+| **Strong** | `confidence >= 0.75` | <ul><li>Keyword overlap `>= 0.60`</li><li>or Levenshtein `>= 0.85`</li></ul> | Joins the cluster and appends a standard occurrence comment to the open issue. |
+| **Possible** | `0.55 <= confidence < 0.75` | <ul><li>Levenshtein `>= 0.60`</li><li>or keyword `>= 0.30` and Levenshtein `>= 0.40`</li></ul> | Joins the cluster and appends a low-confidence comment quoting the match band and score so humans can split it if distinct. |
+| **None** | `"unmatched"` (`>= 0.55`) | Below both `possible` bands | Founds a new cluster and creates a new `[Yak]` (or `[Yak][Fatal]`) issue in Linear. |
+
+### Closed-issue lineage & deterministic Linear writes
+
+Before posting a comment onto an existing cluster's Linear issue, Yaks checks the issue's workflow state:
+
+- **Open (`triage`, `backlog`, `unstarted`, `started`):** Appends the occurrence comment (up to `comments_per_cluster_cap`).
+- **Duplicate (`duplicate`):** Follows Linear's duplicate link to the open survivor when one exists, re-points the cluster to that survivor, and appends the comment there.
+- **Closed (`completed`, `canceled`, or a duplicate with no open survivor):** Never silently reopens a closed ticket. Yaks creates a fresh `[Yak]` issue in Triage and links it to the closed predecessor with a Linear `related` relation so regression history stays intact.
+
+Every Linear `issueCreate` and `commentCreate` uses a deterministic UUID derived from the observation ID, guarded by a single-flight cluster claim. If a network drop leaves a Linear write unacknowledged, the next pass reconciles the deterministic ID instead of creating a duplicate issue or comment.
+
+## Local-first secret redaction
+
+Agents filing tooling friction routinely paste stack traces, `curl` headers, and git remote URLs. Before `idempotency_key` is derived and before a socket opens, `@sibylline-labs/eris/outbound-scan` scrubs sensitive tokens locally—see [Outbound Redaction](/security/redaction) for the full cross-CLI architecture and all 13 ordered classes (`gcp-private-key`, `pem`, `jwt`, `sib-token`, `sibdc-code`, `aws-key`, `github-token`, `slack-token`, `google-api-key`, `sk-key`, `auth-header`, `conn-string`, `assignment`).
+
+- **Inline replacement, never dropped reports:** Matched tokens in `summary`, `body`, `evidence`, `repro`, `--repo`, and gathered provenance (`git.origin_url`, process metadata) are replaced with `«redacted:<class>»` markers so an accidental credential does not discard a legitimate bug report.
+- **Defense in depth:** Passing `--no-redact` skips the client-side pass (printing a `yak-no-redact` warning) for rare false positives in prose, but Olympus **always runs the same 13-class redactor server-side before persistence** and purges delivered report payloads (`body`, `evidence`, `provenance`) 30 days after delivery while retaining summaries and deduplication keys.
+
+## Non-blocking exit-code contract
+
+`eris yak issue|suggest|fatal` splits exit codes on one rule: **could the calling agent have fixed its own invocation?**
+
+| Outcome class | Examples | Exit code | Stream behavior (text mode) |
+|---|---|---|---|
+| **Delivered** | `202` fresh receipt or exact session replay | `0` | `recorded: <id>` or `already recorded: <id>` on `stdout` (`WARN` on `stderr` if org is unconfigured). |
+| **Environment, auth, or network issue** | <ul><li>`yak-unauthorized` (`401`)</li><li>`yak-not-entitled` (`402`)</li><li>`yak-url-unresolved`</li><li>`yak-timeout` / `yak-unreachable`</li><li>`yak-redaction-overflow`</li><li>`yak-payload-too-large`</li></ul> | `0` | Empty `stdout`; one `WARN` + slug on `stderr`. The agent's primary task continues uninterrupted. |
+| **Signed out (no token on machine)** | `eris-login-required` | `3` | Empty `stdout`; 4-line `ERROR` block on `stderr` so an unauthenticated filing is never mistaken for delivered. |
+| **Agent invocation misuse** | <ul><li>Missing `--summary` or `--body`</li><li>Bare positional text (`yak-positional-arg`)</li><li>`--body-file -` on a TTY (`yak-stdin-is-a-tty`)</li><li>Field over character bound</li><li>`--vendor` without naming `eris` (`yak-vendor-unowned`)</li></ul> | `1` | Empty `stdout`; 4-line `ERROR` / `slug:` / `fix:` / `docs:` block on `stderr`. |
+
+Under `--json`, every outcome writes **exactly one JSON object to `stdout` and nothing to `stderr`**; branch on `delivered: boolean`. Query and admin verbs (`status`, `reports`, `clusters`, `metrics`, `show`, `retry`, `checkpoint`, `discover`, `config`) exit `1` on errors (`3` when signed out), while `eris yak ready` always exits `0` with empty `stderr`.
+
+## Related pages
+
+- [Outbound Redaction](/security/redaction) — Full Gitleaks `v8.30.1` + 13-class redaction pipeline across the CLI.
+- [CLI Reference](/yaks/reference/cli) — Exact flags, bounds, and `--json` schemas.
+- [Configuration Reference](/yaks/reference/configuration) — Intelligent project routing, label groups, and rolling flood caps.

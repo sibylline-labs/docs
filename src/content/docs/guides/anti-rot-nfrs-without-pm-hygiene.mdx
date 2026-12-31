@@ -1,56 +1,148 @@
 ---
 title: Anti-rot NFRs without PM hygiene
-description: Keep non-functional standards enforced automatically across PRs instead of begging engineers to re-read checklists.
+description: Keep non-functional standards, key assumptions, and house rules enforced automatically across repos without manual doc grooming.
 sidebar:
   order: 5
   label: Anti-rot NFRs without PM hygiene
 ---
 
-Non-functional requirements—tenancy keys, auth boundaries, retry ceilings, redaction rules—usually live in a wiki page that decays the week after it is written. Keeping them alive by hand turns product and tech leads into full-time policy police.
+Non-functional requirements—tenancy keys, auth boundaries, retry ceilings, redaction rules—almost always rot the week after they are written. Keeping them alive in wikis turns staff engineers and PMs into full-time policy police who still miss contradictions until after a PR merges.
 
-Bind them once as **Canon**, and every enrolled project automatically reads them before planning and flags contradictions before they merge.
+Socrates eliminates manual doc policing by binding your existing house rules as **tiered Canon (`Org Canon` + optional `Team Canon`)**, checking every new proposal against `NFR-*` rows automatically, routing contradictions into daily coalesced `Harmonize` Epics outside Linear Triage, and exporting active rules straight into PR review criteria.
 
-## 1. Bind an existing document as Canon
+<pre class="mermaid">{`flowchart LR
+  Canon["Org & Team Canon<br/>(NFR-* Register Tables)"]
+  Proj["Project Living Docs<br/>1-Pager · LBD · KA · Practices"]
+  Consult["Pre-Plan Brief<br/>eris socrates consult --brief"]
+  Check["Submit Contradiction Check<br/>Dedupe vs. Conflict Sub-Issue"]
+  Export["PR Review Criteria<br/>eris socrates export-review"]
 
-Point Socrates at the Linear document that already holds your house rules—no renaming or renumbering needed:
+  Canon --> Consult
+  Proj --> Consult
+  Canon --> Check
+  Canon & Proj --> Export`}</pre>
+
+## Step-by-step walkthrough
+
+<Steps>
+  <Step title="Bind an existing Linear document as Org Canon (and optional Team Canon)">
+    Point Socrates at the Linear document that already holds your house rules—no copy-pasting or renumbering required:
+
+    ```sh
+    # Organization-wide rules inherited by every enrolled project
+    eris socrates settings canon --doc 11b4e9a2-7c30-4f10-9a12-0c4d5e6f7a8b
+
+    # Optional team-specific rules scoped strictly to one Linear team
+    eris socrates settings canon --team PAY \
+      --doc 88f1c3d0-2a4b-4e91-b012-9f8e7d6c5b4a
+    ```
+
+    Verify your live bindings and workspace health:
+
+    ```sh
+    eris socrates settings detail
+    ```
+
+    ```text title="Example output"
+    org canon: Engineering Canon (doc: 11b4e9a2..., pinned: true)
+    team canons:
+      PAY  Payments Canon (doc: 88f1c3d0..., pinned: true)
+    enrolled projects: 3
+    ```
+
+    When consulting effective Canon, each project reads its own **Team Canon** first, then **Org Canon**, then its project living docs (`1-Pager`, `Load-Bearing Decisions`, `Key Assumptions`, `Practices`)—never another team's Canon.
+  </Step>
+
+  <Step title="Keep NFRs as Markdown register tables or bullet lists">
+    Socrates reads both bulleted entries and Markdown register tables live from Linear on every `consult` and `submit`:
+
+    ```markdown
+    | ID | Requirement | Rationale |
+    |---|---|---|
+    | `NFR-TENANT-1` | Key tenant stores by `orgId` | Workspaces move orgs |
+    | `NFR-AUTHZ-1` | Signed tokens are authz truth | Stop spoofed claims |
+    | `NFR-RETRY-1` | Cap retries at 3 with jitter | Avoid retry storms |
+    ```
+
+    Track unverified assumptions alongside NFRs in `Key Assumptions` (`--target ka`) and reversible team habits in `Practices` (`--kind practice`) so none of them bloat your Canon table.
+  </Step>
+
+  <Step title="Let deterministic and semantic conflict checks replace manual policing" agent>
+    Whenever a human or coding agent submits a candidate referencing an active Canon row like `NFR-TENANT-1`:
+
+    - **Redundant restatements** fire `owning_layer` under `rubric@v4` at `$0` and are rejected—Canon already owns the rule.
+    - **Explicit deviations** (`deviating from NFR-TENANT-1`) or incompatible restatements automatically file a **`Conflict`** sub-issue in today's daily `Harmonize` Epic (filed in Backlog, never Linear Triage).
+    - **Optional semantic checks** inspect candidates against active Canon and `NFR-*` sections even when the author forgot to cite the row ID.
+
+    When a plan intentionally departs from an `NFR-*` row, file a structured `--kind conflict` linking both authoritative sites:
+
+    ```sh
+    STATEMENT=$(cat <<'EOF'
+    Auth PRD sets idle TTL to 30d; Canon caps at 24h.
+
+    Authoritative sites:
+    - `PRD-AUTH-D4` in [Auth PRD](https://linear.app/acme/document/auth-prd)
+    - `NFR-AUTHZ-1` in [Canon](https://linear.app/acme/document/canon)
+
+    Proposed resolution:
+
+    Browser sessions expire after 24h; refresh tokens rotate up to 30d.
+    EOF
+    )
+
+    eris socrates submit \
+      --kind conflict \
+      --project "Acme Payments" \
+      --title "Conflict: Session TTL differs between PRD and Canon" \
+      --source "https://github.com/acme/payments/pull/89" \
+      --statement "$STATEMENT"
+    ```
+
+    ```text title="Example output"
+    submitted: cand_01jc9a2b3c4d5e6f7g8h9j0k1m (kind: conflict)
+    epic: PAY-47 (Socrates review · Dec-31)
+    ```
+  </Step>
+
+  <Step title="Export active Canon and project rules into PR review criteria" agent>
+    Compile your live Canon and project decisions directly into review criteria with one command:
+
+    ```sh
+    eris socrates export-review --project "Acme Payments"
+    ```
+
+    ```markdown title="Example output"
+    # Review Criteria — Acme Payments
+    - [NFR-TENANT-1] Key every tenant store by `orgId`.
+    - [NFR-AUTHZ-1] Signed tokens are sole authz truth.
+    - [AP-D1] Store ledger amounts as integer cents, never floats.
+    ```
+
+    Pass `--out .review-criteria.md --check` in CI to verify committed review criteria never drift from settled Linear truth.
+  </Step>
+</Steps>
+
+## How to confirm it's working
+
+Run a single health check to confirm Linear scopes, Canon bindings, and zero stuck or refused writes:
 
 ```sh
-# Organization-wide rules inherited by every enrolled project
-eris socrates settings canon --doc <org-canon-doc-id>
-
-# Optional team-specific rules scoped strictly to one Linear team
-eris socrates settings canon --team PAY --doc <team-canon-doc-id>
+eris socrates settings health
 ```
 
-Check your live bindings with `eris socrates settings detail`.
-
-## 2. Keep NFRs as readable rows or bullets
-
-Socrates reads both bulleted entries and Markdown register tables directly from Linear:
-
-```markdown
-| ID | Requirement | Rationale |
-|---|---|---|
-| `NFR-TENANT-1` | Key every tenant store by `orgId` | Workspaces transfer between orgs |
-| `NFR-AUTHZ-1` | Signed tokens are the sole authz truth | Prevent spoofed tenant claims |
+```text title="Example output"
+install: provisioned (scopes: all granted)
+canon: org bound · 1 team canon bound
+stuck: 0 retrying write(s), 0 refused entries, 0 unjudged entries
 ```
 
-## 3. Let contradiction checks replace manual policing
+As multiple enrolled projects independently approve the same decision, Socrates automatically proposes graduating it to **Team Canon** (2+ projects on one team) or **Org Canon** (2+ teams) via a human-gated `needs-input` sub-issue—growing your NFR baseline without PM grooming.
 
-When a new decision or practice cites a Canon row like `NFR-TENANT-1`:
+<Aside type="tip" title="Keep unwritten taste out of your NFR table">
+  Formal non-functional requirements belong in Socrates Canon. Unwritten code taste, UX reflexes, and team idioms belong in **[Ambient Lore](/lore)**, which injects precedent before build (`lore reflexes`, `lore check`) and graduates proven operational reflexes into Socrates via `lore graduate --submit`. Read [Socrates vs. Ambient Lore](/lore/concepts/socrates-and-lore).
+</Aside>
 
-- **Redundant restatements** are filtered out at `owning_layer`—Canon already owns the rule.
-- **Explicit deviations** (`deviating from NFR-TENANT-1`) pass straight through to human review as a `Conflict` sub-issue in that day's `Harmonize` Epic.
-- **Optional semantic checks** catch unstated contradictions even when the author forgot to cite the row ID.
+## Next steps
 
-## 4. Export rules into PR reviews
-
-Turn your active Canon and project rules directly into review criteria with one command:
-
-```sh
-eris socrates export-review --project "Acme Payments"
-```
-
-## Next guide
-
-Learn how to run traceable, auditor-ready decision reviews and keep Canon sharp over time in [Human-governed decision audit](/guides/human-governed-decision-audit).
+- Review authenticated human sign-off, `sourceCommentId` grounding, and freeze markers in [Human-governed decision audit](/guides/human-governed-decision-audit).
+- Tune org rubric gates and daily verbosity caps in [Canon & rubric](/socrates/concepts/canon-and-rubric).

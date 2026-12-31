@@ -1,42 +1,71 @@
 ---
 title: Quickstart
-description: See passkey authority and instant tamper rejection in action before wiring Mandate into production.
+description: Sign a hardware-backed passkey proof, watch a 1-byte forgery fail in under a millisecond, and verify the exact bundle offline in your terminal.
 sidebar:
   order: 1
   label: Quickstart
 ---
 
-No install or account required for the browser flow. Using Mandate in code? See [@sibylline-labs/mandate SDK install](/mandate/reference/sdk-and-middleware).
+No install or account is required for the browser flow. Integrating in TypeScript? Install `@sibylline-labs/mandate` via [SDK and Middleware Reference](/mandate/reference/sdk-and-middleware).
 
-Sign a hardware-backed proof, watch a 1-byte forgery fail in `< 1 ms`, and verify the exact same file offline in your terminal.
+**End state:** A real ES256 WebAuthn `mandate-proof@1` bundle signed in your browser, tamper-tested in pure WebCrypto, and verified offline from the CLI.
 
 <Steps>
   <Step title="Sign a $25 Refund Agent proof">
-    Open the [Live Touch ID Playground](/mandate/playground).
+    Open the [Live Touch ID Playground](/mandate/playground). Everything runs in pure browser WebCrypto with zero backend requests.
 
-    1. Enrol **Touch ID / Security Key** (or **Simulated Software Key** on headless hardware).
-    2. Select the **Refund Agent (int + ref)** preset and set `max_amount=2500` (`$25.00`) in **Root Scopes**.
-    3. Click **Sign Root Mandate with Passkey**.
+    1. Click **Enrol Passkey (Touch ID / Security Key)**, or pick **Simulated Software Key** on headless hardware.
+    2. Select the **Refund Agent** preset and set `max_amount=2500` (`$25.00`) in **Root Scopes**.
+    3. Review the plain-English summary, canonical request JSON, and SHA-256 challenge digest, then click **Sign Root Mandate with Passkey**.
   </Step>
   <Step title="Break it in the Tamper Lab">
-    In **Live Offline Verification & Tamper Lab**, click **Flip 1 Byte in Scope** or **Flip 1 Byte in Signature**. Pure browser WebCrypto rejects the forgery in `< 1 ms` with zero network calls.
+    In **Live Offline Verification & Tamper Lab**, click **Flip 1 Byte in Scope**, **Clear UV Flag Bit**, or **Flip 1 Byte in Signature**. Pure browser WebCrypto rejects each forgery in `< 1 ms` with deterministic codes (`challenge_mismatch`, `user_verification_required`, `invalid_signature`) and zero network calls.
   </Step>
-  <Step title="Export and verify locally">
-    Restore the untampered proof, click **Download mandate-proof.json**, and verify the exact same file from your terminal:
+  <Step title="Inspect and verify the exported proof locally" agent>
+    Click **Restore Valid Proof**, then **Download mandate-proof.json**. Inspect its plain-English scopes and verify the cryptographic chain offline with the scoped `@sibylline-labs/mandate` CLI:
 
     ```bash
-    npx @sibylline-labs/mandate verify \
-      --proof ./mandate-proof.json \
-      --rp-id docs.sibylline.group \
-      --scope "mandate:tool:call?max_amount=2500&resource=github:acme/payments&tool=refund"
+    npx @sibylline-labs/mandate inspect ./mandate-proof.json
     ```
 
-    The CLI verifies the ES256 passkey chain and scope coverage completely offline with zero backend.
+    ```text title="Example output"
+    version:     mandate-proof@1
+    rp_id:       docs.sibylline.group
+    max_depth:   1
+    max_uses:    2
+    scopes:
+      - mandate:tool:call?max_amount=2500&resource=github:acme/payments&tool=refund
+        "Invoke tool refund (max_amount=2500, resource=github:acme/payments)"
+    links:       0
+    ```
+
+    Verify the signature chain and scope coverage offline. The Playground generates an ephemeral passkey, so pass `--allow-unenrolled-root` for this local check; production verifiers pin enrolled human keys with `--enrolled-key`:
+
+    ```bash
+    npx @sibylline-labs/mandate verify ./mandate-proof.json \
+      --allow-unenrolled-root \
+      --rp-id docs.sibylline.group \
+      --scope "mandate:tool:call?max_amount=1200&resource=github:acme/payments/issues/42&tool=refund"
+    ```
+
+    ```text title="Example output"
+    OK  mandate-proof@1 verified (depth=0, covered_by=mandate:tool:call?max_amount=2500&resource=github:acme/payments&tool=refund)
+    chain_digest: 8nQ3kS2vP9xL1mR4tW6yZ0bC5dF7gH9jK2lM4nP6qR8
+    ```
   </Step>
 </Steps>
 
+<Aside type="tip" title="Pin enrolled passkeys in production">
+  Offline proofs carry their own `public_key_jwk`. Always pass `--enrolled-key ./root-passkeys.json` in CLI checks and `enrolledRootKeys` in `verifyOfflineProof()` / `verifyHttpRequest()` so unknown passkeys fail closed with `root_key_not_enrolled`.
+</Aside>
+
+<CopyPrompt
+  label="Ask your coding agent to wire Mandate into a tool or API route"
+  text="Install @sibylline-labs/mandate and add a fail-closed verifyHttpRequest() middleware using CORE_MANDATE_REGISTRY, enrolledRootKeys, expectedRpId, and a ReplayStore. Strip X-Mandate-Proof and X-Mandate-Pop before forwarding upstream."
+/>
+
 ## Next steps
 
-- Bound individual tool arguments in [Bound Tool-Call Blast Radius](/mandate/guides/bound-tool-call-blast-radius).
-- Compare offline verification against hosted revocation in [Tiers and Proof-of-Possession](/mandate/concepts/tiers-and-pop).
-- Integrate the verifier library via [SDK and Middleware Reference](/mandate/reference/sdk-and-middleware).
+- Enforce parameter bounds before execution in [Bound Tool-Call Blast Radius](/mandate/guides/bound-tool-call-blast-radius).
+- Narrow coordinator authority across sub-agents in [Delegate Coordinator Authority](/mandate/guides/delegate-coordinator-authority).
+- Compare stateless proofs against instant revocation in [Tiers and Proof-of-Possession](/mandate/concepts/tiers-and-pop).

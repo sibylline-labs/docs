@@ -1,53 +1,155 @@
 ---
 title: Stop rotting decisions across parallel repos
-description: Keep parallel teams from shipping contradictory decisions without slowing down to groom wikis.
+description: Keep parallel humans and coding agents aligned on living decisions inside Linear without manual wiki grooming.
 sidebar:
   order: 4
   label: Stop rotting decisions
 ---
 
-When two repos ship opposite assumptions in the same afternoon, the problem is rarely intelligence—it is that the settled decision lived somewhere nobody read before writing code.
+When two repositories ship contradictory assumptions in the same afternoon, the cause is rarely a lack of skill—it is that the settled decision lived in a Slack thread, a closed PR comment, or a 180,000-character wiki nobody read before writing code.
 
-This guide shows the smallest loop that keeps decisions fresh across every session: **enrol one project, capture when choices settle, and consult before every plan**.
+This guide walks through the complete anti-rot loop: **enrol one Linear project, consult settled truth before planning, route new choices by reversibility into daily `Harmonize` Epics outside Triage, and close the session-end safety net with commit-cursor discovery**.
 
-## 1. Pick one active project—not your whole workspace
+<pre class="mermaid">{`flowchart LR
+  Consult["1. Pre-Plan Consult<br/>clear · conflicts · contested"]
+  Rubric["2. $0 Local Rubric<br/>rubric@v4"]
+  Prac["Two-Way Habit<br/>→ Practices (Direct)"]
+  KA["Inferred Premise<br/>→ Key Assumptions"]
+  Epic["One-Way Door<br/>→ Daily Harmonize Epic<br/>(Outside Triage)"]
+  Docs["Human Sign-Off<br/>→ Living Docs<br/>## Current / ## Superseded"]
 
-You do not need to migrate existing decision logs or freeze every team's docs. Start with the project that changes fastest:
+  Consult --> Rubric
+  Rubric --> Prac
+  Rubric --> KA --> Epic
+  Rubric --> Epic --> Docs --> Consult`}</pre>
+
+## Step-by-step walkthrough
+
+<Steps>
+  <Step title="Enrol one fast-moving project—not your whole workspace">
+    You do not need to migrate legacy decision logs or freeze compliance docs. Opt in a single Linear project first:
+
+    ```sh
+    eris socrates enrol "Acme Payments"
+    ```
+
+    ```text title="Example output"
+    enrolled: Acme Payments (project_id: 4c9a12e8-...)
+    source: label (Socrates › Enrolled)
+    ```
+
+    Unenrolled projects stay completely untouched. Socrates creates up to five living documents lazily on first write: `1-Pager`, `Load-Bearing Decisions`, `Key Assumptions`, `Retro Findings`, and `Practices`.
+  </Step>
+
+  <Step title="Make consultation the first step of planning" agent>
+    Before writing a plan or choosing between architectures, pull the live brief straight from Linear:
+
+    ```sh
+    eris socrates consult --brief --project "Acme Payments"
+    ```
+
+    ```markdown title="Example output"
+    <!-- eris socrates consult: canon linear.app/acme/document/canon -->
+    # Engineering Canon
+    - `NFR-TENANT-1` Key every tenant store by `orgId`.
+
+    <!-- eris socrates consult: one_pager linear.app/acme/document/ap-1p -->
+    # Acme Payments — 1-Pager
+    ## Current state
+    Settlement ledger runs on Postgres with idempotent webhook ingest.
+
+    <!-- eris socrates consult: lbd linear.app/acme/document/ap-lbd -->
+    ## Current
+    - `AP-D1` Store ledger amounts as integer cents, never floats.
+      - reviewed: [PAY-11](https://linear.app/acme/issue/PAY-11) · Priya
+
+    <!-- eris socrates consult: ka linear.app/acme/document/ap-ka -->
+    ## Current
+    - `AP-A2` Stripe webhook retries back off for at least 72 hours.
+    ```
+
+    With `eris skills install` complete, the `socrates-consult` skill runs this step before planning and leads with a three-state verdict:
+
+    - **`clear`** — No current entry in `Canon` or project living docs is contradicted. Proceed.
+    - **`conflicts`** — The plan departs from a settled entry (cited by ID). Stop and confirm with a human before coding; confirmed departures file as `--kind conflict`.
+    - **`contested`** — An open `Harmonize` review Epic or `## Open conflicts` entry already touches this surface. Check the thread first.
+  </Step>
+
+  <Step title="Score and route proposals by reversibility ($0 local rubric)" agent>
+    Not every decision deserves a human review ticket. Score candidates offline against `rubric@v4` before submitting:
+
+    ```sh
+    eris socrates classify \
+      --kind decision \
+      --title "Key tenant ledgers by orgId" \
+      --statement "Key tenant tables by orgId; workspaces move across orgs." \
+      --source "https://linear.app/acme/issue/PAY-12" \
+      --answer already_recorded=new \
+      --answer end_condition=none \
+      --answer owning_layer=no-other-owner \
+      --answer practice=what-the-system-is \
+      --answer reversibility=more-than-a-setting \
+      --answer premise_basis=observed \
+      --answer consequence=a-security-boundary
+    ```
+
+    ```text title="Example output"
+    load-bearing: score 3 of 3 (rubric@v4)
+      policy: org 049700eda575
+      next: submit it: eris socrates submit with the same flags and answers
+    ```
+
+    - **Two-way habits (`--kind practice`)** write straight into `<Project> - Practices` (`AP-P1`, `AP-P2`) with zero review friction.
+    - **Inferred premises (`premise_basis=inferred` / `--target ka`)** route to `<Project> - Key Assumptions` (`AP-A1`) so unverified assumptions stay visible until observed in production.
+    - **One-way doors (`--kind decision`, `--kind prd`, `--kind conflict`)** coalesce into one daily `Harmonize` Epic on the project's filing team in Backlog (**never Linear Triage**), assigned to the project lead.
+  </Step>
+
+  <Step title="Close the session-end safety net with commit-cursor discovery" agent>
+    At the end of a stint, list first-parent commits since your repo's last processed cursor so decisions settled during implementation never slip through:
+
+    ```sh
+    eris socrates discover
+    ```
+
+    ```text title="Example output"
+    a1b2c3d4e5f6 2026-12-31 feat(ledger): partition tenant rows by orgId (#142)
+    f6e5d4c3b2a1 2026-12-31 test(ledger): add cross-org workspace transfer (#143)
+    ```
+
+    After classifying and submitting any load-bearing choices, advance the local cursor:
+
+    ```sh
+    eris socrates discover --advance f6e5d4c3b2a1
+    ```
+
+    ```text title="Example output"
+    cursor: f6e5d4c3b2a19876543210fedcba9876543210fe
+    ```
+  </Step>
+</Steps>
+
+## How to confirm it's working
+
+Check your pending count and open daily `Harmonize` Epics at any time:
 
 ```sh
-eris socrates enrol "Acme Payments"
+eris socrates status
 ```
 
-Unenrolled projects (including compliance or legal logs) stay completely untouched.
-
-## 2. Make consultation the first step of planning
-
-Before writing a plan or picking between two approaches, read the live brief:
-
-```sh
-eris socrates consult --brief --project "Acme Payments"
+```text title="Example output"
+rubric: rubric@v4 (policy 049700eda575)
+pending candidates: 0
+open epics:
+  PAY-47  Acme Payments  Socrates review · Dec-31  (2 open children)
 ```
 
-The brief puts your org's `Canon` at the top, followed by the project's active rules (`## Current`), and leads with a clear verdict:
+When a newer decision replaces an older one, Socrates moves the superseded entry intact under `## Superseded` with `superseded-by: <new-id>`. Nothing disappears from Linear's history, while `## Current` stays tiny enough for every future session to read in seconds.
 
-- **`clear`** — No conflicts with settled rules. Proceed.
-- **`conflicts`** — Your plan touches or contradicts a settled rule. File a conflict before coding.
-- **`contested`** — An open review issue already covers this area. Check its thread first.
+<Aside type="tip" title="Pairing formal decisions with unwritten team taste">
+  Socrates intentionally tracks formal architectural decisions, assumptions, and `NFR-*` standards—not informal UX preferences or house idioms. Pair Socrates with **[Ambient Lore](/lore)** so unwritten team reflexes inject automatically before build (`lore reflexes`, `lore check`), and graduate proven reflexes straight into Socrates via `lore graduate --submit`. See [Socrates vs. Ambient Lore](/lore/concepts/socrates-and-lore).
+</Aside>
 
-With `eris skills install` complete, the `socrates-consult` skill runs this step automatically before planning.
+## Next steps
 
-## 3. Capture decisions by reversibility
-
-Not every choice deserves a meeting or review ticket:
-
-- **Two-way habits (`--kind practice`)**—like "ship migrations in their own commit"—write straight into `<Project> - Practices` with zero review friction.
-- **One-way doors (`--kind decision`)**—schema keys, auth boundaries, cross-repo contracts—batch into one daily `Harmonize` review Epic assigned to the project lead.
-- **Inferred premises (`--target ka`)**—assumptions not yet observed in production—track in `Key Assumptions` until verified.
-
-## 4. Retire old prose cleanly
-
-When a new decision replaces an old one, Socrates moves the old entry intact to `## Superseded` with a `superseded-by:` pointer. Nothing disappears from the audit trail, while `## Current` stays small enough for every agent to read in seconds.
-
-## Next guide
-
-Ready to enforce company-wide invariants across every repo without constant PM policing? Continue to [Anti-rot NFRs without PM hygiene](/guides/anti-rot-nfrs-without-pm-hygiene).
+- Enforce company-wide `NFR-*` rules automatically in [Anti-rot NFRs without PM hygiene](/guides/anti-rot-nfrs-without-pm-hygiene).
+- Inspect authenticated human sign-off and write safety in [Human-governed decision audit](/guides/human-governed-decision-audit).

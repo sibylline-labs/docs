@@ -1,0 +1,46 @@
+---
+title: Origin Story
+description: Eliminate flaky glue scripts so every human and coding agent speaks one stable command contract.
+sidebar:
+  order: 2
+  label: Origin Story
+---
+
+Engineering teams adopting coding agents quickly hit the same wall: every new workflow ships with its own script, its own auth token, its own flag style, and its own way of failing.
+
+## The failure mode we hit
+
+Humans can squint at a progress spinner, guess that exit code `1` meant "try again after logging in," and copy a token into a second `.env` file. Coding agents cannot—or worse, they burn dozens of turns guessing flags, parsing ANSI escape codes as JSON, and silently acting on partial output.
+
+As our own agent fleets scaled across multiple repositories and organizations, ad-hoc wrappers compounded four operational failures:
+
+1. **Auth sprawl and silent org cross-talk.** Different scripts cached different tokens in different directories. Switching from one repository to another silently sent writes to the wrong organization because an ambient `.env` file or default profile won.
+2. **Stale prompt instructions.** Copy-pasted flag tables inside `CLAUDE.md` or agent prompts drifted out of date the moment a command added a required option. Agents kept invoking flags that no longer existed.
+3. **Unstructured failure loops.** When a command failed with a wall of human prose on `stdout`, agents retried the same broken command until they hit their turn limit instead of applying a deterministic fix.
+4. **Split human and agent tooling.** Teams tried giving humans one CLI and agents a separate set of wrapper scripts. Every workflow change had to be maintained twice, and humans could no longer reproduce what an agent actually ran.
+
+## Why the obvious workarounds break down
+
+Wrapping existing CLIs in bash or Python shims only moves the drift one layer down. You still have to maintain flag parsing, retry logic, credential scoping, and redaction in every wrapper.
+
+Maintaining exhaustive CLI reference docs inside system prompts fails for the same reason: prompts are static snapshots of a moving surface. And letting agents read raw `.env` files to authenticate turns every local debugging session into a credential-exposure risk.
+
+## The structural design choice
+
+Rather than building separate CLIs for decisions, verification gates, event streams, friction capture, and workspace diagnostics, we built them as plugins on **one strict terminal contract** shared by humans and coding agents:
+
+- **One isolated entrypoint.** Every invocation starts in an isolated Bun process (`--no-env-file --config=/dev/null`) so ambient `.env` or `bunfig.toml` files in your working directory can never hijack execution or leak secrets.
+- **One fail-closed identity model.** One `eris login` stores per-org credentials at `0600` in `~/.eris/yaks.json`, and every directory resolves its organization explicitly from `ERIS_ORG` or its repository manifest (`eris.config.ts` / `eris.yaml`). Missing or mismatched credentials fail closed immediately.
+- **One stream and JSON grammar.** Primary data belongs on `stdout`. Diagnostics, prompts, and errors belong on `stderr`. Any JSON-capable command supports `--json` / `--output json`, and interactive-only commands refuse `--json` loudly instead of degrading to text.
+- **One machine-recoverable failure format.** Every error prints a permanent `slug:`, an actionable `fix:`, and a documentation link—paired with HAL `_links` in JSON responses so agents advance or recover without scraping prose.
+- **Offline self-discovery.** Running `eris docs --json` emits the complete, build-accurate command and flag grammar in process with zero network calls.
+- **Safety before egress.** Outbound user-authored text passes through one client-side secret redaction pipeline before opening an HTTPS request.
+
+## How it connects to the rest of the stack
+
+One binary means one install, one upgrade path, one `eris skills install` step, and one command surface across every Sibylline product—from [Socrates](/socrates) decisions and [Formal Gates](/gates) receipts to [Event Bus](/bus) subscriptions, [Yaks](/yaks) friction reports, and [Linear Workbench](/guides/eris-dual-cockpit-workbench) ACP sessions.
+
+## Next steps
+
+- See how plugins compose on this contract in [Plugin architecture](/eris/concepts/plugin-architecture).
+- Browse every command group in the [Command reference](/eris/reference/commands).

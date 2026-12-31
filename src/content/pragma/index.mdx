@@ -1,6 +1,6 @@
 ---
 title: Pragma
-description: Catch structural architecture and trust-boundary regressions mechanically before they ever reach production.
+description: Derive your live architecture graph from typed code declarations and enforce six deterministic static boundary gates in milliseconds.
 sidebar:
   order: 0
   label: Overview
@@ -8,7 +8,9 @@ sidebar:
 
 <Badge text="Open Source (MIT)" variant="success" />
 
-**Pragma** (`@sibylline-labs/pragma`) derives a deterministic architecture graph directly from the objects, wire envelopes, config keys, inbound doors, outbound clients, and verifier transitions your TypeScript and Python code declares. It runs six static boundary gates offline in CI — zero accounts, zero network calls, and zero user-code execution.
+Architecture diagrams rot within weeks of being drawn, and trust boundaries erode one raw `fetch`, one unverified payload, or one dropped guard at a time.
+
+**Pragma** (`@sibylline-labs/pragma`) derives a deterministic architecture graph straight from the boundaries your TypeScript and Python code already declares — typed objects and lifecycle states, wire envelopes, config keys, inbound doors, outbound clients, and verifier transitions — alongside directory-level `pragma.ts` rules. It enforces six static boundary gates in milliseconds with zero accounts, zero LLM fluff, and zero user-code execution.
 
 <div class="my-5 flex flex-wrap gap-3">
   <LinkButton href="/pragma/quickstart" variant="primary" icon>
@@ -24,14 +26,26 @@ sidebar:
 
 <PackageManagers pkg="@sibylline-labs/pragma" dev />
 
+<CopyPrompt
+  label="Copy agent setup prompt"
+  text="Install @sibylline-labs/pragma as a dev dependency (`bun add -d @sibylline-labs/pragma`), read https://docs.sibylline.group/pragma/quickstart/index.md, declare directory rules in `pragma.ts` and this repository's objects, keys, doors, clients, and verifiers, run `pragma lint .`, and add `.github/workflows/pragma.yml`."
+/>
+
+## What Pragma Guarantees
+
+- **Zero-drift architecture maps:** Generate deterministic JSON, Mermaid, and self-contained HTML graphs directly from `.ts`, `.tsx`, `.mts`, and `.py` source — no `tsc`, no `mypy`, no wikis to keep in sync.
+- **Six static boundary gates in CI:** Block raw egress (`G-Boundary`), unauthorized state minting (`G-Mint`), unanchored external paths (`G-Trust`), contract mismatches (`G-Contract`), base-to-head regressions (`G-Posture`), and orphaned states or environment mismatches (`G-Coherence`).
+- **Safe, zero-execution verification:** Every step from lexing onward is pure static analysis, runnable on laptops, CI runners, and in-browser sandboxes via `@sibylline-labs/pragma/browser`.
+- **Built for humans and coding agents:** Agents inspect declarations and apply pre-verified edits with `pragma inspect`, `pragma add`, and `pragma scaffold`, while reviewers read a sticky Mermaid architecture diff on every pull request.
+
 ## From Source to Enforced Architecture
 
 <pre class="mermaid">{`flowchart LR
-  Source["TypeScript & Python Source<br/>defineObject · @pragma:key<br/>defineDoor · defineClient · verifier"]
-  Rules["pragma.ts & Worker Config<br/>defineEstate · defineService · defineZone"]
-  Engine["@sibylline-labs/pragma<br/>Pure Static Scanner · Zero Execution"]
+  Source["TS & Python Source<br/>Objects · Keys · Doors<br/>Clients · Verifiers"]
+  Rules["pragma.ts & Infra Config<br/>Estate · Service · Zones"]
+  Engine["@sibylline-labs/pragma<br/>Pure Static Scanner"]
   Gates["Six Static Gates<br/>Boundary · Mint · Trust<br/>Contract · Posture · Coherence"]
-  Out["JSON · Mermaid · HTML<br/>PR Architecture Diff"]
+  Out["JSON · Mermaid · HTML<br/>Sticky PR Diff"]
 
   Source --> Engine
   Rules --> Engine
@@ -43,25 +57,25 @@ sidebar:
 
 <CardGrid>
   <LinkCard
-    title="Code-Derived Architecture Graph"
-    description="Starter guide: generate a zero-account TS/Python graph with Mermaid and HTML output."
-    href="/pragma/guides/code-derived-architecture-graph"
+    title="5-Minute Quickstart"
+    description="Install Pragma, declare one service and door, render a Mermaid graph, and watch G-Boundary block a raw fetch."
+    href="/pragma/quickstart"
+  />
+  <LinkCard
+    title="Origin Story"
+    description="Why hand-drawn diagrams rot in weeks and probabilistic PR reviews miss estate-wide trust-boundary breaks."
+    href="/pragma/concepts/origin-story"
   />
   <LinkCard
     title="Six Static Boundary Gates"
-    description="Team scale: enforce G-Boundary through G-Coherence on every pull request in CI."
+    description="Enforce G-Boundary through G-Coherence on every pull request with GitHub Actions and anchor observations."
     href="/pragma/guides/six-static-boundary-gates"
   />
   <LinkCard
-    title="Multi-Repo Estate Graph"
-    description="Full lift: cross-repo pins, estate-wide graphs, and base-to-head architectural diffs."
-    href="/pragma/guides/multi-repo-estate-graph"
-  />
-  <LinkCard
-    title="Why We Built Pragma"
-    description="Why diagrams rot in weeks while probabilistic PR reviews miss structural violations."
-    href="/pragma/concepts/why"
+    title="Pragmas Syntax Reference"
+    description="Exact TypeScript, Python, and pragma.ts declaration forms, SRN schemes, property packs, and browser APIs."
+    href="/pragma/reference/pragmas-syntax"
   />
 </CardGrid>
 
-Everything from lexing onward is pure: no `tsc`, no `mypy`, no subprocesses, and no network access. See an interactive violation simulator in the [Compromise Lab](/pragma/compromise-lab) or inspect a live production graph in the [Olympus Graph](/pragma/olympus-graph).
+Try triggering real boundary violations in the interactive [Compromise Lab](/pragma/compromise-lab) or inspect a live multi-service production topology in the [Olympus Graph](/pragma/olympus-graph).

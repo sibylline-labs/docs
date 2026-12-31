@@ -1,67 +1,126 @@
 ---
 title: Human-governed decision audit
-description: Keep final authority over architectural changes with humans without turning reviews into endless meetings.
+description: Keep authenticated humans in final control of every living-doc change with immutable Linear history and zero silent AI overwrites.
 sidebar:
   order: 6
   label: Human-governed decision audit
 ---
 
-Autonomous agents accelerate proposals—they should never quietly rewrite architectural law. Socrates gives leads and auditors a clean, tamper-evident review loop that stays entirely inside Linear.
+Autonomous coding agents accelerate proposals—they should never quietly rewrite architectural law, auto-close their own review tickets, or truncate a living document. Socrates gives engineering leads and auditors a tamper-evident review loop that lives natively inside Linear with authenticated human sign-off on every change.
 
-## 1. Review once a day in a coalesced Epic
+<pre class="mermaid">{`flowchart LR
+  Epic["Daily Harmonize Epic<br/>Backlog (Never Triage)<br/>Done · Canceled · Comment"]
+  Hist["IssueHistory Guard<br/>Authenticated Human Only<br/>(Rejects Bot Auto-Close)"]
+  Ground["sourceCommentId Grounding<br/>Zero Invented Prose"]
+  Write["5-Guard Surgical Splice<br/>Freeze · No-Shrink · CAS"]
+  Docs["Living Docs & Linked Sites<br/>reviewed: Back-Link +<br/>Append-Only Conflict Note"]
 
-Instead of scattering one-off Slack pings or 30 stray tickets, every one-way decision, locked PRD range, and conflict for a project coalesces into one daily `Harmonize` review Epic assigned to the **project lead**.
+  Epic --> Hist
+  Hist -->|"Bot / open"| Carry["Carry-Over Epic"]
+  Hist -->|"Human Done"| Ground --> Write --> Docs`}</pre>
 
-Reviewers discuss tradeoffs, rejected options, and residual risk directly on each sub-issue, then mark each item `Done` (approve) or `Canceled` (reject).
+## Step-by-step walkthrough
 
-## 2. Require authenticated human sign-off
+<Steps>
+  <Step title="Review once a day in a coalesced Harmonize Epic">
+    Instead of scattering 30 stray notifications or polluting Linear Triage, every one-way decision (`--kind decision`), locked PRD register (`--kind prd`), and contradiction (`--kind conflict`) for a project coalesces into **at most one daily `Harmonize` Epic** (`Socrates review · <Mon>-<DD>`) filed in Backlog and assigned to the **project lead**.
 
-When the Epic closes, Socrates resolves approved decisions only after confirming that an **authenticated human workspace member** transitioned each sub-issue to `Done`. Closures by bots, apps, guests, or automation rules are ignored.
+    Reviewers discuss tradeoffs, rejected alternatives, and wording edits directly in each sub-issue's Linear comment thread, then adjudicate using native Linear states:
 
-To apply and inspect an approved Epic manually:
+    - **`Done`** — Approve as filed (or with reviewer comment amendments).
+    - **`Canceled`** — Reject cleanly; never writes to living docs.
+    - **Still open** — Automatically moves to a linked carry-over Epic when the parent Epic closes.
+  </Step>
+
+  <Step title="Resolve with authenticated human IssueHistory verification" agent>
+    When the parent `Harmonize` Epic closes, Socrates inspects Linear's immutable **`IssueHistory`** (`stateChangeOf`) for every sub-issue before touching a document:
+
+    - Only a `Done` or `Canceled` transition by an **authenticated human workspace member** counts as consent.
+    - Closures by bots, apps, guests, GitHub auto-close rules, or automation triggers are **rejected**—the sub-issue carries over to the next review Epic with an explanatory comment.
+
+    Apply the closed Epic deterministically from the CLI (or pass `--amend` when a reviewer requested a wording edit or target reroute in a comment):
+
+    ```json title="amend-pay-89.json"
+    {
+      "statement": "Key tenant ledgers by orgId; keep workspaceId as display FK.",
+      "target": "lbd",
+      "source_comment": "8d2a9f10-3e11-4c00-9a12-7b6e5d4c3b2a"
+    }
+    ```
+
+    ```sh
+    eris socrates resolve PAY-88 --amend PAY-89=amend-pay-89.json
+    ```
+
+    ```text title="Example output"
+    resolved: PAY-88 (reporting: pulse)
+    applied: PAY-89 -> AP-D14 (Acme Payments - Load-Bearing Decisions)
+    carried_over: 0
+    ```
+
+    Every projected entry carries a clickable `reviewed: [PAY-89](...) · approved by Priya Shah` back-link straight to the deliberation thread and approving human.
+
+    <Aside type="tip" title="Strict sourceCommentId grounding under hosted auto_resolve">
+      When an org opts into hosted `auto_resolve` (`eris socrates settings policy --auto-resolve on`), the hosted agent **never writes to Linear directly** and **never invents resolution prose**. Every `amend` or `settle` directive must cite a real human `sourceCommentId` (or the filed `Proposed resolution:` block) verified against live Linear state, while Linear issue state (`Done` vs. `Canceled`) always holds final authority.
+    </Aside>
+  </Step>
+
+  <Step title="Trace append-only conflict propagation across linked sites">
+    When a human marks a `Conflict` sub-issue `Done` and closes the Epic, Socrates takes the latest human reviewer comment verbatim (or falls back to `Proposed resolution:`; if neither exists, it refuses to guess and carries the Conflict over) and fans it out across every linked site:
+
+    - **Linked Linear docs (`Load-Bearing Decisions`, PRDs, `Canon`)** — Appends `- Resolved on PAY-90: <settled text>` beneath the original bullet without erasing prior wording, and updates cited Markdown register rows with `(resolved on PAY-90)`.
+    - **Linked Linear issues** — Posts an idempotent cross-reference comment citing the resolved Conflict issue.
+    - **Five write guards** — Every save enforces freeze respect, truncation checks, the no-shrink invariant (zero entry IDs or register row keys may disappear), canonicalized compare-and-swap (CAS), and post-write read-back verification.
+  </Step>
+
+  <Step title="Prune dormant Canon safely with proposal-only dreaming">
+    Keep Canon sharp as systems evolve without letting any model edit Canon directly. Preview retirement, demotion, and fold proposals over a 35-day live issue-activity window first:
+
+    ```sh
+    eris socrates dream --dry-run
+    ```
+
+    ```text title="Example output"
+    run: drm_01jc9b4e... (dry_run: true, proposals: 2)
+    - retire  NFR-LEGACY-2  (dormant: 0 updated issues in 35d)
+    - fold    NFR-AUTHZ-3 -> NFR-AUTHZ-1 (overlapping scope)
+    ```
+
+    When ready, file up to 5 proposals as human-reviewed sub-issues in today's `Harmonize` Epic:
+
+    ```sh
+    eris socrates dream --apply
+    ```
+
+    Canon changes only when an authenticated human marks a proposal `Done`. Canceling records a 30-day (or 3 citing submissions) cooldown.
+  </Step>
+
+  <Step title="Hard-lock compliance or manually governed documents">
+    Add a freeze marker anywhere in a Linear document body (or as a visible blockquote `> **Frozen: compliance log managed manually**`) to reject every automated write before touching a line:
+
+    ```markdown
+    <!-- socrates-freeze: compliance log managed manually -->
+    ```
+  </Step>
+</Steps>
+
+## How to confirm it's working
+
+Inspect any resolved candidate to verify its state, projected `entry_id`, and live Linear document URL:
 
 ```sh
-eris socrates resolve
+eris socrates status --candidate cand_01jc8x9m4p2q7r8s9t0v1w2x3y
 ```
 
-Pass `--amend` when a reviewer edited wording or rerouted a decision during review.
-
-Every projected entry carries a clickable `reviewed:` back-link straight to the sub-issue and names the approving member—giving auditors a complete chain from active rule to debate thread to human approval.
-
-## 3. Graduate repeated decisions automatically
-
-When two or more enrolled projects independently approve the same decision:
-
-- Same team → Socrates proposes graduating it to **Team Canon**.
-- Multiple teams → Socrates proposes graduating it to **Org Canon**.
-
-Nothing lands in Canon until a human marks the graduation sub-issue `Done`. Canceling records a cooldown so the same proposal does not spam reviewers.
-
-## 4. Audit stale rules with proposal-only dreaming
-
-Keep Canon tight as projects evolve by running a dry-run dormancy audit:
-
-```sh
-# Preview retire, demote, and fold proposals (writes nothing)
-eris socrates dream --dry-run
-
-# File up to 5 proposals as review sub-issues when ready
-eris socrates dream --apply
+```text title="Example output"
+candidate: cand_01jc8x9m4p2q7r8s9t0v1w2x3y
+state: resolved
+entry_id: AP-D14
+doc: https://linear.app/acme/document/acme-payments-load-bearing-decisions
 ```
-
-Dream audits never edit Canon directly—every change still waits for a human `Done` transition.
-
-## 5. Protect manually governed logs
-
-Need a compliance or legal document untouched forever? Add a freeze marker anywhere in the document body:
-
-```markdown
-<!-- socrates-freeze: compliance log managed manually -->
-```
-
-Socrates refuses every automated write before touching a line.
 
 ## Related pages
 
-- Read the technical guarantees in [Audit-log projection](/socrates/concepts/audit-log-projection).
-- Inspect exact document formats in [Living docs schema](/socrates/reference/living-docs-schema).
+- Read all five write-safety guards in [Audit-log projection](/socrates/concepts/audit-log-projection).
+- Inspect exact entry templates and freeze syntax in [Living docs schema](/socrates/reference/living-docs-schema).
+- See how audited Socrates Canon pairs with [Ambient Lore](/lore) in [Socrates vs. Ambient Lore](/lore/concepts/socrates-and-lore).

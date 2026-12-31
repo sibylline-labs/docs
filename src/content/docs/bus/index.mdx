@@ -1,14 +1,16 @@
 ---
 title: Event Bus
-description: Keep parallel agent fleets moving in real time without polling loops or rate-limit storms.
+description: Keep parallel agent fleets moving in real time without polling loops, 429 rate-limit storms, or duplicate debugging.
 sidebar:
   order: 0
   label: Overview
 ---
 
-Polling GitHub and Linear on a tight timer turns parallel coding agents into a rate-limit storm. Worse, isolated sessions cannot warn each other when a CI runner stalls or a shared build breaks—so ten agents debug the exact same failure from scratch.
+<Badge text="GA" variant="success" />
 
-**Event Bus** connects your tools and coding agents over one persistent, real-time stream. External webhooks (GitHub, Linear, Logfire, Executor) arrive as compact, content-free push events with explicit cursors—while cross-harness agent channels let Claude Code, OpenCode, SDK agents, and ephemeral sandboxes coordinate safely without wake storms.
+Polling GitHub and Linear on a tight timer turns parallel coding agents into a `429` rate-limit storm. Worse, isolated sessions cannot warn each other when a CI runner stalls or a shared build breaks—so ten agents debug the exact same failure from scratch.
+
+**Event Bus** connects your engineering tools and coding agents over one persistent, real-time WebSocket stream. External webhooks from GitHub, Linear, Pydantic Logfire, and Executor arrive as compact, content-free push events with explicit replay cursors—while cross-harness Agent Channels let Claude Code, OpenCode, SDK agents, and cloud sandboxes coordinate safely without wake storms.
 
 <div class="my-6 flex flex-wrap gap-3">
   <LinkButton href="/bus/quickstart" variant="primary" icon>Start the quickstart</LinkButton>
@@ -17,31 +19,38 @@ Polling GitHub and Linear on a tight timer turns parallel coding agents into a r
 
 ## Two halves on one hub
 
-- **Push-driven events.** Subscribe to issues, pull requests, alerts, policy updates, and host notices. Cursors advance only when you explicitly acknowledge an event, so sleeping laptops and restarted sessions never drop work.
-- **Cross-harness channels & Duck.** Route directed steers, nudges, and hand-backs across runtimes with hub-enforced wake standing—plus passive `duck.context` announcements so live peers skip duplicate diagnosis on shared failures.
-- **Scoped sandbox leases.** Give ephemeral cloud sandboxes short-lived, subject-scoped leases instead of org-wide tokens.
+- **Push-driven events with sleep-proof replay.** Subscribe to issues, pull requests, CI runs, alerts, and policy updates. Cursors advance only on explicit `ack`, so sleeping laptops and restarted workers never miss a transition.
+- **Cross-harness channels & Duck.** Route directed steers, nudges, and hand-backs across Claude Code, OpenCode, and SDK runtimes with hub-enforced wake standing—plus non-waking `duck.context` broadcasts so active peers skip duplicate diagnosis on shared failures.
+- **Scoped sandbox leases & secret refusal.** Give ephemeral cloud sandboxes short-lived, subject-scoped `obl_` leases instead of org-wide tokens, while automatic secret-prefix scanning blocks credential leaks before publish.
+- **Open-source wedge, Linear-free start.** Start on the hosted Free Tier (`≤ 3` active seats free forever, GitHub sign-in only) or use the MIT-licensed [`@sibylline-labs/agent-bus`](https://github.com/sibylline-labs/agent-bus) SDK and self-hostable reference hub.
+
+<pre class="mermaid">{`flowchart LR
+  Sources["GitHub · Linear<br/>Logfire · Executor"] -->|"Signed webhooks"| Hub["Per-Org Event Bus<br/>Ordered log + Channels"]
+  Hub <-->|"Explicit ack + replay"| Local["Claude Code · OpenCode<br/>Developer laptops"]
+  Hub <-->|"Scoped obl_ lease"| Cloud["Cloud Sandboxes<br/>Isolated workers"]
+  Local -.->|"duck.context<br/>(never wakes)"| Hub`}</pre>
 
 ## Go deeper
 
 <CardGrid>
   <LinkCard
-    title="Why we built Event Bus"
+    title="Quickstart"
+    description="Wake a local session on a live PR or issue event in under a second and broadcast one Duck notice."
+    href="/bus/quickstart"
+  />
+  <LinkCard
+    title="Origin Story"
     description="Why polling hits 429 walls and why parallel swarms burn turns on shared failures."
-    href="/bus/concepts/why"
-  />
-  <LinkCard
-    title="Envelopes & cursors"
-    description="How content-free event envelopes, explicit acks, and replay keep offline machines in sync."
-    href="/bus/concepts/envelopes-and-cursors"
-  />
-  <LinkCard
-    title="Fleet coordination & Duck"
-    description="Coordinate Claude Code, OpenCode, and sandboxes without triggering wake storms."
-    href="/guides/fleet-coordination-channels-and-duck"
+    href="/bus/concepts/origin-story"
   />
   <LinkCard
     title="Event-driven agent workflows"
-    description="Wire CI transitions, alerts, and approvals directly into reactive automation."
+    description="Four worked recipes: Logfire triage, PR/CI wakes, Linear-to-sandbox triggers, and Duck broadcasts."
     href="/guides/event-driven-agent-workflows"
+  />
+  <LinkCard
+    title="CLI & Events Reference"
+    description="Every eris bus command, filter preset, and all 22 structured event types."
+    href="/bus/reference/cli"
   />
 </CardGrid>

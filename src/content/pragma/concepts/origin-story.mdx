@@ -1,0 +1,40 @@
+---
+title: Origin Story
+description: Why hand-maintained architecture diagrams rot within weeks and probabilistic PR reviews miss estate-wide trust-boundary breaks.
+sidebar:
+  order: 5
+  label: Origin Story
+---
+
+Every engineering organization draws a crisp architecture diagram during onboarding or a security review, and watches it turn into fiction two sprints later. When AI coding agents start opening dozens of pull requests a day, structural drift stops being a slow background leak and becomes an immediate operational hazard.
+
+## The Failure Mode We Hit
+
+In a multi-service TypeScript and Python estate, the most expensive incidents rarely come from syntax errors or unit-test failures. They come from silent boundary erosion:
+
+- A helper function adds a raw `fetch` or `httpx.post` directly to an internal service or third-party vendor, bypassing the typed client layer and its telemetry.
+- A downstream service starts constructing a "verified" session or payment object directly from a request body instead of receiving it from the owning verifier.
+- A refactor drops a feature-flag guard or widens an endpoint from accepting a minted state to accepting a raw entry payload — and every existing unit test still passes.
+- A webhook handler forwards an unverified payload onto an internal queue, creating an unanchored path from the public internet to a privileged worker.
+
+## Why Common Workarounds Break Down
+
+Teams usually try three defenses, and all three fail at scale:
+
+1. **Wiki diagrams and ADR drawings.** Hand-maintained diagrams have zero coupling to the codebase or CI. Nobody remembers to update a Lucidchart box when adding a queue consumer during an incident fix, so engineers stop trusting the diagram within a month.
+2. **Probabilistic LLM code review.** An LLM reviewer reads a single diff well, but it cannot deterministically prove across forty services that *no path* from a public door reaches a billing target without passing through an anchored verifier. Ask the same model twice and you get different opinions, token bills, and false confidence.
+3. **Runtime-only tracing and policy checks.** Runtime observability tells you what happened *after* a broken boundary shipped to production. It cannot block a pull request that weakens a trust anchor before merge.
+
+## The Structural Insight
+
+Pragma flips the dependency: **the declarations in code are both the architecture diagram and the policy.**
+
+- **Single source of truth at the boundary:** Engineers and coding agents declare typed objects (`defineObject` / `@pragma:obj`), wire envelopes (`defineEnvelope` / `@pragma:wire`), secret custody (`@pragma:key`), inbound doors (`defineDoor`), outbound clients (`defineClient`), and minting transitions (`verifier`) right next to the types and handlers they govern, alongside directory-level `pragma.ts` rules.
+- **Deterministic, zero-execution static analysis:** Pragma lexes TypeScript and Python source directly without starting `tsc`, `mypy`, or executing user code. Every graph node, edge, trust-anchor formula, and gate finding is reproducible in milliseconds on a laptop, in CI, or inside an untrusted browser sandbox (`@sibylline-labs/pragma/browser`).
+- **Monotonic posture across pull requests (`G-Posture`):** Instead of only linting a single snapshot, Pragma compares the PR base graph against head. Any change that drops a trust anchor, widens an accepted state, removes a guard, or opens a new unanchored path fails closed automatically.
+
+## How Pragma Fits the Stack
+
+Pragma is MIT open source and runs completely offline as a standalone CLI (`@sibylline-labs/pragma`) and GitHub Action (`sibylline-labs/pragma@v1`). Teams running multi-repo estates can optionally push per-repo graphs and environment-tagged observations to the hosted **Olympus Graph**, and compose Pragma's structural gates with [Formal Gates](/gates) and runtime [Mandate](/mandate) bounds.
+
+Explore the graph model in [The State-Machine Graph](/pragma/concepts/state-machine-graph), inspect a live multi-service topology in the [Olympus Graph](/pragma/olympus-graph), or test real attack scenarios in the [Compromise Lab](/pragma/compromise-lab).

@@ -1,0 +1,51 @@
+---
+title: Origin Story
+description: Stop stale prompt files and giant ADRs from causing parallel teams to contradict each other.
+sidebar:
+  order: 2
+  label: Origin Story
+---
+
+Most engineering teams try one of four ways to stop repeating the same architectural debates. Every single one breaks down as soon as multiple humans and coding agents work in parallel.
+
+| Approach | Why it breaks under parallel velocity |
+|---|---|
+| **Static `AGENTS.md` / `CLAUDE.md` files** | Every rule loads on every turn forever, drifts silently across repos, and bloats into contradictory walls of text. |
+| **In-repo `docs/adr/` markdown** | Trapped in one repository silo, causes constant merge conflicts across worktrees, and gets skipped when agents plan work in sibling services. |
+| **One giant append-only decision log** | Quickly passes 150,000+ characters. Active rules drown in superseded history, agents skip it to save context, and links drift out of date. |
+| **Unfiltered AI "memory" dumps** | Asking a model to self-rate confidence produces roughly 1 in 5 false positives—pinning lockfile versions, restating linter rules, and turning temporary workarounds into permanent law. |
+
+## The structural split we missed at first
+
+Architectural memory has two conflicting jobs that should never share one document:
+
+- **Auditors and reviewers** want the full story—every rejected alternative, comment thread, amendment, and timestamped human approval.
+- **Coding agents and planners** want a tiny, authoritative brief—only the rules currently in force, readable in seconds before writing a plan.
+
+When a single append-only document tries to serve both jobs, it fails at both. Humans stop grooming it because it is painful to edit, and agents stop reading it because it blows their context budget.
+
+## Why a two-layer audit-log projection
+
+Socrates keeps both jobs natively inside **your own Linear workspace**, with zero shadow documentation database:
+
+- **Review Epics & sub-issues (Layer 1)** carry the full debate, supporting evidence, and Linear's immutable `IssueHistory` proving which authenticated human member approved or rejected each call. One-way doors coalesce into a single daily `Harmonize` Epic filed in Backlog—never flooding Linear Triage.
+- **Living docs & Canon (Layer 2)** carry the compact, structured projection (`## Current`, `## Superseded`, `## Open conflicts`) with clickable `reviewed:` back-links to every approved review issue and five surgical write guards so an agent can never silently overwrite or truncate a document.
+
+To keep noise out of review Epics without paying per-call model fees, Socrates replaced LLM self-confidence ratings with a `$0` deterministic local rubric (`rubric@v4`). Models answer observable fact enums; six ordered hard gates and six mechanical text detectors decide whether a proposal is a one-way door (`Load-Bearing Decision`), an unverified premise (`Key Assumption`), a two-way habit (`Practice`), or noise.
+
+## Two halves of institutional memory: Socrates + Ambient Lore
+
+Formal architectural decisions are only half of what keeps a fast engineering team coherent. The other half is unwritten team taste—UX reflexes ("prefer slide-over sheets over centered modals"), house idioms, etymology, and pre-build precedent—that should never clutter a formal `Load-Bearing Decisions` document.
+
+That is why Socrates pairs directly with **[Ambient Lore](/lore)**:
+
+- **Socrates** governs formal, human-ratified architecture, `Key Assumptions`, PRDs, and `NFR-*` Canon inside Linear.
+- **[Ambient Lore](/lore)** captures unwritten team taste from everyday sessions and Slack threads, injecting pre-build reflexes (`lore reflexes`, `lore check`) before an agent writes code.
+- **Closed loop, zero silo disconnect:** When an informal operational reflex in Lore proves load-bearing, teams graduate it straight into a Socrates review Epic via `lore graduate --submit`. Conversely, when Org Canon retires a legacy habit, conflicting Lore cards are marked `superseded_by` so agents stop echoing outdated advice.
+
+Read the side-by-side breakdown in [Socrates vs. Ambient Lore](/lore/concepts/socrates-and-lore).
+
+## Next steps
+
+- See the human-consent and write-safety mechanics in [Audit-log projection](/socrates/concepts/audit-log-projection).
+- Understand how `rubric@v4` filters noise at `$0` in [Canon & rubric](/socrates/concepts/canon-and-rubric).

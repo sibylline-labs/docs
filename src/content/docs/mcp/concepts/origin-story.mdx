@@ -1,0 +1,33 @@
+---
+title: Origin Story
+description: Why we replaced forked skill repositories and bloated prompts with one HAL-steered MCP endpoint.
+sidebar:
+  order: 0
+  label: Origin Story
+---
+
+Teams adopting coding agents across multiple editors hit three compounding failures within weeks of rollout:
+
+1. **Forked skill repos drift on day two.** You copy a folder of `SKILL.md` playbooks into five repositories and ask engineers to keep `~/.claude/`, `.cursor/`, and local symlinks synced. Within a week, half the team runs outdated rules, new hires miss a symlink, and shipping one workflow fix requires a dozen pull requests across repositories.
+2. **Broken or outdated instructions linger across laptops.** When a security requirement, review gate, or incident runbook changes, there is no atomic switch. Local copies stay stale until every developer remembers to pull, and cloud sandboxes run a different version from laptops.
+3. **Mega-prompts break smaller, cheaper models.** To stop agents from forgetting multi-step workflows, teams paste every tool sequence, edge case, and auth rule into one huge system prompt. Frontier models burn tokens ignoring irrelevant sections; smaller, faster models lose the plot entirely, hallucinate parameters, or stop halfway through a task.
+
+## Why common workarounds break down
+
+The obvious fixes—git submodules, dotfile sync scripts, or a shared internal npm package—still push distribution onto every developer workstation and CI image. They assume every engineer uses the same editor, remembers to update before starting a session, and keeps local paths aligned. Worse, they do nothing for tool orchestration: even when every laptop has the same Markdown file, the model still has to hold an entire workflow state machine in its prompt window.
+
+## The structural insight behind Olympus MCP
+
+Olympus MCP moves both **skill distribution** and **workflow navigation** to the wire layer behind one Streamable HTTP endpoint (`https://mcp.sibylline.group/mcp`):
+
+- **One live URL, immutable content-addressed skills.** Public playbooks ship from version-pinned releases (`skill://public/<release>/...`), and organization skills compile automatically from your hosted [Formal Gates](/gates) policy bundle (`skill://org/<bundle_sha>/...`). Every read verifies the file's SHA-256 digest before returning bytes, and the same manifest is exposed over three wire surfaces—native SEP-2640 skills, standard MCP Resources, and universal `public_catalog` / `sibylline_guide` tools—so every editor gets identical instructions.
+- **Policy and playbooks stay in lockstep.** Instead of maintaining a separate skills repo that drifts from enforcement, saving a posture or per-repository override in Formal Gates deterministically compiles fresh `work`, `socrates`, and `bus-filter` skills under a new `bundle_sha`. Local editors and cloud sandboxes pick up the updated instructions on their next read.
+- **State in the reply, not in a mega-prompt.** Every tool response carries structured **HAL `_links`** (`_links.next { tool, args, why }`, `_links.auth`, and `sibylline:skill`), mirrored identically in `structuredContent` and `content[0].text`. Paired with progressive skill disclosure and strict JSON schemas (`additionalProperties: false`), smaller and cheaper models only hold the current step in context and receive exact, typed next hops from the server.
+- **Frictionless public start, least-privilege org auth.** Discovery and public skills require zero sign-in on `/mcp`. The first protected tool call triggers standard OAuth 2.1 with PKCE and per-endpoint audience pinning, requesting only the minimal scope needed—while `/org/mcp` gives connect-time OAuth clients like Linear and Claude web/mobile a clean upfront login.
+
+## How it connects to the rest of the stack
+
+Olympus MCP is the shared agent front door across every Sibylline product:
+
+- **[Formal Gates](/gates)** compiles your organization's live postures, gates, and per-repo overrides directly into `skill://org/<bundle_sha>/...` and exposes `gates_check`, `gates_record`, `gates_skip`, and `doctrine_get`.
+- **[Socrates](/socrates)**, **[Yaks](/yaks)**, **[Event Bus](/bus)**, **[Mandate](/mandate)**, **[Pragma](/pragma)**, and **[Cloud Agents](/cloud-agents)** all publish their typed tools through the same catalog, wired together by cross-product `_links.next` chains.

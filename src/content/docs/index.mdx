@@ -45,7 +45,7 @@ sidebar:
           <span class="inline-flex items-center gap-2 type-note text-ink-2"><ProductMark product="cloud-agents" class="size-4 shrink-0" /> Cloud Agents</span>
         </div>
         <h3 class="mt-3 type-control text-ink transition-colors group-hover:text-accent">Zero-secret cloud coding agents</h3>
-        <p class="mt-1.5 type-ui font-normal text-ink-2">Run untrusted code inside Firecracker microVMs where real credentials never enter the sandbox.</p>
+        <p class="mt-1.5 type-ui font-normal text-ink-2">Run untrusted agent code in Firecracker microVMs where real credentials never enter the sandbox, and teleport dirty worktrees live.</p>
       </div>
       <span class="mt-4 type-note font-medium text-accent">Read guide →</span>
     </Card>
@@ -57,7 +57,7 @@ sidebar:
           <Badge text="MIT" />
         </div>
         <h3 class="mt-3 type-control text-ink transition-colors group-hover:text-accent">Bound tool-call blast radius with passkeys</h3>
-        <p class="mt-1.5 type-ui font-normal text-ink-2">Replace broad bearer tokens with narrowing, WebAuthn-signed delegation chains.</p>
+        <p class="mt-1.5 type-ui font-normal text-ink-2">Replace broad bearer tokens with WebAuthn-signed delegation chains that strictly narrow per sub-agent and revoke across the full subtree.</p>
       </div>
       <span class="mt-4 type-note font-medium text-accent">Read guide →</span>
     </Card>
@@ -68,7 +68,7 @@ sidebar:
           <span class="inline-flex items-center gap-2 type-note text-ink-2"><ProductMark product="socrates" class="size-4 shrink-0" /> Socrates</span>
         </div>
         <h3 class="mt-3 type-control text-ink transition-colors group-hover:text-accent">Stop decisions &amp; NFRs from rotting</h3>
-        <p class="mt-1.5 type-ui font-normal text-ink-2">Keep Canon and living architecture docs current inside Linear with human-reviewed proposals.</p>
+        <p class="mt-1.5 type-ui font-normal text-ink-2">Keep architectural decisions, assumptions, and NFRs current inside Linear through human-reviewed proposals backed by an immutable audit trail.</p>
       </div>
       <span class="mt-4 type-note font-medium text-accent">Read guide →</span>
     </Card>
@@ -79,7 +79,7 @@ sidebar:
           <span class="inline-flex items-center gap-2 type-note text-ink-2"><ProductMark product="gates" class="size-4 shrink-0" /> Formal Gates</span>
         </div>
         <h3 class="mt-3 type-control text-ink transition-colors group-hover:text-accent">Graduate off mandatory human PR review</h3>
-        <p class="mt-1.5 type-ui font-normal text-ink-2">Verify PR claims off the agent's machine with SHA-bound receipts and unwaivable safety floors.</p>
+        <p class="mt-1.5 type-ui font-normal text-ink-2">Verify PR claims off the agent's machine with SHA-bound receipts, unwaivable org safety floors, and risk-tiered human review.</p>
       </div>
       <span class="mt-4 type-note font-medium text-accent">Read guide →</span>
     </Card>
@@ -107,7 +107,7 @@ sidebar:
       <ProductMark product="eris" class="size-4.5 shrink-0" />
       <div class="min-w-0">
         <span class="type-ui font-semibold text-ink">Eris CLI</span>
-        <span class="ms-2 type-ui font-normal text-ink-2">Local CLI, workspace diagnostics, and Linear Workbench setup.</span>
+        <span class="ms-2 type-ui font-normal text-ink-2">Local CLI, workspace diagnostics, and dual-cockpit Linear Workbench setup.</span>
       </div>
     </div>
     <span class="shrink-0 type-note font-medium text-accent">Docs →</span>
@@ -117,7 +117,7 @@ sidebar:
       <ProductMark product="socrates" class="size-4.5 shrink-0" />
       <div class="min-w-0">
         <span class="type-ui font-semibold text-ink">Socrates</span>
-        <span class="ms-2 type-ui font-normal text-ink-2">Living architectural memory, Org Canon, and review Epics in Linear.</span>
+        <span class="ms-2 type-ui font-normal text-ink-2">Human-governed architectural memory, Org Canon, and anti-rot NFRs in Linear.</span>
       </div>
     </div>
     <span class="shrink-0 type-note font-medium text-accent">Docs →</span>
@@ -127,7 +127,7 @@ sidebar:
       <ProductMark product="gates" class="size-4.5 shrink-0" />
       <div class="min-w-0">
         <span class="type-ui font-semibold text-ink">Formal Gates</span>
-        <span class="ms-2 type-ui font-normal text-ink-2">Off-machine PR verification, doctrines, and SHA-bound receipts.</span>
+        <span class="ms-2 type-ui font-normal text-ink-2">Off-machine PR verification, org-wide policy floors, and SHA-bound receipts.</span>
       </div>
     </div>
     <span class="shrink-0 type-note font-medium text-accent">Docs →</span>
@@ -137,7 +137,7 @@ sidebar:
       <ProductMark product="bus" class="size-4.5 shrink-0" />
       <div class="min-w-0">
         <span class="type-ui font-semibold text-ink">Event Bus</span>
-        <span class="ms-2 type-ui font-normal text-ink-2">Push events, replay cursors, Agent Channels, and Duck broadcasts.</span>
+        <span class="ms-2 type-ui font-normal text-ink-2">Sleep-proof push events, replay cursors, Agent Channels, and Duck broadcasts.</span>
       </div>
     </div>
     <span class="shrink-0 type-note font-medium text-accent">Docs →</span>
@@ -147,7 +147,7 @@ sidebar:
       <ProductMark product="yak" class="size-4.5 shrink-0" />
       <div class="min-w-0">
         <span class="type-ui font-semibold text-ink">Yaks</span>
-        <span class="ms-2 type-ui font-normal text-ink-2">Redacted friction telemetry deduplicated into Linear Triage.</span>
+        <span class="ms-2 type-ui font-normal text-ink-2">Locally redacted friction telemetry deduplicated into Linear Triage.</span>
       </div>
     </div>
     <span class="shrink-0 type-note font-medium text-accent">Docs →</span>
@@ -157,7 +157,7 @@ sidebar:
       <ProductMark product="cloud-agents" class="size-4.5 shrink-0" />
       <div class="min-w-0">
         <span class="type-ui font-semibold text-ink">Cloud Agents</span>
-        <span class="ms-2 type-ui font-normal text-ink-2">Zero-secret Firecracker sandboxes and live worktree Teleport.</span>
+        <span class="ms-2 type-ui font-normal text-ink-2">Zero-secret Firecracker sandboxes, allowlisted egress, and live worktree Teleport.</span>
       </div>
     </div>
     <span class="shrink-0 type-note font-medium text-accent">Docs →</span>
@@ -167,7 +167,7 @@ sidebar:
       <ProductMark product="lore" class="size-4.5 shrink-0" />
       <div class="min-w-0">
         <span class="type-ui font-semibold text-ink">Ambient Lore</span>
-        <span class="ms-2 type-ui font-normal text-ink-2">Unwritten team reflexes and precedent injected before agents build.</span>
+        <span class="ms-2 type-ui font-normal text-ink-2">Unwritten team taste, reflexes, and precedent injected before agents build.</span>
       </div>
     </div>
     <span class="shrink-0 type-note font-medium text-accent">Docs →</span>
@@ -177,7 +177,7 @@ sidebar:
       <ProductMark product="mcp" class="size-4.5 shrink-0" />
       <div class="min-w-0">
         <span class="type-ui font-semibold text-ink">Olympus MCP</span>
-        <span class="ms-2 type-ui font-normal text-ink-2">Zero-install MCP server with public skills, Lazy Auth, and HAL steering.</span>
+        <span class="ms-2 type-ui font-normal text-ink-2">Zero-install shared skills, Lazy Auth OAuth 2.1, and small-model HAL steering.</span>
       </div>
     </div>
     <span class="shrink-0 type-note font-medium text-accent">Docs →</span>
@@ -194,20 +194,20 @@ Open-source primitives you can adopt standalone—no cloud account required.
       <span class="inline-flex items-center gap-2 type-control text-ink transition-colors group-hover:text-accent"><ProductMark product="mandate" class="size-4 shrink-0" /> Mandate</span>
       <Badge text="MIT" />
     </div>
-    <p class="mt-2 type-micro text-ink-2">Passkey delegation, HTTP PoP, and payment rails.</p>
+    <p class="mt-2 type-micro text-ink-2">Passkey-rooted delegation, HTTP PoP, and bounded payment rails.</p>
   </Card>
   <Card href="/pragma">
     <div class="flex items-center justify-between gap-2">
       <span class="inline-flex items-center gap-2 type-control text-ink transition-colors group-hover:text-accent"><ProductMark product="pragma" class="size-4 shrink-0" /> Pragma</span>
       <Badge text="MIT" />
     </div>
-    <p class="mt-2 type-micro text-ink-2">Code-derived architecture graphs and 6 boundary gates.</p>
+    <p class="mt-2 type-micro text-ink-2">Code-derived architecture graphs and 6 static CI boundary gates.</p>
   </Card>
   <Card href="/hera">
     <div class="flex items-center justify-between gap-2">
       <span class="inline-flex items-center gap-2 type-control text-ink transition-colors group-hover:text-accent"><ProductMark product="hera" class="size-4 shrink-0" /> Hera Framework</span>
       <Badge text="MIT" />
     </div>
-    <p class="mt-2 type-micro text-ink-2">Effect v4 runtime for Workers, Durable Objects, and CLIs.</p>
+    <p class="mt-2 type-micro text-ink-2">Effect v4 runtime for Cloudflare Workers, stateful edge services, and CLIs.</p>
   </Card>
 </div>

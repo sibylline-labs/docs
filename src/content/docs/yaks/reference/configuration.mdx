@@ -1,60 +1,127 @@
 ---
 title: Configuration Reference
-description: Route every friction signal to the right team and cap noise before it reaches human triage.
+description: Route every friction signal to the right Linear team, project, and label group while capping bursts before they reach human triage.
 sidebar:
   order: 1
-  label: Configuration
+  label: Config & Dash
 ---
 
-Manage your organization's Yaks destination from the terminal (`eris yak config`) or in the web portal at `dash.sibylline.group/yak/settings`.
+Each organization owns an isolated Yaks configuration that controls where incoming observations land in Linear, how intelligent routing selects open projects and component labels, how per-verb labels and Urgent priority apply, and how rolling flood caps protect Triage. Manage settings from the CLI (`eris yak config`) or in the web portal at `https://dash.sibylline.group/yak/settings`.
 
-## CLI configuration (`eris yak config`)
+## Routing precedence & flood-cap funnel
 
-`eris yak config set` applies a partial patch—omitted flags keep their existing value. Every value is verified case-insensitively against live `eris yak discover` output before saving.
+<pre class="mermaid">{`flowchart TD
+  In["POST /v1/yaks<br/>202 YakReceipt"] --> Route{"--vendor passed?"}
+  Route -->|"Yes"| Vendor["Sibylline Vendor Intake<br/>Visible in /yak/support"]
+  Route -->|"No (workspace)"| Dedup["Semantic Dedup<br/>Fallback: Keyword + Levenshtein"]
+  Dedup -->|"Existing cluster"| Cap{"Rolling Flood Caps<br/>20 new/60m · 50 comments"}
+  Dedup -->|"New cluster"| AI["Intelligent Routing<br/>Open projects >= 0.65<br/>Label group >= 0.70"]
+  AI --> Cap
+  Cap -->|"Within cap"| Write["Write to Linear<br/>[Yak] Issue or Comment"]
+  Cap -->|"Cap tripped"| Defer["Defer in Pending Queue<br/>Drain on next window"]`}</pre>
+
+## CLI configuration (`eris yak discover` & `eris yak config`)
+
+### Discovering Linear targets
+
+An organization admin inspects available teams, projects, workflow states, plain labels, and label groups directly from Linear:
 
 ```sh
-# Inspect active configuration (any member or service token)
-eris yak config get
+eris yak discover
+eris yak discover teams
+eris yak discover projects --team PLAT
+eris yak discover states --team PLAT
+eris yak discover labels --team PLAT
+```
 
-# Configure team, default project, Triage state, labels, and intelligent routing (admin)
+- `eris yak discover states` marks the team's `triage`-type state named `"Triage"` with `(default)`.
+- `eris yak discover labels` separates plain labels (`isGroup: false`, for `--labels` and `--verb-label`) from Linear label groups (`isGroup: true`, for `--component-label-group`).
+
+### Patching destination, routing, and caps
+
+`eris yak config set` applies a partial patch—omitted flags retain their stored values. Every name or UUID is verified case-insensitively against live `discover` output before saving.
+
+```sh
+# First configuration (must include --team)
 eris yak config set \
   --team PLAT \
   --project "Developer Experience" \
   --state Triage \
   --labels "Yak,Platform" \
   --auto-route-projects true \
-  --component-label-group Component
+  --component-label-group Component \
+  --verb-label issue=Bug \
+  --verb-label suggest=Improvement \
+  --new-issue-cap 20 \
+  --new-issue-window-minutes 60 \
+  --comments-per-cluster-cap 50 \
+  --fatal-urgent true
 
-# Clear optional fields back to defaults
-eris yak config set --project none --state none --labels none --component-label-group none
+# Clear optional fields back to defaults with "none"
+eris yak config set \
+  --project none \
+  --state none \
+  --labels none \
+  --component-label-group none
+
+# Inspect the active configuration (any member or service token)
+eris yak config get
 ```
 
-- **Plain labels vs. label groups:** `--labels` accepts plain labels only; `--component-label-group` accepts Linear label groups (`isGroup: true`) only so the router can pick at most one active child label per founding issue.
-- **Automatic base labels:** When a team is configured for the first time or changed, Olympus ensures `Yak`, `Bug`, and `Improvement` exist on that team and wires empty slots (`issue` → `Bug`, `suggest` → `Improvement`, base → `Yak`).
-
-## Routing & priority settings
-
-| Setting | Default | Behavior |
+| Flag | Default | Description |
 |---|---|---|
-| `auto_route_projects` | `true` | Routes founding issues across open Linear projects at <code>&gt;= 0.65</code> confidence (fails open to <code>project_id</code>):<ul><li><code>started</code></li><li><code>planned</code></li><li><code>backlog</code></li></ul> |
-| `component_label_group_id` | `null` | Picks at most one active child label from the selected group at `>= 0.70` confidence. |
-| `fatal_urgent` | `true` | Marks `[Yak][Fatal]` issues as **Urgent** priority in Linear. |
+| `--team <id\|key\|name>` | Required first time | Target Linear team. When first set or changed, Olympus automatically ensures `Yak`, `Bug`, and `Improvement` labels exist on that team and fills empty label slots. |
+| `--project <id\|name\|none>` | `none` | Default Linear project used when `auto_route_projects` is `false` or below its confidence floor. |
+| `--state <id\|name\|none>` | Team default | Initial workflow state for newly created `[Yak]` issues (typically `Triage`). |
+| `--labels <id\|name,...>` | `Yak` | Comma-separated or repeatable plain base labels applied to every yak (`none` clears). |
+| `--auto-route-projects <true\|false>` | `true` | Routes founding yaks across the team's open Linear projects (`started`, `planned`, `backlog`). |
+| `--component-label-group <id\|name\|none>` | `none` | Linear label group (`isGroup: true`) whose one active child label may be applied to founding yaks. Plain labels are refused (`yak-config-no-match`). |
+| `--verb-label <verb>=<id\|name\|none>` | <ul><li>`issue=Bug`</li><li>`suggest=Improvement`</li></ul> | Repeatable per-verb label mapping (`issue`, `suggest`, or `fatal`). |
+| `--new-issue-cap <n>` | `20` | Maximum new Linear issues created per rolling window. |
+| `--new-issue-window-minutes <n>` | `60` | Rolling window duration in minutes for `--new-issue-cap`. |
+| `--comments-per-cluster-cap <n>` | `50` | Maximum occurrence comments posted onto a single cluster's Linear issue. |
+| `--fatal-urgent <true\|false>` | `true` | Sets Linear priority to **Urgent** on `[Yak][Fatal]` issues. |
+| <ul><li><code>--vendor-team</code></li><li><code>--vendor-project</code></li><li><code>--vendor-state</code></li></ul> | `none` | Optional dedicated Linear destination for incoming cross-org `--vendor` reports (used by vendor organizations). |
 
-## Rolling flood caps
+## Intelligent Yak Routing (`gemini-decision-1`)
 
-Configure caps in `dash.sibylline.group/yak/settings` to protect Linear from runaway loops:
+Instead of hand-maintained repo-to-label regexes, Yaks routes founding issues using `gemini-decision-1` under strict fail-open and privacy invariants:
 
-| Cap | Default | Behavior when reached |
+- **Open projects only (`auto_route_projects`, floor `>= 0.65`):** Evaluates only Linear projects in `started`, `planned`, or `backlog` status. Completed, canceled, paused, and vendor-inbox projects are never offered. When uncertain or disabled, falls back to your configured `--project` (or team default).
+- **Active group children only (`component_label_group_id`, floor `>= 0.70`):** Evaluates only active, non-group child labels under the configured label group. When uncertain or unset, applies no component label while keeping base and per-verb labels intact.
+- **Strict fail-open & zero yak text in telemetry:** Any timeout (`9`s), refusal, disabled switch, or low confidence falls back cleanly without dropping or delaying a yak. Fallback telemetry logs fixed enum fields only—never report prose.
+- **Calibrated provenance row:** When AI routing selects a project or component label, the Linear issue metadata table adds a single `Routing` row with method and calibrated scores (for example `` `gemini-decision-1 · project 0.88 · label 0.91` ``), never quoting yak text.
+
+## Dashboard views (`dash.sibylline.group/yak`)
+
+| Route | Audience | What you can do |
 |---|---|---|
-| `new_issue_cap` | `20` | Max new Linear issues minted per rolling window. Excess observations stay `pending` and drain automatically. |
-| `new_issue_window_minutes` | `60` | Rolling window length for `new_issue_cap`. |
-| `comments_per_cluster_cap` | `50` | Max repeat-observation comments posted onto one cluster's issue. |
+| `/yak` | All members | Headline 7-day received, pending, failed, and last-filed issue counts; parked-intake banner; top 5 clusters. |
+| `/yak/activity` | All members | Rank deduplicated clusters over 7 or 30 days; inspect stacked daily intake charts by verb over 7, 30, or 90 days. |
+| `/yak/clusters/<id>` | All members (Retry: admin) | View cluster canonical summary, active Linear issue, sightings history, and failed observations pinned to the top with inline **Retry**. |
+| `/yak/reports/<id>` | All members (Error & Retry: admin) | View scrubbed `body` and `evidence` (for 30 days after delivery), attempts counter, admin-only Linear error diagnostic, and **Retry**. |
+| `/yak/settings` | Admin write / member read-only | Configure destination team, default project, starting state, Linear OAuth reconnect, AI routing toggles, per-verb labels, `fatal_urgent`, and rolling caps. |
+| `/yak/support` | All members | Track up to `100` of your organization's `--vendor` submissions, their Sibylline Linear status, and fix-loop checkpoints. |
 
-## Multi-org checkout pinning
+## Rolling caps, rate limits & plan entitlements
 
-In multi-workspace checkouts, pin the organization ULID in root `eris.yaml` so agents never file into the wrong company's Linear:
+When `--new-issue-cap` or `--comments-per-cluster-cap` trips, observations are **deferred, never dropped**—they remain `pending` with `attempts` unchanged and drain automatically as soon as the rolling window opens.
+
+| Entitlement / Limit | Default | Notes |
+|---|---|---|
+| **Always-On Free Tier (`≤ 3` active seats)** | `$0` / mo, `150` yaks / mo | Includes semantic deduplication and AI project/label-group routing. |
+| **Paid seats (`#4+`)** | `$3` / billed seat / mo | Adds `2,500` yaks / billed seat / mo fair use (pooled on top of the `150` free base). See [Pricing](/platform/pricing). |
+| **Rolling cap ceiling (`yakCapMax`)** | `10,000` | Maximum integer allowed for `--new-issue-cap`, `--new-issue-window-minutes`, or `--comments-per-cluster-cap`. |
+| **Included service tokens (`serviceTokens`)** | `3` | Live `sib_` service tokens included at `$0` (`eris tokens create`). |
+| **Workspace Linear GraphQL budget** | `2,160` calls / hr (burst `300`) | Protects your Linear workspace quota during heavy bursts; excess writes back off automatically. |
+
+## Multi-org pinning (`eris.yaml`)
+
+Developers working across multiple organizations can sign in to several workspaces on one machine and pin each repository's organization ULID in `eris.yaml` so agents fail closed (`org-not-signed-in`) rather than filing into the wrong company's Linear:
 
 ```yaml title="eris.yaml"
 repo:
   org: 01HZX3K5Q8W2N4R6T8V0Y2B4D6
 ```
+
+See [Organizations](/platform/organizations) and [Tokens & OAuth](/platform/tokens) for multi-org resolution and headless CI token setup.

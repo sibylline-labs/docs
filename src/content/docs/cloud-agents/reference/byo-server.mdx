@@ -1,59 +1,111 @@
 ---
 title: BYO Server Reference
-description: Move live sessions onto servers you already run with zero external account or vendor lock-in.
+description: Move live OpenCode V2 sessions onto servers you already operate with zero external account or vendor lock-in.
 sidebar:
   order: 2
   label: BYO Server
 ---
 
-`@sibylline-labs/opencode-teleport` is MIT open source and requires **no account** when moving sessions between `opencode serve` instances you own.
+`@sibylline-labs/opencode-teleport` is MIT open source and requires **no Sibylline account** when moving sessions between `opencode serve` instances you operate—over Tailscale, HTTPS, SSH, or on the same host.
 
-## Transport options
+## Choosing a BYO transport
 
-| Transport | Flag | Remote requirement | Use case |
+| Transport | Flag | Remote setup required | How it moves state |
 |---|---|---|---|
-| `rpc` | `--transport rpc` | Remote loads `@sibylline-labs/opencode-teleport` | Tailscale or HTTPS persistent devbox. |
-| `ssh` | `--ssh user@host` | Stock `opencode serve` + SSH + `teleport`/`bunx` | Hosts without the plugin installed. |
-| `local` | `--transport local` | Second `opencode serve` on the same host | Moving between local worktrees or servers. |
+| `rpc` | `--transport rpc` | Remote `opencode serve` loads `@sibylline-labs/opencode-teleport` | Transfers `teleport-bundle@1` over HTTP/HTTPS/Tailscale via `/api/rpc/opencode-teleport/*`. |
+| `ssh` | `--ssh user@host` | Stock `opencode serve` + SSH + `teleport` or `bunx` | Materializes the git workspace over SSH and transfers the transcript via OpenCode HTTP API. |
+| `local` | `--transport local` | Second `opencode serve` on the same machine | Materializes directly on the local filesystem and transfers the transcript via OpenCode HTTP API. |
 
 ## Persistent defaults (`.opencode-teleport.json`)
 
-Save non-secret defaults per repo (keep passwords strictly in environment variables):
+Store non-secret defaults in the repository root so repeated handoffs need fewer flags. Keep passwords strictly in environment variables—never in `.opencode-teleport.json`:
 
 ```json title=".opencode-teleport.json"
 {
   "serverUrl": "http://127.0.0.1:4096",
   "remoteUrl": "https://devbox.ts.net:4096",
-  "remoteDir": "/workspace/my-app",
+  "remoteDir": "/workspace/acme-payments",
   "transport": "rpc"
 }
 ```
 
-## RPC over Tailscale or HTTPS
+## RPC transport (Tailscale or HTTPS)
+
+Recommended for a persistent devbox or workstation exposed over Tailscale Serve or HTTPS.
+
+1. Load `@sibylline-labs/opencode-teleport` in `opencode.json` on both local and remote `opencode serve` instances:
+
+```json title="opencode.json"
+{
+  "$schema": "https://opencode.ai/config.json",
+  "plugins": [
+    {
+      "package": "@sibylline-labs/opencode-teleport",
+      "options": {
+        "localServerUrl": "http://127.0.0.1:4096"
+      }
+    }
+  ]
+}
+```
+
+2. Export origin-bound Basic auth passwords if your servers enforce authentication, then push and pull:
 
 ```sh
-export OPENCODE_SERVER_PASSWORD="local-password"
-export TELEPORT_REMOTE_PASSWORD="remote-password"
+export OPENCODE_SERVER_PASSWORD="local-server-password"
+export TELEPORT_REMOTE_PASSWORD="remote-server-password"
 
 teleport push \
   --session "$SESSION_ID" \
   --server http://127.0.0.1:4096 \
   --remote https://devbox.ts.net:4096 \
-  --remote-dir /workspace/my-app \
-  --transport rpc --attach
+  --remote-dir /workspace/acme-payments \
+  --transport rpc \
+  --attach
 
-teleport pull --session "$SESSION_ID" --server http://127.0.0.1:4096
+# Later, back on your laptop:
+teleport pull \
+  --session "$SESSION_ID" \
+  --server http://127.0.0.1:4096
 ```
 
-## Stock remote via SSH
+<Aside type="note" title="Strict credential origin isolation">
+  Teleport pins Basic auth credentials to their configured origin. Local passwords (`OPENCODE_SERVER_PASSWORD`) are never sent to the remote server, and remote passwords (`TELEPORT_REMOTE_PASSWORD`) are never forwarded across unexpected HTTP redirects (`auth_origin_mismatch`).
+</Aside>
+
+## SSH transport (stock `opencode serve`)
+
+Use `--ssh <user@host>` when the remote host runs stock `opencode serve` without the Teleport plugin installed:
 
 ```sh
 teleport push \
   --session "$SESSION_ID" \
   --server http://127.0.0.1:4096 \
   --remote http://127.0.0.1:14096 \
-  --remote-dir /home/dev/repo \
+  --remote-dir /home/dev/acme-payments \
   --ssh dev@devbox.ts.net
+
+# Pull back using the saved lease:
+teleport pull \
+  --session "$SESSION_ID" \
+  --server http://127.0.0.1:4096
 ```
 
-The remote `remoteDir` must already contain a git repo sharing `base_sha` with your local checkout, and any patch failure rolls back the remote worktree and local lease automatically.
+The remote `--remote-dir` must already be a git repository sharing commit history (`base_sha` present) with your local checkout, and the remote `opencode serve` must be reachable at `--remote` (for example via Tailscale or an SSH port forward).
+
+## Local transport
+
+Move an active session between two `opencode serve` instances or git worktrees on the same host:
+
+```sh
+teleport push \
+  --session "$SESSION_ID" \
+  --server http://127.0.0.1:4096 \
+  --remote http://127.0.0.1:4097 \
+  --remote-dir /Users/alex/worktrees/pay-12 \
+  --transport local
+```
+
+<Aside type="tip" title="Transactional rollback on error">
+  If patch application or session import fails on the destination, Teleport automatically rolls back the destination worktree and restores the prior session backup before reverting the local `handing_off` lock to `local_active`.
+</Aside>

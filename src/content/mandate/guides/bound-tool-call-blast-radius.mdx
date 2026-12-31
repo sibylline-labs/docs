@@ -1,6 +1,6 @@
 ---
 title: Bound Tool-Call Blast Radius
-description: Know the exact blast radius of every tool call before a human touches Touch ID.
+description: Enforce cryptographic parameter bounds right before a tool call or HTTP request executes, backed by plain-English human certainty at approval time.
 sidebar:
   order: 2
   label: Bound Tool Calls
@@ -8,58 +8,184 @@ sidebar:
 
 <Badge text="Starter" variant="info" />
 
-An API key grants every endpoint and mutation attached to it. Mandate binds each tool invocation to a human-approved, typed capability so a prompt-injected agent cannot pivot from reading status to deleting records.
+An API key grants every endpoint and mutation attached to it. Once a prompt-injected agent invokes a tool, prompt guardrails are already too late. Mandate puts a fail-closed cryptographic check immediately in front of execution so an action only runs if a verified human signed those exact parameter bounds (`max_amount`, `resource`, `methods`, and `target` host/path).
 
-## Define the Narrowest Possible Scope
+## How Human Certainty Connects to Execution
 
-Use `CORE_MANDATE_REGISTRY` verbs with explicit parameter bounds. Before the WebAuthn prompt fires, render the deterministic plain-English description with `describeMandateScope()` so the human approves the exact constraint encoded in the SHA-256 challenge:
+Before a human touches Touch ID or a security key, Mandate renders the exact canonical scopes into plain English (`describeMandateScope()`). The WebAuthn ceremony signs `SHA-256(canonicalJson(root.request))`, binding what the human saw on screen directly to what the tool guard enforces at runtime.
 
-```ts
-import {
-  CORE_MANDATE_REGISTRY,
-  describeMandateScope,
-} from "@sibylline-labs/mandate";
+<pre class="mermaid">{`flowchart LR
+  Screen["sign_url Approval Screen<br/>describeMandateScope() + Caps + Expiry"]
+  Passkey["WebAuthn ES256 Passkey<br/>UP=1 · UV=1 · SHA-256 Challenge"]
+  Guard["Tool / HTTP Edge Guard<br/>verifyHttpRequest() or MCP Middleware"]
+  Action["Protected Side Effect<br/>Refund API · Order Endpoint"]
 
-const scope =
-  "mandate:http:request?methods=GET&url=https://api.acme.dev/v1/orders";
+  Screen -->|"Exact canonical JSON"| Passkey
+  Passkey -->|"mandate-proof@1 + X-Mandate-Pop"| Guard
+  Guard -->|"Within bounds"| Action`}</pre>
 
-console.log(
-  describeMandateScope(scope, { registry: CORE_MANDATE_REGISTRY }),
-);
-// Human sees the exact method, origin, and segment-bounded URL prefix
-```
+<Steps>
+  <Step title="Render plain-English intent before approval (WYSIWYS)">
+    Use `CORE_MANDATE_REGISTRY` verbs with explicit parameter bounds and call `describeMandateScope()` to render the human-readable confirmation text. Every parameter not interpolated into the verb's template is appended in parentheses so nothing signed is ever hidden.
 
-Segment-boundary matching blocks prefix confusion attacks automatically: granting `/v1/orders` permits `/v1/orders/42`, while rejecting `/v1/orders-admin`, `/v1/orders/../users`, and `DELETE`.
+    ```ts
+    import {
+      CORE_MANDATE_REGISTRY,
+      describeMandateScope,
+    } from "@sibylline-labs/mandate";
 
-## Enforce at the Tool Boundary
+    const httpScope =
+      "mandate:http:request?methods=GET&target=url:api.acme.dev/v1/orders";
+    const refundScope =
+      "mandate:tool:call?max_amount=2500&resource=github:acme/payments&tool=refund";
 
-Wrap your MCP `tools/call` handler or route handler so execution halts before entering application logic when the proof is missing, tampered, expired, or out of scope:
+    console.log(
+      describeMandateScope(httpScope, { registry: CORE_MANDATE_REGISTRY }),
+    );
+    // "Send HTTP request to url:api.acme.dev/v1/orders (methods=GET)"
 
-```ts
-import { CORE_MANDATE_REGISTRY, verifyHttpRequest } from "@sibylline-labs/mandate";
+    console.log(
+      describeMandateScope(refundScope, { registry: CORE_MANDATE_REGISTRY }),
+    );
+    // "Invoke tool refund (max_amount=2500, resource=github:acme/payments)"
+    ```
 
-export async function guardRequest(request: Request, body?: Uint8Array) {
-  const verdict = await verifyHttpRequest(request, {
-    body,
-    expectedRpId: "app.acme.dev",
-    expectedWebAuthnOrigin: "https://app.acme.dev",
-    expectedRequestOrigin: "https://api.acme.dev",
-    registry: CORE_MANDATE_REGISTRY,
-    scopeMapper: (req) =>
-      `mandate:http:request?methods=${req.method}&url=${new URL(req.url).origin}${new URL(req.url).pathname}`,
-  });
+    On a `sign_url` confirmation screen (or in the [Touch ID Playground](/mandate/playground)), the human approver reviews four concrete facts before hardware verification fires:
 
-  if (!verdict.ok) {
-    return Response.json({ error: verdict.code }, { status: 403 });
-  }
-  return null;
-}
-```
+    - **Plain-English capability:** Each scope rendered by `describeMandateScope()`, including exact numeric caps (`max_amount=2500`) and resource/host prefixes (`url:api.acme.dev/v1/orders`).
+    - **Expiry (`exp`):** The exact UTC timestamp after which the mandate cannot be used.
+    - **Use budget (`max_uses`) and delegation depth (`max_depth`):** Whether the agent may act once or multiple times, and whether it can delegate narrower slices to sub-agents.
+    - **Cryptographic binding:** The browser computes `clientDataJSON.challenge = base64url(SHA-256(canonicalJson(root.request)))` and demands `userVerification: "required"` (`UP=1`, `UV=1`). Changing a single byte of any cap, resource, method, or expiry invalidates the signature (`challenge_mismatch`).
+  </Step>
 
-## Operational Checklist
+  <Step title="Enforce bounds at an HTTP edge with verifyHttpRequest()">
+    Drop `verifyHttpRequest()` in front of any Fetch handler, API route, or edge proxy. It verifies the enrolled root passkey, the `narrows()` chain, the leaf `X-Mandate-Pop` signature over `method`, `origin`, `path`, `query`, and `body_sha256`, and consumes the `jti` nonce only after cryptography passes.
 
-- Keep offline TTLs short (**5–15 minutes**) — stateless proofs expire rather than revoke.
-- Pin `expectedRpId`, `expectedWebAuthnOrigin`, and `expectedRequestOrigin` explicitly; never trust `Host` or `Origin` headers.
-- Pair mutating endpoints with a `ReplayStore` so captured `X-Mandate-Pop` headers cannot be replayed.
+    ```ts
+    import {
+      CORE_MANDATE_REGISTRY,
+      MANDATE_POP_HEADER,
+      MANDATE_PROOF_HEADER,
+      createMemoryReplayStore,
+      verifyHttpRequest,
+      type P256PublicJwk,
+    } from "@sibylline-labs/mandate";
 
-Next: split coordinator authority across worker sub-agents in [Delegate Coordinator Authority](/mandate/guides/delegate-coordinator-authority).
+    // Enrolled human passkey public JWKs trusted to root authority
+    const enrolledRootKeys: ReadonlyArray<P256PublicJwk> = [
+      /* load enrolled P-256 public JWKs from your org store */
+    ];
+
+    const replayStore = createMemoryReplayStore({ maxEntries: 10_000 });
+
+    export async function handleRequest(request: Request): Promise<Response> {
+      const check = await verifyHttpRequest(request, {
+        enrolledRootKeys,
+        expectedRpId: "app.acme.dev",
+        expectedWebAuthnOrigin: "https://app.acme.dev",
+        expectedRequestOrigin: "https://api.acme.dev",
+        registry: CORE_MANDATE_REGISTRY,
+        replayStore,
+        // Default scopeMapper maps each request to:
+        // mandate:http:request?methods=<METHOD>&target=url:<host><path>
+      });
+
+      if (!check.ok) {
+        const status =
+          check.code === "missing_proof" || check.code === "missing_pop"
+            ? 401
+            : 403;
+        return Response.json(
+          { error: check.code, detail: check.detail },
+          { status },
+        );
+      }
+
+      // Strip Mandate headers before forwarding to upstream services
+      const upstreamHeaders = new Headers(request.headers);
+      upstreamHeaders.delete(MANDATE_PROOF_HEADER);
+      upstreamHeaders.delete(MANDATE_POP_HEADER);
+
+      return fetch(new Request(request, { headers: upstreamHeaders }));
+    }
+    ```
+
+    Segment-boundary matching blocks prefix-confusion attacks automatically: granting `target=url:api.acme.dev/v1/orders` permits `GET /v1/orders/42`, while rejecting `GET /v1/orders-admin`, `GET /v1/orders/../users`, and `DELETE /v1/orders/42` with `not_covered`.
+  </Step>
+
+  <Step title="Guard MCP tools/call handlers with @sibylline-labs/mandate-mcp">
+    For MCP servers, `@sibylline-labs/mandate-mcp` maps each tool invocation's arguments directly into a canonical scope before your handler runs. If an agent tries to refund `$90.00` under a `$25.00` mandate, the middleware halts execution and returns a structured denial.
+
+    ```ts
+    import {
+      CORE_MANDATE_REGISTRY,
+      type P256PublicJwk,
+    } from "@sibylline-labs/mandate";
+    import { createMcpMandateMiddleware } from "@sibylline-labs/mandate-mcp";
+
+    const enrolledRootKeys: ReadonlyArray<P256PublicJwk> = [
+      /* enrolled human P-256 public JWKs */
+    ];
+
+    const mandateMcp = createMcpMandateMiddleware({
+      mode: "offline",
+      enrolledRootKeys,
+      expectedRpId: "app.acme.dev",
+      registry: CORE_MANDATE_REGISTRY,
+      scopeMapper: ({ toolName, args }) => {
+        if (toolName === "issue_refund") {
+          const amount = Number(args.amountCents);
+          const repo = String(args.resource ?? "");
+          return (
+            `mandate:tool:call?max_amount=${amount}` +
+            `&resource=${repo}&tool=refund`
+          );
+        }
+        return null; // Returning null skips Mandate for read-only tools
+      },
+    });
+
+    export const issueRefundTool = mandateMcp.wrapToolHandler(
+      "issue_refund",
+      async (args, _extra, grant) => {
+        // Executes ONLY after WebAuthn UP=1/UV=1 and narrows() succeed
+        return {
+          content: [
+            {
+              type: "text",
+              text: `Refund approved under chain ${grant.chainDigest}`,
+            },
+          ],
+        };
+      },
+    );
+    ```
+  </Step>
+
+  <Step title="Confirm over-cap requests fail closed" agent>
+    Verify a `$25.00` (`max_amount=2500`) proof against both an in-bounds `$12.00` call and an over-cap `$90.00` call using the CLI:
+
+    ```bash
+    npx @sibylline-labs/mandate verify ./mandate-proof.json \
+      --enrolled-key ./root-passkey.jwk.json \
+      --rp-id app.acme.dev \
+      --scope "mandate:tool:call?max_amount=9000&resource=github:acme/payments&tool=refund"
+    ```
+
+    ```text title="Example output"
+    REFUSED  not_covered
+    detail:  Leaf scopes do not cover mandate:tool:call?max_amount=9000&resource=github:acme/payments&tool=refund
+    ```
+  </Step>
+</Steps>
+
+<Aside type="tip" title="Production verification checklist">
+  - Pin `enrolledRootKeys`, `expectedRpId`, `expectedWebAuthnOrigin`, and `expectedRequestOrigin` explicitly — never trust incoming `Host` or `Origin` headers.
+  - Keep offline TTLs short (**5–15 minutes**) because stateless proofs expire rather than revoke.
+  - Use a shared `ReplayStore` (Redis or a distributed store) across multi-region edge nodes for mutating routes.
+</Aside>
+
+## Next steps
+
+- Split coordinator authority across worker sub-agents in [Delegate Coordinator Authority](/mandate/guides/delegate-coordinator-authority).
+- Upgrade high-risk actions to instant revocation and payment spend caps in [Chain Revocation and Mandate Pay](/mandate/guides/chain-revocation-and-payments).

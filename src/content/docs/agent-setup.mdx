@@ -159,9 +159,29 @@ url = "https://mcp.sibylline.group/mcp"
 
 ## Verify your connection
 
-Ask your agent to call `public_catalog`. It works anonymously and returns the live catalog of public skills with next-step links.
+Ask your connected agent to call `public_catalog`. It requires no sign-in and returns the live catalog of version-pinned public skills along with `_links.next` pointing to the next call:
 
-If you also want local terminal workflows (diagnostics, device sign-in, or Linear Workbench), install the Eris CLI:
+```json title="Example output"
+{
+  "skills": [
+    {
+      "name": "eris-setup",
+      "description": "Install Eris and connect Olympus MCP.",
+      "uri": "skill://public/v1/eris-setup/SKILL.md"
+    }
+  ],
+  "_links": {
+    "next": {
+      "tool": "sibylline_guide",
+      "args": { "uri": "skill://public/v1/eris-setup/SKILL.md" }
+    }
+  }
+}
+```
+
+When your agent calls any protected tool (`gates_check`, `socrates_consult`, `bus_subscribe`), your client handles the `401` challenge automatically via OAuth 2.1 PKCE and retries with a scoped access token.
+
+If you also want local terminal workflows (workspace diagnostics, browser device sign-in, or Linear Workbench), install the Eris CLI:
 
 ```sh
 bun add -g @sibylline-labs/eris@latest
@@ -169,12 +189,19 @@ eris login
 eris whoami
 ```
 
+```text title="Example output"
+org     Acme Payments (org_01acme0000)
+role    owner
+tier    team
+linear  connected
+```
+
 ## Machine-readable documentation
 
 Every page on this site is served as clean Markdown by appending `/index.md` to its URL. For single-fetch context loading:
 
-- [`/llms-overview.txt`](/llms-overview.txt) — compact plain-English summary of the whole stack (~12 KB, built for chat UIs)
-- [`/llms.txt`](/llms.txt) — curated header plus full page index
+- [`/llms-overview.txt`](/llms-overview.txt) — plain-English overview answering all 21 buyer and evaluation questions in one fetch (~24 KB, built for chat UIs)
+- [`/llms.txt`](/llms.txt) — curated product summaries plus full page index
 - [`/llms-full.txt`](/llms-full.txt) — complete docs corpus in one file
 - [`/setup.md`](/setup.md) — minimal bootstrap instructions referenced by the copy prompt above
 

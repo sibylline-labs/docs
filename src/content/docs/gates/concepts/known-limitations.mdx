@@ -1,33 +1,36 @@
 ---
 title: Known limitations
-description: Trust what Formal Gates proves—and spot where human judgment still belongs—before automating merges.
+description: Know the exact payload caps, scoping boundaries, and operational non-goals of Formal Gates before automating merges.
 sidebar:
   order: 5
   label: Known limitations
 ---
 
-This page tracks current practical constraints across Formal Gates workflows.
+This page documents current operational caps, scoping boundaries, and explicit non-goals across Formal Gates, doctrines, loops, and notices.
 
-## CI and receipt recording
+## CI, receipts, and payload bounds
 
-- **`fetch-depth: 0` is required.** Shallow clones break merge-base comparisons for path rules and protected-surface diffs.
-- **Committed and pushed artifacts only.** `eris gate record --artifact <path>` refuses uncommitted files or unpushed commits inside a git checkout (`gate-artifact-uncommitted`) so recorded SHAs remain reproducible.
-- **Payload size limits.** Stored compressed artifact copies cap at `48 KiB`, inline text/logs/review reports at `16 KiB`, and uploaded screenshots/videos at `25 MiB`.
-- **Linear comment posting is always on.** Recording a receipt always posts a summary comment to the target Linear issue; there is no flag to suppress that comment.
+- **`fetch-depth: 0` is required.** Shallow clones break merge-base path matching in `gates.yaml`, monotonic ratchet checks (`eris gate monotone`), and protected-surface diffs.
+- **Committed and pushed artifacts only.** Inside a git checkout, `eris gate record --artifact <path>` refuses uncommitted files or unpushed commits (`gate-artifact-uncommitted`, exit `3`) so every recorded SHA remains reproducible off-machine.
+- **Payload size caps.** Stored compressed artifact copies cap at `48 KiB`, inline evidence files (`--log`, `--test-run`, `--e2e`, `--review-report`) cap at `16 KiB`, and uploaded media (`--screenshot`, `--video`) cap at `25 MiB`. Files matching secret scan rules omit the stored copy with a warning.
+- **Linear comment posting is always on.** Every `eris gate record` call posts a summary comment on the target Linear issue; there is no flag to suppress it.
+- **Prose grants vs. cryptographic proofs.** Plaintext `--authorized '<name> asked: <request>'` grants record human attribution in Linear and the receipt store, but are not cryptographic proofs. For tamper-proof human authorization that a local agent cannot fabricate, enable **Mandate** passkey stamping (`--mandate` / `waiver-proof` / `403 policy_widening_requires_passkey`).
 
-## Doctrines and scoping
+## Policy scoping and risk visibility
 
-- **No cross-scope merging.** Scope resolution picks the single lowest matching override (`srn` → `project` → `team` → `repo` → `org`). Overrides do not stack on top of each other—only the floor clamps on top.
-- **Fail-closed scope resolution.** If an org defines a floor or applicable override and resolution fails (offline, missing git `origin`, or unreadable issue metadata), commands stop with `doctrine-scope-unresolved` rather than falling back to the org default.
-- **Client/server version alignment.** If an org stores policy or settings fields newer than an installed CLI understands, `eris doctrine pull` fails closed with `gate-contract-mismatch` and names the version to upgrade to.
+- **Single lowest matching scope (no cross-scope merging).** Scope resolution selects the single most specific entry (`srn:` → `linear:project:` → `linear:team:` → `repo:` → `org`) and clamps it against the platform and org-mandated floors (`mandated.yaml`). Overrides at different levels do not merge together.
+- **Fail-closed scope resolution.** When an organization defines `mandated.yaml` or an applicable override and scope resolution fails (offline machine, missing git `origin`, or unreadable Linear metadata), commands stop with `doctrine-scope-unresolved` rather than falling back to the org default.
+- **Scope covers gates, reviews, and routing—not per-team MCP tool allowlists.** `overrides.yaml` scopes postures, profiles, review mechanisms, close-out stages, ceilings, lifts, and model routing. Runtime parameter bounds on individual tool calls belong to [Mandate](/mandate).
+- **Client and server version alignment.** If an organization stores `bundle_version` or `settings_version` fields newer than an installed CLI understands, `eris doctrine pull` fails closed with `gate-contract-mismatch` and names the minimum `eris` release to upgrade to.
+- **Compliance export boundaries.** Organizations inspect enforcement through per-repo `gates` checks, `eris doctrine history`, `eris gates recent`, `eris gates attestations`, Dash views, and the paginated `eris gates archive` / `GET /v1/gates/archive` export (`1y`, `3y`, or `7y`). A dedicated read-only auditor role, org-wide repo-coverage scanner, and native SIEM streaming connector are not built in yet.
 
-## Loops and notices
+## Governed loops, close-out, and notices
 
-- **Horsemen notices are local and ephemeral.** There is no hosted Horsemen CLI verb; notices live in `~/.eris/horsemen/` and are injected locally at session start.
-- **One live claim per issue.** Parallel launches against an already-claimed issue fail with `linear-issue-claimed` unless explicitly run `--unclaimed`.
-- **Secret scanning blocks hand-backs.** `eris loop hand-back` refuses any body matching secret patterns with no override flag.
+- **One live claim per issue.** Launching a second `eris loop` against an already-claimed issue fails with `linear-issue-claimed` unless explicitly run `--unclaimed`.
+- **Close-out enforcement runs via close profiles and follow-up loops.** `policy.close` stages (`docs-and-skills`, `lift-to-sdk`, `improvement-loop`) run pre-merge, inside close-out profiles (`tpm-merge`, `next`), or as tracked Linear follow-up issues (`file-only`). GitHub Actions workflows trigger on `pull_request`, not as an automated post-merge execution verifier.
+- **Operating notices are local and ephemeral.** Horsemen notices live strictly in `~/.eris/horsemen/` (`harness.md`, `repo.md`, `platform.md`) and are injected via a local `SessionStart` hook; there is no hosted notice service or CLI verb.
 
 ## Related pages
 
-- [CLI reference](/gates/reference/cli) for exact flags and exit behaviors.
-- [Troubleshooting CLI errors](/eris/reference/errors) for slug recovery steps.
+- Read exact flags and exit codes in the [CLI reference](/gates/reference/cli).
+- Look up error slugs and recovery steps in [CLI errors](/eris/reference/errors).

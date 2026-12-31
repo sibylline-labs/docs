@@ -1,6 +1,6 @@
 ---
 title: Quickstart
-description: Turn one scattered decision into a reviewed living rule inside Linear in minutes—at zero model cost.
+description: Turn one scattered decision into a human-reviewed living rule inside Linear in minutes—at zero model cost.
 sidebar:
   order: 1
   label: Quickstart
@@ -8,33 +8,50 @@ sidebar:
 
 Need to install first? Follow [Install & connect](/guides/eris-install-and-connect) or [connect your coding agent](/agent-setup) (with Linear connected via `eris org connect-linear`).
 
-**End state:** Enrol one Linear project, pull the brief, score one candidate locally at `$0`, submit it, and see it land in a human-gated daily `Harmonize` review Epic in Linear.
+**End state:** Enrol one Linear project, pull its live brief, score a candidate locally at `$0` under `rubric@v4`, submit it, and inspect it inside today's human-gated `Harmonize` review Epic in Linear (filed outside Triage).
 
 <Steps>
   <Step title="Enrol one Linear project">
-    Opt in a single project so untouched projects stay unaffected:
+    Opt in a single project so untouched projects and compliance logs stay unaffected:
 
     ```sh
     eris socrates enrol "Acme Payments"
     ```
+
+    ```text title="Example output"
+    enrolled: Acme Payments (project_id: 4c9a12e8-...)
+    source: label (Socrates › Enrolled)
+    ```
   </Step>
 
-  <Step title="Pull the project brief">
-    Read Org Canon first, followed by the project's living documents:
+  <Step title="Pull the project brief" agent>
+    Read Org Canon first, followed by the project's active living documents (`1-Pager`, `Load-Bearing Decisions`, `Key Assumptions`, `Practices`):
 
     ```sh
     eris socrates consult --brief --project "Acme Payments"
     ```
+
+    ```markdown title="Example output"
+    <!-- eris socrates consult: canon linear.app/acme/document/canon -->
+    # Engineering Canon
+    - `NFR-TENANT-1` Every cross-tenant table scopes queries by `orgId`.
+
+    <!-- eris socrates consult: lbd linear.app/acme/document/ap-lbd -->
+    ## Current
+    - `AP-D1` Store ledger amounts as integer cents, never floats.
+      - source: [PAY-10](https://linear.app/acme/issue/PAY-10)
+      - reviewed: [PAY-11](https://linear.app/acme/issue/PAY-11) · Priya
+    ```
   </Step>
 
-  <Step title="Score one candidate locally ($0)">
-    Classify a proposal against the deterministic rubric before sending anything over the network:
+  <Step title="Score one candidate locally ($0)" agent>
+    Classify a proposal offline against the deterministic `rubric@v4` checklist before making any network call:
 
     ```sh
     eris socrates classify \
       --kind decision \
       --title "Key tenant ledgers by orgId" \
-      --statement "Tenant tables key by orgId because workspaces can transfer across orgs." \
+      --statement "Key tenant tables by orgId; workspaces move across orgs." \
       --source "https://linear.app/acme/issue/PAY-12" \
       --answer already_recorded=new \
       --answer end_condition=none \
@@ -44,17 +61,23 @@ Need to install first? Follow [Install & connect](/guides/eris-install-and-conne
       --answer premise_basis=observed \
       --answer consequence=a-security-boundary
     ```
+
+    ```text title="Example output"
+    load-bearing: score 3 of 3 (rubric@v4)
+      policy: org 049700eda575
+      next: submit it: eris socrates submit with the same flags and answers
+    ```
   </Step>
 
-  <Step title="Submit to the Harmonize review Epic">
-    File the scored candidate into today's human-gated `Harmonize` review Epic in Linear:
+  <Step title="Submit to today's Harmonize review Epic" agent>
+    File the scored candidate into today's daily `Harmonize` Epic on the project's filing team (Backlog, never Triage), then check its status:
 
     ```sh
     eris socrates submit \
       --kind decision \
       --project "Acme Payments" \
       --title "Key tenant ledgers by orgId" \
-      --statement "Tenant tables key by orgId because workspaces can transfer across orgs." \
+      --statement "Key tenant tables by orgId; workspaces move across orgs." \
       --source "https://linear.app/acme/issue/PAY-12" \
       --answer already_recorded=new \
       --answer end_condition=none \
@@ -65,7 +88,22 @@ Need to install first? Follow [Install & connect](/guides/eris-install-and-conne
       --answer consequence=a-security-boundary
     ```
 
-    Open your project in Linear to inspect the candidate inside today's `Harmonize` Epic.
+    ```text title="Example output"
+    submitted: cand_01jc8x9m4p2q7r8s9t0v1w2x3y (verdict: pass, rubric@v4)
+    ```
+
+    ```sh
+    eris socrates status --candidate cand_01jc8x9m4p2q7r8s9t0v1w2x3y
+    ```
+
+    ```text title="Example output"
+    candidate: cand_01jc8x9m4p2q7r8s9t0v1w2x3y
+    state: filed
+    issue: https://linear.app/acme/issue/PAY-48
+    open epics: PAY-47 (Socrates review · Dec-31, 1 open child)
+    ```
+
+    Open `PAY-47` in Linear to discuss the proposal, mark `PAY-48` `Done`, and close the Epic to project it into `Acme Payments - Load-Bearing Decisions`.
   </Step>
 </Steps>
 
@@ -73,5 +111,6 @@ Need to install first? Follow [Install & connect](/guides/eris-install-and-conne
 
 ## Next steps
 
-- Roll out across teams in [Stop rotting decisions](/guides/stop-rotting-decisions).
-- Tune company-wide rules in [Canon & rubric](/socrates/concepts/canon-and-rubric).
+- Roll out across parallel repos in [Stop rotting decisions](/guides/stop-rotting-decisions).
+- Inspect human approval and write guards in [Human-governed decision audit](/guides/human-governed-decision-audit).
+- Pair formal architecture with unwritten team taste in [Socrates vs. Ambient Lore](/lore/concepts/socrates-and-lore).

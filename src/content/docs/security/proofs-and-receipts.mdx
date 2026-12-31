@@ -1,29 +1,66 @@
 ---
 title: Proofs and Receipts
-description: Verify deliverable approvals offline with cryptographic proof instead of trusting mutable logs or screenshots.
+description: Verify approvals, policy exceptions, and gate passes offline with SHA-bound receipts and hardware WebAuthn ES256 proofs.
 sidebar:
   order: 8
   label: Proofs & Receipts
 ---
 
-Every approval, policy exception, and gate pass in Sibylline produces a **machine-verifiable, digest-pinned record** — never prose scraped from PR comments or chat threads.
+Every approval, policy exception, and gate pass in Sibylline produces a **machine-verifiable, digest-pinned record**—never prose scraped from pull request comments or chat threads. Verifiers can prove what was checked, which commit SHA was evaluated, and whether a human physically approved a high-risk action long after the authoring session has ended.
 
-## Cryptographic Root Formats
+## Cryptographic Proof & Receipt Formats
 
-| Artifact | Algorithm / Format | What It Pins |
+| Artifact | Algorithm / Format | What It Cryptographically Pins |
 | --- | --- | --- |
-| **Root Mandate (`mandate-proof@1`)** | WebAuthn **ES256 (P-256)**:<ul><li><code>UP=1</code></li><li><code>UV=1</code></li></ul> | `clientDataJSON.challenge = base64url(SHA-256(canonicalJson(root.request)))` |
-| **Delegation Link (`mandate-link+jws`)** | Compact **ES256 JWS** | `parent_digest = SHA-256(prev_hop)` + monotonically narrowed bounds |
-| **HTTP PoP (`mandate-pop+jws`)** | Compact **ES256 JWS** | <ul><li><code>method</code></li><li><code>origin</code></li><li><code>path</code></li><li><code>query</code></li><li><code>body_sha256?</code></li><li><code>iat</code></li><li><code>jti</code></li><li><code>chain_digest</code></li></ul> |
-| **Authority Stamp (`mandate-use+jws`)** | Compact **ES256 JWS** (JWKS-verified) | <ul><li><code>use_id</code></li><li><code>root_id</code></li><li><code>scope</code></li><li><code>chain_digest</code></li><li><code>used_at</code></li></ul> |
-| **Gate Receipt (`gate-receipt@v2` / `v3`)** | Stored JSON + SHA-256 digest | `{ repo, branch, commit, path }`, artifact SHA-256, optional `<= 48 KiB` gzipped copy, optional `v3` Mandate stamp |
+| **Root Mandate (`mandate-proof@1`)** | WebAuthn **ES256 (P-256)** with: <ul><li>`UP=1` (User Presence)</li><li>`UV=1` (User Verification)</li></ul> | `clientDataJSON.challenge = base64url(SHA-256(canonicalJson(root.request)))` binding exact scopes, caps, expiry, and max delegation depth |
+| **Delegation Link (`mandate-link+jws`)** | Compact **ES256 JWS** | <ul><li>`parent_digest = SHA-256(prev_hop)`</li><li>Strictly narrowed child bounds enforced by `narrows()`</li></ul> |
+| **HTTP Edge PoP (`mandate-pop+jws`)** | Compact **ES256 JWS** (leaf `cnf.jwk`) | <ul><li>`method`</li><li>`origin`</li><li>`path`</li><li>`query`</li><li>`body_sha256?`</li><li>`iat`</li><li>`jti`</li><li>`chain_digest`</li></ul> |
+| **Authority Stamp (`mandate-use+jws`)** | Compact **ES256 JWS** (JWKS-verified) | <ul><li>`use_id`</li><li>`root_id`</li><li>`scope`</li><li>`chain_digest`</li><li>`used_at`</li></ul> |
+| **Gate Receipt (`gate-receipt@v2` / `v3`)** | Structured JSON + SHA-256 digest | <ul><li>`{ repo, branch, commit, path }` and artifact SHA-256</li><li>Optional post-scan gzipped copy (`<= 48 KiB`)</li><li>Inline evidence/review digests (`<= 16 KiB`) and media digests (`<= 25 MiB`)</li><li>Optional `v3` Mandate authority stamp</li></ul> |
 
-## Verification Sequence
+## Human Certainty at Approval Time
 
-1. **Hash-pinned artifacts:** Git artifacts must be committed at `HEAD` and pushed to `origin` before recording; modifying a single byte after recording turns the check status to `drift`.
-2. **Surviving branch deletion:** Passing receipts may attach a post-scan gzipped copy (`<= 48 KiB` encoded) so verification still succeeds after ephemeral feature branches are deleted. Binary or secret-flagged files omit the stored copy.
-3. **Inline evidence & media digests:** Logs, test runs, and review reports (`<= 16 KiB` inline) and screenshots/videos (`<= 25 MiB` uploaded privately to Linear) verify strictly against their recorded SHA-256 digests (`bad-digest` on mismatch).
-4. **Offline auditability:** Verifiers check Mandate Authority ES256 stamps offline against `/.well-known/jwks.json` — confirming authorized execution long after handles expire or revoke without exposing secret `mnd_` handles.
-5. **Unwaivable floor protection:** Once an issue records a high-impact class (`U2` or `U3`), lowering that class requires an explicit human grant.
+When an agent requests authority for a sensitive action—such as loosening a Formal Gates doctrine, approving a spend cap, or authorizing a one-way deployment—[Mandate](/mandate) eliminates blind "click approve" dialogs:
 
-See [Error Codes](/mandate/reference/errors) for failure classifications and [Audit and Archive](/security/audit-and-archive) for retention and export controls.
+1. **Plain-English intent rendering:** Before signing, the approval screen (`sign_url`) renders the exact structured request into deterministic human-readable prose via `describeMandateScope()`—stating the exact target resource, action, numeric cap, expiration timestamp, and maximum delegation depth.
+2. **Hardware-backed binding (`UP=1` / `UV=1`):** The human signs with a hardware WebAuthn ES256 passkey (biometric or security key). The signed challenge hashes the canonical JSON of the request itself, so altering a single character of the scope, cap, or expiry invalidates the signature immediately.
+3. **Monotonic delegation (`narrows()`):** If a coordinator agent delegates authority to a sub-agent, every `mandate-link+jws` hop is verified mathematically to be equal to or narrower than its parent—a child agent can never widen a cap, extend an expiry, or add a host.
+
+## Gate Receipt Verification Guarantees
+
+Checking an issue's receipts with `eris gate check` verifies every stored digest and policy invariant synchronously:
+
+```bash
+eris gate check --issue PAY-12 --profile deep
+```
+
+```text title="Example output"
+understand-scope	pass	PASS
+premise-gate	pass	PASS
+plan-review	pass	PASS
+final-gates	pass	PASS
+revert-path	pass	U1
+e2e	pass	U1
+@floor	pass	U1
+@door	R1	U1
+@asks	clear	0
+```
+
+Key tamper-detection properties enforced on every check:
+
+- **Byte-level drift detection (`drift`):** Every git artifact must be committed at `HEAD` and pushed to `origin` before `eris gate record` succeeds. Editing even one byte after recording causes `eris gate check` to fail with `drift` (exit `3`).
+- **Verification after branch deletion:** On `PASS` or `AMENDED`, `eris` attaches an optional post-scan gzipped copy of the artifact (up to `48 KiB` encoded) so CI and auditors can still re-verify the SHA-256 digest after ephemeral feature branches are deleted. Binary files or files matching local secret-scan rules omit the stored copy automatically.
+- **Evidence & media digest pinning (`bad-digest`):** Inline logs, test runs, and `review-report@1` files (`<= 16 KiB`) plus screenshots and videos (`<= 25 MiB` uploaded privately to your Linear workspace) are verified against their recorded SHA-256 digests on every check.
+- **Unwaivable skips (`unauthorized-skip` / `doctrine-stale`):** `eris gate skip` requires either a human grant (`<name> asked: <request>`), an active `doctrine:<posture>` off-rule, or `repo:no-eris-yaml` (for `define-future` only). A skipped requirement never satisfies the user-impact floor (`@floor`), and changing doctrine later turns stale skips into `doctrine-stale` failures.
+- **Offline JWKS auditability:** Third-party auditors can verify `mandate-use+jws` authority stamps offline against the organization's public `/.well-known/jwks.json` endpoint—proving authorized execution long after ephemeral `mnd_` handles expire or revoke without ever exposing secret handles.
+
+<Aside type="note" title="Read-lag safety in CI">
+  Pass the `comment_id` printed by `eris gate record` into `eris gate check --expect <id,...>`. The CLI polls for up to ~30 seconds until every expected receipt appears and fails closed with `gate-receipt-unseen` (exit `3`) if any expected ID is missing.
+</Aside>
+
+## Related Reading
+
+- [Audit & Archive](/security/audit-and-archive) — Session-free deliverable auditing walkthrough and forensic exports.
+- [Receipts & Dash Reference](/gates/reference/receipts-and-doctrine) — Full receipt statuses, derived rows, and Dash permalinks.
+- [Mandate Error Codes](/mandate/reference/errors) — Complete verifier failure codes (`untrusted_root`, `widened`, `pop_body_mismatch`, etc.).
+- [Mandate `narrows()` Lattice](/mandate/concepts/narrows-lattice) — Mathematical rules for monotonic delegation.

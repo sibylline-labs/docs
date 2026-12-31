@@ -1,37 +1,107 @@
 ---
 title: HAL Steering
-description: Keep agents on the rails across multi-step workflows by letting every reply declare its next move.
+description: Keep smaller, faster models on the rails across multi-step workflows by letting every reply declare its next move.
 sidebar:
   order: 2
   label: HAL Steering
 ---
 
-Instead of packing tool-chaining recipes into brittle system prompts, every Olympus MCP tool returns **HAL `_links`** directly in its reply—mirrored identically in both `structuredContent` (for code-mode runtimes) and `content[0].text` (for text-only models).
+Multi-step engineering workflows fail on smaller, cheaper models for a structural reason: when every tool sequence, fallback path, and auth recovery rule is stuffed into one giant system prompt, attention degrades and the model invents arguments or stops early.
+
+Olympus MCP moves workflow navigation out of the prompt and into the wire response using **HAL `_links`** (`@sibylline-labs/hera/hal`). Every tool reply tells the caller what to run next, with typed JSON arguments, and how to recover when a permission or policy gate blocks the call.
+
+## `structuredContent` mirrored to `content[0].text`
+
+Every tool response emits the exact same HAL-shaped JSON object in two places on the MCP result:
+
+```json
+{
+  "resultType": "complete",
+  "content": [
+    {
+      "type": "text",
+      "text": "{\"bundle_sha\":\"a1b2c3d4e5f6\",\"_links\":{\"next\":{...}}}"
+    }
+  ],
+  "structuredContent": {
+    "bundle_sha": "a1b2c3d4e5f6",
+    "_links": {
+      "next": {
+        "tool": "graph_query",
+        "args": {},
+        "why": "Read the org's graph before you change it."
+      }
+    }
+  }
+}
+```
+
+- **Works across every model and harness:** Code-mode runtimes and modern MCP clients parse `structuredContent` directly without regex scraping; text-only or smaller models read the identical JSON string from `content[0].text`. Links are never hidden solely inside `_meta`.
+- **Action links are typed data, never shell strings:** `_links.next` always carries `{ tool, args, why }` naming an exact catalog tool and its JSON arguments. Harnesses can validate every suggested hop against an allowlist before executing it.
 
 ## Link relations
 
-Action links are pure data (`{ tool, args, why }`)—never shell strings—so harnesses can validate them against an allowlist before calling:
-
-- **`self`**: The tool or `skill://` resource that produced the response.
-- **`docs` / `support`**: Canonical documentation and support links.
-- **`next`**: Recommended next tool call and its typed JSON arguments.
-- **`auth`**: Required OAuth metadata, Mandate, or WebAuthn passkey `sign_url`.
-- **`sibylline:skill`**: Pointer to your organization's compiled `work` skill (`skill://org/<bundle_sha>/work/SKILL.md`).
+| Relation | Shape | Purpose |
+|---|---|---|
+| `self` | `{ href, title, method }` | The tool or `skill://` resource that produced the reply. |
+| `docs` | `{ href }` | Documentation page for the tool's product family. |
+| `support` | `{ href, title }` | Sibylline support contact. |
+| `next` | `{ tool, args, why }` | Recommended next tool call and its typed JSON arguments. |
+| `auth` | `{ href, kind, scopes, why }` | Where to obtain authorization:<ul><li><code>oauth-protected-resource</code></li><li><code>mandate</code></li><li><code>passkey</code></li></ul> |
+| `sibylline:skill` | `{ href, why }` | Pointer on `gates_*` and `socrates_*` replies to your organization's compiled `work` skill (`skill://org/<bundle_sha>/work/SKILL.md`). Omitted cleanly if the skills store is temporarily unreachable. |
 
 ## Controlling link density
 
-Set link density per call via the `links` argument (or session-wide via `X-Sibylline-Links` / `X-Links-Mode` headers):
+Interactive exploration benefits from `docs` and `self` context, while scripted loops and smaller models perform best with minimal token noise. Olympus resolves link density per call in strict precedence order:
 
-| Mode | On success | On error | Recommended use |
+1. **Tool argument `links`** (accepted on all 21 tools): `"full"`, `"next"`, or `"none"`.
+2. **HTTP header `X-Sibylline-Links`**: session-level default.
+3. **HTTP header `X-Links-Mode`**: standard Hera HAL header.
+4. **Default**: `"full"` when unset.
+
+Values are case-insensitive and trimmed. Any unrecognized value fails closed with JSON-RPC **`-32602`** rather than silently falling back to `"full"`.
+
+| Mode | On success | On error (`isError: true`) | Best for |
 |---|---|---|---|
-| `full` *(default)* | All defined rels | All defined rels | Interactive exploration and first-time setup. |
-| `next` | `next` and `auth` only | `next` and `auth` only | Scripted loops and smaller-model tool chains. |
-| `none` | `_links` omitted completely | Keeps `next` and `auth` | Tight data fetches needing raw bytes on success. |
-
-Unrecognized values fail closed with JSON-RPC `-32602` rather than silently defaulting to `full`.
+| `full` *(default)* | All defined rels | All defined rels | Interactive exploration and first-time discovery. |
+| `next` | `next` and `auth` only | `next` and `auth` only | Smaller-model workflows and multi-step code-mode loops. |
+| `none` | `_links` omitted completely (never `{}`) | Keeps `next` and `auth` so failures stay recoverable | Tight data fetches where only raw payload bytes matter on success. |
 
 ## Built-in traversal chains
 
-- **Public discovery:** `public_catalog` → `sibylline_guide` (next resource file).
-- **Engineering walk:** `socrates_consult` → `gates_check` → `doctrine_get` → `graph_query` → `graph_boundaries` → `yak_file`.
-- **Widening approval:** `gates_record` / `gates_skip` (refusal) → `mandate_request` → human WebAuthn `sign_url` → retry with `mandate_handle`.
+Olympus wires `_links.next` both within product families and across product boundaries so a `links: "next"` walk guides an agent end-to-end:
+
+<pre class="mermaid">{`flowchart LR
+  subgraph Public["Anonymous Discovery"]
+    PC["public_catalog"] -->|"_links.next"| SG1["sibylline_guide"]
+    SG1 -->|"next file"| SG2["sibylline_guide"]
+  end
+
+  subgraph Core["Cross-Product Engineering Walk"]
+    SC["socrates_consult"] --> GC["gates_check"]
+    GC --> DG["doctrine_get"]
+    DG --> GQ["graph_query"]
+    GQ --> GB["graph_boundaries"]
+    GB --> YF["yak_file"]
+  end
+
+  subgraph Families["Within-Family Chains"]
+    YS["yak_status"] --> YSH["yak_show"]
+    ML["mandate_list"] --> MV["mandate_verify"]
+    DRL["demeter_runs"] --> DR["demeter_run"]
+  end
+
+  subgraph PreAuth["Mandate Widening Recovery"]
+    GR["gates_record / gates_skip<br/>(widening refusal)"] -->|"_links.next + _links.auth"| MR["mandate_request"]
+    MR -->|"_links.auth (passkey)"| Human["Human WebAuthn"]
+    Human -->|"Retry with mandate_handle"| GR
+  end`}</pre>
+
+## Strict schemas & hard enforcement
+
+Guidance alone is not security. Even when a smaller model ignores `_links.next` or hallucinates a parameter, two guardrails catch it:
+
+- **Strict input validation (`additionalProperties: false`):** Every tool publishes concrete JSON Schema `properties`, `required` keys, and contract-derived `enum` arrays. Unknown fields or malformed IDs fail closed with JSON-RPC `-32602` before any backend runs.
+- **Off-machine gate enforcement:** HAL steering helps smaller models succeed on the first try; [Formal Gates](/gates) CI checks and [Mandate](/mandate) passkey verification still enforce the actual merge and widening boundaries independently of model behavior.
+
+Read the hands-on walkthrough in [Steer Smaller Models with HAL](/guides/steer-smaller-models-hal) or inspect every tool schema in [Tools & Schemas Reference](/mcp/reference/tools-and-schemas).

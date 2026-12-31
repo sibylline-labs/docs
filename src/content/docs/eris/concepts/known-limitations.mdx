@@ -8,22 +8,23 @@ sidebar:
 
 This page tracks the current practical boundaries of `@sibylline-labs/eris`.
 
-## Runtime and platform
+## Runtime and distribution
 
 - **Bun required on `PATH`.** The npm distribution requires Bun `>= 1.4.4`. Node-only environments without Bun installed cannot execute `eris` commands.
-- **Prebuilt standalone updates.** Self-updating compiled binaries support `darwin-arm64` and `linux-x64`. On other architectures, install or upgrade through npm/Bun or build from source.
-- **Asset cache permissions.** Standalone compiled binaries materialize embedded docs into your cache directory (`ERIS_CACHE_DIR` or `XDG_CACHE_HOME`). Read-only filesystems block non-help commands until a writable cache path is configured.
+- **Prebuilt standalone updates.** Self-updating compiled binaries support `darwin-arm64` and `linux-x64`. On other architectures, install or upgrade through Bun/npm or build from source.
+- **Writable cache for standalone binaries.** Standalone compiled binaries materialize embedded docs into `ERIS_CACHE_DIR` (or `XDG_CACHE_HOME`). Read-only filesystems block non-help commands until a writable cache path is configured.
 
-## Authentication and transport
+## Authentication and output modes
 
-- **HTTPS enforced for bearer tokens.** Eris refuses to send credentials over plaintext `http://` except to loopback hosts (`localhost`, `127.0.0.1`, `[::1]`).
-- **One active browser login per org slot.** Device-code logins store one user token per organization locally. For concurrent automation or CI jobs targeting the same org, mint scoped service tokens with `eris tokens create`.
-- **Interactive-only commands reject `--json`.** Commands such as `eris login`, `eris logout`, and `eris completion bash` emit human or shell output only; passing `--output json` exits non-zero rather than silently printing text.
+- **One interactive login per org slot.** Device-code logins store one user token per organization locally in `~/.eris/yaks.json`. For concurrent CI jobs or headless automation targeting the same org, mint scoped service tokens with `eris tokens create`.
+- **User-only personal settings.** `eris settings notifications` acts on the signed-in member's own notification channels and requires a browser device login (`eris login`); service tokens cannot read or modify personal notification preferences.
+- **Interactive-only commands reject `--json`.** Commands that only emit interactive prompts or shell scripts (`eris login`, `eris logout`, `eris completion bash`, `eris completion zsh`) exit non-zero with [`output-json-unsupported`](/eris/reference/errors#output-json-unsupported) when passed `--json`.
 
-## Environment hygiene
+## Workbench and audit scope
 
-- **Verbose fetch guard.** Eris refuses to run when `BUN_CONFIG_VERBOSE_FETCH` is set, because verbose HTTP tracing dumps `Authorization` headers to standard error. Unset the variable before running commands.
-- **No silent cross-org fallback.** If a repository selects an organization you have not signed in to locally, Eris stops with `org-not-signed-in` rather than falling back to your default org token.
+- **Stable install path for Linear Workbench.** `eris workbench setup` writes the resolved path of the `eris` binary into Linear's local coding worker settings. Running setup via ephemeral `bunx` or `npx` points the worker at a temporary cache path that can be evicted; install globally or use a compiled binary before registering agents.
+- **Multi-repo discovery cap in `eris-tpm`.** `eris-tpm` coordinates up to 30 repositories per session (reading up to 50 known checkouts from Linear Desktop's `vcs.knownCheckouts` alongside `--workspace-root` subdirectories).
+- **External Review Criteria file for `eris tpm audit`.** Linear's GraphQL API does not expose Workspace Review Criteria, so `eris tpm audit` checks them only when you pass `--review-criteria <file>`. Without that file, `review-criteria` appears under `skipped_legs`.
 
 ## Related pages
 

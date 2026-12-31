@@ -53,7 +53,6 @@
     "@types/bun": "^1.4.4",
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
-    "agentation": "^3.1.2",
     "cf": "1.0.0",
     "pagefind": "^1.5.2",
     "react": "^19.3.1",

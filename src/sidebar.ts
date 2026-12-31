@@ -53,7 +53,7 @@ export const PRODUCT_BLOCKS: SidebarConfigItem[] = [
       link("CI diagnostics", "/guides/eris-workspace-health-and-ci"),
     ],
     concepts: [
-      link("Why Eris", "/eris/concepts/why"),
+      link("Origin Story", "/eris/concepts/origin-story"),
       link("Plugin model", "/eris/concepts/plugin-architecture"),
       link("Known limitations", "/eris/concepts/known-limitations"),
     ],
@@ -73,7 +73,7 @@ export const PRODUCT_BLOCKS: SidebarConfigItem[] = [
       link("Audit trail", "/guides/human-governed-decision-audit"),
     ],
     concepts: [
-      link("Why Socrates", "/socrates/concepts/why"),
+      link("Origin Story", "/socrates/concepts/origin-story"),
       link("Audit projection", "/socrates/concepts/audit-log-projection"),
       link("Canon & rubric", "/socrates/concepts/canon-and-rubric"),
       link("Known limitations", "/socrates/concepts/known-limitations"),
@@ -94,7 +94,7 @@ export const PRODUCT_BLOCKS: SidebarConfigItem[] = [
       link("Graduated review", "/guides/graduated-human-review"),
     ],
     concepts: [
-      link("Why Formal Gates", "/gates/concepts/why"),
+      link("Origin Story", "/gates/concepts/origin-story"),
       link("Doctrines & floors", "/gates/concepts/doctrines-and-floors"),
       link("Rungs & surfaces", "/gates/concepts/autonomy-rungs-and-surfaces"),
       link("Known limitations", "/gates/concepts/known-limitations"),
@@ -115,7 +115,7 @@ export const PRODUCT_BLOCKS: SidebarConfigItem[] = [
       link("Event workflows", "/guides/event-driven-agent-workflows"),
     ],
     concepts: [
-      link("Why Event Bus", "/bus/concepts/why"),
+      link("Origin Story", "/bus/concepts/origin-story"),
       link("Replay cursors", "/bus/concepts/envelopes-and-cursors"),
       link("Standing & leases", "/bus/concepts/standing-and-leases"),
       link("Known limitations", "/bus/concepts/known-limitations"),
@@ -136,7 +136,7 @@ export const PRODUCT_BLOCKS: SidebarConfigItem[] = [
       link("Vendor routing", "/guides/vendor-friction-routing"),
     ],
     concepts: [
-      link("Why Yaks", "/yaks/concepts/why"),
+      link("Origin Story", "/yaks/concepts/origin-story"),
       link("Redaction & dedupe", "/yaks/concepts/clustering-and-redaction"),
       link("Known limitations", "/yaks/concepts/known-limitations"),
     ],
@@ -156,7 +156,7 @@ export const PRODUCT_BLOCKS: SidebarConfigItem[] = [
       link("Triggered runs", "/guides/event-triggered-cloud-runs"),
     ],
     concepts: [
-      link("Why Cloud Agents", "/cloud-agents/concepts/why"),
+      link("Origin Story", "/cloud-agents/concepts/origin-story"),
       link("Egress brokering", "/cloud-agents/concepts/zero-secret-egress"),
       link("Session mobility", "/cloud-agents/concepts/teleport-mobility"),
       link("Known limitations", "/cloud-agents/concepts/known-limitations"),
@@ -177,7 +177,7 @@ export const PRODUCT_BLOCKS: SidebarConfigItem[] = [
       link("Slack & Canon", "/guides/ambient-slack-and-canon-graduation"),
     ],
     concepts: [
-      link("Why Ambient Lore", "/lore/concepts/why"),
+      link("Origin Story", "/lore/concepts/origin-story"),
       link("Chatham House", "/lore/concepts/reflexes-and-temperature"),
       link("Lore & Socrates", "/lore/concepts/socrates-and-lore"),
       link("Known limitations", "/lore/concepts/known-limitations"),
@@ -197,7 +197,7 @@ export const PRODUCT_BLOCKS: SidebarConfigItem[] = [
       link("Small-model HAL", "/guides/steer-smaller-models-hal"),
     ],
     concepts: [
-      link("Why Olympus MCP", "/mcp/concepts/why"),
+      link("Origin Story", "/mcp/concepts/origin-story"),
       link("Lazy Auth", "/mcp/concepts/lazy-auth-oauth"),
       link("HAL steering", "/mcp/concepts/hal-steering"),
       link("Known limitations", "/mcp/concepts/known-limitations"),
@@ -277,7 +277,7 @@ const STANDALONE_DOCSPACE_ITEMS: SidebarConfigItem[] = [
         label: "Concepts",
         collapsed: true,
         items: [
-          link("Why Mandate", "/mandate/concepts/why"),
+          link("Origin Story", "/mandate/concepts/origin-story"),
           link("narrows() lattice", "/mandate/concepts/narrows-lattice"),
           link("Offline vs. online", "/mandate/concepts/tiers-and-pop"),
           link("Known limitations", "/mandate/concepts/known-limitations"),
@@ -310,7 +310,7 @@ const STANDALONE_DOCSPACE_ITEMS: SidebarConfigItem[] = [
         label: "Concepts",
         collapsed: true,
         items: [
-          link("Why Pragma", "/pragma/concepts/why"),
+          link("Origin Story", "/pragma/concepts/origin-story"),
           link("State-machine graph", "/pragma/concepts/state-machine-graph"),
           link("Gates & anchors", "/pragma/concepts/boundaries-and-gates"),
           link("Known limitations", "/pragma/concepts/known-limitations"),

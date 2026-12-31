@@ -10,6 +10,11 @@ sidebar:
 
 **Mandate** (`@sibylline-labs/mandate`) replaces blanket API keys and click-through approval dialogs with hardware-backed WebAuthn ES256 passkey authority. Every delegated action traces back to a biometric or security-key ceremony (`UP=1`, `UV=1`), narrows deterministically across sub-agents via `narrows()`, and binds outbound HTTP requests to the leaf agent's ephemeral private key via Proof-of-Possession.
 
+- **Prevent catastrophe at execution time:** Enforce typed parameter bounds (`max_amount`, `resource`, `methods`, `target` host/path) right before a tool call or HTTP request executes.
+- **Delegate monotonically across sub-agents:** Coordinators mint strictly narrower child capabilities for worker agents without re-prompting humans or sharing their own holder keys.
+- **Revoke entire chains and cap spend:** Verify routine calls offline in `< 1 ms`, or use a Tier 2 authority for instant root-to-leaf revocation, atomic global `max_uses`, and Mandate Pay `reserve`/`capture`/`release` holds.
+- **Give humans certainty before signing:** Render every capability in deterministic plain English (`describeMandateScope()`) and bind that exact canonical request to the WebAuthn challenge digest.
+
 <div class="my-5 flex flex-wrap gap-3">
   <LinkButton href="/mandate/playground" variant="primary" icon>
     Open Live Touch ID Playground
@@ -26,14 +31,14 @@ sidebar:
 
 ## How Authority Flows
 
-A human signs one canonical root request with a platform passkey. Agents may pass strictly narrower slices to sub-agents offline (`mandate-proof@1`), or redeem short-lived opaque handles against a stateful authority when instant revocation or single-use spend caps matter.
+A human signs one canonical root request with a platform passkey. Agents pass strictly narrower slices to sub-agents offline (`mandate-proof@1`), or redeem short-lived opaque handles against a Tier 2 authority when instant revocation or bounded payment spend matters.
 
 <pre class="mermaid">{`flowchart LR
   Human["Human Signer<br/>WebAuthn ES256 Passkey"]
-  Root["Root Mandate<br/>Canonical JSON + SHA-256 Challenge"]
+  Root["Root Mandate<br/>Canonical JSON + SHA-256"]
   Leaf["Leaf Agent<br/>narrows() + Ephemeral cnf.jwk"]
   Edge["Tier 1 Edge / Tool Guard<br/>Pure WebCrypto · <1 ms · 0 Network"]
-  Auth["Tier 2 Online Authority<br/>Subtree Revocation · Atomic Spend"]
+  Auth["Tier 2 Online Authority<br/>Subtree Revocation · Spend Holds"]
 
   Human -->|"1. Hardware assertion"| Root
   Root -->|"2. Monotonic link JWS"| Leaf
@@ -44,30 +49,30 @@ A human signs one canonical root request with a platform passkey. Agents may pas
 
 <CardGrid>
   <LinkCard
+    title="5-Minute Quickstart"
+    description="Sign a real passkey proof, break it in the 1-byte tamper lab, and verify it offline in your terminal."
+    href="/mandate/quickstart"
+  />
+  <LinkCard
+    title="Origin Story"
+    description="Why static bearer tokens and click-through prompts collapse once agents hold tools."
+    href="/mandate/concepts/origin-story"
+  />
+  <LinkCard
     title="Bound Tool-Call Blast Radius"
-    description="Starter guide: restrict tool arguments with human-readable WYSIWYS consent."
+    description="Enforce cryptographic scope bounds before execution with plain-English WYSIWYS approval."
     href="/mandate/guides/bound-tool-call-blast-radius"
   />
   <LinkCard
-    title="Delegate Coordinator Authority"
-    description="Team scale: pass strictly narrower child mandates from coordinators to sub-agents."
-    href="/mandate/guides/delegate-coordinator-authority"
-  />
-  <LinkCard
-    title="Revocation & Mandate Pay"
-    description="Full lift: instant subtree revocation and cumulative payment-rail spend caps."
-    href="/mandate/guides/chain-revocation-and-payments"
-  />
-  <LinkCard
-    title="Why We Built Mandate"
-    description="Why static bearer tokens and click-through prompts fail once agents hold tools."
-    href="/mandate/concepts/why"
+    title="SDK and Middleware Reference"
+    description="Zero-dependency WebCrypto verifier, CLI flags, MCP/Executor guards, and payment adapters."
+    href="/mandate/reference/sdk-and-middleware"
   />
 </CardGrid>
 
 ## Packages
 
-- `@sibylline-labs/mandate` — Zero-dependency WebCrypto verifier, `narrows()` lattice, HTTP PoP, and CLI.
+- `@sibylline-labs/mandate` — Zero-dependency WebCrypto verifier, `narrows()` lattice, HTTP PoP, Tier 2 client, and CLI.
 - `@sibylline-labs/mandate-executor` — Drop-in middleware for Executor app routers.
-- `@sibylline-labs/mandate-mcp` — Guard middleware for MCP `tools/call` and JSON-RPC fetch proxies.
+- `@sibylline-labs/mandate-mcp` — Guard middleware for MCP `tools/call` handlers and JSON-RPC fetch proxies.
 - `@sibylline-labs/mandate-payments` — Spend-capped adapters for Crossmint (`vic` / `agentpay`) and AgentCard `/api/v2`.

@@ -1,50 +1,91 @@
 ---
-title: Slack Posture Reference
-description: Adopt ambient Slack capture safely by earning autonomy step by step without risking noisy channels.
+title: Slack Posture & Dash Reference
+description: Mechanical Slack trust zones, channel posture ladder, six personality sliders, social backoff, link_triage, and Dash /lore controls.
 sidebar:
   order: 1
-  label: Slack Posture
+  label: Slack & Dash
 ---
 
-`@Dionysus` separates **mechanical trust zones** (derived live from Slack API metadata) from **channel posture** (set by org admins in `dash.sibylline.group/lore`).
+`@Dionysus` separates **mechanical trust zones** (derived live from Slack API metadata) from **channel posture** (configured by organization admins in `dash.sibylline.group/lore`).
 
-## Trust zones
+## Mechanical trust zones
 
-| Trust Zone | Classification | Mechanical rule |
+Trust zones are refreshed from live Slack metadata every **24 hours** and immediately on channel membership or sharing changes:
+
+| Trust zone | How it is classified | Mechanical guarantees |
 |---|---|---|
-| `internal_work` | Non-shared channel where every member is a verified full workspace member. | Eligible for:<ul><li><code>shadow</code></li><li><code>propose</code></li><li><code>autonomous_safe</code></li></ul> |
-| `internal_banter` | Internal `#oh` quote-wall channel. | Silently captures `quote_wall` moments and `chatham_house` Lore; does not propose work. |
-| `external_shared` | Any DM/MPIM, Slack Connect, guest member, or unread/stale metadata (`> 24h`). | Hard-locked to `shadow`; zero uninvited replies, zero siphoning, zero Chatham House leakage. |
+| `internal_work` | Non-shared channel (`is_shared`, `is_ext_shared`, `is_org_shared`, `is_pending_ext_shared` all `false`) where every member is a verified non-guest workspace member. | Eligible for:<ul><li><code>shadow</code></li><li><code>propose</code></li><li><code>autonomous_safe</code></li></ul> |
+| `internal_banter` | Internal `#oh` quote-wall channel. | Silently captures `quote_wall` moments and `chatham_house` Lore; never proposes work. |
+| `external_shared` | Any DM/MPIM, Slack Connect or shared channel, guest member, or unread/stale metadata (`> 24h`). | Hard-locked to `shadow`:<ul><li>Zero uninvited speech</li><li>Zero siphoning or moment capture</li><li>Zero Chatham House lore or receipts in mention replies</li></ul> |
 
-## Posture ladder
+## Progressive channel posture ladder
 
-| Posture | Uninvited speech | Work proposals |
+Every newly joined internal channel starts in **`shadow`**. Only an organization **admin** (using a member session in Dash `/lore`) can raise a verified internal channel's posture:
+
+| Posture | Uninvited replies | Work proposals and filings |
 |---|---|---|
-| `shadow` *(default)* | None (logs counterfactual actions in digest). | None. |
-| `propose` | Grounded precedent saves & addressed summons. | One-line proposals gated on active-member `:+1:`. |
-| `autonomous_safe` | Same as `propose`. | Auto-files `yak` & `socrates_decision` in public internal channels; `linear_issue` and private channels still require `:+1:`. |
+| `shadow` *(default)* | None. Logs counterfactual `Would have` actions in the text-free shadow digest and silently siphons Lore on public internal channels or `#oh`. | None. |
+| `propose` | Grounded precedent saves (up to daily budget) and answers to untagged summons. | Posts one-line proposals waiting for an active linked member's `:+1:` reaction (open for `7` days). |
+| `autonomous_safe` | Same as `propose`. | Auto-files `yak` and `socrates_decision` items in **public** `internal_work` channels. `linear_issue` proposals and private channels still require `:+1:`. |
 
-Anyone in a channel can instantly drop it back to `shadow` with **`@Dionysus mute`**.
+Anyone in a channel can silence ambient interventions immediately by posting **`@Dionysus mute`**, which atomically reverts the channel to `shadow` and switches off active channel modes while preserving its calibrated sliders.
+
+## Burst coalescing and default thresholds
+
+Incoming messages are coalesced into bursts—flushing after **`35` seconds** of quiet, **`120` seconds** from the first message, or **`50` messages**—and scrubbed of secrets before scoring.
+
+| Parameter | Default | Role |
+|---|---|---|
+| `reply_floor` | `0.78` | Minimum score for an uninvited precedent save (governed by `chattiness`). |
+| `precedent_floor` | `0.85` | Minimum score to cite a confirmed Lore receipt (`cosine >= 0.62`). |
+| `work_floor` | `0.80` | Minimum score to propose or auto-file work (governed by `proactivity`). |
+| `lore_floor` | `0.72` | Minimum score to silently siphon a burst as `unreviewed` Lore. |
+| `daily_uninvited_budget` | `2` / UTC day | Per-channel cap for precedent saves and playful banter replies (governed by `chattiness`). |
+| Daily proposal budget | `5` / UTC day | Per-channel cap for work proposals and auto-filings (governed by `proactivity`). |
+| Link proposals | `50` / UTC day | Separate per-channel cap for `link_triage` proposals. |
 
 ## Six control settings (`0–100`)
 
-Sliders in Dash `/lore` (and conversational updates to `@Dionysus`) tune the exact values the bot obeys:
+Six sliders in Dash `/lore`—also adjustable conversationally by asking `@Dionysus` in an internal channel—control tone and thresholds. Channel settings override org defaults, which override built-in defaults; external channels are locked to their fixed values.
 
 | Setting | Default | External fixed | Effect |
 |---|---|---|---|
-| `humor` | `75` | `0` | How often replies are funny. |
-| `sarcasm` | `65` | `0` | How dry replies are; controls playful housekeeping banter. |
-| `chattiness` | `35` | `0` | Governs uninvited reply floor and daily uninvited budget. |
-| `proactivity` | `40` | `0` | Governs uninvited work-proposal floor and daily proposal budget. |
+| `humor` | `75` | `0` | How often replies include light humor (`0` is plain and factual). |
+| `sarcasm` | `65` | `0` | Dryness of humor; controls whether playful housekeeping digs fire (`0` disables them). |
+| `chattiness` | `35` | `0` | Controls uninvited `reply_floor` and `daily_uninvited_budget`. |
+| `proactivity` | `40` | `0` | Controls `work_floor` and daily proposal budget. |
 | `brevity` | `80` | `90` | Higher produces tighter one-line replies. |
-| `honesty` | `90` | `100` | Bluntness floor (cannot drop below `90`). |
+| `honesty` | `90` | `100` | Bluntness floor (cannot be lowered below `90`). |
 
-## Social backoff ("reading the room")
+### Social backoff ("reading the room")
 
-Every uninvited post watches the room for 30 minutes (or reacts immediately to `:-1:`): positive replies nudge `chattiness` and `proactivity` up `+2` (capped at `40` automatically); cold shoulders drop `chattiness −9` / `proactivity −11`; `:-1:` drops `chattiness −12` / `proactivity −16`. Raise sliders in Dash anytime to undo backoff.
+Every uninvited post watches the room for **30 minutes** (or reacts immediately to a `:-1:` reaction) and updates the channel's stored sliders transparently:
 
-## `:+1:` gated actions & `link_triage`
+| Room signal | `chattiness` | `proactivity` *(work posts only)* |
+|---|---|---|
+| **Positive** *(human reply or non-downvote reaction)* | `+2` *(auto-capped at `40`)* | `+2` *(auto-capped at `40`)* |
+| **Cold shoulder** *(no reaction or reply in 30 min)* | `−9` | `−11` |
+| **Negative** *(`:-1:` reaction on the bot's message)* | `−12` | `−16` |
 
-- Proposals for Yaks, Linear issues, and paid Demeter runs (`demeter_assign_session`, `yak_expedite`) require an active Slack-linked member's `:+1:`. Unlinked users receive a one-time 10-minute link to `dash.sibylline.group/slack/link`.
-- Demeter prompts are generated from fixed templates containing only the verified issue key and repo—never Slack message text.
-- Switch on `link_triage` per channel via `@Dionysus` to turn dropped URLs into SSRF-safe previewed Linear Backlog proposals.
+## `:+1:` confirmation, `link_triage`, and rituals
+
+- **Slack seat linking (`/slack/link`):** Confirming a proposal with `:+1:` verifies the reactor's live Slack-to-member binding. Unlinked users receive a private, **one-time 10-minute** link to `dash.sibylline.group/slack/link`, which previews the exact Slack identity before binding. Members can unlink anytime.
+- **Cloud Agent run proposals:** Asking `@Dionysus` to start a Cloud Agent run or expedite a yak verifies the open Linear issue and authorized repository, then posts a `:+1:`-gated proposal. Confirmed runs execute from a fixed house template containing only the verified issue key and repository—never Slack message text.
+- **Channel mode `link_triage`:** Any linked member can ask `@Dionysus` to switch `link_triage` on for a verified internal channel. Up to `2` public `https` links per burst are read through an SSRF-safe previewer (no tokens, cookies, or private hosts; `64 KiB` / `5s` cap), matched to an open Linear project or team Backlog, and proposed for `:+1:` confirmation.
+- **Scheduled rituals:** Mentioning `@Dionysus` with a time expression schedules a reminder (`1` minute to `90` days ahead, up to `50` pending per org) with an optional read-only status check (GitHub PR state, repo open PR count, or Linear issue state). Trust zones are re-verified at fire time.
+- **Dream supersession questions:** When hosted collective dreaming spots an ambiguous contradiction with a newer card or directive, it opens a single thread in the configured internal Slack channel. Team members answer via reaction (`:+1:` to supersede, `:-1:` to dismiss) or thread reply (`supersede`, `amend: <new wording>`, `keep both`, `dismiss`). `supersede` requires an organization admin; `amend` uses only human-written wording.
+
+## Private recall and Dash `/lore`
+
+When answering an explicit `@Dionysus` mention in an internal channel, cross-channel recall reads up to `8` readable internal channels under two modes:
+
+| Recall mode | Public internal channels | Other private internal channels | `external_shared` channels |
+|---|---|---|---|
+| `asker_member` *(default)* | Recalled for full workspace members. | Recalled only if the asker appears in that private channel's live member list. | Never recalled. |
+| `same_channel_only` | Recalled for full workspace members. | Never recalled (asking channel only). | Never recalled. |
+
+In **`dash.sibylline.group/lore`**, teams operate Ambient Lore across three tabs:
+
+- **Overview (`/lore`):** Summary counts, monthly fair-use allowance status, the **Slack channels** posture and slider table, the 7-day text-free **What Dionysus did** shadow digest, and **Last dream** with admin `Accept` / `Dismiss` controls for open merge, compost, and retirement proposals.
+- **Team Lore (`/lore/items`):** Read-only searchable card deck filterable by lane, temperature, and state with expandable verbatim receipts.
+- **Moments (`/lore/moments`):** Read-only searchable table of 90-day hosted moments filterable by speaker and kind (`Funny`, `Roast`, `Hot take`, `Rage`, `Quote wall`).

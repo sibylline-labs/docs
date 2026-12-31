@@ -1,61 +1,174 @@
 ---
 title: Delegate Coordinator Authority
-description: Let coordinator agents spawn short-lived helpers safely without ever widening the original human grant.
+description: Narrow a coordinator's mandate into short-lived, holder-bound child capabilities for sub-agents across processes without widening the original human grant.
 sidebar:
   order: 3
   label: Delegate Authority
 ---
 
-<Badge text="Team Scale" variant="note" />
+<Badge text="Team Scale" variant="info" />
 
-Multi-agent workflows break least privilege when a coordinator forwards its own credential to every worker. Mandate lets the coordinator mint a strictly narrower child capability locally using its ephemeral `cnf.jwk` private key — zero extra passkey prompts, zero network round-trips.
+Multi-agent workflows break least privilege the moment a coordinator forwards its own token to every worker sub-agent. Mandate lets a coordinator derive a strictly narrower child capability for each sub-agent — pinning a distinct holder key or session per worker — with zero extra passkey prompts.
 
-## Attenuation Flow
+## How Monotonic Delegation Works
+
+Each child link commits to `parent_digest = SHA-256(previous_hop)` and must strictly narrow every bound: `child.max_depth < parent.max_depth`, `child.exp <= parent.exp`, `child.max_uses <= parent.max_uses`, and every child scope must satisfy `narrows(parent.scopes, childScope)`.
 
 <pre class="mermaid">{`flowchart LR
   Root["Human Root Mandate<br/>methods=GET,POST · max_depth=2 · exp=+15m"]
-  Coord["Coordinator Agent<br/>Holds parent cnf.jwk"]
-  Sub["Worker Sub-Agent<br/>methods=GET · max_depth=0 · exp=+5m<br/>Own ephemeral cnf.jwk"]
+  Coord["Coordinator Agent<br/>Holds parent cnf.jwk private key"]
+  SubA["Worker Sub-Agent A<br/>methods=GET · /v1/orders/42<br/>max_depth=0 · Own cnf.jwk"]
+  SubB["Worker Sub-Agent B<br/>methods=POST · /v1/orders/42/note<br/>max_depth=0 · Own cnf.jwk"]
 
   Root -->|"WebAuthn ES256"| Coord
-  Coord -->|"attenuateOfflineProof()<br/>mandate-link+jws"| Sub`}</pre>
+  Coord -->|"attenuateOfflineProof()<br/>mandate-link+jws"| SubA
+  Coord -->|"attenuateOfflineProof()<br/>mandate-link+jws"| SubB`}</pre>
 
-Each link commits to `parent_digest = SHA-256(previous_hop)` and must strictly narrow every bound: `child.max_depth < parent.max_depth`, `child.exp <= parent.exp`, `child.max_uses <= parent.max_uses`, and every child scope must be covered by the parent under `narrows()`.
+<Steps>
+  <Step title="Generate a fresh holder key for the worker sub-agent">
+    Never share the coordinator's `cnf.jwk` private key with sub-agents. Each worker process generates its own ephemeral P-256 key pair and hands only its **public JWK** to the coordinator.
 
-## Concrete Delegation Snippet
+    ```ts
+    import {
+      exportPublicJwk,
+      generateP256KeyPair,
+    } from "@sibylline-labs/mandate";
 
-```ts
-import {
-  CORE_MANDATE_REGISTRY,
-  attenuateOfflineProof,
-  narrows,
-} from "@sibylline-labs/mandate";
+    // Runs inside the worker sub-agent process
+    const workerKeys = await generateP256KeyPair();
+    const workerPublicJwk = await exportPublicJwk(workerKeys.publicKey);
+    // Send workerPublicJwk over IPC/RPC to the coordinator;
+    // keep workerKeys.privateKey strictly inside the worker process.
+    ```
+  </Step>
 
-const parentScope =
-  "mandate:http:request?methods=GET,POST&url=https://api.acme.dev/v1/orders";
-const childScope =
-  "mandate:http:request?methods=GET&url=https://api.acme.dev/v1/orders/42";
+  <Step title="Narrow and sign the child proof in the coordinator">
+    The coordinator verifies narrowing with `narrows()` and calls `attenuateOfflineProof()` with its own `cnf.jwk` private key, binding `workerPublicJwk` into the child hop's `cnf.jwk`.
 
-if (!narrows([parentScope], childScope, { registry: CORE_MANDATE_REGISTRY })) {
-  throw new Error("Child scope widens parent authority");
-}
+    ```ts
+    import {
+      CORE_MANDATE_REGISTRY,
+      attenuateOfflineProof,
+      narrows,
+      type MandateOfflineProof,
+      type P256PrivateJwk,
+      type P256PublicJwk,
+    } from "@sibylline-labs/mandate";
 
-const childProof = await attenuateOfflineProof({
-  parentProof: coordinatorProof,
-  parentPrivateKey: coordinatorCnfPrivateKey,
-  childPublicKeyJwk: workerCnfPublicJwk,
-  scopes: [childScope],
-  maxDepth: 0,
-  maxUses: 1,
-  exp: Math.floor(Date.now() / 1000) + 300,
-});
-```
+    export async function delegateOrderRead(
+      coordinatorProof: MandateOfflineProof,
+      coordinatorPrivateKey: P256PrivateJwk | CryptoKey,
+      workerPublicJwk: P256PublicJwk,
+    ): Promise<MandateOfflineProof> {
+      const parentScope =
+        "mandate:http:request?methods=GET,POST&target=url:api.acme.dev/v1/orders";
+      const childScope =
+        "mandate:http:request?methods=GET&target=url:api.acme.dev/v1/orders/42";
 
-## What Happens on Tampering
+      if (
+        !narrows([parentScope], childScope, { registry: CORE_MANDATE_REGISTRY })
+      ) {
+        throw new Error("Child scope widens parent authority");
+      }
 
-- A worker attempting to change `GET` back to `POST` fails with `widened`.
-- A worker spawning another hop when `max_depth === 0` fails with `depth_exceeded`.
-- Dropping or reordering a link fails with `chain_link_broken`.
-- Direct-root-only capabilities (such as `org:configure`) cannot be delegated at all and fail with `direct_root_only`.
+      const child = await attenuateOfflineProof(
+        coordinatorProof,
+        coordinatorPrivateKey,
+        {
+          scopes: [childScope],
+          max_depth: 0, // Leaf worker cannot delegate further
+          max_uses: 1,
+          exp: Math.floor(Date.now() / 1000) + 300,
+          cnf: { jwk: workerPublicJwk },
+        },
+        {
+          expectedRpId: "app.acme.dev",
+          registry: CORE_MANDATE_REGISTRY,
+        },
+      );
 
-See [The `narrows()` Lattice](/mandate/concepts/narrows-lattice) for all six parameter types, and [Chain Revocation and Payments](/mandate/guides/chain-revocation-and-payments) when you need instant kill-switches across an entire delegation tree.
+      if (!child.ok) {
+        throw new Error(`Attenuation refused (${child.code}): ${child.detail}`);
+      }
+
+      return child.proof;
+    }
+    ```
+
+    Back in the worker process, the sub-agent uses its own `workerKeys.privateKey` with `signHttpRequest()` to attach `X-Mandate-Proof` + `X-Mandate-Pop`:
+
+    ```ts
+    import { signHttpRequest } from "@sibylline-labs/mandate";
+
+    const req = new Request("https://api.acme.dev/v1/orders/42", {
+      method: "GET",
+    });
+    const signed = await signHttpRequest(req, childProof, workerKeys.privateKey);
+    const res = await fetch(req, { headers: signed.headers });
+    ```
+  </Step>
+
+  <Step title="Bind multi-agent sessions across processes (Tier 1 vs. Tier 2)">
+    How holder identity travels across sub-agents depends on your deployment tier:
+
+    - **Tier 1 Offline (`cnf.jwk` holder keys):** Every hop binds a fresh ephemeral P-256 public key in `cnf.jwk`. Because the worker's private key never leaves its process, a compromised sibling sub-agent that steals `childProof` cannot sign a valid `X-Mandate-Pop` header (`pop_invalid_signature`).
+    - **Tier 2 Online (`holder_session` binding):** When delegating through a Tier 2 Authority via `POST /v1/mandates/children`, the coordinator pins each child handle (`mnd_...`) to the worker's explicit session principal. Any other worker or process presenting that handle under a different session fails closed with `mandate_out_of_path`.
+
+    ```ts
+    import { createAuthorityClient } from "@sibylline-labs/mandate";
+
+    const authority = createAuthorityClient({
+      baseUrl: "https://api.sibylline.group",
+      bearerToken: process.env.OLYMPUS_TOKEN!,
+    });
+
+    const child = await authority.mintChild({
+      parent_handle: process.env.COORDINATOR_MANDATE_HANDLE!,
+      parent_session: "coordinator-01",
+      scopes: [
+        "mandate:http:request?methods=GET&target=url:api.acme.dev/v1/orders/42",
+      ],
+      max_depth: 0,
+      max_uses: 1,
+      exp: Math.floor(Date.now() / 1000) + 300,
+      principal: { _tag: "session", session_id: "worker-orders-07" },
+    });
+
+    if (child._tag !== "minted") {
+      throw new Error(`Child delegation refused: ${child.code}`);
+    }
+    // Pass child.handle exclusively to session "worker-orders-07"
+    ```
+  </Step>
+
+  <Step title="Verify the delegated chain offline" agent>
+    Inspect and verify the delegated child proof from the CLI to confirm depth, narrowing, and scope coverage:
+
+    ```bash
+    npx @sibylline-labs/mandate verify ./child-proof.json \
+      --enrolled-key ./root-passkey.jwk.json \
+      --rp-id app.acme.dev \
+      --scope "mandate:http:request?methods=GET&target=url:api.acme.dev/v1/orders/42"
+    ```
+
+    ```text title="Example output"
+    OK  mandate-proof@1 verified (depth=1, covered_by=mandate:http:request?methods=GET&target=url:api.acme.dev/v1/orders/42)
+    chain_digest: 4bK9pW2mX7vN3qR8tY1zL6cF0dH5gJ9kM2nP4qS7uV1
+    ```
+  </Step>
+</Steps>
+
+## How to Confirm Tampering Fails Closed
+
+Every delegation invariant is enforced independently at verification time:
+
+- Changing `GET` back to `POST` or raising `max_amount` fails with `widened`.
+- Spawning another hop when `max_depth === 0` fails with `depth_exceeded`.
+- Dropping or reordering an intermediate link fails with `chain_link_broken`.
+- Delegating a direct-root-only capability (such as `mandate:org:configure`) fails with `direct_root_only`.
+- Replaying a Tier 2 child handle from another worker session fails with `mandate_out_of_path`.
+
+## Next steps
+
+- Learn all six typed containment rules in [The `narrows()` Lattice](/mandate/concepts/narrows-lattice).
+- Add instant subtree kill-switches and cumulative spend caps in [Chain Revocation and Mandate Pay](/mandate/guides/chain-revocation-and-payments).

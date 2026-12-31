@@ -1,85 +1,193 @@
 ---
 title: Org policy and team scoping
-description: Give fast teams room to experiment without letting local overrides weaken organization-wide safety floors.
+description: Propagate engineering policy dynamically across laptops, CI, MCP, and sandboxes while scoping teams under unwaivable risk floors.
 sidebar:
   order: 8
   label: Org policy & team scoping
 ---
 
-A single rigid policy slows down prototypes; no shared policy invites silent regressions in production services. Formal Gates resolves both with **scoped overrides** clamped underneath **unwaivable org floors**.
+Copying policy files into every repository guarantees drift; forcing every team onto one rigid workflow slows R&D to a crawl or leaves payments services under-guarded.
 
-## 1. Pull and edit your org bundle
+This guide shows how engineering and risk leaders define policy **once**, propagate it dynamically across every machine and CI runner without repo-by-repo PRs, scope postures per team or repository, and verify enforcement mechanically across the organization.
 
-Sync the organization's live doctrine files into `~/.eris/doctrine/<orgId>/`:
+## Dynamic org-wide policy propagation
 
-```sh
-eris doctrine pull
-eris doctrine path
-```
+Every organization maintains one versioned policy bundle (`doctrine.md`, `profiles.yaml`, `overrides.yaml`, `mandated.yaml`, and `loops/*.md`) hashed into a single `bundle_sha`. Updating policy in Dash (`https://dash.sibylline.group/gates/doctrines`) or via `eris doctrine push` propagates across four execution surfaces with zero repository PRs:
 
-Edit `doctrine.md` to tune your default postures (`rapid-prototype`, `business-as-usual`, `lock-in`), then validate before pushing:
+<pre class="mermaid">{`flowchart LR
+  Push["Define Policy Once<br/>Dash or eris doctrine push"]
+  Bundle["Hosted Policy Bundle<br/>Versioned bundle_sha"]
+  Dev["Developer Laptops<br/>eris doctrine pull"]
+  CI["GitHub Actions CI<br/>eris gate ci (live resolve)"]
+  MCP["Olympus MCP<br/>mcp.sibylline.group/mcp"]
+  Sandbox["Worktree & Cloud Loops<br/>Auto-sync on eris loop launch"]
 
-```sh
-eris doctrine check --file "$(eris doctrine path)"
-eris doctrine gates --explain
-eris doctrine push
-```
+  Push --> Bundle
+  Bundle -->|"staleness: hard blocks stale"| Dev
+  Bundle --> CI
+  Bundle --> MCP
+  Bundle --> Sandbox`}</pre>
 
-On organizations with passkey approvals enabled, any push that *loosens* oversight automatically prompts for a passkey approval—tightening goes straight through.
+- **Developer laptops** pull the verified tree with `eris doctrine pull`. Turning on `staleness: hard` (`eris doctrine settings set staleness hard`) rejects receipt writes (`409`) from any machine still on an old `bundle_sha` until it pulls.
+- **CI runners** resolve the live hosted bundle on every pull request—never trusting local files on a developer's laptop.
+- **MCP clients** receive doctrine-compiled org skills directly from `https://mcp.sibylline.group/mcp`.
+- **Worktree and cloud loops** automatically verify and refresh `bundle_sha` whenever `eris loop launch` reserves a Linear issue claim.
 
-## 2. Scope overrides where speed differs
+## Scope policy per team, project, repo, and resource
 
-Add an `overrides.yaml` file inside your bundle to tailor rules for a specific repository, Linear team, Linear project, or resource locator. Formal Gates always picks the **single lowest matching scope**:
+<Steps>
+  <Step title="Pull your org bundle and inspect team and project IDs" agent>
+    Sync the live org policy tree and list your Linear team and project UUIDs so overrides bind to immutable IDs rather than mutable display names:
 
-```yaml
-linear:team:11111111-2222-4333-8444-555555555555:
-  label: Platform Team
-  mode: complete
-  active: business-as-usual
-  postures:
-    business-as-usual:
-      name: Business as usual
-      bullets:
-        - Require full pre-code and head-bound review on platform changes.
+    ```sh
+    eris doctrine pull
+    eris gates linear-teams
+    eris gates linear-projects
+    ```
+
+    ```text title="Example output"
+    id                                    key   name
+    11111111-2222-4333-8444-555555555555  PAY   Acme Payments
+    22222222-3333-4444-8555-666666666666  RND   R&D Prototypes
+    ```
+  </Step>
+
+  <Step title="Author scoped overrides in overrides.yaml">
+    Create `~/.eris/doctrine/<orgId>/overrides.yaml` (or use the **Scope Switcher** in Dash at `https://dash.sibylline.group/gates/doctrines`). Resolution checks `srn:` → `linear:project:` → `linear:team:` → `repo:` → `org` and applies the **single lowest matching scope**:
+
+    ```yaml
+    # Payments team: strict deep profile, dual review on one-way doors, high-effort model routing
+    linear:team:11111111-2222-4333-8444-555555555555:
+      label: Acme Payments
+      mode: complete
+      active: lock-in
+      postures:
+        lock-in:
+          name: Lock-in
+          bullets:
+            - Full pre-code verification and head-bound Linear Review on every payment boundary.
+          policy:
+            profile_default: deep
+            escalate_on: [one-way-door, cross-repo-seam, U1, U2, U3]
+            signoff:
+              one-way: human
+              two-way: human
+              raise:
+                payments:
+                  merge: [linear-review:clean]
+            review:
+              mechanism: adversarial-review
+              one-way: both
+            routing:
+              effort: high
+
+    # R&D project: fast spine workflow for prototypes
+    linear:project:33333333-4444-4555-8666-777777777777:
+      label: R&D Prototypes
+      mode: complete
+      active: rapid-prototype
+      postures:
+        rapid-prototype:
+          name: Rapid prototype
+          bullets:
+            - Move fast on the spine profile; file follow-ups for doc drift.
+          policy:
+            profile_default: spine
+            gates:
+              plan-review: off
+            close:
+              docs-and-skills: file-only
+
+    # Single repository overlay: lighten plan-review without replacing org postures
+    repo:acme/marketing-site:
+      label: Marketing Site
+      mode: layer
       policy:
-        profile_default: deep
+        gates:
+          plan-review: lite
+    ```
 
-repo:acme/marketing-site:
-  label: Marketing Site
-  mode: layer
-  policy:
-    gates:
-      plan-review: lite
-```
+    - Use **`complete`** when a team or project owns its own postures, profiles, or loops.
+    - Use **`layer`** when a single `repo:` or `srn:` resource only tweaks specific policy knobs on top of the org default.
+  </Step>
 
-- Use **`complete`** when a team owns its own postures, profiles, or loops.
-- Use **`layer`** when a repository only tweaks a few knobs on top of the org default.
+  <Step title="Lock unwaivable org floors in mandated.yaml">
+    Add `~/.eris/doctrine/<orgId>/mandated.yaml` (or configure the **Org Floor** panel in Dash) to pin minimum controls that **no posture and no team, project, repo, or SRN override may weaken**:
 
-## 3. Lock minimums with `mandated.yaml`
+    ```yaml
+    required_gates: [premise-gate, final-gates]
+    signoff:
+      one-way: human
+    review:
+      one-way: both
+    close:
+      docs-and-skills: on
+    ceilings:
+      U2: R1
+      U3: R1
+    forbid_lifts: [U1]
+    ```
 
-Add `mandated.yaml` to pin org-wide minimums that **no posture and no override may drop below**:
+    When R&D's override tries to set `docs-and-skills: file-only`, scope resolution clamps it back up to `on` automatically and stamps `clamped_count: 1` onto every receipt and CI `@scope` line.
+  </Step>
 
-```yaml
-required_gates: [premise-gate, final-gates]
-signoff:
-  one-way: human
-review:
-  one-way: both
-close:
-  docs-and-skills: on
-forbid_lifts: [U1]
-```
+  <Step title="Validate and push the updated bundle">
+    Validate locally, preview the effective gate map, and push:
 
-If a repo override tries to disable `docs-and-skills` or lower one-way review, scope resolution clamps it back up automatically and records `clamped_count` on every receipt.
+    ```sh
+    eris doctrine check --file "$(eris doctrine path)"
+    eris doctrine gates --explain
+    eris doctrine push
+    ```
 
-## 4. Check effective policy and change history
+    Tightening saves complete with your admin session. On Mandate-enabled organizations, any push that **loosens** a posture, override, floor, or CI setting returns `403 policy_widening_requires_passkey`, automatically opens a one-use WebAuthn passkey approval request in Dash, and retries once after hardware passkey sign-off.
+  </Step>
+</Steps>
 
-Preview the exact effect of a policy change offline by piping `before`/`after` JSON into `eris doctrine effect`, and audit every historical push with:
+## Risk management enforcement verification
+
+CISOs and Heads of Risk do not rely on a policy wiki—they verify that controls are mechanically enforced across repositories:
+
+| Control | Mechanism | How Risk Leaders Verify It |
+|---|---|---|
+| **Unwaivable floors** | Platform floor (`U2`/`U3` evidence, `final-gates`/`user-impact` never `off`, `U3` capped at `R1`) + org `mandated.yaml` monotonic clamping | Inspect `clamped_count` on receipts, `@scope` rows in CI logs, and the **Org Floor** panel in Dash (`https://dash.sibylline.group/gates/doctrines`) |
+| **Monotonic ratchets** | `eris gate monotone --base origin/main` compares `.claude/surfaces.yml`, vocabularies, checklists, and ratchet files on every PR; any loosening fails with `gate-monotone-wider` | Confirm CI blocks widened PRs unless a human `surface-widen` receipt names every widened row verbatim |
+| **Passkey-gated widening** | `403 policy_widening_requires_passkey` blocks any loosening `eris doctrine push` or `eris doctrine settings set` without a WebAuthn passkey ceremony | Run `eris doctrine history` to audit every policy version, who saved it, `auth_mode`, and whether `widened` was `true` |
+| **Emergency surface lock** | `eris surface lock <name>` immediately halts all autonomous one-way unlocks touching a sensitive surface with no PR required | Run `eris surface digest --since 7d` to verify lock state (`locked`/`open`) and recent unlock counts across every surface |
+| **Stale-machine blocking** | `staleness: hard` refuses receipt writes (`409`) from machines on an outdated `bundle_sha` | Run `eris doctrine settings show` to confirm `staleness: hard` and `ci.untracked_prs: block` |
+
+### Emergency kill-switch & audit commands
 
 ```sh
+# Freeze autonomous one-way unlocks on the auth surface immediately
+eris surface lock auth \
+  --reason "Investigating session token anomaly" \
+  --authorized "Jordan (CISO) asked: freeze auth surface until incident closes"
+
+# Inspect policy version history and widening events
 eris doctrine history
+
+# Roll up surface lock states and unlocks over the past 7 days
+eris surface digest --since 7d
 ```
+
+```text title="Example output"
+version  bundle_sha    saved_by          auth_mode  widened  saved_at
+v12      a4f8c2e19b03  jordan@acme.dev   passkey    true     2026-12-28T16:10:04Z
+v13      d91b7e4a3c55  jordan@acme.dev   admin      false    2026-12-30T09:45:12Z
+
+surface   ledger   merge  deploy  effect  state
+auth      PAY-100  0      0       0       locked
+payments  PAY-101  2      0       0       open
+@digest   surfaces=2  locked=1  since=7d
+```
+
+## How to confirm it is working
+
+1. Run `eris doctrine settings show` and confirm `staleness: hard` and `ci.check_profile_in_ci: on`.
+2. Open a test PR in `acme/payments-api` that removes a path from `.claude/surfaces.yml` and confirm CI fails with `gate-monotone-wider`.
+3. Attempt to loosen `mandated.yaml` and run `eris doctrine push`; on a Mandate-enabled org, confirm it prompts for hardware passkey sign-off before saving.
 
 ## Next guide
 
-Ready to stop reviewing every tiny PR by hand—safely? Continue to [Graduated human review](/guides/graduated-human-review).
+Now that your floors and team scopes are locked in, earn your way off mandatory human review on low-risk PRs in [Graduated human review](/guides/graduated-human-review).

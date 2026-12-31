@@ -1,32 +1,108 @@
 ---
 title: Shared Zero-Drift Skills
-description: Stop maintaining forked skill repos so every editor and coding agent runs identical instructions.
+description: Serve one canonical skill catalog across Claude Code, OpenCode, Cursor, VS Code, Codex, and Linear with zero forked repos.
 sidebar:
   order: 19
   label: Shared zero-drift skills
 ---
 
-If half your team uses Claude Code, a third uses Cursor, and everyone else switches between OpenCode and VS Code, forked local skill folders fall out of date on day two. Point every editor at **`https://mcp.sibylline.group/mcp`** so every agent reads the exact same live skills.
+When half your engineering team codes in Claude Code, a third uses Cursor or VS Code, and the rest work in OpenCode, Codex, or Linear, forked local skill repositories break down immediately. Within days, symlinks go stale, `.cursorrules` diverges from `~/.claude/`, and new hires execute last month's workflow.
 
-## 1. Point every client at one URL
+Pointing every client at **`https://mcp.sibylline.group/mcp`** (or **`/org/mcp`** for connect-time OAuth clients) eliminates local skill forks. Every editor and cloud sandbox pulls the exact same version-pinned public playbooks and policy-compiled organization skills from one live endpoint—with SHA-256 verification on every read.
 
-| Client | Configuration |
-|---|---|
-| **Claude Code** | `claude mcp add --transport http sibylline https://mcp.sibylline.group/mcp` |
-| **OpenCode** | `opencode mcp add sibylline --url https://mcp.sibylline.group/mcp --global` |
-| **VS Code** | Add `{ "type": "http", "url": "https://mcp.sibylline.group/mcp" }` to `.vscode/mcp.json` |
-| **Cursor** | Add `{ "url": "https://mcp.sibylline.group/mcp" }` to `.cursor/mcp.json` |
+<pre class="mermaid">{`flowchart LR
+  Editors["Claude Code · OpenCode<br/>Cursor · VS Code · Codex"]
+  Web["Linear · Claude Web/Mobile"]
+  MCP["mcp.sibylline.group<br/>/mcp &amp; /org/mcp"]
+  Pub["Public Skills<br/>skill://public/&lt;release&gt;/..."]
+  Org["Org Policy Skills<br/>skill://org/&lt;bundle_sha&gt;/..."]
 
-No CLI install, no git submodule, and no per-laptop symlink script is required to read public skills.
+  Editors -->|"/mcp (Lazy Auth)"| MCP
+  Web -->|"/org/mcp (Upfront OAuth)"| MCP
+  MCP -->|"Anonymous + SHA-256"| Pub
+  MCP -->|"OAuth 2.1 (gates:read)"| Org`}</pre>
 
-## 2. Verify every editor sees the same catalog
+## Step-by-step walkthrough
 
-In any client, ask your agent to run `public_catalog` and fetch one skill with `sibylline_guide`. Every editor resolves the same immutable `skill://public/<release>/...` URIs backed by SHA-256 verification.
+<Steps>
+  <Step title="Point every editor and agent at one endpoint">
+    Pick the endpoint that matches how each client handles OAuth, then copy the client snippet from [Connect your coding agent](/agent-setup):
 
-## 3. Retire forked skill repos cleanly
+    | Endpoint | Clients | Auth behavior |
+    |---|---|---|
+    | `https://mcp.sibylline.group/mcp` | <ul><li>Claude Code (terminal)</li><li>OpenCode</li><li>Cursor</li><li>VS Code</li><li>Codex</li></ul> | Public skills work immediately with zero sign-in. OAuth 2.1 runs lazily on the first org skill or protected tool call. |
+    | `https://mcp.sibylline.group/org/mcp` | <ul><li>Linear</li><li>Claude Code (web and mobile)</li></ul> | Challenges anonymous discovery upfront so connect-time-only clients finish OAuth once during setup. |
 
-1. Move shared organization rules, postures, loops, and per-repo overrides into your hosted **[Formal Gates](/gates)** policy bundle.
-2. Confirm `skills/list` (or `sibylline_guide`) returns your compiled `skill://org/<bundle_sha>/work/SKILL.md`.
-3. Archive the forked skills repository—keep only truly local hooks (like git pre-commit scripts) inside `.claude/`.
+    No CLI install, no git submodule, and no per-laptop symlink script is required.
+  </Step>
 
-Next: update every connected agent in one push with **[Instant Skill Rotation](/guides/instant-skill-rotation)**.
+  <Step title="Verify anonymous public skill parity across clients" agent>
+    In any connected editor, ask your agent to call `public_catalog` with `links: "next"` and read the first entry using `sibylline_guide`. Every client receives the exact same immutable `skill://public/<release>/...` URIs—whether it speaks native SEP-2640 (`skills/list`), MCP Resources (`resources/read`), or universal tools.
+
+    ```json title="Example output"
+    {
+      "skills": [
+        {
+          "name": "install",
+          "description": "Connect editors to mcp.sibylline.group/mcp.",
+          "uri": "skill://public/v0.2.0/install/SKILL.md"
+        },
+        {
+          "name": "formal-gates",
+          "description": "Inspect org doctrines and SHA-bound receipts.",
+          "uri": "skill://public/v0.2.0/formal-gates/SKILL.md"
+        }
+      ],
+      "_links": {
+        "next": {
+          "tool": "sibylline_guide",
+          "args": {
+            "uri": "skill://public/v0.2.0/install/SKILL.md"
+          },
+          "why": "Read the first skill."
+        }
+      }
+    }
+    ```
+  </Step>
+
+  <Step title="Confirm organization-compiled skills and per-repo overrides" agent>
+    Ask your agent to call `doctrine_get` (triggering Lazy Auth once for `gates:read` if not yet signed in), then read your organization's compiled `work` skill using the `sibylline:skill` URI returned in `_links`.
+
+    ```json title="Example output"
+    {
+      "uri": "skill://org/a1b2c3d4e5f6/work/SKILL.md",
+      "digest": "sha256:9f86d081884c7d659a2feaa0c55ad015...",
+      "size": 2418,
+      "text": "---\nname: work\nmetadata:\n  bundle_sha: a1b2c3d4e5f6\n..."
+    }
+    ```
+
+    When your [Formal Gates](/gates) policy defines a per-repository override (`overrides["repo:acme/payments-api"]`), Olympus compiles a dedicated manifest at `skill://org/<bundle_sha>/repo/acme/payments-api/work/SKILL.md`. Repositories without an explicit override inherit the org-default manifest automatically.
+  </Step>
+
+  <Step title="Retire forked skill repositories cleanly">
+    Once every editor resolves your live org `bundle_sha`, separate what belongs in Olympus MCP from what stays local:
+
+    - **Move to hosted Formal Gates policy:** Active postures, required gate stages (`work`), consult/capture discipline (`socrates`), bus subscription rules (`bus-filter`), and per-repo overrides.
+    - **Keep local in `.claude/` or the repo:** Machine-local git pre-commit hooks, repo-specific custom scripts, or company-specific custom skills outside the three compiled workflow skills.
+    - **Archive the forked harness repo:** Remove stale symlink install scripts from onboarding docs and point new hires straight to [Connect your coding agent](/agent-setup).
+  </Step>
+</Steps>
+
+<Aside type="tip" title="Enable native skill picking in OpenCode">
+  Launch OpenCode with `OPENCODE_FLAGS=mcp_skills opencode` so SEP-2640 skills from `mcp.sibylline.group/mcp` appear directly in OpenCode's built-in skill picker alongside `public_catalog` and `sibylline_guide`.
+</Aside>
+
+## How to confirm it's working
+
+Run the same two checks in two different editors (for example, Claude Code and Cursor) on the same workspace:
+
+1. Call `doctrine_get` in both editors and verify both return the exact same `bundle_sha` (such as `"a1b2c3d4e5f6"`).
+2. Read `skill://org/<bundle_sha>/work/SKILL.md` with `sibylline_guide` in both editors and confirm the returned `digest` (`sha256:...`) matches byte-for-byte.
+
+## Next steps
+
+- Rotate a broken or outdated org skill across every connected agent in one push with [Instant Skill Rotation](/guides/instant-skill-rotation).
+- Inspect the full URI grammar and all 15 public skills in [Skills Catalog Reference](/mcp/reference/skills-catalog).
+- See what stays local vs. hosted in [Known limitations](/mcp/concepts/known-limitations).

@@ -1,53 +1,86 @@
 ---
 title: CLI reference
-description: Check precedent, score proposals, and keep living docs current without leaving your terminal or agent.
+description: Consult living docs, score rubric@v4 candidates offline, and resolve Harmonize Epics from your terminal or coding agent.
 sidebar:
   order: 6
   label: CLI
 ---
 
-All Socrates commands live under `eris socrates` and follow the shared [Eris output contract](/eris/reference/commands) (`--json` / `--output json` supported on query and structured commands).
+All Socrates commands live under `eris socrates <command>` and follow the shared [Eris output contract](/eris/reference/commands):
+
+- **Exit code `0`**: Command succeeded. With `--output json` (or `--json`), `stdout` emits a single contract-validated JSON object and `stderr` stays empty.
+- **Exit code `1`**: Validation, secret-scan, auth, or endpoint refusal. Emits a structured `ERROR` / `slug:` / `fix:` block to `stderr` with empty `stdout`.
 
 ## Daily workflow commands
 
 | Command | Key flags | Purpose |
 |---|---|---|
-| `eris socrates consult` | <ul><li><code>--brief</code></li><li><code>--canon</code></li><li><code>--practices</code></li><li><code>--project</code></li><li><code>--team</code></li><li><code>--org-canon</code></li><li><code>--index</code></li><li><code>--raw</code></li><li><code>--get</code></li><li><code>--query</code></li><li><code>--section</code></li></ul> | Read active Canon and project living docs before planning |
-| `eris socrates classify` | <ul><li><code>--kind</code></li><li><code>--title</code></li><li><code>--statement</code></li><li><code>--source</code></li><li><code>--project</code></li><li><code>--answer</code></li><li><code>--override</code></li><li><code>--request</code></li></ul> | Score a candidate locally against the deterministic rubric (offline) |
-| `eris socrates submit` | <ul><li><code>--kind</code></li><li><code>--title</code></li><li><code>--statement</code></li><li><code>--source</code></li><li><code>--project</code></li><li><code>--scope</code></li><li><code>--section</code></li><li><code>--evidence</code></li><li><code>--target</code></li><li><code>--now</code></li><li><code>--answer</code></li><li><code>--override</code></li><li><code>--unfit</code></li><li><code>--hypothesis</code></li><li><code>--evidence-file</code></li><li><code>--fragment</code></li></ul> | Submit a candidate:<ul><li><code>decision</code></li><li><code>practice</code></li><li><code>prd</code></li><li><code>conflict</code></li></ul> |
-| `eris socrates resolve` | `--amend` | Apply human-approved decisions from a closed `Harmonize` Epic |
-| `eris socrates status` | `--candidate` | Inspect submission or review status |
-| `eris socrates discover` | <ul><li><code>--since</code></li><li><code>--limit</code></li><li><code>--advance</code></li></ul> | Check new commits/activity since the last discovery cursor |
-| `eris socrates export-review` | <ul><li><code>--project</code></li><li><code>--out</code></li><li><code>--check</code></li><li><code>--public</code></li></ul> | Export active rules as Linear Review criteria |
-| `eris socrates evidence` | — | Manage attached supporting evidence |
-| `eris socrates policy` | `--cached` | Inspect the effective org policy |
-| `eris socrates scope` | — | Show the resolved project/team scope for the current directory |
+| `eris socrates consult` | <ul><li><code>--brief</code></li><li><code>--canon</code></li><li><code>--practices</code></li><li><code>--project &lt;name&gt;</code></li><li><code>--team &lt;key\|id&gt;</code></li><li><code>--org-canon</code></li><li><code>--index</code></li><li><code>--raw</code></li><li><code>--get &lt;ref&gt;</code></li><li><code>--query &lt;text&gt;</code></li><li><code>--section &lt;name&gt;</code></li></ul> | Read live Canon and project living docs from Linear before planning |
+| `eris socrates classify` | <ul><li><code>--kind &lt;kind&gt;</code></li><li><code>--title &lt;text&gt;</code></li><li><code>--statement &lt;text&gt;</code></li><li><code>--source &lt;url&gt;</code></li><li><code>--project &lt;name&gt;</code></li><li><code>--answer &lt;q&gt;=&lt;a&gt;</code></li><li><code>--override &lt;g&gt;=&lt;r&gt;</code></li><li><code>--request &lt;json&gt;</code></li></ul> | Score a candidate locally at `$0` under `rubric@v4` (zero network calls) |
+| `eris socrates submit` | <ul><li><code>--kind &lt;kind&gt;</code></li><li><code>--title &lt;text&gt;</code></li><li><code>--statement &lt;text&gt;</code></li><li><code>--source &lt;url&gt;</code></li><li><code>--project &lt;name&gt;</code></li><li><code>--scope &lt;text&gt;</code></li><li><code>--section &lt;text&gt;</code></li><li><code>--evidence &lt;text&gt;</code></li><li><code>--target &lt;doc&gt;</code></li><li><code>--now</code></li><li><code>--answer &lt;q&gt;=&lt;a&gt;</code></li><li><code>--override &lt;g&gt;=&lt;r&gt;</code></li><li><code>--unfit</code></li><li><code>--hypothesis &lt;text&gt;</code></li><li><code>--evidence-file &lt;path&gt;</code></li><li><code>--fragment &lt;path&gt;#L&lt;x&gt;</code></li><li><code>--allow-redaction &lt;class&gt;</code></li><li><code>--override-reason &lt;text&gt;</code></li></ul> | Submit a candidate (<ul><li><code>decision</code></li><li><code>practice</code></li><li><code>prd</code></li><li><code>conflict</code></li></ul>) for review or direct `Practices` write |
+| `eris socrates resolve` | <ul><li><code>&lt;epic&gt;</code></li><li><code>--amend &lt;child&gt;=&lt;path&gt;</code></li></ul> | Apply human-approved entries from a closed `Harmonize` Epic (idempotent) |
+| `eris socrates status` | <ul><li><code>--candidate &lt;id&gt;</code></li></ul> | Inspect pending counts, open Epics, or one candidate's state and `entry_id` |
+| `eris socrates discover` | <ul><li><code>--since &lt;rev&gt;</code></li><li><code>--limit &lt;n&gt;</code></li><li><code>--advance &lt;rev&gt;</code></li></ul> | List first-parent commits since the repo cursor or advance the cursor |
+| `eris socrates export-review` | <ul><li><code>--project &lt;name&gt;</code></li><li><code>--out &lt;path&gt;</code></li><li><code>--check</code></li><li><code>--public</code></li></ul> | Compile active Canon and project rules into PR review criteria |
+| `eris socrates evidence` | <ul><li><code>&lt;fragment-id&gt;</code></li></ul> | Fetch one stored evidence fragment (`frag_<ULID>`) |
+| `eris socrates policy` | <ul><li><code>--cached</code></li></ul> | Print and refresh the org scoring policy merged with local `eris.yaml` |
+| `eris socrates scope` | — | List actively enrolled projects with repos, packages, URLs, and surfaces |
 
 ## Admin and maintenance commands
 
 | Command | Key flags | Purpose |
 |---|---|---|
-| `eris socrates enrol` | `--remove` | Enrol or unenrol a Linear project |
-| `eris socrates dream` | <ul><li><code>--team</code></li><li><code>--dry-run</code></li><li><code>--apply</code></li><li><code>--run</code></li><li><code>--reset-tombstones</code></li><li><code>--hash</code></li></ul> | Run proposal-only Canon retirement/demotion/fold audits |
-| `eris socrates settings canon` | <ul><li><code>--team</code></li><li><code>--doc</code></li><li><code>--clear</code></li></ul> | Bind or clear Org Canon or Team Canon documents |
-| `eris socrates settings policy` | <ul><li><code>--threshold</code></li><li><code>--verbosity</code></li><li><code>--escalation</code></li><li><code>--reporting</code></li><li><code>--auto-resolve</code></li><li><code>--gate</code></li><li><code>--weight</code></li><li><code>--preview</code></li></ul> | Tune org rubric policy and preview historical impact |
-| `eris socrates settings projects` | — | List enrolled projects and status |
-| `eris socrates settings team` / `teams` | <ul><li><code>--project</code></li><li><code>--clear</code></li></ul> | Inspect or override a project's filing team |
-| `eris socrates settings health` | — | Check enrolment, Canon, and living-doc health |
-| `eris socrates settings usage` | — | Inspect usage summary |
-| `eris socrates settings assets` | <ul><li><code>--repo</code></li><li><code>--package</code></li><li><code>--url</code></li><li><code>--surface</code></li></ul> | Register repo/package/surface mappings |
-| `eris socrates settings enrolment` | `--remove` | Manage enrolment settings |
-| `eris socrates settings detail` | — | Inspect detailed workspace configuration |
+| `eris socrates enrol` | <ul><li><code>&lt;project&gt;</code></li><li><code>--remove</code></li></ul> | Enrol or unenrol a Linear project |
+| `eris socrates dream` | <ul><li><code>--team &lt;key\|id&gt;</code></li><li><code>--dry-run</code></li><li><code>--apply</code></li><li><code>--run &lt;id&gt;</code></li><li><code>--reset-tombstones</code></li><li><code>--hash &lt;8hex&gt;</code></li></ul> | Run proposal-only Canon retirement, demotion, or fold audits |
+| `eris socrates settings canon` | <ul><li><code>--team &lt;key\|id&gt;</code></li><li><code>--doc &lt;id&gt;</code></li><li><code>--clear</code></li></ul> | Bind or clear Org Canon or Team Canon documents |
+| `eris socrates settings policy` | <ul><li><code>--threshold &lt;n&gt;</code></li><li><code>--verbosity &lt;v&gt;</code></li><li><code>--escalation &lt;e&gt;</code></li><li><code>--reporting &lt;r&gt;</code></li><li><code>--auto-resolve on\|off</code></li><li><code>--gate &lt;key&gt;=on\|off</code></li><li><code>--weight &lt;key&gt;=&lt;n&gt;</code></li><li><code>--preview</code></li></ul> | Tune org rubric policy (`spine`, `load_bearing`, `considered`, `chatty`, `everything`) and preview diffs |
+| `eris socrates settings projects` | — | List readable workspace projects and enrolment status |
+| `eris socrates settings enrolment` | <ul><li><code>&lt;project&gt;</code></li><li><code>--remove</code></li></ul> | List enrolled projects or toggle enrolment |
+| `eris socrates settings team` | <ul><li><code>&lt;team&gt;</code></li><li><code>--project &lt;name&gt;</code></li><li><code>--clear</code></li></ul> | Override or clear a project's filing team for `Harmonize` Epics |
+| `eris socrates settings teams` | <ul><li><code>&lt;project-id&gt;</code></li></ul> | List Linear teams attached to a project |
+| `eris socrates settings assets` | <ul><li><code>&lt;project&gt;</code></li><li><code>--repo &lt;owner/name&gt;</code></li><li><code>--package &lt;pkg&gt;</code></li><li><code>--url &lt;https://...&gt;</code></li><li><code>--surface &lt;kind&gt;</code></li></ul> | Map repositories, packages, URLs, and surfaces to an enrolled project |
+| `eris socrates settings health` | — | Inspect install state, OAuth scopes, outbox retries, and refused entries |
+| `eris socrates settings usage` | — | Print 30-day candidate counts, accept/reject rates, and override totals |
+| `eris socrates settings detail` | — | Print full workspace Socrates configuration and Canon bindings |
 
-## Quick examples
+## Common examples
 
 ```sh
-# Read the compact brief for the active project
+# Read the compact brief for an enrolled project
 eris socrates consult --brief --project "Acme Payments"
+
+# Filter a consult by section or keyword
+eris socrates consult --canon --query "orgId"
 
 # Preview turning off a rubric gate without saving
 eris socrates settings policy --gate end_condition=off --preview
 
-# Run a dry-run Canon audit
+# Resolve a closed Epic with a human-grounded amendment
+eris socrates resolve PAY-88 --amend PAY-89=amend-pay-89.json
+
+# Run a dry-run Canon dormancy audit (writes nothing)
 eris socrates dream --dry-run
 ```
+
+```json title="Example output (eris --output json socrates classify)"
+{
+  "verdict": "load-bearing",
+  "rubric_version": "rubric@v4",
+  "score": 3,
+  "threshold": 3,
+  "breakdown": { "consequence": 3 },
+  "overrides": [],
+  "policy_hash": "8a4f19c03e12...",
+  "next": "submit it: eris socrates submit with the same flags and answers"
+}
+```
+
+## Problem responses and local state
+
+All `/v1/socrates/*` endpoints return RFC 7807 `application/problem+json` errors carrying `code`, `detail`, `request_id`, and `_links` (`subscribe` / `settings`). Ambiguous or missing Linear lookups (`409 linear_ref_ambiguous`, `404 linear_ref_not_found`) also include `kind` and `candidates` (`Array<{ id, name }>`).
+
+| Local path | Role |
+|---|---|
+| `~/.eris/socrates-policy.json` | Cached org policy refreshed by `eris socrates policy` and `submit` (when missing or `> 1h` old) |
+| `~/.eris/socrates/cursors.json` | Per-repo processed first-parent commit cursor maintained by `eris socrates discover` |
+| `eris.yaml` (`socrates.policy`) | Optional stricter-only repository policy layer |

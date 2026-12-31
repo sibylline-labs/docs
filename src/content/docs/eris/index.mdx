@@ -8,32 +8,39 @@ sidebar:
 
 Most developer CLIs treat coding agents as an afterthought. Progress spinners bleed into output, exit codes mean different things per command, and agents end up guessing flags from stale prompts.
 
-**Eris CLI** (`@sibylline-labs/eris`, Apache-2.0) gives you and your coding agents one consistent command line across your entire Sibylline workspace. Sign in once, install version-matched agent skills, check machine health, run governed workflows, and coordinate sessions—without memorizing a dozen tools or copying tokens between repos.
+**Eris CLI** (`@sibylline-labs/eris`, Apache-2.0) is the single composable command contract shared by humans and coding agents across your Sibylline workspace. Both run the exact same verbs with identical `--json` parity, stable error slugs, HAL `_links` recovery guidance, and dual-cockpit Linear Workbench parity—with zero wrapper scripts.
 
 <div class="my-6 flex flex-wrap gap-3">
   <LinkButton href="/eris/quickstart" variant="primary" icon>Start the quickstart</LinkButton>
   <LinkButton href="/guides/eris-install-and-connect" variant="secondary">Install and connect guide</LinkButton>
 </div>
 
+<pre class="mermaid">{`flowchart LR
+  Human["Human in terminal"] --> CLI["eris CLI<br/>1 auth · --json · HAL _links"]
+  Agent["Coding agent"] --> CLI
+  WB["Linear Workbench"] --> CLI
+  CLI --> Gov["Socrates & Gates"]
+  CLI --> Coord["Event Bus & Yaks"]
+  CLI --> Cloud["Cloud Agents & Ops"]`}</pre>
+
 ## What one CLI gives you
 
-- **Predictable output for scripts and agents.** Machine data goes to standard output; status lines, prompts, and structured errors go to standard error. Pass `--output json` or `--json` on any supported command.
-- **Built-in self-discovery.** Agents ask the CLI what commands and flags exist right now instead of relying on outdated system prompts.
-- **Automatic secret redaction.** Every outbound text payload is scanned and redacted on your machine before anything leaves your network.
-- **Zero-friction skill setup.** One command installs the playbooks that turn Claude Code, OpenCode, Cursor, and Codex into fluent workspace operators.
-- **Workspace-scoped plugins.** Auth, decisions, verification gates, event streams, loops, and diagnostics share one login and one error format.
+- **Identical human and agent parity.** Machine data goes to `stdout`; status lines, prompts, and structured errors go to `stderr`. Pass `--json` or `--output json` on any supported command and inspect the full grammar offline with `eris docs --json`.
+- **Deterministic failure recovery.** Every failure emits a permanent `slug:`, a concrete `fix:`, and structured HAL `_links` guidance so coding agents recover on the first try instead of looping on prose.
+- **Automatic secret redaction.** Every outbound text payload is scanned and redacted on your machine before any request leaves your network, and every org-bound command fails closed on org or HTTPS mismatches.
+- **Dual-cockpit execution.** Register `eris-loop`, `eris-tpm`, and `eris-review` with Linear Workbench or run the same governed sessions from your terminal—sharing one doctrine, one claim ledger, and one session list.
 
 ## Go deeper
 
 <CardGrid>
   <LinkCard
-    title="Why we built Eris"
+    title="Origin Story"
     description="Why scattering workflows across brittle scripts breaks under agent velocity."
-    href="/eris/concepts/why"
+    href="/eris/concepts/origin-story"
   />
   <LinkCard
     title="Command reference"
-    description="Every top-level command group, common flags, and output behavior."
+    description="Every top-level command group, common flags, and offline schema discovery."
     href="/eris/reference/commands"
   />
   <LinkCard
@@ -43,7 +50,7 @@ Most developer CLIs treat coding agents as an afterthought. Progress spinners bl
   />
   <LinkCard
     title="Workspace health & CI"
-    description="Run diagnostics, usage checks, and unattended token setup."
+    description="Run diagnostics, usage checks, hygiene audits, and scoped CI tokens."
     href="/guides/eris-workspace-health-and-ci"
   />
 </CardGrid>

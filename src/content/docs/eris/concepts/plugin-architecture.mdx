@@ -6,25 +6,72 @@ sidebar:
   label: Plugin architecture
 ---
 
-Eris is a small core shell that composes focused command plugins at build time. Every plugin inherits the exact same authentication resolver, HTTPS check, secret scanner, output contract, and error formatting—so moving from `eris socrates` to `eris gate` or `eris bus` feels like using one cohesive tool.
+Eris is a small core shell that composes focused command plugins at build time. Every plugin inherits the exact same isolated runtime, authentication resolver, HTTPS guard, secret scanner, output contract, and error formatting—so moving from `eris socrates` to `eris gate`, `eris bus`, or `eris workbench` feels like operating one cohesive tool.
+
+<pre class="mermaid">{`flowchart TB
+  Entry["Isolated Core Shell<br/>--no-env-file · arg parser · --json"]
+  Guards["Shared Guardrails<br/>Fail-closed org · HTTPS check · Redaction"]
+  Core["Core<br/>docs · skills · completion · update"]
+  Platform["Platform & Auth<br/>login · org · tokens · slack · events · settings"]
+  Workflow["Workflow Plugins<br/>socrates · gates · bus · yak · demeter · loop"]
+  Cockpit["Operator & Cockpit<br/>doctor · workbench · acp · advisor · tpm"]
+
+  Entry --> Guards
+  Guards --> Core
+  Guards --> Platform
+  Guards --> Workflow
+  Guards --> Cockpit`}</pre>
 
 ## Core vs. plugins
 
-| Layer | Owns | Examples |
+| Layer | Owns | Commands |
 |---|---|---|
-| **Core** | Command parsing, `--output` / `--json` enforcement, skill installation, shell completions, self-discovery | <ul><li><code>eris docs</code></li><li><code>eris skills</code></li><li><code>eris completion</code></li><li><code>eris update</code></li><li><code>--version</code></li></ul> |
-| **Platform & auth** | Device-code sign-in, multi-org resolution, service tokens, Slack linking, archived events | <ul><li><code>eris login</code></li><li><code>eris logout</code></li><li><code>eris whoami</code></li><li><code>eris org</code></li><li><code>eris tokens</code></li><li><code>eris slack</code></li><li><code>eris events</code></li></ul> |
-| **Workflow plugins** | Product domains backed by your org entitlements | <ul><li><code>socrates</code></li><li><code>doctrine</code></li><li><code>gates</code></li><li><code>gate</code></li><li><code>surface</code></li><li><code>loop</code></li><li><code>ask</code></li><li><code>mandate</code></li><li><code>bus</code></li><li><code>yak</code></li></ul> |
-| **Operator & cockpit plugins** | Local diagnostics, advisor access, Linear Workbench bridge, read-only audits | <ul><li><code>doctor</code></li><li><code>advisor</code></li><li><code>workbench</code></li><li><code>acp</code></li><li><code>tpm</code></li></ul> |
+| **Core** | Command parsing, `--output` / `--json` enforcement, skill installation, shell completions, offline self-discovery | <ul><li><code>eris docs</code></li><li><code>eris skills</code></li><li><code>eris org-skills</code></li><li><code>eris completion</code></li><li><code>eris update</code></li><li><code>--version</code></li></ul> |
+| **Platform & auth** | Device-code sign-in, multi-org resolution, service tokens, notification settings, Slack linking, archived events | <ul><li><code>eris login</code></li><li><code>eris logout</code></li><li><code>eris whoami</code></li><li><code>eris org</code></li><li><code>eris tokens</code></li><li><code>eris settings</code></li><li><code>eris slack</code></li><li><code>eris events</code></li></ul> |
+| **Workflow plugins** | Product domains backed by your org entitlements | <ul><li><code>socrates</code></li><li><code>doctrine</code></li><li><code>gates</code></li><li><code>gate</code></li><li><code>surface</code></li><li><code>loop</code></li><li><code>ask</code></li><li><code>mandate</code></li><li><code>bus</code></li><li><code>yak</code></li><li><code>demeter</code></li><li><code>checks</code></li></ul> |
+| **Operator & cockpit plugins** | Local diagnostics, advisor access, Linear Workbench ACP bridge, read-only hygiene audits | <ul><li><code>doctor</code></li><li><code>advisor</code></li><li><code>workbench</code></li><li><code>acp</code></li><li><code>tpm</code></li></ul> |
 
-## Consistent guarantees across every plugin
+## Shared guarantees across every plugin
 
-- **Entitlement-aware help.** If your organization does not enable a product plugin, running its command returns a clear `command-locked` error with the fix—while `--help` always succeeds with exit code `0`.
-- **Offline self-description.** Running `eris docs --json` emits the complete command tree, subcommands, and flags in process with zero network calls.
-- **Strict JSON opt-in.** Commands that only make sense interactively (like `eris login` or shell completion output) refuse `--json` loudly instead of falling back to plain text.
-- **Shared outbound scanning.** Plugins send user-authored text through one client-side redaction pipeline before opening a request.
+Every plugin automatically receives five runtime guarantees from the core shell without re-implementing them:
+
+1. **Isolated startup.** The package entrypoint launches via `bun --no-env-file --config=/dev/null`, blocking ambient `.env` files and `bunfig.toml` preloads in whatever directory you run from. If `BUN_CONFIG_VERBOSE_FETCH` is set, Eris refuses to start with [`eris-verbose-fetch-set`](/eris/reference/errors#eris-verbose-fetch-set) so bearer headers never print to `stderr`.
+2. **Fail-closed org and transport guards.** Every authenticated plugin resolves the active organization through one ordered chain (`ERIS_ORG` → repo manifest → default org) and rejects cleartext non-loopback URLs with [`login-url-refused`](/eris/reference/errors#login-url-refused) before opening a socket.
+3. **Strict JSON opt-in.** Commands with a JSON schema emit bare JSON on `stdout` when `--json` or `--output json` is passed. Interactive-only or shell-script commands (such as `eris login` or `eris completion zsh`) refuse `--json` with [`output-json-unsupported`](/eris/reference/errors#output-json-unsupported) instead of breaking downstream parsers with text.
+4. **Offline self-description.** Running `eris docs --json` emits the exact command tree, subcommands, and flags compiled into your binary—zero network requests and zero prompt drift.
+5. **Shared outbound redaction.** User-authored text submitted through workflow plugins passes through one client-side secret scanner before leaving your machine.
+
+## Worked example: offline agent discovery
+
+When a coding agent needs to run a plugin command it has not used before in a session, it inspects the exact flag contract offline rather than guessing:
+
+```sh
+eris tokens --help --json
+```
+
+```json title="Example output"
+{
+  "schema": "eris-help/1",
+  "path": "tokens",
+  "usage": "eris tokens <command>",
+  "summary": "List, create and revoke this org's API tokens (ls, create, revoke)",
+  "commands": [
+    { "name": "ls", "summary": "List this org's tokens: name, kind, scope, created, last used (never a secret)" },
+    { "name": "create", "summary": "Mint a service token; its sib_ secret is printed once, on stdout only" },
+    { "name": "revoke", "summary": "Revoke a token by id" }
+  ]
+}
+```
+
+Because `eris docs --json` and `--help --json` read the same plugin manifest that routes execution, the schema can never drift from the binary.
+
+## Edge cases
+
+- **Entitlement-gated plugins.** If your organization does not enable a product plugin, running its operational verb returns [`command-locked`](/eris/reference/errors#command-locked) with the exact fix. Passing `--help` always succeeds with exit code `0` so agents and humans can still inspect the interface.
+- **Npm vs. standalone binary.** Installing via Bun or npm runs the TypeScript entrypoint directly with zero cache writes. Compiling a standalone binary embeds Bun and materializes bundled docs into your cache directory (`ERIS_CACHE_DIR` or `XDG_CACHE_HOME`).
 
 ## Next steps
 
-- Inspect available commands in the [Command reference](/eris/reference/commands).
+- Inspect every command group in the [Command reference](/eris/reference/commands).
+- Review error slugs, exit codes, and HAL `_links` in the [Error catalog](/eris/reference/errors).
 - Review local state and multi-org precedence in [Configuration](/eris/reference/configuration).

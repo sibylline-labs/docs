@@ -6,33 +6,102 @@ sidebar:
   label: Quickstart
 ---
 
-Need to connect a client first? Grab the JSON/CLI snippet for Claude Code, OpenCode, Cursor, VS Code, Codex, or Linear in [Connect your coding agent](/agent-setup).
+Need to register the server in your client first? Grab the one-line setup snippet for Claude Code, OpenCode, Cursor, VS Code, Codex, or Linear in [Connect your coding agent](/agent-setup).
 
-Experience anonymous discovery, one-time Lazy Auth, and HAL steering in two agent prompts.
+**End state:** Your agent reads a version-pinned public skill anonymously, completes one OAuth 2.1 Lazy Auth step-up on a protected tool, and follows a HAL `_links.next` pointer with `links: "next"`.
 
 <Steps>
-  <Step title="Call public tools anonymously (zero sign-in)">
-    Ask your connected agent:
+  <Step title="Read a public skill anonymously (zero sign-in)" agent>
+    Ask your connected agent to call `public_catalog` with `links: "next"`, then follow `_links.next` into `sibylline_guide`. Because both tools are on the anonymous allowlist on `/mcp`, no sign-in prompt appears.
 
-    > Call `public_catalog` and read one skill using `sibylline_guide`.
-
-    Because `public_catalog` and public `sibylline_guide` reads require no authentication, `https://mcp.sibylline.group/mcp` responds immediately with version-pinned `skill://public/...` entries and `_links.next` pointing to the skill read call.
+    ```json title="Example output"
+    {
+      "skills": [
+        {
+          "name": "install",
+          "description": "Connect editors to mcp.sibylline.group/mcp.",
+          "uri": "skill://public/v0.2.0/install/SKILL.md"
+        }
+      ],
+      "_links": {
+        "next": {
+          "tool": "sibylline_guide",
+          "args": {
+            "uri": "skill://public/v0.2.0/install/SKILL.md"
+          },
+          "why": "Read the first skill."
+        },
+        "auth": {
+          "kind": "oauth-protected-resource",
+          "scopes": [],
+          "why": "Sign in to access org skills and tools."
+        }
+      }
+    }
+    ```
   </Step>
-  <Step title="Invoke one protected tool to trigger Lazy Auth">
-    Ask your agent:
 
-    > Call `gates_check` for issue `ABC-123` (or `socrates_consult` on a project doc).
+  <Step title="Trigger Lazy Auth on a protected tool" agent>
+    Ask your agent to call `doctrine_get` (or `gates_check` for issue `PAY-12`). Olympus replies with HTTP `401` naming only the required scope (`gates:read`). Your client opens `dash.sibylline.group/oauth/authorize` once, exchanges the PKCE code for a 1-hour access token, and retries automatically.
 
-    Your client receives an HTTP `401` challenge, opens OAuth 2.1 PKCE consent once at `dash.sibylline.group/oauth/authorize`, exchanges for a 1-hour access token, and retries automatically. The response returns structured JSON plus `_links.next` telling your agent the valid next step—no guesswork required.
+    ```json title="Example output"
+    {
+      "bundle_sha": "a1b2c3d4e5f6",
+      "bundle": {
+        "active": "business-as-usual"
+      },
+      "_links": {
+        "self": {
+          "href": "https://mcp.sibylline.group/mcp",
+          "title": "doctrine_get",
+          "method": "tools/call"
+        },
+        "next": {
+          "tool": "graph_query",
+          "args": {},
+          "why": "Read the org's graph before you change it."
+        },
+        "sibylline:skill": {
+          "href": "skill://org/a1b2c3d4e5f6/work/SKILL.md",
+          "why": "The org's /work skill."
+        }
+      }
+    }
+    ```
+  </Step>
+
+  <Step title="Follow _links.next in lean code-mode" agent>
+    Ask your agent to follow `_links.next` by calling `gates_check` with `issue: "PAY-12"` and `links: "next"`. Setting `links: "next"` strips decorative links while keeping the next tool call and any required auth step.
+
+    ```json title="Example output"
+    {
+      "issue": "PAY-12",
+      "receipts": [
+        {
+          "gate": "premise-gate",
+          "verdict": "PASS"
+        }
+      ],
+      "_links": {
+        "next": {
+          "tool": "doctrine_get",
+          "args": {},
+          "why": "Inspect the active org policy bundle."
+        }
+      }
+    }
+    ```
   </Step>
 </Steps>
 
-<Aside type="tip" title="Web & mobile connectors">
-  Clients that only authenticate at connect time (Linear, Claude web/mobile) should use `https://mcp.sibylline.group/org/mcp`—see [Connect your coding agent](/agent-setup).
+<Aside type="tip" title="Connect-time OAuth clients (Linear, Claude web and mobile)">
+  Clients that cannot react to mid-session `401` challenges must connect to `https://mcp.sibylline.group/org/mcp` instead of `/mcp` so OAuth completes during setup. See [Connect your coding agent](/agent-setup).
 </Aside>
+
+<CopyPrompt text="Call public_catalog with links: 'next', read the install skill with sibylline_guide, then call doctrine_get to verify my organization's active bundle_sha." />
 
 ## Next steps
 
-- Understand the token step-up flow in [Lazy Auth & OAuth](/mcp/concepts/lazy-auth-oauth).
-- Standardize playbooks across editors in [Shared Zero-Drift Skills](/guides/shared-zero-drift-skills).
-- Help smaller models stay on track with [Steer Smaller Models with HAL](/guides/steer-smaller-models-hal).
+- Understand the OAuth 2.1 step-up flow in [Lazy Auth & OAuth 2.1](/mcp/concepts/lazy-auth-oauth).
+- Standardize playbooks across every editor in [Shared Zero-Drift Skills](/guides/shared-zero-drift-skills).
+- Run multi-step workflows on faster, cheaper models in [Steer Smaller Models with HAL](/guides/steer-smaller-models-hal).

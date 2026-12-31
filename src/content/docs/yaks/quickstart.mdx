@@ -1,51 +1,104 @@
 ---
 title: Eris Yaks Quickstart
-description: Watch repeated agent friction collapse into one scrubbed Linear issue before it spams your team.
+description: Connect Linear, set your Triage destination, and land your first scrubbed, deduplicated yak in minutes.
 sidebar:
   order: 1
   label: Quickstart
 ---
 
-Need to install first? Follow [Install & connect](/guides/eris-install-and-connect) or [connect your coding agent](/agent-setup).
+Need to install `@sibylline-labs/eris` or sign in first? Follow [Connect workspace](/guides/eris-install-and-connect) or [connect your coding agent](/agent-setup).
 
-Go from a verified Triage destination to your first scrubbed, deduplicated `[Yak]` issue in under two minutes.
+**End state:** Your Linear team is configured as your organization's Yaks destination, a test observation lands as a `[Yak]` issue in Linear Triage, and `eris yak clusters` ranks incoming friction from your terminal.
+
+<Aside type="tip" title="Always-On Free Tier included">
+  Signing in with Linear starts Eris Yaks on the Always-On Free Tier (`≤ 3` active seats free forever, `150` yaks/month with semantic deduplication and AI project routing included, no credit card required). See [Pricing](/platform/pricing).
+</Aside>
 
 <Steps>
-  <Step title="Confirm your destination">
+  <Step title="Discover your Linear teams and Triage state">
+    An organization admin lists the teams and workflow states in the connected Linear workspace:
+
+    ```sh
+    eris yak discover teams
+    eris yak discover states --team PLAT
+    ```
+
+    ```text title="Example output"
+    teams:
+    * PLAT  Platform     a6765249-e33c-4432-8941-10178d62479b
+      PAY   Payments     2a09446e-d512-4090-a7d5-7b31a754794b
+
+    states (team PLAT):
+    Triage       triage     498dab64-c3f4-4a0f-a9f2-90ab1fe64dff  (default)
+    Backlog      backlog    8773f38d-1f4e-4b3a-a731-f8ca159f7560
+    Todo         unstarted  673c0791-bc19-4e2e-a647-8d2228a5aeea
+    In Progress  started    4ba15b78-c2ee-495b-957d-1194d57a4d85
+    ```
+  </Step>
+
+  <Step title="Set your Linear destination">
+    Bind your workspace to the target team and starting state. Olympus automatically creates the `Yak`, `Bug`, and `Improvement` labels on the team if they do not exist yet, and enables automatic open-project routing by default:
+
+    ```sh
+    eris yak config set --team PLAT --state Triage
+    ```
+
+    ```text title="Example output"
+    configured: yes
+    team:                 a6765249-e33c-4432-8941-10178d62479b
+    project:              none (team default)
+    state:                498dab64-c3f4-4a0f-a9f2-90ab1fe64dff
+    labels:               none
+    auto-route projects:  on
+    component group:      none
+    updated:              2026-11-11T10:15:00.000Z by Alex Rivera
+    ```
+  </Step>
+
+  <Step title="Send a test yak from your agent or terminal" agent agentTip="Agents run eris yak issue, suggest, or fatal inline the moment they hit tooling friction.">
+    Submit a non-blocking observation with `eris yak suggest`. Eris scrubs secrets locally, derives a deterministic SHA-256 idempotency key, and returns an immediate `202` receipt:
+
+    ```sh
+    eris yak suggest \
+      --summary "Add --dry-run to scripts/check-migrations.ts" \
+      --body "Running migration checks mutates local fixtures; a --dry-run flag would let agents verify filenames safely." \
+      --repro "bun run scripts/check-migrations.ts"
+    ```
+
+    ```text title="Example output"
+    recorded: yak_01JC4M7Q9R8V2N6T4W0Y2B4D6E
+    ```
+  </Step>
+
+  <Step title="Confirm the issue landed in Linear and inspect clusters" agent agentTip="Agents and platform engineers inspect queue health and top friction clusters directly from the CLI.">
+    Check `eris yak status` to confirm the background pass filed your observation into Linear, then rank recent friction with `eris yak clusters`:
+
     ```sh
     eris yak status
+    eris yak clusters --days 7
     ```
 
-    Verify your target Linear team, state (typically `Triage`), and pending queue depth are ready.
-  </Step>
-  <Step title="File a report with a synthetic token">
-    Send a test friction report containing a fake secret-looking assignment:
+    ```text title="Example output"
+    configured:      yes
+    observations:    1
+    pending:         0
+    oldest pending:  none
+    last filed:      PLAT-42
 
-    ```sh
-    eris yak issue \
-      --summary "Retry loop hangs on empty response" \
-      --body "Hit a timeout while testing with API_KEY=demo_not_real_12345"
+    issue    recent  total  last_seen                 summary
+    PLAT-42  1       1      2026-11-11T10:16:04.000Z  Add --dry-run to scripts/check-migrations.ts
     ```
-
-    Local Gitleaks scanning and 13-class redaction run on-device **before** any socket opens—swapping the token to `«redacted:assignment»` (hard secret matches abort locally with `{ field, rule }` only). Nothing secret crosses the wire.
-  </Step>
-  <Step title="File a near-duplicate and inspect clusters">
-    Report the same friction with slightly different wording, then inspect your clusters:
-
-    ```sh
-    eris yak issue \
-      --summary "Empty API response triggers hanging retry loop" \
-      --body "Observed the same hang after a blank 200 payload."
-
-    eris yak clusters
-    ```
-
-    Both observations collapse into **one** clustered `[Yak]` issue in Linear Triage with sighting count `2`, instead of flooding your inbox with duplicates.
   </Step>
 </Steps>
 
+## Hand setup to your coding agent
+
+Prefer to let your agent run setup end to end, including wiring `eris yak ready` into your `SessionStart` hook? Paste this prompt into Claude Code, OpenCode, Cursor, or Codex:
+
+<CopyPrompt label="Agent setup prompt" text="Read https://yak.sibylline.group/install.md and set up Eris Yaks for this workspace. Run each step yourself in order, stopping only for me to approve the browser sign-in code and choose a Linear team." />
+
 ## Next steps
 
-- Inspect the full scrubbing pipeline in [Outbound Redaction](/security/redaction) and [Clustering & Redaction](/yaks/concepts/clustering-and-redaction).
-- Wire automatic mid-session reporting in [Capture Friction Mid-Run](/guides/capture-friction-mid-run).
-- Tune routing rules and flood caps in [Configuration Reference](/yaks/reference/configuration).
+- [Capture Friction Mid-Run](/guides/capture-friction-mid-run) — Wire the `SessionStart` hook and `AGENTS.md` contract so every session files snags unprompted.
+- [Clustering & Redaction](/yaks/concepts/clustering-and-redaction) — Learn how the three verbs, two-stage deduplication, closed-issue lineage, and 13-class redaction work.
+- [Configuration Reference](/yaks/reference/configuration) — Tune intelligent project routing, label groups, rolling volume caps, and Dash settings.

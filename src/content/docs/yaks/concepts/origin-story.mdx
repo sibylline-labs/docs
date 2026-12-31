@@ -1,0 +1,39 @@
+---
+title: Origin Story
+description: Keep parallel coding agents from silently working around broken tooling—or flooding Linear Triage with duplicate noise.
+sidebar:
+  order: 0
+  label: Origin Story
+---
+
+When an engineering team runs dozens of parallel coding agents across real repositories, developer tooling breaks constantly. A `README` references a script deleted two months ago. A pre-commit hook rejects a valid migration filename. A test helper crashes unless an undocumented environment variable is exported. A CLI flag behaves differently when `stdin` is piped instead of attached to a TTY.
+
+Human engineers usually notice these paper cuts, complain in Slack, and eventually fix the worst ones. Coding agents do not complain. They are trained to finish the task in front of them—so they burn five extra turns finding a workaround, swallow the error, open the pull request, and discard the context when the session ends.
+
+## Why the obvious workarounds break at scale
+
+Before building Eris Yaks, teams running agent fleets typically tried one of two approaches—and hit a wall with both:
+
+- **Silent workarounds (no reporting channel):** Agents route around broken hooks, stale docs, and flaky scripts without leaving a trace. The failure is invisible in CI because the PR still passes. Platform engineering only discovers the tax weeks later when token spend has doubled and thirty parallel sessions are paying the same five-turn penalty every day.
+- **Direct tracker filing ("open a Linear ticket when something breaks"):** Giving every agent raw Linear write access backfires immediately. Thirty parallel agents hitting the same broken fixture describe it thirty slightly different ways and file thirty duplicate tickets in Triage—burying real product work. Worse, agents pasting raw command output into tracker descriptions routinely leak bearer tokens, `.env` assignments, and database connection strings into a system indexed by every employee.
+
+Asking humans to file tooling bugs after reading agent transcripts does not scale either. By the time a human reviews a PR, the exact command, stderr output, and reproduction step are gone.
+
+## The structural insight behind Eris Yaks
+
+Tooling friction from an agent fleet is not an ad-hoc bug report—it is **structured, deduplicated telemetry** that must obey four strict constraints:
+
+1. **One non-blocking command in the turn it happens:** Filing uses a single command (`eris yak issue`, `eris yak suggest`, or `eris yak fatal`) that returns immediately after durable intake. Network drops, rate ceilings, or an unconfigured workspace emit a concise `WARN` and exit `0` so reporting a broken tool never derails the task the agent is actually paid to finish. Only a completely signed-out machine exits `3` so an unauthenticated filing is never mistaken for delivered.
+2. **Secret scrubbing before a byte leaves the laptop:** Local Gitleaks rules and 13-class ordered redaction scrub credentials in-place *before* deduplication hashes are derived and *before* the HTTP socket opens. A pasted stack trace carrying a token never reaches the network or Linear.
+3. **Deduplication and flood caps before Linear:** Exact session replays collapse via a deterministic SHA-256 idempotency key; differently worded reports from across the fleet collapse via semantic paraphrase clustering with a fail-open deterministic fallback; and rolling volume caps defer bursts instead of spamming Triage. Thirty sessions hitting the same broken hook produce **one** `[Yak]` issue with thirty sightings—giving platform teams an automatic priority ranking.
+4. **Clear ownership between your repo and upstream tools (`--vendor`):** Repo-local scripts, hooks, and skills route to your team's Linear Triage. Defects in `eris` itself take `--vendor` so they land in Sibylline's tracker instead of stalling in an internal backlog that cannot patch the CLI.
+
+## How Yaks fits the rest of the stack
+
+Eris Yaks closes the operational feedback loop across the Sibylline platform:
+
+- **[Outbound Redaction](/security/redaction):** Yaks shares the same local-first secret scrubbing pipeline used across the CLI.
+- **[Socrates](/socrates):** When a recurring yak reveals a missing architectural convention or stale documentation contract, the fix graduates into living docs that agents consult before their next build.
+- **[Event Bus](/bus):** Vendor fix-loop checkpoints emit IDs-only `yak.checkpoint` events so subscribed sessions wake automatically when an upstream CLI fix ships.
+
+Ready to wire your fleet? Follow [Capture Friction Mid-Run](/guides/capture-friction-mid-run) to add the `SessionStart` hook and agent contract.

@@ -1,64 +1,131 @@
 ---
 title: Cloud Agents Quickstart
-description: Ship a real draft PR from a zero-secret sandbox before risking local keys or dirty worktrees.
+description: Ship a draft PR from a zero-secret sandbox or hand off an active dirty worktree in under five minutes.
 sidebar:
   order: 1
   label: Quickstart
 ---
 
-Need to install first? Follow [Install & connect](/guides/eris-install-and-connect). One-time GitHub App binding and repo allowlisting live in the [CLI Reference](/cloud-agents/reference/cli).
+Need to install the CLI first? Follow [Install & connect](/guides/eris-install-and-connect). One-time GitHub App binding and repository allowlisting live in [Zero-Secret Cloud Sandboxes](/guides/zero-secret-cloud-sandboxes).
 
-Pick your end state: dispatch a fresh zero-secret sandbox, or move an active local session with dirty edits.
+**End state:** Either a budget-capped Firecracker microVM opens a draft PR on a feature branch with zero credentials in its environment, or your active local OpenCode V2 session and uncommitted edits move cleanly off your laptop and back home under a single-writer lease.
 
 <Tabs syncKey="cloud-agents-mode">
   <TabItem label="Zero-Secret Sandbox">
     <Steps>
-      <Step title="Dispatch a run">
+      <Step title="Confirm your warm template" agent>
+        Check that your target repository has a sealed warm checkpoint ready for fast copy-on-write forks:
+
         ```sh
-        eris demeter run \
-          --repo acme/app \
-          --prompt "Fix pagination off-by-one in src/list.ts, run tests, and open a draft PR."
-        ```
-      </Step>
-      <Step title="Attach and verify zero secrets">
-        ```sh
-        eris demeter attach <run_id>
+        eris demeter templates list
         ```
 
-        Inside the live sandbox, run `env` to confirm zero API keys or GitHub tokens exist in the environment—credentials are injected externally by the egress proxy only after the run opens a draft PR on an allowlisted branch.
+        ```text title="Example output"
+        acme/payments	warm	checkpoint	-	01J9X7A2B3C4D5E6F7G8H9J0K1	0.14.2	sha256:9f8e7d6c	fresh
+        ```
+      </Step>
+
+      <Step title="Dispatch a budget-capped run" agent>
+        Start an isolated sandbox run with an explicit spend bound and idempotency key:
+
+        ```sh
+        eris demeter run \
+          --repo acme/payments \
+          --issue PAY-12 \
+          --prompt "Fix pagination off-by-one in src/list.ts, run tests, and open a draft PR." \
+          --budget-usd 5 \
+          --idempotency-key pay-12-run-1
+        ```
+
+        ```text title="Example output"
+        01J9X8K3M4N5P6Q7R8S9T0V1W2	queued	acme/payments	$0.00/$5.00	-
+        ```
+      </Step>
+
+      <Step title="Inspect status and attach live">
+        Verify the run is active, then attach your local OpenCode V2 terminal UI:
+
+        ```sh
+        eris demeter runs --status running
+        ```
+
+        ```text title="Example output"
+        01J9X8K3M4N5P6Q7R8S9T0V1W2	running	acme/payments	$0.42/$5.00	-
+        ```
+
+        ```sh
+        eris demeter attach 01J9X8K3M4N5P6Q7R8S9T0V1W2
+        ```
+
+        Inside the live sandbox, run `env` to confirm zero API keys or GitHub tokens exist in the guest environment. Credentials are injected externally by the egress broker only on allowlisted legs, and any PR opens as a draft on `demeter/<run_id>/*`.
       </Step>
     </Steps>
   </TabItem>
+
   <TabItem label="Live Teleport">
     <Steps>
-      <Step title="Make a dirty local edit and push">
-        Edit any tracked file without committing, then hand off the live session and uncommitted diff:
+      <Step title="Install Teleport and check workspace status">
+        Install the CLI globally and inspect your current branch, dirty file count, and lease state:
 
         ```sh
-        # Managed Sibylline Cloud
-        teleport cloud --session "$SESSION_ID" --server http://127.0.0.1:4096
+        bun add -g @sibylline-labs/opencode-teleport@latest
+        teleport status
+        ```
 
-        # Or your own remote server (no account needed)
+        ```text title="Example output"
+        repo:    /Users/alex/acme-payments
+        branch:  feat/pay-12-pagination
+        head:    8c4e21a
+        dirty:   2 files (1 modified, 1 untracked)
+        leases:  none
+        ```
+      </Step>
+
+      <Step title="Push your dirty worktree and live session">
+        Sign in once with `teleport login`, then push your uncommitted edits and active OpenCode V2 session to Sibylline Cloud (or your own BYO server):
+
+        ```sh
+        # Managed Sibylline Cloud (auto-attaches on TTY)
+        teleport cloud \
+          --session "$SESSION_ID" \
+          --server http://127.0.0.1:4096
+
+        # Or your own remote server (zero account required)
         teleport push \
           --session "$SESSION_ID" \
           --server http://127.0.0.1:4096 \
           --remote https://devbox.ts.net:4096 \
-          --remote-dir /workspace/my-app \
-          --transport rpc --attach
+          --remote-dir /workspace/acme-payments \
+          --transport rpc \
+          --attach
         ```
 
-        Teleport drains the session, transfers your diff and transcript under a single-writer lease, and attaches remotely so you keep working without losing state.
+        Teleport drains the session, runs a fail-closed secret and binary scan, records a `handed_off` single-writer lease locally, and attaches remotely so you can close your laptop safely.
       </Step>
-      <Step title="Pull changes back when done">
+
+      <Step title="Pull finished work back home">
+        When you return to your laptop, pull remote commits, patches, untracked files, and the updated transcript back into your local worktree:
+
         ```sh
         teleport pull --server http://127.0.0.1:4096
+        ```
+
+        ```text title="Example output"
+        Pulled run 01J9X8K3M4N5P6Q7R8S9T0V1W2 into /Users/alex/acme-payments
+        commits:    +2 on feat/pay-12-pagination
+        worktree:   clean (2 files applied)
+        transcript: ses_01J9X8H1K2M3N4P5Q6R7S8T9V0 updated
+        lease:      local_active
         ```
       </Step>
     </Steps>
   </TabItem>
 </Tabs>
 
+<CopyPrompt text="Run `eris demeter templates list` and `eris demeter runs --limit 5` to check my Cloud Agents setup, then tell me whether my repo is warm and ready for a zero-secret run." />
+
 ## Next steps
 
-- Inspect credential isolation in [Zero-Secret Cloud Sandboxes](/guides/zero-secret-cloud-sandboxes).
-- Walk through full handoff mechanics in [Teleport a Live Worktree](/guides/teleport-live-worktree) and [BYO Server Reference](/cloud-agents/reference/byo-server).
+- Configure repo allowlists, sealed checkpoints, and Mandate-pinned connectors in [Zero-Secret Cloud Sandboxes](/guides/zero-secret-cloud-sandboxes).
+- Walk through full dirty-worktree handoff and recovery in [Teleport a Live Worktree](/guides/teleport-live-worktree).
+- Wire unattended backlog pickup and alert triage in [Event-Triggered Cloud Runs](/guides/event-triggered-cloud-runs).

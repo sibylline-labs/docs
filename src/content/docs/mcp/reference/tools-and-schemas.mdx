@@ -1,47 +1,97 @@
 ---
 title: Tools & Schemas Reference
-description: Call any Olympus workflow accurately on the first attempt with exact scopes and failure semantics.
+description: Call any Olympus MCP tool accurately on the first attempt with exact scopes, schemas, and error semantics.
 sidebar:
   order: 0
   label: Tools & Schemas
 ---
 
-Every tool accepts an optional top-level `links` argument (`"full" | "next" | "none"`), validates strict JSON Schema with `additionalProperties: false`, and rejects path-traversal characters (`.`, `..`, `/`, `\`) in `id` arguments with `-32602`.
+Olympus MCP (`olympus-mcp`, version `1.0.0`) speaks single-message JSON-RPC 2.0 over Streamable HTTP `POST` at `https://mcp.sibylline.group/mcp` (Lazy Auth) and `https://mcp.sibylline.group/org/mcp` (connect-time OAuth).
+
+## Wire & schema invariants
+
+- **Protocol negotiation:** `server/discover` returns `supportedVersions: ["2026-07-28", "2025-11-25"]`, `capabilities.extensions["io.modelcontextprotocol/skills"]`, `ttlMs: 60000`, and `cacheScope` (`"public"` or `"private"`). Legacy `initialize` negotiates `"2025-11-25"`, `"2025-06-18"`, or `"2025-03-26"` (defaulting to `"2025-11-25"`).
+- **Strict input schemas:** Every tool advertises concrete `properties`, `required` keys, and contract-derived `enum` arrays with `additionalProperties: false` at the top level.
+- **Link density control:** Every tool accepts an optional top-level `links` argument (`"full" | "next" | "none"`), overriding `X-Sibylline-Links` and `X-Links-Mode` headers (default `"full"`). Invalid values fail closed with `-32602`.
+- **Path-segment hygiene:** Tools accepting an `id` (`yak_show`, `mandate_verify`) reject empty strings, `.`, `..`, `/`, and `\` with `-32602`.
+- **Single-attempt error mapping:** Product `4xx` refusals return `isError: true` with `{ status, code, detail? }`. Transport errors and upstream `5xx` responses return `isError: true` with `{ status: 503, code: "<product>_unavailable" }`.
 
 ## Complete tool catalog (21 tools)
 
-| Product | Tool | Scope | Key required arguments / notes |
+### Public & Skills
+
+| Tool | Scope | `readOnlyHint` | Arguments & behavior |
 |---|---|---|---|
-| Public | `public_catalog` | `noauth` | Lists latest published public skills:<ul><li><code>name</code></li><li><code>description</code></li><li><code>uri</code></li></ul> |
-| Public | `sibylline_guide` | `noauth` (`gates:read` for `skill://org/...`) | `uri?` or `name?`. Reads one skill file with digest and size. |
-| Gates | `gates_check` | `gates:read` | `issue` (e.g. `"ABC-123"`). Returns recorded receipts. |
-| Gates | `gates_record` | `gates:write` | `body` (`{ receipt }`), optional `mandate_handle`. |
-| Gates | `gates_skip` | `gates:write` | `body` (`{ receipt }`), optional `mandate_handle`. Forces `verdict: "SKIPPED"`. |
-| Gates | `doctrine_get` | `gates:read` | Returns live org policy bundle, `bundle_sha`, postures, profiles, and loops. |
-| Socrates | `socrates_consult` | `socrates:read` | `request`: `{ doc, project?, scope?, team?, view?, section?, query? }`. |
-| Socrates | `socrates_capture` | `socrates:write` | `request`: `{ schema_version: "1.0.0", candidate }`. |
-| Yaks | `yak_file` | `yak:write` | `body`: `{ schema_version: "2.0.0", verb, route, summary, body, device_id, execution_id }`. |
-| Yaks | `yak_status` | `yak:read` | Returns org intake and routing status. |
-| Yaks | `yak_show` | `yak:read` | `id` (single path segment). Reads one observation. |
-| Bus | `bus_subscribe` | `bus:write` *(member only)* | `request`: `{ can_subscribe[], can_publish[], ttl_seconds?, mode? }`. Mints one-time `obl_` lease. |
-| Bus | `bus_publish` | `bus:write` | `id` (dedupe key), `message`: `{ channel: "bus-channel@1", kind, to, delivery, body }`. |
-| Bus | `bus_roster` | `bus:read` *(member only)* | Optional `member_id` (non-admins pinned to self). |
-| Mandate | `mandate_request` | `mandate:write` | `body`: `{ terms, ttl_seconds? }`. Returns `sign_url` in `_links.auth`. |
-| Mandate | `mandate_verify` | `mandate:read` | `id` (single path segment). Reads one mandate. |
-| Mandate | `mandate_list` | `mandate:read` | Returns the org mandate tree. |
-| Pragma / Graph | `graph_query` | `graph:read` | Optional `query` parameters for org graph view. |
-| Pragma / Graph | `graph_boundaries` | `graph:read` | `query`: `{ srn, depth? }` (`depth` `"1"`–`"12"`, default `"6"`). |
-| Cloud Agents | `demeter_run` | `demeter:write` | `body`: `{ repo, prompt, idempotency_key?, budget_micro_usd?, max_wall_seconds? }`. |
-| Cloud Agents | `demeter_runs` | `demeter:read` | Optional `query`: `{ status?, limit?, cursor? }`. |
+| `public_catalog` | `noauth` | `true` | Optional `links`. Lists every skill in the latest published public catalog (`name`, `description`, `uri`) with `_links.next` pointing to `sibylline_guide`. |
+| `sibylline_guide` | `noauth` (`gates:read` for `skill://org/...`) | `true` | <ul><li><code>uri?</code>: version-pinned <code>skill://</code> URI</li><li><code>name?</code>: latest public skill name</li></ul>Returns `{ uri, digest, size, text }`. |
+
+### Formal Gates & Doctrine
+
+| Tool | Scope | `readOnlyHint` | Arguments & behavior |
+|---|---|---|---|
+| `gates_check` | `gates:read` | `true` | <ul><li><code>issue</code> (required): issue key (e.g. <code>"PAY-12"</code>)</li></ul>Returns recorded gate receipts for the issue. |
+| `gates_record` | `gates:write` | `false` | <ul><li><code>body</code> (required): <code>&#123; receipt: &#123; issue, gate, verdict, ... &#125; &#125;</code></li><li><code>mandate_handle?</code>: optional <code>mnd_...</code> for widening receipts</li></ul> |
+| `gates_skip` | `gates:write` | `false` | <ul><li><code>body</code> (required): <code>&#123; receipt: ... &#125;</code> (forces <code>verdict: "SKIPPED"</code>)</li><li><code>mandate_handle?</code>: optional <code>mnd_...</code> (or grant standing child mandate)</li></ul> |
+| `doctrine_get` | `gates:read` | `true` | No required arguments. Returns the live org policy bundle (`bundle`, `bundle_sha`, postures, profiles, loops, overrides). |
+
+### Socrates
+
+| Tool | Scope | `readOnlyHint` | Arguments & behavior |
+|---|---|---|---|
+| `socrates_consult` | `socrates:read` | `true` | `request` (required):<ul><li><code>doc</code>: <code>one_pager</code> | <code>lbd</code> | <code>ka</code> | <code>retro</code> | <code>canon</code> | <code>practices</code></li><li><code>scope?</code> (Canon only): <code>effective</code> (default) | <code>team</code> | <code>org</code></li><li><code>view?</code>: <code>compact</code> (default) | <code>index</code> | <code>raw</code></li><li><code>project?</code>, <code>team?</code>, <code>refs?</code>, <code>section?</code>, <code>query?</code></li></ul>`project` is required when multiple projects are enrolled. |
+| `socrates_capture` | `socrates:write` | `false` | `request` (required):<ul><li><code>schema_version</code>: <code>"1.0.0"</code></li><li><code>candidate</code>: <code>&#123; kind, title, statement, source, project?, scope?, section?, evidence?, target?, team? &#125;</code></li><li><code>candidate.kind</code>: <code>decision</code> | <code>practice</code> | <code>prd</code> | <code>conflict</code></li><li><code>now?</code>: optional ISO timestamp</li></ul> |
+
+### Yaks
+
+| Tool | Scope | `readOnlyHint` | Arguments & behavior |
+|---|---|---|---|
+| `yak_file` | `yak:write` | `false` | `body` (required):<ul><li><code>schema_version</code>: <code>"2.0.0"</code></li><li><code>verb</code>: <code>issue</code> | <code>suggest</code> | <code>fatal</code></li><li><code>route</code>: <code>workspace</code> | <code>vendor</code></li><li><code>summary</code>, <code>body</code>, <code>device_id</code>, <code>execution_id</code></li><li><code>evidence?</code>, <code>idempotency_key?</code></li></ul> |
+| `yak_status` | `yak:read` | `true` | No required arguments. Returns organization yak intake and routing status. |
+| `yak_show` | `yak:read` | `true` | <ul><li><code>id</code> (required, single path segment)</li></ul>Reads one filed observation. |
+
+### Event Bus
+
+| Tool | Scope | `readOnlyHint` | Arguments & behavior |
+|---|---|---|---|
+| `bus_subscribe` | `bus:write` *(member only)* | `false` | `request` (required):<ul><li><code>can_subscribe</code>: non-empty string array</li><li><code>can_publish</code>: string array</li><li><code>ttl_seconds?</code>: <code>60</code>–<code>86400</code></li><li><code>mode?</code>: <code>sandbox</code> (default) | <code>member_session</code></li><li><code>caller_session?</code></li></ul>Mints a one-time `obl_` lease. Service tokens receive `403 member_required`. |
+| `bus_publish` | `bus:write` | `false` | <ul><li><code>id</code> (required): dedupe key</li><li><code>message</code> (required): <code>&#123; channel: "bus-channel@1", kind, to, delivery, body, reply_to? &#125;</code></li><li><code>kind</code>: <code>agent.steer</code> | <code>agent.nudge</code> | <code>agent.handback</code> | <code>duck.context</code></li><li><code>delivery</code>: <code>queue</code> | <code>steer</code> | <code>context</code></li><li><code>active_within_seconds?</code>: <code>1</code>–<code>604800</code></li></ul> |
+| `bus_roster` | `bus:read` *(member only)* | `true` | <ul><li><code>member_id?</code>: optional member filter (non-admins pinned to self)</li></ul>Lists connected machines with cursors and lag. Service tokens receive `403 member_required`. |
+
+### Mandate
+
+| Tool | Scope | `readOnlyHint` | Arguments & behavior |
+|---|---|---|---|
+| `mandate_request` | `mandate:write` | `false` | `body` (required):<ul><li><code>terms</code>: object</li><li><code>ttl_seconds?</code>: integer <code>&gt;= 1</code></li></ul>Returns `_links.auth` (`kind: "passkey"`) carrying `sign_url`. |
+| `mandate_verify` | `mandate:read` | `true` | <ul><li><code>id</code> (required, single path segment)</li></ul>Reads one mandate and its current standing. |
+| `mandate_list` | `mandate:read` | `true` | No required arguments. Returns the organization's mandate tree. |
+
+### Pragma / Graph
+
+| Tool | Scope | `readOnlyHint` | Arguments & behavior |
+|---|---|---|---|
+| `graph_query` | `graph:read` | `true` | <ul><li><code>query?</code>: <code>Record&lt;string, string&gt;</code> filter parameters for the org graph view</li></ul> |
+| `graph_boundaries` | `graph:read` | `true` | `query` (required):<ul><li><code>srn</code> (required): root SRN to walk forward along <code>calls</code> edges (trust roots also return a <code>trust_root</code> summary)</li><li><code>depth?</code>: integer string <code>"1"</code>–<code>"12"</code> (default <code>"6"</code>)</li></ul> |
+
+### Cloud Agents (Demeter)
+
+| Tool | Scope | `readOnlyHint` | Arguments & behavior |
+|---|---|---|---|
+| `demeter_run` | `demeter:write` | `false` | `body` (required):<ul><li><code>repo</code> (required)</li><li><code>prompt</code> (required, <code>&lt;= 32768</code> chars)</li><li><code>idempotency_key?</code></li><li><code>model?</code>: <code>&#123; providerID, id, variant? &#125;</code></li><li><code>max_wall_seconds?</code>: <code>60</code>–<code>14400</code></li><li><code>budget_micro_usd?</code>: integer <code>&gt;= 0</code></li></ul> |
+| `demeter_runs` | `demeter:read` | `true` | `query?`:<ul><li><code>status?</code>: <code>queued</code> | <code>forking</code> | <code>granting</code> | <code>running</code> | <code>waiting_human</code> | <code>paused</code> | <code>budget_exceeded</code> | <code>cancelled</code> | <code>settling</code> | <code>succeeded</code> | <code>failed</code></li><li><code>limit?</code>: <code>"1"</code>–<code>"50"</code></li><li><code>cursor?</code>: pagination token</li></ul> |
 
 ## JSON-RPC error codes
 
-| Code | HTTP | Meaning |
+| Code | HTTP | Meaning & recovery |
 |---|---|---|
-| `-32700` | `400` | Invalid JSON body. |
-| `-32600` | `400` | Batch array, missing `method`, or `jsonrpc !== "2.0"`. |
-| `-32601` | `200` | Unknown method. |
-| `-32602` | `200` | Invalid params, unknown tool, invalid `links` mode, or bad `skill://` URI. |
-| `-32001` | `401`/`402`/`403` | Auth, scope, or entitlement refusal (`WWW-Authenticate` included). |
-| `-32002` | `200` | Unknown skill URI or another org's URI. |
-| `-32003` | `503` | Skills store or policy read temporarily unavailable. |
+| `-32700` | `400` | `Parse error` — request body is not valid JSON. |
+| `-32600` | `400` | `Invalid Request` — batch array, missing `method`, or `jsonrpc !== "2.0"`. Send one JSON-RPC 2.0 object per `POST`. |
+| `-32601` | `200` | `Method not found` — unsupported JSON-RPC method. |
+| `-32602` | `200` | `Invalid params` — unknown tool, invalid `links` mode, malformed `skill://` URI, path traversal in `id`, or JSON Schema mismatch. |
+| `-32603` | `200` | `Internal error` — missing verified caller context. |
+| `-32001` | `401` / `402` / `403` | Auth, scope, or entitlement refusal (`data: { code, scope }`, with `WWW-Authenticate` on `401`/`403`; OpenAI clients receive HTTP `200` `isError` on `tools/call`). |
+| `-32002` | `200` | `Resource not found` — unknown skill URI, another org's URI, or empty directory prefix. |
+| `-32003` | `503` | `Skills are unavailable` — required skills store or policy read failed (never masked as an empty list). |
+
+### Mandate widening refusal codes
+
+When `gates_record` or `gates_skip` refuses a widening write, the `isError: true` payload carries one of nine structured codes—`agent_root`, `widened`, `not_covered`, `mandate_session_required`, `mandate_act_unsupported`, `unknown_mandate`, `expired`, `exhausted`, or `revoked`—alongside `_links.auth` (`kind: "mandate"`) and `_links.next` pointing to `mandate_request`.

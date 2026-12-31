@@ -1,27 +1,28 @@
 ---
-title: Known Limitations
-description: Apply Mandate where cryptography shines—and avoid mismatched assumptions—before deploying autonomous spend.
+title: Known limitations
+description: Plan around Mandate's stateless tradeoffs, explicit non-goals, and wire ceilings before deploying autonomous execution or spend.
 sidebar:
   order: 8
-  label: Known Limitations
+  label: Known limitations
 ---
 
-Honest threat modeling names what a protocol **cannot** prove on its own. Plan deployments around these boundaries:
+Honest threat modeling names what cryptography **cannot** prove on its own. Plan deployments around these operational boundaries.
 
 ## Stateless Tier 1 Tradeoffs
 
-- **No pre-expiry revocation offline.** Because Tier 1 verification makes zero network calls, a valid `mandate-proof@1` bundle remains accepted until `exp` unless checked against an external revocation list or upgraded to Tier 2. Mitigate with **5–15 minute TTLs** and narrow resource scopes.
-- **No global `max_uses` across stateless isolates.** An in-memory replay or use counter protects only a single process or isolate. Multi-region mutations requiring strict `max_uses === 1` need either a shared `ReplayStore` (Durable Object / Redis) or a Tier 2 Authority.
+- **No pre-expiry revocation offline.** Because Tier 1 verification makes zero network calls, a valid `mandate-proof@1` bundle stays valid until `exp` unless checked against an external revocation list or upgraded to Tier 2. Mitigate with **5–15 minute TTLs** and narrow resource scopes.
+- **No global `max_uses` across stateless isolates.** An in-memory counter protects only a single process or isolate. Multi-region mutations requiring strict `max_uses === 1` need either a shared `ReplayStore` (such as Redis or a distributed transactional store) or a Tier 2 Online Authority.
+- **Hosted Attack Lab migration.** The hosted browser [Mandate Attack Lab](/mandate/attack-lab) is temporarily offline while migrating onto the canonical `@sibylline-labs/mandate` browser bundle. Use the [Live Touch ID Playground](/mandate/playground) or run `bunx @sibylline-labs/mandate-lab` locally.
 
-## Non-Goals
+## Explicit Non-Goals
 
-- **Actions inside an approved scope.** Mandate cannot distinguish a legitimate `$15` refund from a prompt-injected `$15` refund when the human explicitly authorized up to `$25`. It bounds the blast radius strictly to the signed capability.
-- **Transport confidentiality.** Mandate authenticates and authorizes requests; TLS 1.2+ provides payload encryption.
-- **Authenticator compromise.** Mandate assumes the signer's hardware authenticator (Touch ID, Windows Hello, YubiKey) protects its P-256 private key and enforces biometric/PIN verification before setting `UV=1`.
-- **Attack Lab migration.** The hosted browser [Mandate Attack Lab](/mandate/attack-lab) is temporarily offline during bundle migration; use the [Live Touch ID Playground](/mandate/playground) or `bunx @sibylline-labs/mandate-lab` locally.
+- **Actions inside an approved scope.** Mandate cannot distinguish a legitimate `$15` refund from a prompt-injected `$15` refund when the human explicitly authorized up to `$25`. It strictly bounds the blast radius to the signed capability.
+- **Transport confidentiality.** Mandate authenticates and authorizes requests; TLS 1.2+ provides payload encryption in transit.
+- **Authenticator hardware compromise.** Mandate assumes the signer's hardware authenticator (Touch ID, Windows Hello, YubiKey) protects its P-256 private key and enforces biometric or PIN verification before setting `UV=1`.
 
-## Deployment Hygiene
+## Deployment Ceilings & Hygiene
 
-- **Test authenticators stay out of production.** Block `@sibylline-labs/mandate/testing` from deployed Workers and API bundles via bundler or lint rules.
+- **Enrolled root keys are required by default.** Offline proofs embed their own `public_key_jwk`, so `verifyOfflineProof()` and `verifyHttpRequest()` refuse every proof with `root_key_not_enrolled` unless you supply `enrolledRootKeys` (or explicitly opt into `allowUnenrolledRoot: true` for non-authorizing inspection).
+- **Keep `/testing` out of production.** Block `@sibylline-labs/mandate/testing` (`createSoftAuthenticator`) from deployed API and edge bundles via bundler or lint rules.
 - **Unmappable URL characters fail closed.** Paths containing `%`, `&`, `=`, `;`, or `'` cannot be encoded canonically inside `mandate:http:request` scopes and are refused with `not_covered`.
-- **Body size ceilings.** `X-Mandate-Proof` is capped at `32 KiB`, `X-Mandate-Pop` at `4 KiB`, and scopes at `16` entries (`512` bytes each). On mandate-pinned egress connectors, buffered request bodies are capped at `1 MiB`.
+- **Wire size ceilings.** `X-Mandate-Proof` is capped at `32 KiB`, `X-Mandate-Pop` at `4 KiB`, scopes at `16` entries (`512` bytes and `16` parameters each), and `max_depth` at `16`.

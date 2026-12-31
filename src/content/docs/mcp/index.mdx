@@ -1,44 +1,53 @@
 ---
 title: Olympus MCP
-description: Equip every coding agent from one zero-install URL so skills and tools never drift apart.
+description: Equip every coding agent from one zero-install URL so skills, tools, and policies never drift.
 sidebar:
   order: 0
   label: Overview
 ---
 
-Point any MCP-capable coding agent at **`https://mcp.sibylline.group/mcp`** and start immediately—zero CLI install, zero forked skill repositories, and zero upfront sign-in for public skills.
+Point any MCP-capable coding agent at **`https://mcp.sibylline.group/mcp`** and start working immediately—zero CLI install, zero forked skill repositories, and zero upfront sign-in for public skills.
 
-**Olympus MCP** unites three capabilities behind one Streamable HTTP endpoint:
+**Olympus MCP** is Sibylline's hosted Model Context Protocol front door. Behind one Streamable HTTP origin (`mcp.sibylline.group`), it unites four capabilities for engineering teams running mixed editors and mixed model tiers:
 
-- **Zero-install shared skills:** Immutable, SHA-256-verified public playbooks served anonymously, joined seamlessly by your organization's policy-compiled skills (`work`, `socrates`, `bus-filter`, plus per-repo overrides) once signed in.
-- **Lazy Auth OAuth 2.1:** Connect anonymously on `/mcp` and trigger OAuth 2.1 consent only when a session first calls an authenticated product tool or reads `skill://org/...`. Clients that require upfront sign-in (Linear, Claude Code web/mobile) use `/org/mcp`.
-- **HAL `_links` steering:** Every tool result carries structured `_links` (`self`, `docs`, `support`, `next`, `auth`, and `sibylline:skill`) in both `structuredContent` and mirrored JSON text, with caller-controlled density (`full`, `next`, `none`) across all **21 tools** (`2` anonymous + `19` authenticated product tools).
+- **Zero-drift shared skills:** Serve immutable, SHA-256-verified public playbooks and policy-compiled organization skills (`work`, `socrates`, `bus-filter`, plus per-repo overrides) to Claude Code, OpenCode, Cursor, VS Code, Codex, and Linear from one URL.
+- **Atomic skill rollouts:** Updating your hosted [Formal Gates](/gates) policy compiles a new content-hashed `skill://org/<bundle_sha>/...` bundle so connected editors and cloud sandboxes receive the latest instructions on their next read.
+- **Small-model reliability via HAL steering:** Every response across all **21 tools** (`2` anonymous + `19` authenticated) returns structured `_links.next` and `_links.auth` pointers mirrored in both `structuredContent` and `content[0].text`, backed by strict JSON schemas (`additionalProperties: false`) so smaller, cheaper models stay on the rails.
+- **Anonymous-first Lazy Auth:** Connect without credentials on `/mcp` and trigger OAuth 2.1 consent only when a session calls a protected tool or org skill. Connect-time OAuth clients (Linear, Claude web/mobile) use `/org/mcp`.
+
+<pre class="mermaid">{`flowchart LR
+  Clients["Claude Code · OpenCode<br/>Cursor · VS Code · Codex · Linear"]
+  MCP["mcp.sibylline.group<br/>/mcp (Lazy Auth) · /org/mcp"]
+  Pub["Public Skills<br/>skill://public/&lt;release&gt;/..."]
+  Org["Org Policy Skills<br/>skill://org/&lt;bundle_sha&gt;/..."]
+  Tools["19 Product Tools<br/>Gates · Socrates · Yaks · Bus<br/>Mandate · Graph · Cloud Agents"]
+
+  Clients -->|"Streamable HTTP POST"| MCP
+  MCP -->|"Anonymous"| Pub
+  MCP -->|"OAuth 2.1 (gates:read)"| Org
+  MCP -->|"Scoped OAuth + HAL _links"| Tools`}</pre>
 
 <CopyPrompt text="Connect to https://mcp.sibylline.group/mcp, call public_catalog, and read the install skill with sibylline_guide so we can verify my client setup." />
-
-```sh
-claude mcp add --transport http sibylline https://mcp.sibylline.group/mcp
-```
 
 <CardGrid>
   <LinkCard
     title="Quickstart"
-    description="Copy-paste MCP configs for Claude Code, OpenCode, VS Code, Cursor, and Linear in under a minute."
+    description="Run an anonymous skill read, trigger Lazy Auth once, and walk HAL _links in under a minute."
     href="/mcp/quickstart"
   />
   <LinkCard
-    title="Why we built Olympus MCP"
-    description="Replace drifting local skill forks and bloated system prompts with live, steered skills."
-    href="/mcp/concepts/why"
-  />
-  <LinkCard
-    title="HAL Steering"
-    description="Guide multi-step tool walks with _links.next and caller-controlled response density."
-    href="/mcp/concepts/hal-steering"
+    title="Origin Story"
+    description="Why we replaced forked skill repos and mega-prompts with live, HAL-steered MCP."
+    href="/mcp/concepts/origin-story"
   />
   <LinkCard
     title="Guide: Shared Zero-Drift Skills"
-    description="Share one canonical skill catalog across Claude Code, Cursor, OpenCode, and VS Code."
+    description="Serve one canonical skill catalog across Claude Code, OpenCode, Cursor, VS Code, Codex, and Linear."
     href="/guides/shared-zero-drift-skills"
+  />
+  <LinkCard
+    title="Reference: Tools & Schemas"
+    description="Inspect all 21 tools, required scopes, strict JSON schemas, and JSON-RPC error codes."
+    href="/mcp/reference/tools-and-schemas"
   />
 </CardGrid>

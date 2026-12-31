@@ -6,24 +6,102 @@ sidebar:
   label: Errors
 ---
 
-Every Eris failure prints one structured block to `stderr` with a stable `slug:`, an actionable `fix:`, and a docs link. Match on `slug:` in automation—prose lines may improve across releases, but slugs stay stable.
+Every Eris command enforces a strict stream split: primary payload on `stdout`, diagnostics and errors on `stderr`. They never merge.
+
+## Text vs. JSON failure output
+
+### Default text mode (`stderr`)
+
+In text mode, a failed command leaves `stdout` empty and prints exactly one structured block to `stderr` with fixed line prefixes (`ERROR `, `slug: `, `fix: `, `docs: `):
 
 ```text
-ERROR: no token stored for organization 01M5...
+ERROR no token stored for organization 01J8ACME000000000000000000
 slug: org-not-signed-in
 fix: run `eris login` while signed in to that organization
 docs: https://docs.sibylline.group/eris/reference/errors#org-not-signed-in
 ```
 
+Always match on `slug:` in scripts—prose on the `ERROR` line may improve across releases, while slugs stay stable.
+
+### JSON mode (`--json` / `--output json`)
+
+Pass `--json` (an alias for `--output json`) anywhere on the command line for machine-readable output. On failure, Eris keeps the same exit code and `stderr` block, and **also prints one bare JSON failure record to `stdout`**:
+
+```json
+{
+  "error": {
+    "slug": "org-not-signed-in",
+    "reason": "no token stored for organization 01J8ACME000000000000000000",
+    "fix": "run `eris login` while signed in to that organization",
+    "docs": "https://docs.sibylline.group/eris/reference/errors#org-not-signed-in"
+  }
+}
+```
+
+| Field | Type | Meaning |
+|---|---|---|
+| `error.slug` | `string \| null` | Stable machine key matching `^[a-z0-9]+(-[a-z0-9]+)+$` (`null` only for unslugged crashes or unknown commands). |
+| `error.reason` | `string` | Human-readable failure summary matching the `ERROR` line. |
+| `error.fix` | `string \| null` | Actionable recovery command(s), newline-joined with indentation preserved. |
+| `error.docs` | `string \| null` | Published documentation URL for this slug. |
+
+Two JSON-mode rules your scripts and agents can depend on:
+
+- **Never silently degrades to text:** Commands without a JSON rendering (such as interactive `eris login`) exit non-zero with `output-json-unsupported` rather than printing human prose that would break a JSON parser.
+- **Gating commands emit their report first:** `eris doctor --json` writes its full findings document to `stdout` *before* exiting `1` with its `stderr` slug (`doctor-checks-failed`). Branch on exit code and `stderr` slug rather than treating any non-zero exit as an empty payload.
+
+## HAL `_links` guidance in responses
+
+Beyond failure slugs, structured JSON responses across Eris commands, Olympus APIs, and Olympus MCP carry **HAL `_links`** (either top-level `_links` or `meta._links`) plus a plain-English `next` pointer so coding agents recover or advance deterministically without scraping prose.
+
+For example, when `eris socrates classify --json` rejects a candidate on a rubric gate, the JSON response carries the exact override command and endpoint directly in `meta._links.override`:
+
+```json
+{
+  "verdict": "rejected",
+  "rubric_version": "rubric@v4",
+  "gate": "end_condition",
+  "answer": "has-end-condition",
+  "reason": "Decision carries an end condition (temporary, until X).",
+  "next": "not filed: pass --override end_condition=<reason> if requested",
+  "meta": {
+    "_links": {
+      "override": [
+        {
+          "href": "https://api.sibylline.group/v1/socrates/classify",
+          "method": "POST",
+          "gate": "end_condition",
+          "title": "eris socrates classify … --override end_condition=<one-line reason>"
+        }
+      ]
+    }
+  }
+}
+```
+
+Common HAL link relations agents follow across the stack:
+
+| Relation | What it tells the agent |
+|---|---|
+| `next` | The exact next tool call, CLI command, or API request to advance the workflow. |
+| `override` | The scoped gate override command when a deterministic policy check fires and explicit human justification is required. |
+| `auth` | Step-up authentication or passkey approval URL (for OAuth scopes or Mandate `sign_url` flows). |
+| `docs` | Canonical reference URL for the error slug or contract rule. |
+
+See [HAL steering](/mcp/concepts/hal-steering) for how Olympus MCP mirrors `_links` across `structuredContent` and response density modes (`full`, `next`, `none`).
+
 ## Exit codes
+
+Check exit codes first—non-zero does not always mean a crash:
 
 | Code | Meaning |
 |---|---|
-| `0` | Success (including non-blocking `WARN` blocks) |
-| `1` | General command, auth, flag, or configuration failure |
-| `2` | Invalid filter or structured input grammar |
-| `3` | Policy refusal, active claim conflict, or unsafe transport URL |
-| `124` | Approval wait timed out before signing |
+| `0` | Success (including non-blocking `WARN` lines on `stderr`) |
+| `1` | Hard failure or failed gating check (inspect `slug:` on `stderr` / `error.slug` on `stdout`) |
+| `2` | Invalid structured input grammar, truncated audit page ceiling, or idempotent no-op refusal (nothing written) |
+| `3` | Policy refusal, active claim conflict, missing ACP runtime, or unsafe transport URL |
+| `10` | Update available (`eris update --check` only—not a failure) |
+| `124` | Approval wait or remote deadline timed out before completion |
 
 ## Common slugs
 
@@ -36,24 +114,30 @@ docs: https://docs.sibylline.group/eris/reference/errors#org-not-signed-in
 - <span id="command-locked" />**`command-locked`** — Your active org does not hold the product entitlement for that plugin.
 - <span id="eris-bun-missing" />**`eris-bun-missing`** — Install Bun `>= 1.4.4` and verify it is on `PATH`.
 - <span id="eris-verbose-fetch-set" />**`eris-verbose-fetch-set`** — Run `unset BUN_CONFIG_VERBOSE_FETCH` before retrying.
+- <span id="doctor-checks-failed" />**`doctor-checks-failed`** — One or more `eris doctor` checks returned `fail`. Inspect the report or run `eris doctor --fix` for safe local repairs.
 
 ### Login and organization selection
 
 - <span id="login-unreachable" />**`login-unreachable`** — Could not reach the auth endpoint. Check connectivity and `ERIS_YAKS_URL`.
 - <span id="login-denied" />**`login-denied`** — Browser approval was denied. Re-run `eris login` and approve the code.
 - <span id="login-expired" />**`login-expired`** — Device code expired before approval. Re-run `eris login`.
-- <span id="login-url-refused" />**`login-url-refused`** — Gateway URL must use `https://` (except loopback hosts).
+- <span id="login-url-refused" />**`login-url-refused`** — Gateway URL must use `https://` (except loopback hosts `localhost`, `127.0.0.1`, `[::1]`).
+- <span id="yak-config-permissive" />**`yak-config-permissive`** — `~/.eris/yaks.json` has group- or world-readable permissions. Run `chmod 600 ~/.eris/yaks.json` or `eris doctor --fix`.
+- <span id="yak-url-unresolved" />**`yak-url-unresolved`** — `ERIS_YAKS_TOKEN` is set without an explicit `ERIS_YAKS_URL` or `~/.eris/yaks.json` URL. Export `ERIS_YAKS_URL=https://api.sibylline.group`.
 - <span id="org-not-signed-in" />**`org-not-signed-in`** — No stored token matches the selected org. Run `eris login` for that org.
-- <span id="org-selector-invalid" />**`org-selector-invalid`** — Fix `ERIS_ORG` or `repo.org` to a valid 26-character ULID.
+- <span id="org-selector-invalid" />**`org-selector-invalid`** — Fix `ERIS_ORG` or `repo.org` to a valid 26-character uppercase ULID, or remove duplicate `eris.config.ts` / `eris.yaml` manifests in the same directory.
 - <span id="org-token-mismatch" />**`org-token-mismatch`** — `ERIS_YAKS_TOKEN` belongs to a different org than the current directory. Unset it or supply a matching token.
 - <span id="org-admin-required" />**`org-admin-required`** — Ask an org admin to run the command.
 - <span id="org-scope-denied" />**`org-scope-denied`** — The token lacks the required product scope. Re-authenticate with `eris login` or mint a scoped token.
 
-### Policy, claims, and locks
+### Policy, claims, Workbench, and audits
 
 - <span id="doctrine-local-modified" />**`doctrine-local-modified`** — Local policy files differ from `manifest.json`. Run `eris doctrine push` or `eris doctrine pull --force`.
 - <span id="doctrine-scope-unresolved" />**`doctrine-scope-unresolved`** — Scope resolution failed closed. Verify your login and git `origin`, or pass `--issue`.
 - <span id="gate-artifact-uncommitted" />**`gate-artifact-uncommitted`** — Commit the artifact and push `HEAD` before recording the receipt.
 - <span id="linear-issue-claimed" />**`linear-issue-claimed`** — Another active loop holds the issue. Wait for hand-back or inspect with `eris loop status`.
-- <span id="loop-claim-active" />**`loop-claim-active`** — A local loop already owns that issue; Workbench refuses to double-work it.
+- <span id="loop-claim-active" />**`loop-claim-active`** — A local loop already owns that issue; Linear Workbench refuses to double-work it.
+- <span id="acp-runtime-missing" />**`acp-runtime-missing`** — The configured Workbench ACP runtime (`opencode` or `claude-agent-acp`) is not installed on `PATH`. Install it or update `routing.runtime`.
+- <span id="acp-doctrine-invalid" />**`acp-doctrine-invalid`** — The active doctrine failed to parse for a Workbench prompt. Fix the syntax error and retry; the session remains open.
+- <span id="tpm-audit-truncated" />**`tpm-audit-truncated`** — `eris tpm audit` hit a pagination ceiling and refused to emit a partial audit. Narrow the scope with `--project` or `--repo`.
 - <span id="mandate-request-timeout" />**`mandate-request-timeout`** — Approval expired unsigned (`exit 124`). Re-run to issue a fresh sign URL.

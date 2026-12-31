@@ -1,6 +1,6 @@
 ---
 title: Ambient Lore
-description: Stop agents from tripping over unwritten team taste before it becomes noisy PR review feedback.
+description: Capture unwritten team taste, house idioms, and cross-repo precedent—and inject confirmed reflexes before coding agents build.
 sidebar:
   order: 0
   label: Overview
@@ -8,44 +8,58 @@ sidebar:
 
 <Badge text="Preview" variant="warning" />
 
-Every team carries dozens of unwritten rules—UX reflexes, house vocabulary, war stories, and cultural precedent—that never make a PRD, yet every fresh coding session rediscovers the hard way.
+A new coding session opens a pull request with a centered modal, no keyboard shortcuts, and a custom toast helper. Nothing violates your formal architecture docs, yet every senior engineer immediately leaves the same review comment: *"We standardized on slide-overs and `cmd+k` a year ago."*
 
-**[Socrates](/socrates)** governs explicit, ratified architecture through living documents and review Epics in Linear. **Ambient Lore** captures the other half of institutional memory: the unwritten reflexes, shorthand, and team precedent that live in Slack conversations, past reviews, and opt-in coding-agent sessions.
+**[Socrates](/socrates)** governs explicit, ratified architecture through living documents and review Epics in Linear. **Ambient Lore** captures the other half of institutional memory: the unwritten UX reflexes, house vocabulary, war stories, and cross-repo precedent that live across developer machines, opt-in agent sessions, and Slack channels.
 
-<CopyPrompt text="Compare how Ambient Lore and Socrates divide responsibilities, check my current Lore sync status with `lore sync --json`, and inspect confirmed surface reflexes with `lore reflexes`." />
+<div class="my-6 flex flex-wrap gap-3">
+  <LinkButton href="/lore/quickstart" variant="primary" icon>Start the quickstart</LinkButton>
+  <LinkButton href="/guides/capture-unwritten-team-reflexes" variant="secondary">Capture unwritten reflexes</LinkButton>
+</div>
 
-```sh
-# Pull team lore and check confirmed reflexes before building
-lore sync
-lore reflexes
-```
+## What Ambient Lore guarantees
 
-## How Ambient Lore works
+- **Two-speed pre-build activation.** Surface confirmed, repo-scoped reflexes *before* code is written (`lore reflexes`, `lore check`), and clarify unfamiliar house shorthand on demand (`lore lookup`) with dated verbatim receipts.
+- **Temperature-gated Chatham House safety.** Every card carries a temperature (`operational`, `cultural`, or `chatham_house`). Once marked `chatham_house`, a card is permanently locked—comprehended privately by agents and never quoted in external Slack channels, public docs, or pull requests.
+- **Shadow-first, fail-closed ambient Slack.** `@Dionysus` starts every channel in `shadow` mode, mechanically locks external or unverified channels to silence, tunes its voice via six sliders, backs off when a room downvotes or ignores it, and gates every work filing behind an active member's `:+1:`.
+- **Bidirectional loop with Socrates Canon.** Promote a proven reflex into formal **[Socrates](/socrates)** review with `lore graduate --submit`, and let Org Canon supersessions automatically retire stale Lore cards so agents never echo outdated advice.
 
-1. **Two-speed local activation:** Surface confirmed, operational reflexes *before* you build (`lore reflexes`, `lore check`), and clarify unfamiliar shorthand on demand (`lore lookup`) with verbatim receipts.
-2. **Temperature-gated safety:** Every card carries a temperature (`operational`, `cultural`, or `chatham_house`) so internal banter and sensitive context never leak into public docs, PRs, or external Slack channels.
-3. **Shadow-first ambient Slack:** `@Dionysus` starts strictly in `shadow` mode, enforces a mechanical firewall on shared external channels, answers explicit mentions with receipts, and gates every work proposal behind an active member's `:+1:`.
-4. **Clean graduation to Canon:** When a cultural habit matures into an explicit team rule, graduate it directly to **[Socrates](/socrates)** with one command.
+<pre class="mermaid">{`flowchart LR
+  Signals["Opt-In Sessions · Repos<br/>& Slack Bookmarks"]
+  Swipe["5-Second Curation<br/>lore swipe · lore sync"]
+  Inject["Pre-Build Injection<br/>lore reflexes · lore check"]
+  Slack["Ambient Slack (@Dionysus)<br/>Shadow → Propose"]
+  Canon["Socrates Canon<br/>lore graduate --submit"]
+
+  Signals --> Swipe
+  Swipe --> Inject
+  Swipe <--> Slack
+  Swipe -->|"Mature habit"| Canon
+  Canon -->|"Retires stale card"| Swipe`}</pre>
+
+<CopyPrompt text="Sync my team's Lore deck with `lore sync --json`, inspect confirmed reflexes for this repo with `lore reflexes --compact`, and explain how Ambient Lore pairs with Socrates." />
+
+## Explore Ambient Lore
 
 <CardGrid>
   <LinkCard
     title="Quickstart"
-    description="Sync Team Lore, inspect confirmed reflexes, swipe unreviewed cards, and configure shadow-mode Slack."
+    description="Sync your team's deck, inspect confirmed reflexes, and catch a convention miss before writing code."
     href="/lore/quickstart"
   />
   <LinkCard
-    title="Why we built Ambient Lore"
-    description="Bridge the valley between 'well obviously' and 'why am I only now hearing about this?'"
-    href="/lore/concepts/why"
+    title="Origin Story"
+    description="Why PRDs and giant AGENTS.md files fail at unwritten taste—and how two-speed activation solves it."
+    href="/lore/concepts/origin-story"
   />
   <LinkCard
     title="Socrates vs. Ambient Lore"
-    description="Side-by-side comparison of explicit ratified architecture versus unwritten team reflexes."
+    description="Decision matrix for what lives as an informal Lore reflex versus formal, human-audited Socrates Canon."
     href="/lore/concepts/socrates-and-lore"
   />
   <LinkCard
-    title="Guide: Capture Unwritten Reflexes"
-    description="Extract implicit UX and engineering habits from opt-in sessions without cluttering PRDs."
+    title="Capture unwritten team reflexes"
+    description="Extract implicit UX and engineering habits from opt-in sessions, sibling repos, and Slack bookmarks."
     href="/guides/capture-unwritten-team-reflexes"
   />
 </CardGrid>

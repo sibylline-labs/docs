@@ -1,20 +1,29 @@
 ---
 title: Quickstart
-description: Watch Pragma block an undeclared outbound call in milliseconds—straight from source, with zero account.
+description: Derive a live Mermaid architecture graph and watch Pragma block an undeclared outbound call in milliseconds with zero accounts.
 sidebar:
   order: 1
   label: Quickstart
 ---
 
-Zero accounts, zero network calls, runs locally in milliseconds. Install `@sibylline-labs/pragma` as a dev dependency (`bun add -D @sibylline-labs/pragma`).
+Install `@sibylline-labs/pragma` as a dev dependency (requires Bun `>= 1.2` on `PATH` — no account, no network calls, and no `tsc` or `mypy` startup):
+
+<PackageManagers pkg="@sibylline-labs/pragma" dev />
+
+**End state:** A working `pragma.ts` estate manifest, a live Mermaid architecture graph derived from your source, a failing `G-Boundary` check catching a raw `fetch`, and a clean pass once routed through `defineClient`.
 
 <Steps>
-  <Step title="Add a 10-line pragma.ts and one door">
+  <Step title="Declare an estate, a service, and one door">
+    Create a root `pragma.ts` using the built-in `ArchPropertyPack` and declare a service with one inbound door:
+
     ```ts title="pragma.ts"
     import { defineEstate, defineService } from "@sibylline-labs/pragma";
     import { ArchPropertyPack } from "@sibylline-labs/pragma/arch";
 
-    export default defineEstate({ name: "acme", packs: [ArchPropertyPack] });
+    export default defineEstate({
+      name: "acme",
+      packs: [ArchPropertyPack],
+    });
 
     export const orders = defineService("acme-orders", {
       archetype: "DomainWorker",
@@ -24,41 +33,103 @@ Zero accounts, zero network calls, runs locally in milliseconds. Install `@sibyl
     ```ts title="src/orders.ts"
     import { defineDoor } from "@sibylline-labs/pragma";
 
+    /** @pragma:obj srn:obj:acme-orders/Order#created@1 (entry) */
+    export interface OrderCreated {
+      readonly orderId: string;
+    }
+
     export const ordersDoor = defineDoor({
       door: "srn:door:acme-orders/http",
-      accepts: [],
+      accepts: ["srn:obj:acme-orders/Order#created@1"],
       returns: [],
+      open: { because: "quickstart health example" },
     });
     ```
   </Step>
-  <Step title="Render your live boundary graph">
+
+  <Step title="Render your code-derived Mermaid graph" agent>
+    Generate a flowchart directly from your source declarations:
+
     ```bash
-    npx pragma graph . --format mermaid
+    bunx pragma graph . --format mermaid --direction LR
     ```
 
-    Pragma derives a Mermaid architecture graph directly from your TypeScript declarations—no stale diagrams to maintain.
+    ```text title="Example output"
+    flowchart LR
+      classDef door fill:#3f2a12,stroke:#fb923c,color:#ffedd5
+      classDef svc fill:#1e3a5f,stroke:#60a5fa,color:#f8fafc
+      subgraph doors["door"]
+        d0(["acme-orders/http"]):::door
+      end
+      subgraph svcs["svc"]
+        s0["acme-orders"]:::svc
+      end
+    ```
+
+    Commit this baseline (`git add pragma.ts src/orders.ts && git commit -m "chore: init pragma"`) so you can test base-to-head checks in the next step.
   </Step>
-  <Step title="Break G-Boundary with one undeclared call">
-    Add an undeclared outbound `fetch` inside `src/orders.ts`:
+
+  <Step title="Break G-Boundary with an undeclared raw fetch" agent>
+    Add a raw outbound `fetch` inside `src/orders.ts` bypassing any declared client:
 
     ```ts title="src/orders.ts"
-    export async function charge() {
-      return fetch("https://api.stripe.com/v1/charges", { method: "POST" });
+    export async function chargeOrder(orderId: string) {
+      return fetch("https://payments.acme.dev/v1/charges", {
+        method: "POST",
+        body: JSON.stringify({ orderId }),
+      });
     }
     ```
 
-    Run the check against your base ref (commit the first step or pass `--base HEAD`):
+    Run `pragma lint` to evaluate all five single-snapshot gates:
 
     ```bash
-    npx pragma check --base HEAD
+    bunx pragma lint .
     ```
 
-    `pragma check` exits `1` in milliseconds with a `G-Boundary` (`boundary-raw-transport`) violation pointing to the exact raw `fetch`—swap it for a declared `defineClient` to go green again.
+    ```text title="Example output"
+    [ERROR] [G-Boundary/boundary-raw-transport] src/orders.ts:16 (chargeOrder)
+      Raw fetch() call outside a declared client boundary.
+      fix: Wrap the call in defineClient(...) and declare its target.
+
+    Summary: 1 error(s), 0 warning(s)
+    ```
+
+    `pragma lint` exits `1` in milliseconds with the exact file, line, symbol, slug, and remediation.
+  </Step>
+
+  <Step title="Route the call through defineClient and verify green" agent>
+    Replace the raw `fetch` with a declared client targeting the payments resource, then re-run both `pragma lint` and `pragma check`:
+
+    ```ts title="src/orders.ts"
+    import { defineClient } from "@sibylline-labs/pragma";
+
+    export const paymentsClient = defineClient({
+      to: "srn:res:payments/api",
+      via: "https",
+      in: ["srn:obj:acme-orders/Order#created@1"],
+      open: { because: "quickstart external call example" },
+    });
+    ```
+
+    ```bash
+    bunx pragma lint . && bunx pragma check --base HEAD
+    ```
+
+    ```text title="Example output"
+    pragma: clean (0 findings)
+    pragma: clean (0 findings)
+    ```
   </Step>
 </Steps>
 
-## Next steps
+<CopyPrompt
+  label="Hand off to your coding agent"
+  text="Run `npx skills add sibylline-labs/pragma -g` to install the Pragma skill, then run `bunx pragma lint .` and `bunx pragma check --base origin/main` before opening any pull request in this repo."
+/>
 
-- Export JSON, HTML, or PR diffs in [Code-Derived Architecture Graph](/pragma/guides/code-derived-architecture-graph).
-- Enforce all six gates in CI via [Six Static Boundary Gates](/pragma/guides/six-static-boundary-gates).
-- Trigger each violation interactively in the [Compromise Lab](/pragma/compromise-lab).
+## Next Steps
+
+- Export JSON, Mermaid, and interactive HTML graphs across TypeScript and Python in [Code-Derived Architecture Graph](/pragma/guides/code-derived-architecture-graph).
+- Wire all six static gates and sticky PR diffs into GitHub Actions in [Six Static Boundary Gates](/pragma/guides/six-static-boundary-gates).
+- Trigger live boundary violations in your browser with the [Compromise Lab](/pragma/compromise-lab) or explore a production multi-service graph in the [Olympus Graph](/pragma/olympus-graph).

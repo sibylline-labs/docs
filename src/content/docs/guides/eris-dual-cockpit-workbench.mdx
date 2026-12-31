@@ -6,69 +6,152 @@ sidebar:
   label: Dual cockpit & Workbench
 ---
 
-You can start governed coding work from two places—**Linear Workbench** or your **terminal**—and both share one claim ledger, one active doctrine, and one session list.
+When engineers start coding sessions in a GUI and also run CLI loops from a terminal, two problems show up immediately: two sessions accidentally claim the same issue, and GUI agents drift onto different models or review policies than terminal runs.
+
+Eris eliminates that split by giving **Linear Workbench** and your **terminal** one shared control plane—one active doctrine, one local claim ledger, one session list, and identical one-way door sign-offs.
+
+<pre class="mermaid">{`flowchart LR
+  WB["Linear Workbench<br/>eris-loop · eris-tpm · eris-review"] --> ACP["eris acp<br/>stdio ACP bridge"]
+  Term["Terminal<br/>eris loop launch"] --> Shared["Shared Doctrine &<br/>Local Claim Ledger"]
+  ACP --> Shared
+  Shared --> Runtime["OpenCode or<br/>Claude Code ACP"]
+  Runtime --> Receipts["PR & Gate Receipts"]`}</pre>
+
+## Two cockpits, one contract
 
 | Capability | Linear Workbench | Terminal |
 |---|---|---|
-| Start an issue loop | Pick `eris-loop` and name the issue | `eris loop launch <issue>` |
+| Start an issue loop | Pick `eris-loop` and name the issue (`PAY-12`) | `eris loop launch` |
 | Coordinate a project | Pick `eris-tpm` | Terminal TPM session |
 | Review a pull request | Pick `eris-review` | Doctrine-routed review |
-| Policy source | Active org doctrine | Same active org doctrine |
-| Session tracking | Shared local registry | `eris loop status` |
+| Policy & model routing | Active org doctrine (`Auto (Doctrine)`) | Same active org doctrine |
+| Session tracking | Shared local claim ledger | `eris loop status` |
+| Evidence & sign-offs | Gate receipts + Approve/Deny forms | Same receipts + sign-offs |
 
-## Set up Workbench
+## Prerequisites
+
+- **Linear coding worker** installed from Linear Desktop (**Settings → Workbench → This device**).
+- **`@sibylline-labs/eris` installed at a stable path** (globally via `bun add -g @sibylline-labs/eris@latest` or a compiled binary).
+- **A supported coding runtime**: OpenCode signed in (`opencode auth login`), or Claude Code with `@agentclientprotocol/claude-agent-acp` installed on `PATH`.
+
+<Aside type="caution" title="Do not run setup via bunx or npx">
+  `eris workbench setup` writes the resolved executable path of the `eris` process you invoked into Linear's local worker settings. Ephemeral `bunx` or `npx` cache paths can be evicted later and break Workbench launches. Always install `eris` globally or use a compiled binary before running setup.
+</Aside>
+
+No `eris login` is required to start using Workbench offline against a local `doctrine.md` or built-in defaults. Signing in with `eris login` and running `eris skills install` unlocks hosted org doctrines, Socrates consulting, SHA-bound gate receipts, and `eris tpm audit`.
 
 <Steps>
-  <Step title="Register the ACP agents">
-    Install Linear's local coding worker, then register `eris-loop`, `eris-tpm`, and `eris-review`:
+  <Step title="Register the three ACP agents">
+    Register `eris-loop`, `eris-tpm`, and `eris-review` with Linear's local coding worker. Setup is idempotent and leaves every other registered agent untouched:
 
     ```sh
-    eris workbench setup
+    eris workbench setup --workspace-root ~/code/acme
     ```
 
-    You can also pass `--targets` or `--workspace-root` to limit registration to specific directories.
+    ```text title="Example output"
+    added   eris-tpm
+    added   eris-loop
+    added   eris-review
+    added   folder ~/code/acme
+    ```
+
+    Pass `--targets tpm,loop,review` to register a subset, or `--yes` in non-interactive scripts. `--workspace-root` adds a parent directory containing multiple repos to the worker's allowed folder list so `eris-tpm` can coordinate across them alongside Linear Desktop's known checkouts.
   </Step>
 
-  <Step title="Verify wiring">
-    Confirm the worker, runtimes, and active doctrine parse cleanly:
+  <Step title="Verify worker, runtime, and doctrine wiring">
+    Run `eris workbench doctor` to confirm the coding worker, your ACP runtime, each agent's handshake, and your active doctrine all pass:
 
     ```sh
     eris workbench doctor
     ```
 
-    Inspect registered agents at any time with `eris workbench status`.
+    ```text title="Example output"
+    ok    worker      linear-local-coding-worker running
+    ok    runtime     opencode detected on PATH
+    ok    agent       eris-tpm handshake passed
+    ok    agent       eris-loop handshake passed
+    ok    agent       eris-review handshake passed
+    ok    doctrine    ~/.eris/doctrine/01J8ACME000000000000000000/doctrine.md valid
+    ```
+
+    Inspect registration state without starting the worker anytime with `eris workbench status`. If you later move or reinstall `eris`, re-run `eris workbench setup` to refresh any `stale` entries.
   </Step>
 
-  <Step title="Launch from either cockpit">
-    Start a session in Linear Workbench by selecting `eris-loop` and naming an issue, or launch from the terminal with `eris loop launch`.
+  <Step title="Launch governed work from either cockpit">
+    Open Linear Workbench and select one of the three registered agents:
+
+    - **`eris-loop`**: Name an issue (for example, `PAY-12`). `Auto (Doctrine)` selects the model and work profile from your active posture, streams live stage plans to Workbench, and pauses with an **Approve / Deny** form before any one-way door.
+    - **`eris-tpm`**: Open a project or multi-repo workspace folder. `eris-tpm` runs read-only `eris tpm audit --output json` before planning, spawns child `eris-loop` worktrees for issues, and never commits or stashes in your main folder.
+    - **`eris-review`**: Name a pull request (such as `#48` or its GitHub URL) to run your posture's review (`adversarial-review`, `linear-review`, or `both`) without modifying code.
+
+    Spoken overrides in your prompt (such as *"run PAY-12 deep on opus"*) can raise the work profile or pick a model, but can never lower rigor, waive required evidence, or bypass a one-way door sign-off.
+  </Step>
+
+  <Step title="Manage Workbench and terminal loops together" agent>
+    Every Workbench session writes to the same local claim ledger (`~/.eris/loop/claims/`) as terminal loops, so one set of CLI commands inspects and manages both:
+
+    ```sh
+    # List active Workbench and terminal loops together
+    eris loop status
+
+    # Jump straight into a running session's checkout
+    eris loop open PAY-12
+
+    # Clean up finished sessions while protecting active checkouts
+    eris loop reap
+    ```
+
+    ```text title="Example output"
+    ISSUE   COCKPIT    AGENT      STATE    WORKTREE
+    PAY-12  workbench  eris-loop  running  ~/code/acme/payments/.claude/worktrees/pay-12
+    PAY-18  terminal   one-shot   idle     ~/code/acme/payments/.claude/worktrees/pay-18
+    ```
+
+    If a Workbench prompt names an issue already claimed by a terminal loop on the same machine, Eris refuses the duplicate start immediately with [`loop-claim-active`](/eris/reference/errors#loop-claim-active).
   </Step>
 </Steps>
 
-## One shared session view
+## How to confirm it's working
 
-Every Workbench session registers alongside terminal loops, so one set of commands manages both:
+Verify that Workbench reports every registered agent as healthy in JSON mode—useful for onboarding checks or agent diagnostics:
 
 ```sh
-# List active Workbench and terminal loops together
-eris loop status
-
-# Jump straight into a running session's checkout
-eris loop open <ref>
-
-# Close finished sessions while protecting active Workbench checkouts
-eris loop reap
+eris workbench status --json
 ```
 
-If a Workbench prompt names an issue already held by a local loop, Eris refuses the duplicate launch with `loop-claim-active`.
+```json title="Example output"
+{
+  "worker": { "installed": true, "running": true },
+  "runtime": "opencode",
+  "targets": [
+    { "name": "eris-tpm", "state": "registered" },
+    { "name": "eris-loop", "state": "registered" },
+    { "name": "eris-review", "state": "registered" }
+  ]
+}
+```
+
+Note that the first time `eris-tpm` spawns a child `eris-loop` worktree in a repository with hooks or MCP configuration, Linear Desktop displays a one-time per-device repository trust prompt. Approve it once to unblock future worktrees for that repo.
 
 ## Uninstalling cleanly
 
-Remove registered agents without touching your doctrines or stored credentials:
+Remove the registered Eris agents from Linear's coding worker without touching your org doctrine, credentials, or workspace folders:
 
 ```sh
 eris workbench uninstall
 ```
 
-## Next step
+## Next steps
 
-Keep your local environment, usage budgets, and CI tokens healthy in [Workspace health and CI](/guides/eris-workspace-health-and-ci).
+<CardGrid>
+  <LinkCard
+    title="Workspace health & CI"
+    description="Run machine diagnostics, quota checks, TPM hygiene audits, and scoped CI tokens."
+    href="/guides/eris-workspace-health-and-ci"
+  />
+  <LinkCard
+    title="Error catalog"
+    description="Recovery steps for acp-runtime-missing, acp-doctrine-invalid, and loop-claim-active."
+    href="/eris/reference/errors"
+  />
+</CardGrid>

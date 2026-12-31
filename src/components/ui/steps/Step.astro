@@ -1,24 +1,53 @@
 ---
 /**
- * Step — a single step inside <Steps>. Alternative to authoring an
- * <ol><li> directly.
+ * Step — a single step inside <Steps>.
  *
- *   <Steps>
- *     <Step title="Install">Run <code>npm install</code>.</Step>
- *     <Step title="Configure">Edit <code>config.json</code>.</Step>
- *   </Steps>
+ * Pass `agent` on steps that are typically executed by a coding agent rather
+ * than typed by a human; this renders an unboxed agent icon to the left of the
+ * step number badge with an accessible hover/focus tooltip.
  */
 import { cn } from "@/lib/cn";
 import type { HTMLAttributes } from "astro/types";
 
 interface Props extends HTMLAttributes<"li"> {
   title?: string;
+  /** Marks the step as typically run by a coding agent (icon left of number badge). */
+  agent?: boolean;
+  /** Optional custom hover tooltip for the agent icon. */
+  agentTip?: string;
 }
 
-const { title, class: className, ...attrs } = Astro.props;
+const DEFAULT_AGENT_TIP =
+  "Usually run by your coding agent — shown here so you can inspect or run it directly.";
+
+const {
+  title,
+  agent = false,
+  agentTip = DEFAULT_AGENT_TIP,
+  class: className,
+  ...attrs
+} = Astro.props;
 ---
 
-<li data-step data-slot="step" class={cn(className)} {...attrs}>
+<li data-step data-slot="step" data-agent={agent ? "true" : undefined} class={cn(className)} {...attrs}>
+  {agent && (
+    <span
+      data-slot="step-agent"
+      class="nb-step-agent"
+      tabindex="0"
+      aria-label={agentTip}
+    >
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="size-4" aria-hidden="true">
+        <path d="M12 8V4H8" />
+        <rect width="16" height="12" x="4" y="8" rx="2" />
+        <path d="M2 14h2" />
+        <path d="M20 14h2" />
+        <path d="M15 13v2" />
+        <path d="M9 13v2" />
+      </svg>
+      <span role="tooltip" class="nb-step-agent-tip">{agentTip}</span>
+    </span>
+  )}
   {(title || Astro.slots.has("title")) && <p data-slot="step-title" class="m-0 font-semibold text-foreground"><slot name="title">{title}</slot></p>}
   <div data-slot="step-content" class="mt-1 text-foreground [&_p:first-child]:mt-0 [&_p:last-child]:mb-0">
     <slot />

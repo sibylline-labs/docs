@@ -1,14 +1,14 @@
 ---
 title: Eris Yaks
-description: Stop losing hours to repeat tooling bugs by turning agent snags into one clean, ranked ticket.
+description: Stop losing hours to repeat tooling bugs by turning agent snags into one clean, ranked Linear issue.
 sidebar:
   order: 0
   label: Overview
 ---
 
-Coding agents hit stale docs, over-eager git hooks, broken scripts, and missing CLI flags dozens of times a week. When an agent quietly works around that friction, the signal evaporates—and the next thirty sessions burn tokens rediscovering the same trap.
+Parallel coding agents hit broken scripts, stale docs, over-eager git hooks, and missing CLI flags dozens of times a day. When an agent silently works around that friction and finishes its task, the signal vanishes—and the next thirty sessions burn tokens rediscovering the exact same trap.
 
-**Eris Yaks** gives agents and engineers a single non-blocking command—`eris yak issue|suggest|fatal`—to report tooling friction in the exact turn it occurs. Credentials are scrubbed locally before a byte leaves the machine, repeated reports cluster across every developer and agent session, and each distinct problem lands as one `[Yak]` issue in your Linear Triage with occurrence comments attached.
+**Eris Yaks** gives coding agents and engineers a one-line, non-blocking side channel (`eris yak issue|suggest|fatal`) to report tooling friction in the exact turn they hit it. Secrets are scrubbed on-device before a byte leaves the machine, repeated reports from across your fleet collapse into a single ranked `[Yak]` issue in Linear Triage, and upstream CLI defects route cleanly away from your internal backlog.
 
 <CopyPrompt text="Read https://yak.sibylline.group/install.md and set up Eris Yaks for this workspace. Stop only to let me approve the browser sign-in code and choose a Linear team." />
 
@@ -16,32 +16,52 @@ Coding agents hit stale docs, over-eager git hooks, broken scripts, and missing 
 eris skills install eris-yaks yak-filing
 ```
 
-## How it works
+## What Yaks gives your engineering team
 
-1. **Report mid-run without breaking flow:** Agents run `eris yak issue`, `eris yak suggest`, or `eris yak fatal` with `--summary` and `--body`, then immediately continue their task.
-2. **Local scrubbing & idempotency:** Sensitive strings are redacted inline across 13 credential classes before computing a deterministic SHA-256 replay key.
-3. **Semantic clustering before Triage:** Equivalent reports—even phrased differently—converge onto one open Linear issue instead of spamming Triage. Founding issues route automatically to the right open project and label group.
-4. **Closed-loop resolution:** Rank hot clusters with `eris yak clusters`, track vendor fixes with `eris yak reports`, and hand high-frequency clusters directly to autonomous fix loops.
+- **Three clear verbs (`issue`, `suggest`, `fatal`):** Separate broken tooling (`issue`), high-leverage improvements (`suggest`), and task-halting harness outages (`fatal`, isolated into `[Yak][Fatal]` and marked Urgent by default) without mixing them with product feature bugs.
+- **On-device secret scrubbing before the socket opens:** Every report passes through local Gitleaks rules and 13-class ordered redaction before deduplication hashes are derived or bytes leave the machine. See [Outbound Redaction](/security/redaction).
+- **Thirty parallel sessions, one ranked Linear issue:** Two-stage deduplication (exact session idempotency plus semantic paraphrase clustering with a deterministic fallback) and rolling flood caps turn noisy swarm failures into one deduplicated issue with occurrence comments.
+- **Clean internal vs. vendor routing (`--vendor`):** Internal repo scripts, hooks, and docs file into your team's Linear Triage; defects in `eris` itself take `--vendor` to route straight to Sibylline's tracker while staying visible from your workspace via `eris yak reports`.
+
+## How a yak travels
+
+<pre class="mermaid">{`flowchart LR
+  Agent["Coding Agent<br/>eris yak issue|suggest|fatal"]
+  Scrub["Local Scrub + Hash<br/>Gitleaks + 13-Class Redact"]
+  Intake["Olympus Intake<br/>202 Receipt + Queue"]
+  Cluster["Semantic + Deterministic<br/>Clustering & Flood Caps"]
+  Linear["Linear Triage<br/>1 [Yak] Issue + Comments"]
+  Vendor["Vendor Tracker<br/>--vendor + Checkpoints"]
+
+  Agent --> Scrub
+  Scrub -->|"HTTPS Bearer"| Intake
+  Intake --> Cluster
+  Cluster -->|"workspace route"| Linear
+  Cluster -->|"--vendor route"| Vendor`}</pre>
+
+Every `eris yak` filing completes in one bounded HTTP request and never waits on Linear. Environment and network errors emit a concise `WARN` and exit `0` so reporting a broken tool never interrupts the agent's real work; only a completely signed-out machine exits `3` so unauthenticated filings are never mistaken for delivered.
+
+## Explore Eris Yaks
 
 <CardGrid>
   <LinkCard
     title="Quickstart"
-    description="Connect Linear, configure your Triage destination, and file your first deduplicated yak in minutes."
+    description="Connect Linear, verify your destination, and land your first scrubbed, deduplicated [Yak] issue in minutes."
     href="/yaks/quickstart"
   />
   <LinkCard
-    title="Why we built Yaks"
-    description="Stop agents from silently working around broken hooks or flooding Linear with thirty duplicate tickets."
-    href="/yaks/concepts/why"
+    title="Origin Story"
+    description="Why agent fleets silently burn tokens on repeat tooling friction—and why naive ticket filing floods Triage."
+    href="/yaks/concepts/origin-story"
   />
   <LinkCard
-    title="Clustering & Redaction"
-    description="How the three verbs, semantic deduplication, closed-issue lineage, and 13-class redaction work together."
-    href="/yaks/concepts/clustering-and-redaction"
+    title="Deduplicate Swarm Triage"
+    description="Configure semantic project routing, label groups, and rolling flood caps so parallel swarms never spam Linear."
+    href="/guides/deduplicate-swarm-triage"
   />
   <LinkCard
-    title="Guide: Capture Friction Mid-Run"
-    description="Wire the SessionStart hook and agent instructions so every session files snags unprompted."
-    href="/guides/capture-friction-mid-run"
+    title="CLI Reference"
+    description="Exact flags, bounds, exit codes, JSON schemas, and v2 wire contract for every eris yak subcommand."
+    href="/yaks/reference/cli"
   />
 </CardGrid>

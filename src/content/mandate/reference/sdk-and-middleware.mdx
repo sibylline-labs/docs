@@ -1,6 +1,6 @@
 ---
 title: SDK and Middleware Reference
-description: Enforce fail-closed authority checks across services and MCP servers with minimal boilerplate.
+description: Wire fail-closed WebCrypto verification, HTTP Proof-of-Possession, CLI checks, and MCP/Executor/Payment guards with exact verified APIs.
 sidebar:
   order: 9
   label: SDK & Middleware
@@ -10,32 +10,48 @@ All four packages publish under **MIT** with zero runtime dependencies (`"depend
 
 ## Core (`@sibylline-labs/mandate`)
 
-| Export | Purpose |
+| Export | Signature & Purpose |
 | --- | --- |
-| `verifyOfflineProof(proof, options)` | Verifies:<ul><li>WebAuthn ES256 root assertion (<code>UP=1</code> and <code>UV=1</code>)</li><li><code>links[]</code> chain digests</li><li><code>narrows()</code></li><li>expiry</li><li><code>requiredScope</code></li></ul> |
-| `attenuateOfflineProof(input)` | Mints a strictly narrower child `mandate-link+jws` signed by the parent's ephemeral `cnf.jwk`. |
-| `signHttpRequest(input)` | Produces a fresh `X-Mandate-Pop` (`mandate-pop+jws`) bound to:<ul><li><code>method</code></li><li><code>origin</code></li><li><code>path</code></li><li><code>query</code></li><li>optional <code>body_sha256</code></li><li><code>iat</code></li><li><code>jti</code></li><li><code>chain_digest</code></li></ul> |
-| `verifyHttpRequest(request, options)` | Verifies `X-Mandate-Proof` + `X-Mandate-Pop`, maps request to a canonical scope, and consumes `jti` from `ReplayStore` only after crypto passes. |
-| `narrows(parentScopes, childScope, opts)` | Pure 6-type monotonic containment check against the active `MandateRegistry`. |
-| `describeMandateScope(scope, opts)` | Renders deterministic plain-English WYSIWYS text for passkey confirmation UIs. |
-| `verifyMandateStamp(attestation, jwks)` | Offline ES256 verification of Tier 2 `mandate-use+jws` audit stamps against `/.well-known/jwks.json`. |
-| `createMemoryReplayStore()` | Isolate-local `jti` replay guard (swap for Durable Object or Redis in multi-region deployments). |
+| `verifyOfflineProof` | `(proof, options)` — Verifies:<ul><li>Enrolled root key policy (<code>enrolledRootKeys</code> or <code>allowUnenrolledRoot</code>)</li><li>WebAuthn ES256 root assertion (<code>UP=1</code>, <code>UV=1</code>, challenge, RP ID, origin)</li><li><code>links[]</code> chain digests, <code>narrows()</code>, depth, uses, expiry, and <code>requiredScope</code></li></ul> |
+| `attenuateOfflineProof` | `(parentProof, parentPrivateKey, terms, options?)` — Verifies parent and signs a strictly narrower `mandate-link+jws` hop (`scopes`, `max_depth`, `max_uses`, `exp`, `cnf`). |
+| `signHttpRequest` | `(request, proof, leafPrivateKey, options?)` — Produces `{ headers: { "X-Mandate-Proof", "X-Mandate-Pop" }, pop, payload, chainDigest }` binding `method`, `origin`, `path`, `query`, optional `body_sha256`, `iat`, `jti`, and `chain_digest`. |
+| `verifyHttpRequest` | `(request, options)` — Verifies `X-Mandate-Proof` + `X-Mandate-Pop`, maps request to a canonical scope, and consumes `jti` from `ReplayStore` only after crypto passes. |
+| `narrows` / `narrowsAll` | `(parentScopes, childScope, { registry })` — Pure 6-type monotonic containment check against the active `MandateRegistry`. |
+| `describeMandateScope` | `(scope, { registry })` — Renders deterministic plain-English WYSIWYS text for passkey approval UIs. |
+| `generateP256KeyPair` | `()` — Generates an ephemeral ES256 (P-256) holder key pair; pair with `exportPublicJwk()` / `exportPrivateJwk()`. |
+| `createAuthorityClient` | `({ baseUrl, bearerToken?, headers?, allowInsecureHttp?, fetch? })` — Typed Fetch client for Tier 2 `/v1/mandates/*` (`jwks`, `mintRoot`, `mintChild`, `use`, `createRequest`, `listRequests`, `signRequest`, `claimRequest`, `revoke`, `readLeaf`). |
+| `verifyMandateStamp` | `(stamp, jwks)` — Offline ES256 verification of Tier 2 `mandate-use+jws` audit stamps against `/.well-known/jwks.json`. |
+| `createSpendLedger` | `({ store, now?, newId? })` — Synchronous transactional `reserve` / `capture` / `release` spend-hold ledger (`createMemorySpendStore()` for tests). |
+| `createMemoryReplayStore` | `({ maxEntries?, now? })` — Isolate-local `jti` replay guard (swap for a distributed store such as Redis in multi-region deployments). |
 
 ## CLI Commands
 
-```bash
-npx @sibylline-labs/mandate verify --proof <file> --rp-id <host> --scope <uri>
-npx @sibylline-labs/mandate inspect --proof <file>
-npx @sibylline-labs/mandate attenuate --proof <file> --scope <uri> --ttl 300
-npx @sibylline-labs/mandate exec --proof <file> -- <command> [args...]
-```
+Always invoke the CLI via the scoped package name (`npx @sibylline-labs/mandate` or `bunx @sibylline-labs/mandate`).
 
-`exec` verifies `argv_sha256` against the signed scope and spawns with `shell: false`.
+| Command | Flags & Usage |
+| --- | --- |
+| `verify <file>` | <ul><li><code>--enrolled-key &lt;pub-jwk.json&gt;</code> (repeatable) or <code>--allow-unenrolled-root</code></li><li><code>--rp-id &lt;host&gt;</code> and <code>--origin &lt;origin&gt;</code></li><li><code>--scope &lt;uri&gt;</code> and <code>--now &lt;epoch&gt;</code></li><li><code>--jwks &lt;file|url&gt;</code> (for Tier 2 <code>MandateStamp</code> files)</li><li><code>--json</code></li></ul> |
+| `inspect <file>` | <ul><li>Decodes a proof or stamp and renders plain-English WYSIWYS scopes</li><li><code>--json</code></li></ul> |
+| `attenuate` | <ul><li><code>--proof &lt;file&gt;</code> and <code>--key &lt;private-jwk.json&gt;</code></li><li><code>--scope &lt;uri&gt;</code> (repeatable)</li><li><code>--exp &lt;epoch&gt;</code>, <code>--max-depth &lt;n&gt;</code>, <code>--max-uses &lt;n&gt;</code></li><li><code>--next-jwk &lt;pub-jwk.json&gt;</code> and <code>--out &lt;file&gt;</code></li></ul> |
+| `exec -- <cmd> [args...]` | <ul><li>Tier 1: <code>--proof &lt;file&gt;</code> + <code>--enrolled-key &lt;pub-jwk.json&gt;</code></li><li>Tier 2: <code>--authority &lt;url&gt; --handle-env &lt;ENV&gt; --session &lt;id&gt;</code></li><li><code>--scope &lt;uri&gt;</code> (pins canonical <code>argv_sha256</code> and spawns with <code>shell: false</code>)</li></ul> |
 
-## Middleware Packages
+## Middleware & Payment Packages
 
-- **`@sibylline-labs/mandate-executor`** — `withMandateApprovals()` / `withMandateApproval()` wraps Executor app routers, redacts `mnd_` and `mct_` tokens automatically, and returns structured `sign_url` denials.
-- **`@sibylline-labs/mandate-mcp`** — `createMcpMandateMiddleware()` protects MCP `tools/call` handlers and JSON-RPC fetch proxies, stripping `X-Mandate*` headers before forwarding upstream.
-- **`@sibylline-labs/mandate-payments`** — `PAYMENT_MANDATE_REGISTRY`, `buildPaymentScope()`, `createPaymentMandateGate()`, `createCrossmintPaymentAdapter()`, and AgentCard `/api/v2` adapters.
+- **`@sibylline-labs/mandate-executor`** — `createMandateVerifier()`, `withMandateApprovals()`, and `withMandateApproval()` wrap Executor app routers, redact `mnd_` and `mct_` tokens automatically, and return structured `sign_url` denials.
+- **`@sibylline-labs/mandate-mcp`** — `createMcpMandateMiddleware()` protects MCP `tools/call` handlers and HTTP JSON-RPC fetch proxies (`wrapToolHandler()`, `wrapFetchHandler()`), stripping `X-Mandate*` headers before forwarding upstream.
+- **`@sibylline-labs/mandate-payments`** — `PAYMENT_MANDATE_REGISTRY`, `buildPaymentScope()`, `createPaymentMandateGate()`, `createLedgerSpendHoldStore()`, `createCrossmintPaymentAdapter()` (`vic` / `agentpay`), and `createAgentCardPaymentAdapter()` (`/api/v2`).
 
-Both middleware packages accept `{ mode: "offline" }` or `{ mode: "online" }` with identical scope mappers. For the hosted HTTP API, open the [Mandate API Explorer](/mandate-api).
+### HTTP Credential Headers
+
+| Header | Tier | Value | Stripped Before Upstream? |
+| --- | --- | --- | --- |
+| `X-Mandate-Proof` | Tier 1 Offline | Base64url or JSON `mandate-proof@1` bundle (`<= 32 KiB`) | Yes |
+| `X-Mandate-Pop` | Tier 1 Offline | Compact ES256 `mandate-pop+jws` (`<= 4 KiB`) | Yes |
+| `X-Mandate` | Tier 2 Online | Opaque `mnd_<orgId>_<secret>` bearer handle | Yes |
+| `X-Mandate-Session` | Tier 2 Online | Presenting agent session identifier (`<= 128` chars) | Yes |
+
+## Tier 2 OpenAPI 3.1 Contract
+
+The hosted Tier 2 Authority exposes **24 paths (27 operations)** across `/v1/mandates/*` and `/.well-known/jwks.json`, covering passkeys, roots, children, atomic uses, spend holds (`POST /v1/mandates/spend/holds`, `/{id}/capture`, `/{id}/release`), instant subtree revocation (`POST /v1/mandates/{id}/revoke`), async split-custody requests (`sign_url` + `mandate-claim-token` + `reject`), and org governance.
+
+Browse every schema and status code in the [Mandate API Explorer](/mandate-api).

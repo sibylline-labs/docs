@@ -1,41 +1,146 @@
 ---
 title: Inject Precedent Pre-Build
-description: Prevent preventable review churn by giving agents house reflexes before they write a line.
+description: Surface confirmed team reflexes at session start, gate implementation plans before coding, and clarify house shorthand on demand.
 sidebar:
   order: 17
   label: Inject precedent pre-build
 ---
 
-Catching a team-taste regression after a PR opens wastes both human review time and agent turns. Check confirmed reflexes *before* building so agents align on the first pass.
+Catching a missed team convention in a pull request wastes both reviewer attention and coding-agent turns. The fix is **two-speed pre-build activation**: push confirmed, repo-scoped reflexes automatically before a line of code is written, and pull deeper war-story precedent on demand whenever unfamiliar shorthand appears.
 
-## 1. Surface reflexes at task start
+<pre class="mermaid">{`flowchart LR
+  Start["Session Start Hook<br/>lore reflexes --compact"]
+  Plan["Draft Plan<br/>plan.md"]
+  Check["Pre-Build Gate<br/>lore check plan.md"]
+  Waive["Adopt or Waive<br/>lore waive <slug>"]
+  Lookup["On-Demand Shorthand<br/>lore lookup"]
+  Gaps["Sibling Audit<br/>lore gaps"]
+
+  Start --> Plan --> Check
+  Check -->|"Missing reflex"| Waive --> Plan
+  Check -->|"Covered / Waived"| Build["Implement"]
+  Lookup -.->|"Receipts & anti_misread"| Plan
+  Gaps -.->|"Missing repo traits"| Plan`}</pre>
+
+## Prerequisites
+
+- `~/.lore/lore.db` initialized and synced (`lore sync`) with at least one `confirmed`, `operational` card (see [Capture Unwritten Team Reflexes](/guides/capture-unwritten-team-reflexes)).
+
+<Steps>
+  <Step title="Wire automatic hooks, plan gate, and local MCP">
+    Install the optional integrations you want into Claude Code and OpenCode with a single command (preview first without `--yes` if you want to inspect the exact file changes):
+
+    ```sh
+    lore init --yes --with-hook --with-gate --with-mcp
+    ```
+
+    ```text title="Example output"
+    Installed session-start reflex hook (<= 4000 bytes) for Claude Code & OpenCode
+    Installed Claude Code pre-build plan gate
+    Registered local MCP server (lore_reflexes, lore_lookup, lore_check, lore_gaps)
+    ```
+
+    The session hook injects only confirmed, non-Chatham `operational` cards matching the current repository's brand and surface, keeping startup under 50 ms and prompt overhead tightly bounded.
+  </Step>
+  <Step title="Surface scoped reflexes at task start" agent>
+    Inspect the exact reflex block your coding agents receive in the current repository:
+
+    ```sh
+    lore reflexes --compact
+    ```
+
+    ```text title="Example output"
+    Team Lore reflexes (acme · primary=web_app · adopt or waive in 1 line):
+    - [slide-over-over-modal] Slide-over sheets for detail editors: Use slide-over drawers instead of centered modals for record editing.
+    - [copy-button-toast] Toast on every copy button: Confirm every clipboard copy with an inline toast and keyboard focus preserved.
+    - [cmd-k-command-palette] Command palette everywhere: Wire cmd+k navigation into every authenticated web app surface.
+    ```
+
+    If your workspace spans multiple brands, map path fragments in `~/.lore/config.json` (`brands` and `default_brand`) so frontend reflexes for one brand never bleed into another.
+  </Step>
+  <Step title="Gate your implementation plan before coding" agent>
+    Write your feature plan (for example `plan.md`) and run it past your synced deck before writing implementation code:
+
+    ```sh
+    lore check plan.md --strict --offline
+    ```
+
+    ```text title="Example output"
+    Pre-Build Reflex Check [local] (acme/payments-web · acme · primary=web_app)
+      Covered: 1   Missing: 1   Waived: 0
+      [COVERED] copy-button-toast: Toast on every copy button
+      [MISSING] slide-over-over-modal: Slide-over sheets for detail editors
+        Use slide-over drawers instead of centered modals for record editing.
+    next: fold into plan or waive: lore waive slide-over-over-modal --reason "<why>"
+    ```
+
+    With `--strict`, `lore check` exits `1` on any missing reflex—making it safe to wire into local plan hooks or pre-implementation checks.
+  </Step>
+  <Step title="Adopt the reflex or record an explicit one-line waiver" agent>
+    Never leave a surfaced reflex silently ignored. Either update `plan.md` to adopt the house pattern, or record why this specific task intentionally diverges:
+
+    ```sh
+    lore waive slide-over-over-modal \
+      --reason "Irreversible payout cancellation requires a centered confirmation dialog"
+    ```
+
+    ```text title="Example output"
+    Waived slide-over-over-modal for acme/payments-web:
+      "Irreversible payout cancellation requires a centered confirmation dialog"
+    ```
+  </Step>
+  <Step title="Clarify unfamiliar house shorthand on demand" agent>
+    When a Linear issue (`PAY-12`) or Slack thread drops an acronym, codename, or war story, pull the card instead of guessing:
+
+    ```sh
+    lore lookup "retry storm"
+    ```
+
+    ```text title="Example output"
+    [retry-storm-backoff] Exponential backoff on webhook fan-out (operational · confirmed)
+      Meaning: Always bound outbound webhook retries with jittered backoff and a dead-letter cap.
+      Anti-misread: Does NOT mean disabling retries entirely; idempotent 5xx responses still retry up to 3 times.
+      Receipts:
+        - 2026-08-14 (PAY-12): "Never tight-loop webhook retries after the August queue saturation."
+    ```
+
+    Every result carries `anti_misread` guardrails and dated verbatim receipts so agents reason from evidence rather than intuition.
+  </Step>
+  <Step title="Audit sibling repositories for missing traits" agent>
+    Check whether sibling repositories on the same surface are missing reflexes or `house_traits` that peer apps already ship:
+
+    ```sh
+    lore gaps --surface web_app --all-local
+    ```
+
+    ```text title="Example output"
+    Sibling Gap Matrix (surface=web_app · 2 repos scanned):
+      acme/payments-web    cmd-k: pass   copy-toast: pass   slide-over: pass
+      acme/billing-portal  cmd-k: pass   copy-toast: pass   slide-over: fail
+    ```
+  </Step>
+</Steps>
+
+<Aside type="tip" title="Handle Chatham House cards quietly">
+  When `lore lookup` returns a card marked `chatham_house`, let it inform your design judgment internally—never quote it in pull request descriptions, commit messages, public docs, or external Slack channels. `lore reflexes` excludes Chatham House cards automatically.
+</Aside>
+
+## How to confirm it's working
+
+Re-run `lore check` after updating your plan or recording your waiver and verify exit code `0` with zero missing reflexes:
 
 ```sh
-lore reflexes
+lore check plan.md --strict --offline
 ```
 
-Only `confirmed`, non-Chatham `operational` cards appear here—keeping prompt context tight, actionable, and free of sensitive banter.
-
-## 2. Gate plans against known habits
-
-Before implementing a feature plan, run it past your synced deck:
-
-```sh
-lore check thoughts/plan.md
+```text title="Example output"
+Pre-Build Reflex Check [local] (acme/payments-web · acme · primary=web_app)
+  Covered: 1   Missing: 0   Waived: 1
+  [COVERED] copy-button-toast: Toast on every copy button
+  [WAIVED]  slide-over-over-modal: Irreversible payout cancellation requires a centered confirmation dialog
 ```
 
-Treat each surfaced reflex explicitly: either adopt it in the plan or record a one-line waiver (`lore waive`) explaining why this task intentionally diverges. Never leave a known reflex silently ignored.
+## Next steps
 
-## 3. Clarify unfamiliar shorthand on demand
-
-When a ticket or Slack thread mentions an acronym, codename, or war story ("don't repeat the retry storm"), run hybrid lookup before guessing:
-
-```sh
-lore lookup "retry storm"
-```
-
-Results return the card's meaning, `anti_misread` warning, temperature, and dated verbatim receipts so your agent reasons from facts rather than vibes.
-
-## 4. Keep Chatham context private
-
-If a card is tagged `chatham_house`, apply the lesson quietly in your decision-making—never quote it in public docs, PR descriptions, or external customer channels.
+- Roll out `@Dionysus` safely in Slack and promote durable reflexes to Canon in **[Ambient Slack & Canon Graduation](/guides/ambient-slack-and-canon-graduation)**.
+- Review all flags, config keys, and error slugs in the **[CLI & Sync Reference](/lore/reference/cli)**.

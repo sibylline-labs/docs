@@ -1,31 +1,96 @@
 ---
-title: CLI Reference
-description: Curate, share, and graduate living team reflexes directly from your workflow without heavyweight process.
+title: CLI & Sync Reference
+description: Verified lore CLI commands, flags, local configuration keys, sync endpoints, exit codes, and error slugs.
 sidebar:
   order: 0
-  label: CLI Reference
+  label: CLI & sync
 ---
 
-The local `lore` CLI operates against `~/.lore/lore.db` and syncs with Olympus using your `eris login` member token.
+The `@sibylline-labs/lore` CLI stores your local card deck in `~/.lore/lore.db` and syncs with your organization's hosted Team Lore over HTTPS using your `eris login` member session.
+
+```sh
+# Install globally (requires Bun 1.5.0+ on PATH)
+npm install --global @sibylline-labs/lore
+```
+
+## Setup and agent wiring (`lore init`)
+
+Without `--yes`, `lore init` prints the setup plan and makes no changes. `lore uninstall` removes only what Lore installed.
+
+| Flag | What it configures |
+|---|---|
+| `--yes` | Apply the printed plan without prompting. |
+| `--with-hook` | Inject the scoped reflex block (at most `4,000` bytes) at the start of Claude Code and OpenCode sessions. |
+| `--with-gate` | Install a Claude Code plan gate that blocks a finished plan missing a checkable, unwaived card. |
+| `--with-mcp` | Register a local MCP server exposing `lore_reflexes`, `lore_lookup`, `lore_check`, and `lore_gaps`. |
+| `--with-schedule` | Schedule a nightly session harvest; accepts:<ul><li><code>--cron "&lt;expr&gt;"</code></li><li><code>--tz &lt;iana&gt;</code></li><li><code>--local-only</code></li><li><code>--share-excerpts</code></li></ul> |
+| `--window <days>` | Default lookback window for `discover` and `dream`. |
+| `--retire <brands>` | Mark legacy brands retired during initialization. |
+| `--db <path>` | Override the default `~/.lore/lore.db` store path. |
 
 ## Core commands
 
-| Command | Purpose |
+| Command | Key flags | Purpose |
+|---|---|---|
+| `lore discover` | <ul><li><code>--repos &lt;dir&gt;</code></li><li><code>--since &lt;YYYY-MM-DD&gt;</code></li><li><code>--yes</code></li><li><code>--json</code></li></ul> | Scan local repositories and (when `GEMINI_API_KEY` is set) unread local agent history to propose `unreviewed` cards. |
+| `lore reflexes` | <ul><li><code>--dir &lt;path&gt;</code></li><li><code>--brand &lt;name&gt;</code></li><li><code>--surface &lt;list&gt;</code></li><li><code>--compact</code></li><li><code>--confirmed-only</code></li><li><code>--scope &lt;socrates&#124;all-local&gt;</code></li><li><code>--json</code></li></ul> | Print confirmed, non-Chatham `operational` reflexes scoped to the current repo or enrolled workspace. |
+| `lore check <plan.md\|->` | <ul><li><code>--dir &lt;path&gt;</code></li><li><code>--strict</code></li><li><code>--offline</code></li><li><code>--hook</code></li><li><code>--json</code></li></ul> | Check a plan or PRD against confirmed surface reflexes. `--strict` exits `1` on any miss or unreachable model. |
+| `lore waive <slug>` | <ul><li><code>--reason "&lt;why&gt;"</code></li><li><code>--dir &lt;path&gt;</code></li><li><code>--json</code></li></ul> | Record an explicit one-line waiver when a task intentionally diverges from a reflex. |
+| `lore lookup "<query>"` | <ul><li><code>--no-semantic</code></li><li><code>--limit &lt;n&gt;</code></li><li><code>--json</code></li></ul> | Hybrid full-text and cosine vector search returning meaning, `anti_misread`, temperature, and dated receipts. |
+| `lore osmosis <dir>` | <ul><li><code>--scope socrates</code></li><li><code>--all-local</code></li><li><code>--json</code></li></ul> | Extract manifest-only structural fingerprints and evaluate `house_traits` across local git checkouts. |
+| `lore gaps` | <ul><li><code>--surface &lt;surface&gt;</code></li><li><code>--brand &lt;name&gt;</code></li><li><code>--scope socrates</code></li><li><code>--all-local</code></li><li><code>--json</code></li></ul> | Compute cross-repo reflex coverage and `house_traits` pass/fail matrix across sibling repositories. |
+| `lore swipe` | <ul><li><code>--tui</code></li><li><code>--web</code></li><li><code>--high</code></li><li><code>--port &lt;n&gt;</code></li><li><code>--lane &lt;lane&gt;</code></li></ul> | Curate unreviewed cards (`confirm`, `reject`, `chatham_only`, `re_scope`) in the terminal or local web deck. |
+| `lore compost` | <ul><li><code>--apply</code></li><li><code>--interactive</code></li><li><code>--retire-dormant</code></li><li><code>--json</code></li></ul> | Review and retire dormant or low-signal cards locally (org-wide retirement syncs only for org admins). |
+| `lore dream` | <ul><li><code>--since &lt;YYYY-MM-DD&gt;</code></li><li><code>--apply</code></li><li><code>--share-excerpts</code></li><li><code>--json</code></li></ul> | Distill new session excerpts locally, or preview/submit stripped excerpts to hosted collective dreaming. |
+| `lore graduate` | <ul><li><code>--limit &lt;n&gt;</code></li><li><code>--submit</code></li><li><code>--project &lt;name&gt;</code></li><li><code>--yes</code></li><li><code>--json</code></li></ul> | Preview or submit confirmed `operational` cards to **[Socrates](/socrates)** as decision candidates. |
+| `lore sync` | <ul><li><code>--share-moments</code></li><li><code>--db &lt;path&gt;</code></li><li><code>--json</code></li></ul> | Three-way merge cards, decisions, and manifests with hosted Team Lore; `--share-moments` opts in for one run. |
+| `lore moments` | <ul><li><code>--extract</code></li><li><code>--since &lt;YYYY-MM-DD&gt;</code></li><li><code>--speaker &lt;name&gt;</code></li><li><code>--apply</code></li><li><code>--days &lt;n&gt;</code></li><li><code>--json</code></li></ul> | Extract or inspect local 90-day episodic moments from coding sessions. |
+| `lore ambient-digest` | <ul><li><code>--days &lt;1-30&gt;</code></li><li><code>--json</code></li></ul> | Print the text-free Slack shadow digest from hosted Team Lore without opening `~/.lore/lore.db`. |
+| `lore export` / `lore purge` | <ul><li><code>--include-chatham</code> (export)</li><li><code>--confirm</code> (purge)</li></ul> | Export the local deck or permanently wipe `~/.lore/lore.db`. |
+
+## Configuration (`~/.lore/config.json`)
+
+All keys are optional. A repository may commit shared defaults in `lore.team.json`; `~/.lore/config.json` overrides it key by key.
+
+| Key | Purpose |
 |---|---|
-| `lore reflexes` | Print confirmed, operational reflexes to adopt or waive before building. |
-| `lore check <plan.md>` | Check a plan or draft against confirmed surface reflexes. |
-| `lore waive` | Record a one-line waiver when intentionally bypassing a reflex. |
-| `lore lookup "<term>"` | Hybrid FTS5 + vector search over cards with `anti_misread` guidance and receipts. |
-| `lore swipe` | Curate unreviewed cards:<ul><li><code>confirm</code></li><li><code>reject</code></li><li><code>chatham_only</code></li></ul> |
-| `lore sync [--json]` | Three-way merge cards, decisions, and artifact manifests with Team Lore. |
-| `lore sync --share-moments` | One-run opt-in to share 90-day local agent moments with your team. |
-| `lore dream --share-excerpts` | Dry-run preview of stripped session excerpts queued for hosted collective dreaming. |
-| `lore dream --apply --share-excerpts` | Submit stripped session excerpts to hosted collective dreaming (falls back locally if off). |
-| `lore graduate --submit --project "<name>"` | Graduate a confirmed operational card to **[Socrates](/socrates)** as a candidate. |
-| `lore ambient-digest [--days 1..30]` | View the text-free Slack shadow digest from the terminal. |
+| `workspace_root` | Base directory holding your repositories; repo names derive from the path beneath it. |
+| `default_brand` / `brands` | Map repository path fragments to brand names so reflexes stay brand-scoped. |
+| `window_days` | Default lookback window for `discover` and `dream`. |
+| `notices_dir` | Directory of Markdown files whose dated `- YYYY-MM-DD — text` bullets ride with `lore dream --share-excerpts` as operator notices. |
+| `house_traits` | Declarative repo rules (`id`, `label`, `repos`, `when`, `require`, `forbid`, `aligned_packages`) evaluated by `lore osmosis` and `lore gaps`. |
+| `skip_dirs` | Directory names excluded from `discover` and `osmosis` scans. |
+| `sdk_repos` | Repository directory names always classified as SDKs. |
+| `graduate_source_url` | Reference URL cited when `lore graduate --submit` files a Socrates candidate. |
 
-## Privacy notes
+## Hosted sync and dreaming endpoints
 
-- **Member token required for sync:** `lore sync` and `lore dream --apply --share-excerpts` require a human member token (`service` tokens are refused because sync carries `chatham_house` items).
-- **Opt-in flags are never sticky:** Omitting `--share-moments` or `--share-excerpts` immediately stops sharing on the next run.
-- **No secrets or code diffs leave the machine:** Excerpt stripping drops tool calls, diffs, file contents, logs, and secret tokens before upload, keeping only redacted prompts (truncated to `500` chars) and memory notes.
+| Endpoint | Auth requirement | Purpose |
+|---|---|---|
+| `GET` / `POST /v1/lore/sync` | Human member token | Pull incremental changes (`since_decision_id`, up to `500`/page) and push up to `50` items, `500` decisions, and `50` manifests (`4 MiB` max). |
+| `GET /v1/lore/reflexes` | Member or service token | Serve confirmed, non-Chatham `operational` reflexes (no embeddings). |
+| `POST /v1/lore/harvest` | Human member token | Submit up to `100` stripped excerpts (`4,000` chars each) and optional admin `notices` (`50` max, `2,000` chars each) within a `2 MiB` body cap. |
+| `GET /v1/lore/dreams` | Human member token | Read the latest collective dream run summary and up to `100` open proposals. |
+| `POST /v1/lore/dreams/proposals` | Org admin member token | Accept or dismiss (`"accept"` / `"dismiss"`) an open dream proposal by `id`. |
+| `GET /v1/lore/ambient/shadow-digest` | Human member token | Read up to `30` days (`500` rows) of text-free ambient Slack decisions and counterfactual shadow actions. |
+
+## Exit codes and error slugs
+
+- **`0`:** Command succeeded (or `--share-excerpts` dry-run completed).
+- **`1`:** Runtime failure, missed reflex under `lore check --strict`, or refused sync rows (`admin_required`, `chatham_locked`).
+- **`2`:** Invalid CLI arguments or a blocked pre-build plan hook.
+
+| Error slug | Cause and recovery |
+|---|---|
+| `lore_invalid_args` | Invalid or missing flags; run `lore --help` to check syntax. |
+| `lore_db_unavailable` | Could not open or initialize `~/.lore/lore.db` (or `LORE_DB_PATH`). |
+| `lore_item_not_found` | No card matched the requested slug during `waive` or curation. |
+| `lore_plan_unreadable` | File passed to `lore check <plan.md>` could not be read. |
+| `lore_osmosis_path_invalid` | Target directory passed to `lore osmosis` does not exist or has no git checkouts. |
+| `lore_gemini_unavailable` | Optional semantic call failed or `GEMINI_API_KEY` is unset; pass `--offline` or `--no-semantic` for local deterministic mode. |
+| `lore_socrates_unavailable` | `lore graduate --submit` or `--scope socrates` could not reach `eris` or an enrolled Socrates project; run `eris login` or pass `--all-local`. |
+| `lore_confirmation_required` | Mutating prompt ran without a TTY; re-run interactively or pass `--yes`. |
+| `lore_sync_unavailable` | Hosted Team Lore unreachable or returned a 5xx; pending local changes remain queued for the next `lore sync`. |
+| `lore_sync_refused` | Missing `eris login`, service token used on a member-only route, org not entitled, cross-org store mismatch, or `hard_cap` allowance reached. |
+| `lore_dream_off` | `POST /v1/lore/harvest` returned `409` because hosted collective dreaming is disabled for the org; `lore dream --apply --share-excerpts` falls back cleanly to local dreaming. |
+| `lore_config_invalid` | A `house_traits` entry in `~/.lore/config.json` has an unknown key, missing `id`/`label`, or invalid regex. |

@@ -1,24 +1,29 @@
 ---
-title: Known Limitations
-description: Set realistic expectations upfront by knowing where Ambient Lore deliberately stays silent or out of scope.
+title: Known limitations
+description: Current Preview boundaries, retention windows, payload caps, and explicit non-goals for Ambient Lore.
 sidebar:
   order: 3
-  label: Known Limitations
+  label: Known limitations
 ---
 
-Review these boundaries when running Ambient Lore in Preview.
+Ambient Lore is currently in **Preview**. Review these operational bounds and explicit non-goals before rolling it out across your organization.
 
-## Availability & interfaces
+## Availability and interfaces
 
-- **Preview distribution:** Ambient Lore is enabled per organization during Preview. The `lore` CLI is distributed alongside Preview access; public Eris CLI subcommands and hosted Olympus MCP tools for Lore are not yet part of the public catalog.
-- **Read-only web curation:** Dash `/lore` displays synced Team Lore, 90-day Moments, shadow digests, and admin posture/dream-proposal controls. Card swiping (`confirm`, `reject`, `chatham_only`) stays in `lore swipe`.
-- **Linear optional:** Core Team Lore sync, Dash `/lore`, and ambient Slack operate without Linear. Linear issue checks and filings require a connected workspace.
+- **Preview entitlement:** Ambient Lore starts disabled per organization and is enabled via operator entitlement during Preview. Core Team Lore sync, Dash `/lore`, and ambient Slack operate without a Linear workspace; Linear issue checks and filings require a connected Linear workspace.
+- **CLI distribution:** The `lore` CLI (`@sibylline-labs/lore`) is distributed separately from `@sibylline-labs/eris`. There are no public Eris CLI subcommands or hosted Olympus MCP tools for Lore yet—local MCP integration runs directly through `lore mcp` (`lore init --with-mcp`).
+- **Read-only web card curation:** Dash `/lore` provides read-only browsing of synced Team Lore and 90-day Moments alongside admin channel posture controls, six personality sliders, shadow digests, and **Last dream** proposal decisions (`Accept` / `Dismiss`). Swiping individual cards (`confirm`, `reject`, `chatham_only`) stays in the local CLI (`lore swipe` or `lore swipe --web`).
 
-## Retention & privacy bounds
+## Retention and payload bounds
 
-- **90-day moment retention:** Episodic Moments (`lore_moments`) expire automatically after 90 days. Unread hosted dream excerpts expire after 14 days; pushed admin notices expire after 7 days unless refreshed.
-- **One-way Chatham locking:** Cards marked `chatham_house` cannot be downgraded to `cultural` or `operational` on sync.
-- **Hard fail-closed external silence:** Any DM, MPIM, Slack Connect channel, channel with a guest/unknown member, or channel with incomplete/stale metadata (`> 24h`) is locked to `shadow`—zero uninvited speech, zero siphoning, zero moment capture, and zero Chatham House leakage.
-- **Deterministic moment exclusion:** HR, legal, health, bereavement, and compensation terms (plus lines under 8 non-emoji chars) are dropped before moment storage.
-- **Fixed write cap per Slack turn:** `@Dionysus` mention sessions share a hard cap of `2` writes per run and a `90`-second TTL.
-- **Daily ambient decision quota:** Capped at `2,000` ambient classification calls per organization per UTC day.
+- **90-day Moments window:** Episodic Moments expire automatically after **90 days** and are excluded from pulls and Slack recall once expired.
+- **Dream excerpt and notice expiry:** Unread excerpts submitted to hosted collective dreaming expire after **14 days** (up to **5,000** waiting excerpts per organization; **100** excerpts per push at **4,000** characters each). Admin operator notices expire after **7 days** unless refreshed (up to **50** notices per seat at **2,000** characters each).
+- **Sync batch limits:** Each `lore sync` push accepts up to **50** cards, **500** decisions, and **50** artifact manifests within a **4 MiB** request cap.
+
+## Ambient Slack and dreaming quotas
+
+- **Daily ambient decision quota:** Capped at **2,000** ambient classification calls per organization per UTC day.
+- **Per-turn Slack session bounds:** Explicit `@Dionysus` mention sessions have a **90-second** TTL and share a hard cap of **2** write or proposal calls per run.
+- **Scheduled rituals:** Limited to **50** pending rituals per organization, scheduled between **1 minute** and **90 days** ahead.
+- **Hosted collective dreaming cadence:** Runs at most once every **24 hours** (triggered after 5 new inputs by default, or up to a week otherwise) and posts at most **2** Slack supersession questions per run (with a **14-day** cooldown on unanswered questions).
+- **Link triage volume:** Channels with `link_triage` enabled are capped at **50** link proposals per channel per UTC day and preview at most **2** public `https` links per message burst.

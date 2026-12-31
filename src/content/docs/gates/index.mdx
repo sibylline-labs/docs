@@ -1,6 +1,6 @@
 ---
 title: Formal Gates
-description: Scale coding-agent throughput safely by replacing bottlenecked manual checks with cryptographic merge proof.
+description: Move PR verification off the coding agent's machine with dynamic org-wide policy, SHA-bound receipts, and graduated autonomy.
 sidebar:
   order: 0
   label: Overview
@@ -8,43 +8,58 @@ sidebar:
 
 Your agents can open a pull request in minutes. **Formal Gates proves which ones are allowed to merge.**
 
-Scaling coding agents without verifiable controls does not multiply output—it creates review bankruptcy. Undocumented CLI flags, leaked internal strings, broken installs, and subtle auth regressions arrive faster than engineers can read diffs.
+Scaling coding agents without verifiable controls does not multiply engineering output—it accelerates **review bankruptcy**. Undocumented CLI flags, leaked internal strings, broken installs, drifting docs, and subtle auth regressions arrive faster than human reviewers can inspect diffs.
 
-Formal Gates evaluates every pull request against declarative repository policies, records commit-pinned proof off the agent's machine, and enforces organization-wide safety floors that no single prompt, team, or posture can disable.
+Formal Gates moves merge verification off the authoring agent's machine, propagates one versioned policy across every laptop, CI runner, MCP client, and cloud sandbox, and records compact commit-pinned proof you can audit months later without storing company-wide coding transcripts.
 
 <div class="my-6 flex flex-wrap gap-3">
   <LinkButton href="/gates/quickstart" variant="primary" icon>Start the quickstart</LinkButton>
   <LinkButton href="/guides/off-machine-pr-verification" variant="secondary">Off-machine PR verification</LinkButton>
 </div>
 
-## Start zero-SaaS, scale to org governance
+## What Formal Gates guarantees
 
-- **Zero-SaaS CI checks.** Drop the GitHub Action into any repository with no account and no token. Run built-in launch-readiness checks or your own YAML policy to emit verifiable attestations on every PR.
-- **Hosted doctrines and floors.** Sync named working postures, unwaivable safety floors, and team-scoped overrides across every repository from one central policy bundle.
-- **Commit-pinned receipts.** Verify PRs against stored, head-bound proof records—not scraped comment prose or whatever an agent claims in chat.
-- **Autonomous loops and operating notices.** Run governed worktree loops (`eris loop`) that inherit the active doctrine, renew issue claims automatically as gates pass, and receive short-lived operating notices before starting work.
+- **Off-machine, tamper-proof verification.** Required checks run on clean CI runners via `sibylline-labs/gates-action@v2` using read-only tokens and pushed-commit artifacts. A coding agent on its laptop cannot forge receipts, edit its own bar, or self-approve a merge.
+- **Dynamic org-wide policy & team scoping.** Define working postures, unwaivable safety floors, and team or repository overrides once. Changes propagate dynamically across developer machines, CI checks, MCP skills, and cloud sandboxes—with hardware passkey approval required whenever anyone tries to loosen oversight.
+- **Session-free deliverable auditing.** Audit any merged pull request from compact SHA-pinned receipts, stored artifact copies, and configurable retention archives without ingesting or archiving raw coding transcripts across your company.
+- **Graduated autonomy & guaranteed follow-through.** Lift low-risk, reversible changes (`# TODO` cleanups, small UI tweaks) to automatic merges on green receipts while keeping Tier-1 one-way doors human- and passkey-gated, enforcing post-merge close-out hygiene, and coordinating governed worktree loops (`eris loop`) with short-lived operating notices.
 
-## Go deeper
+<pre class="mermaid">{`flowchart LR
+  Policy["Org Policy & Floors<br/>Doctrines · Overrides · Mandated"]
+  Work["Agents & Loops<br/>Laptops · MCP · Cloud Sandboxes"]
+  CI["Off-Machine CI<br/>gates-action@v2 · Read-only Token"]
+  Proof["SHA-Bound Receipts<br/>Attestations · Stored Artifacts"]
+  Merge["Protected Merge<br/>Auto R2 or Human/Passkey Sign-Off"]
+  Audit["Session-Free Audit<br/>Retention Archive · Dash Permalinks"]
+
+  Policy -->|"Dynamic sync"| Work
+  Policy -->|"Enforced off-machine"| CI
+  Work -->|"Pushed commit"| CI
+  CI --> Proof
+  Proof --> Merge
+  Proof --> Audit`}</pre>
+
+## Explore Formal Gates
 
 <CardGrid>
   <LinkCard
-    title="Why we built Formal Gates"
-    description="Why guardrails running on the agent's own machine cannot prove merge readiness."
-    href="/gates/concepts/why"
+    title="Quickstart"
+    description="Add off-machine CI checks in two minutes with zero account, then connect hosted org policy and SHA-bound receipts."
+    href="/gates/quickstart"
   />
   <LinkCard
-    title="Autonomy rungs, loops & notices"
-    description="How U0–U3 impact tiers, R0–R2 rungs, Plutus loops, and Horsemen notices fit together."
-    href="/gates/concepts/autonomy-rungs-and-surfaces"
-  />
-  <LinkCard
-    title="Org policy & team scoping"
-    description="Tailor workflows per team, project, or repo while clamping to unwaivable floors."
-    href="/guides/org-policy-and-team-scoping"
+    title="Origin Story"
+    description="Why guardrails running inside the coding agent's own session fail at scale—and the structural fix."
+    href="/gates/concepts/origin-story"
   />
   <LinkCard
     title="Graduated human review"
-    description="Earn your way off mandatory human PR review with scoped evidence and post-merge hygiene."
+    description="Follow an evidence-led playbook from blanket human review to automatic low-risk merges and guaranteed close-out."
     href="/guides/graduated-human-review"
+  />
+  <LinkCard
+    title="CLI & gates.yaml reference"
+    description="Exact flags, exit codes, declarative gates.yaml rules, and stored receipt contracts."
+    href="/gates/reference/cli"
   />
 </CardGrid>

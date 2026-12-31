@@ -1,6 +1,6 @@
 ---
 title: Tokens & OAuth 2.1
-description: Grant humans, CI, and sandboxes the narrowest rotating access needed to eliminate long-lived secrets.
+description: Mint least-privilege service tokens, manage rotating OAuth 2.1 MCP grants, and verify every credential scope across Olympus.
 sidebar:
   order: 2
   label: Tokens & OAuth
@@ -9,27 +9,103 @@ sidebar:
 Olympus uses one fixed-width 74-character bearer token format across interactive CLI logins, OAuth 2.1 MCP grants, and headless CI automation:
 
 ```text
-sib_<26-char-org-ULID>_<43-char-base64url-secret>
+sib_01J9X8K3M4N5P6Q7R8S9T0V1W2_Ab3_9xKpLmN2qRsTuVwXyZ0123456789aBcDeFgHiJk
+│   └───────────┬────────────┘ └────────────────────┬────────────────────┘
+│          26-char ULID                   43-char base64url secret
+└─ literal prefix                         (32 random bytes / 256 bits)
 ```
 
-The `sib_` prefix makes credentials unmistakable to secret scanners and log redactors. Plaintext secrets are shown **once** at mint time and stored solely as **SHA-256 digests**.
+The `sib_` prefix makes credentials immediately recognizable to local secret scanners (`@sibylline-labs/outbound-scan`), GitHub secret scanning, and server-side log redactors. Plaintext secrets are displayed **once** at creation and stored solely as **SHA-256 digests**.
 
-## Credential Types
+## Credential Types & Lifetimes
 
 | Credential | Format | Lifetime | Security Guarantee |
 | --- | --- | --- | --- |
-| **User (CLI) Token** | `sib_<orgId>_<secret>` | Until revoked / expiry | Bound to a human member; capped dynamically at their live role. |
-| **Service Token** | `sib_<orgId>_<secret>` | Optional `expiresAt` | Admin-minted least-privilege scopes (`1–16`, excludes `accounts`). `3` live tokens included at `$0`. |
-| **MCP Access Token** | `sib_<orgId>_<secret>` | `1` hour (`3,600s`) | **RFC 8707 resource-pinned** to the exact MCP endpoint URL; refused on `api.sibylline.group` or alternate paths. |
-| **MCP Refresh Token** | `sor_<orgId>_<secret>` | `30` days | **Rotated on every use**; replaying a rotated token immediately revokes the entire grant. |
-| **Authorization Code** | `soc_<requestId>_<secret>` | `10` minutes | Single-use with mandatory **PKCE `S256`**. |
-| **Sandbox Bus Lease** | `obl_<orgId>_<secret>` | Short-lived | Attenuated strictly to `session:<id>` and `repo:<owner/repo>` for cloud sandboxes. |
+| **User (CLI) Token** | `sib_<orgId>_<secret>` | Until revoked or expiry | Bound to a human `memberId`; capped dynamically at their live org role. Activates 1 seat per scoped priced product (first `3` seats free). |
+| **Service Token** | `sib_<orgId>_<secret>` | Optional `expiresAt` | Admin-minted least-privilege scopes (`1–16`, excludes `accounts`). Includes **`3` live tokens at `$0`**; excess live tokens scoped to a priced product count toward billable seats. |
+| **MCP Access Token** | `sib_<orgId>_<secret>` | **`1` hour** (`3,600s`) | **RFC 8707 resource-pinned** to the exact MCP endpoint URL (`/mcp` or `/org/mcp`); refused on `api.sibylline.group` and alternate paths. |
+| **MCP Refresh Token** | `sor_<orgId>_<secret>` | **`30` days** | **Rotated on every use**; replaying any rotated token immediately revokes the entire grant and deletes any attached standing child mandate. |
+| **Authorization Code** | `soc_<requestId>_<secret>` | **`10` minutes** | Single-use with mandatory **PKCE `S256`**; replay terminates the issued grant. |
+| **Sandbox Bus Lease** | `obl_<orgId>_<secret>` | Short-lived | Attenuated strictly to `session:<id>` and `repo:<owner/repo>` for Cloud Agents sandboxes. |
 
-## Edge Verification & Transport Hygiene
+## Managing Tokens From the CLI
 
-- **Uncached verification:** Every request hashes the token to SHA-256 at the edge gateway and verifies revocation, expiry, audience, member status, scope, and entitlement directly against `org:<orgId>`. Revocation takes effect on the very next request.
-- **HTTPS enforced:** The CLI refuses non-loopback `http:` URLs (`login-url-refused`) prior to opening a socket.
-- **CI pairing rule:** Setting `ERIS_YAKS_TOKEN` requires explicitly setting `ERIS_YAKS_URL` (refused otherwise) so tokens minted for one environment can never leak to another.
-- **Per-app revocation:** Connected OAuth 2.1 apps (and any attached standing child mandate) can be revoked immediately in Dash, deleting sealed custody rows atomically.
+Admins can manage all organization tokens—and members can inspect and revoke their own CLI tokens—at [dash.sibylline.group/settings/tokens](https://dash.sibylline.group/settings/tokens) or via `eris tokens`:
 
-See [Secret Custody](/security/secret-custody) for AES-256-GCM sealing details.
+### List Active Tokens
+
+```bash
+eris tokens ls
+```
+
+```text title="Example output"
+id                          name                  kind     scope                                       created                   last used
+01J9X8T1M2N3P4Q5R6S7T8V9W0  macbook-pro (eris)    user     accounts:admin,yak:admin,socrates:admin     2026-12-10T10:12:04.112Z  2026-12-16T14:20:19.804Z
+01J9X9C4D5E6F7G8H9J0K1M2N3  github-actions-gates  service  gates:attest                                2026-12-11T11:05:30.000Z  2026-12-16T13:58:01.440Z
+```
+
+`eris tokens ls` never prints hashes or secrets and reports your live service token count on `stderr`.
+
+### Mint & Revoke a Scoped Service Token
+
+Requires an organization `admin`'s CLI login. Pass `--name` (max 128 characters) and one or more `--scope <product:access>` flags:
+
+```bash
+eris tokens create \
+  --name github-actions-ci \
+  --scope yak:write \
+  --scope gates:attest
+```
+
+In text mode, `stdout` prints **only** the raw `sib_<orgId>_<secret>` token so you can pipe it straight into a secret manager (`eris tokens create ... | gh secret set ERIS_YAKS_TOKEN`). Use `--output json` for `{ "token", "tokenId", "name", "scopes", "expiresAt" }`.
+
+Revoke any token immediately (takes effect on the very next request thanks to uncached edge verification):
+
+```bash
+eris tokens revoke 01J9X9C4D5E6F7G8H9J0K1M2N3
+```
+
+<Aside type="note" title="eris logout vs. eris tokens revoke">
+  `eris logout` removes the selected organization's token from `~/.eris/yaks.json` on your local device while preserving other org entries. To invalidate the credential server-side, run `eris tokens revoke <id>` or revoke it in Dash under **Settings → Tokens**.
+</Aside>
+
+## Product & Access Scope Matrix
+
+Access levels follow **`admin ⊇ write ⊇ read`**, plus **`gates:attest`** as an upload-only level for CI attestation bundles (automatically satisfied by `gates:write` and `gates:admin`, never by `gates:read`):
+
+| Product | Availability | `read` | `write` / `attest` |
+| --- | --- | --- | --- |
+| **`accounts`** | GA *(CLI user tokens only)* | Org roster, token list, inference spend (`eris whoami`, `eris org members`, `eris tokens ls`) | Token management, billing links, and admin-checked member/invite/Linear/deletion routes *(excluded from service tokens)* |
+| **`yak`** | GA | <ul><li><code>eris yak status</code></li><li><code>eris yak discover</code></li><li><code>eris yak config get</code></li><li><code>eris yak clusters</code></li><li><code>eris yak show</code></li><li><code>eris yak reports</code></li></ul> | `eris yak issue\|suggest\|fatal`, admin config & retry |
+| **`socrates`** | GA | <ul><li><code>eris socrates status</code></li><li><code>eris socrates consult</code></li><li><code>eris socrates classify</code></li><li><code>eris socrates policy</code></li></ul> | `eris socrates submit`, `evidence`, `unfit`, `resolve`, admin settings |
+| **`gates`** | GA | Receipts, doctrines, reviews, artifacts, usage, archive, asks, MCP org skills | <ul><li>`gates:attest`: upload-only `POST /v1/gates/attestations` for CI</li><li>`gates:write`: record receipts, artifacts, asks, and admin policy/retention</li></ul> |
+| **`linear-proxy`** | GA | Issue/project reads and `eris events list` | Issue transitions, creates, and agent loop claims |
+| **`bus`** | GA *(Linear-free)* | WebSocket connect, subscribe, replay, ack, webhook status | Publish frames, sandbox leases, GitHub binding, webhook rotation |
+| **`mandate`** | Early Access *(Linear-free)* | Status and mandate lookups *(public JWKS is unauthenticated)* | Request/mint/claim `mnd_` handles and approvals |
+| **`demeter`** | Early Access | List Cloud Agents runs, templates, triggers, GitHub status | Start/cancel/attach runs and admin repo/template/trigger controls |
+| **`graph`** | Early Access | Graph queries and batch node reads | Ingest, observations, selector compiles, and sweeps |
+| **`dionysus`** | Early Access *(Linear-free)* | `lore sync` pull, ambient digest, dreams, Dash reads | `lore sync` push, opt-in moments/harvest, admin Slack posture |
+
+## Using Service Tokens in CI/CD
+
+Pass a least-privilege Service Token via environment variables in GitHub Actions or any CI runner:
+
+```yaml title=".github/workflows/ci.yml"
+env:
+  ERIS_YAKS_URL: https://api.sibylline.group
+  ERIS_YAKS_TOKEN: ${{ secrets.ERIS_YAKS_TOKEN }}
+```
+
+<Aside type="caution" title="Always pair ERIS_YAKS_TOKEN with ERIS_YAKS_URL">
+  `eris` refuses to send an environment-supplied `ERIS_YAKS_TOKEN` to an implicit default host (`yak-url-unresolved`). Always set `ERIS_YAKS_URL=https://api.sibylline.group` alongside `ERIS_YAKS_TOKEN` so tokens minted for one environment can never leak to another.
+</Aside>
+
+### Zero-Downtime Rotation
+
+Because your organization includes **`3` live Service Tokens** at `$0`, rotate CI credentials without interruption: mint the replacement token with `eris tokens create`, update your CI secret, confirm `last used` updates in `eris tokens ls`, and revoke the previous token ID.
+
+## Related Reading
+
+- [Secret Custody](/security/secret-custody) — SHA-256 hashing, AES-256-GCM sealing, and fail-closed token leasing.
+- [Authentication & Sign-In](/platform/auth) — GitHub/Linear sign-in, CLI device flow, and MCP OAuth 2.1.
+- [Pricing](/platform/pricing) — Seat counting rules for user tokens and service token allowances.

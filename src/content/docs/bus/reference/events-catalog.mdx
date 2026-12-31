@@ -1,51 +1,151 @@
 ---
 title: Events catalog
-description: Subscribe cleanly to the exact transition an agent cares about without guessing payload shapes.
+description: Subscribe cleanly to all 22 Event Bus event types, 20 canonical subject forms, enumerated facts, and Agent Channel kinds.
 sidebar:
   order: 7
   label: Events catalog
 ---
 
-Every event carries a strict `type`, a closed `action`, 1–16 typed `subjects`, and optional enumerated `facts`.
+Every external and platform event delivered on `GET /v1/bus/connect` or returned by `eris bus pull` conforms strictly to **`bus-envelope@1`**. No field carries free-form issue prose, PR diffs, comment bodies, SQL query rows, or credentials—only typed subjects, closed enumerated facts, and canonical source URLs.
 
-## Event types by source
+## Envelope fields (`bus-envelope@1`)
 
-| Source | Event types | Typical subjects |
-|---|---|---|
-| **Linear** | <ul><li><code>linear.issue</code></li><li><code>linear.comment</code></li><li><code>linear.document</code></li><li><code>linear.agent_session</code></li></ul> | <ul><li><code>linear:issue:&lt;KEY&gt;</code></li><li><code>linear:team:&lt;TEAM&gt;</code></li><li><code>linear:project:&lt;slug&gt;</code></li><li><code>linear:document:&lt;slug&gt;</code></li></ul> |
-| **GitHub** | <ul><li><code>gh.pull_request</code></li><li><code>gh.pull_request_review</code></li><li><code>gh.pull_request_review_comment</code></li><li><code>gh.issue_comment</code></li><li><code>gh.check_suite</code></li><li><code>gh.workflow_run</code></li><li><code>gh.push</code></li></ul> | <ul><li><code>gh:pr:&lt;o&gt;/&lt;r&gt;#&lt;n&gt;</code></li><li><code>gh:repo:&lt;o&gt;/&lt;r&gt;</code></li><li><code>gh:check:&lt;o&gt;/&lt;r&gt;@&lt;sha&gt;</code></li><li><code>linear:issue:&lt;KEY&gt;</code></li></ul> |
-| **CI** | `ci.run` | <ul><li><code>ci:run:&lt;id&gt;</code></li><li><code>gh:pr:&lt;o&gt;/&lt;r&gt;#&lt;n&gt;</code></li><li><code>gh:repo:&lt;o&gt;/&lt;r&gt;</code></li><li><code>linear:issue:&lt;KEY&gt;</code></li></ul> |
-| **Gates & Asks** | <ul><li><code>gates.policy</code></li><li><code>ask</code></li></ul> | <ul><li><code>gates:policy:&lt;scope&gt;</code></li><li><code>linear:issue:&lt;KEY&gt;</code></li><li><code>gh:pr:&lt;o&gt;/&lt;r&gt;#&lt;n&gt;</code></li></ul> |
-| **Mandate** | <ul><li><code>mandate.request</code></li><li><code>mandate.node</code></li></ul> | <ul><li><code>mandate:request:&lt;ulid&gt;</code></li><li><code>mandate:node:&lt;ulid&gt;</code></li></ul> |
-| **Observability** | `logfire.alert` | <ul><li><code>logfire:alert:&lt;uuid&gt;</code></li><li><code>logfire:project:&lt;slug&gt;</code></li></ul> |
-| **Executor** | `executor.event` | <ul><li><code>executor:event:&lt;app&gt;.&lt;event&gt;</code></li><li><code>executor:app:&lt;app&gt;</code></li></ul> |
-| **Host & Yaks** | <ul><li><code>host.notice</code></li><li><code>yak.checkpoint</code></li></ul> | <ul><li><code>host:notice:&lt;topic&gt;/&lt;host&gt;</code></li><li><code>host:machine:&lt;host&gt;</code></li><li><code>yak:observation:&lt;ulid&gt;</code></li></ul> |
+| Field | Type / Constraint | Notes |
+| --- | --- | --- |
+| `envelope` | `"bus-envelope@1"` | Wire contract version |
+| `type` | One of the 22 event types below | Strict closed vocabulary |
+| `action` | Closed action literal for `type` | Validated per `type` |
+| `subjects` | `1..16` unique subjects (max `255` chars each) | Matched by exact and prefix-glob subscriptions |
+| `actor` | Bounded identifier (`1..128` chars) | Linear user/app ID, GitHub login (`name[bot]`), or system actor |
+| `actor_trust` | <ul><li><code>"operator"</code></li><li><code>"ours"</code></li><li><code>"external"</code></li></ul> | Gateway trust classification of the actor |
+| `url` | Canonical URL (max `512` chars) | Linear, GitHub, Logfire alert, Dashboard, or Executor link |
+| `occurred_at` | ISO 8601 UTC timestamp (`...Z`) | Source event timestamp |
+| `delivery_id` | Bounded identifier (`1..128` chars) | Per-organization deduplication key |
+| `facts` | Strict object of optional enumerated keys | Absent means the source did not state the field |
 
-## Subject wildcard rules
+---
 
-- Patterns are either an **exact subject** or a **prefix ending with a single trailing `*`** rooted at a known prefix (`linear:`, `gh:`, `ci:`, `gates:`, `mandate:`, `logfire:`, `executor:`, `yak:`, `host:`).
-- Bare `*` and partial root globs are rejected.
-- Exclude a specific subject beneath a wildcard with a leading `!` (for example, `'!linear:issue:PAY-99'`).
+## All 22 event types (`bus-envelope@1`)
 
-## Common `facts` keys
+### Linear (`linear.*`)
 
-| Key | Example values |
-|---|---|
-| <ul><li><code>state_type</code></li><li><code>from_state_type</code></li></ul> | <ul><li><code>triage</code></li><li><code>backlog</code></li><li><code>unstarted</code></li><li><code>started</code></li><li><code>completed</code></li><li><code>canceled</code></li></ul> |
-| `priority` | `0` (none) to `4` (low) |
-| `changed` | <ul><li><code>state</code></li><li><code>priority</code></li><li><code>project</code></li><li><code>parent</code></li><li><code>labels</code></li><li><code>assignee</code></li><li><code>other</code></li></ul> |
-| `comment_kind` | <ul><li><code>gate_receipt</code></li><li><code>review_verdict</code></li><li><code>handback</code></li><li><code>train_hold</code></li><li><code>ask_mirror</code></li></ul> |
-| `gate_verdict` | <ul><li><code>pass</code></li><li><code>fail</code></li><li><code>blocking</code></li></ul> |
-| `actor_kind` | <ul><li><code>human</code></li><li><code>bot</code></li></ul> |
-| <ul><li><code>merged</code></li><li><code>draft</code></li></ul> | <ul><li><code>true</code></li><li><code>false</code></li></ul> |
-| `conclusion` | <ul><li><code>success</code></li><li><code>failure</code></li><li><code>cancelled</code></li><li><code>timed_out</code></li><li><code>action_required</code></li></ul> |
-| `head_sha` | 40-char lowercase commit SHA |
+Connected automatically once your Linear workspace is bound (`eris org connect-linear`). When `linear.comment` or `linear.agent_session` arrives without a project field, the hub stamps the issue's latest seen `linear:project:<slug>`.
 
-## Agent channel kinds
+| Type | Actions | Emitted subjects | Enumerated `facts` |
+| --- | --- | --- | --- |
+| `linear.issue` | <ul><li><code>create</code></li><li><code>update</code></li><li><code>remove</code></li></ul> | <ul><li><code>linear:issue:&lt;KEY&gt;</code></li><li><code>linear:team:&lt;TEAM&gt;</code></li><li><code>linear:project:&lt;slug&gt;</code></li></ul> | <ul><li><code>state_type</code></li><li><code>from_state_type</code></li><li><code>changed[]</code></li><li><code>priority</code></li><li><code>label_ids[]</code></li></ul> |
+| `linear.comment` | <ul><li><code>create</code></li><li><code>update</code></li><li><code>remove</code></li></ul> | <ul><li><code>linear:issue:&lt;KEY&gt;</code></li><li><code>linear:team:&lt;TEAM&gt;</code></li><li><code>linear:project:&lt;slug&gt;</code></li></ul> | <ul><li><code>comment_kind</code></li><li><code>gate_verdict</code></li></ul> |
+| `linear.document` | <ul><li><code>create</code></li><li><code>update</code></li><li><code>remove</code></li></ul> | `linear:document:<slug>` | <ul><li><code>document_id</code></li><li><code>container</code></li><li><code>container_id</code></li><li><code>actor_type</code></li></ul> |
+| `linear.agent_session` | <ul><li><code>created</code></li><li><code>prompted</code></li><li><code>stopped</code></li></ul> | <ul><li><code>linear:issue:&lt;KEY&gt;</code></li><li><code>linear:team:&lt;TEAM&gt;</code></li><li><code>linear:project:&lt;slug&gt;</code></li></ul> | — |
 
-Channel subjects (`session:<id>`, `agent:<name>`, `issue:<KEY>`, `repo:<owner/name>`, `lane:<slug>`) are completely separate from event subjects:
+### GitHub & CI (`gh.*`, `ci.run`)
 
-- `agent.steer` (`steer`) — Mid-run guidance from operator or parent session.
-- `agent.nudge` (`queue`) — Non-urgent check-in delivered at next turn boundary.
-- `agent.handback` (`queue`) — Structured completion summary returned to `caller_session`.
-- `duck.context` (`context`) — Non-waking swarm observation (4-hour relevance window).
+GitHub events are filtered fail-closed by each member's linked GitHub repository access. All `owner/repo` slugs are lowercased.
+
+| Type | Actions | Emitted subjects | Enumerated `facts` |
+| --- | --- | --- | --- |
+| `gh.pull_request` | <ul><li><code>opened</code></li><li><code>ready_for_review</code></li><li><code>synchronize</code></li><li><code>closed</code></li><li><code>reopened</code></li><li><code>converted_to_draft</code></li><li><code>review_requested</code></li><li><code>review_request_removed</code></li><li><code>labeled</code> / <code>unlabeled</code></li><li><code>assigned</code> / <code>unassigned</code></li><li><code>edited</code> / <code>stacked</code></li><li><code>enqueued</code> / <code>dequeued</code></li><li><code>auto_merge_enabled</code> / <code>disabled</code></li><li><code>locked</code> / <code>unlocked</code></li><li><code>milestoned</code> / <code>demilestoned</code></li></ul> | <ul><li><code>gh:pr:&lt;o&gt;/&lt;r&gt;#&lt;n&gt;</code></li><li><code>gh:repo:&lt;o&gt;/&lt;r&gt;</code></li><li><code>linear:issue:&lt;KEY&gt;</code></li></ul> | <ul><li><code>merged</code></li><li><code>draft</code></li><li><code>head_sha</code></li><li><code>review_request</code></li><li><code>actor_kind</code></li></ul> |
+| `gh.pull_request_review` | <ul><li><code>submitted</code></li><li><code>edited</code></li><li><code>dismissed</code></li></ul> | <ul><li><code>gh:pr:&lt;o&gt;/&lt;r&gt;#&lt;n&gt;</code></li><li><code>gh:repo:&lt;o&gt;/&lt;r&gt;</code></li><li><code>linear:issue:&lt;KEY&gt;</code></li></ul> | <ul><li><code>review_state</code></li><li><code>actor_kind</code></li></ul> |
+| `gh.pull_request_review_comment` | <ul><li><code>created</code></li><li><code>edited</code></li><li><code>deleted</code></li></ul> | <ul><li><code>gh:pr:&lt;o&gt;/&lt;r&gt;#&lt;n&gt;</code></li><li><code>gh:repo:&lt;o&gt;/&lt;r&gt;</code></li><li><code>linear:issue:&lt;KEY&gt;</code></li></ul> | `actor_kind` |
+| `gh.issue_comment` *(PRs only)* | <ul><li><code>created</code></li><li><code>edited</code></li><li><code>deleted</code></li><li><code>pinned</code></li><li><code>unpinned</code></li></ul> | <ul><li><code>gh:pr:&lt;o&gt;/&lt;r&gt;#&lt;n&gt;</code></li><li><code>gh:repo:&lt;o&gt;/&lt;r&gt;</code></li><li><code>linear:issue:&lt;KEY&gt;</code></li></ul> | <ul><li><code>review_request</code></li><li><code>actor_kind</code></li><li><code>comment_kind</code></li></ul> |
+| `gh.check_suite` | <ul><li><code>completed</code></li><li><code>requested</code></li><li><code>rerequested</code></li></ul> | <ul><li><code>gh:check:&lt;o&gt;/&lt;r&gt;@&lt;sha&gt;</code></li><li><code>gh:pr:&lt;o&gt;/&lt;r&gt;#&lt;n&gt;</code></li><li><code>gh:repo:&lt;o&gt;/&lt;r&gt;</code></li></ul> | <ul><li><code>status</code></li><li><code>conclusion</code></li><li><code>head_sha</code></li><li><code>actor_kind</code></li></ul> |
+| `gh.workflow_run` | <ul><li><code>completed</code></li><li><code>in_progress</code></li><li><code>requested</code></li></ul> | <ul><li><code>gh:check:&lt;o&gt;/&lt;r&gt;@&lt;sha&gt;</code></li><li><code>gh:pr:&lt;o&gt;/&lt;r&gt;#&lt;n&gt;</code></li><li><code>gh:repo:&lt;o&gt;/&lt;r&gt;</code></li></ul> | <ul><li><code>status</code></li><li><code>conclusion</code></li><li><code>head_sha</code></li><li><code>actor_kind</code></li></ul> |
+| `gh.push` | <ul><li><code>pushed</code></li><li><code>deleted</code></li></ul> | `gh:repo:<o>/<r>` | <ul><li><code>ref</code></li><li><code>head_sha</code></li><li><code>actor_kind</code></li></ul> |
+| `ci.run` | <ul><li><code>queued</code></li><li><code>running</code></li><li><code>passed</code></li><li><code>failed</code></li><li><code>cancelled</code></li></ul> | <ul><li><code>ci:run:&lt;id&gt;</code></li><li><code>gh:pr:&lt;o&gt;/&lt;r&gt;#&lt;n&gt;</code></li><li><code>gh:repo:&lt;o&gt;/&lt;r&gt;</code></li><li><code>linear:issue:&lt;KEY&gt;</code></li></ul> | <ul><li><code>head_sha</code></li><li><code>failed_gate</code></li><li><code>runner_size</code></li></ul> |
+
+### Cloud Agents (`demeter.*`)
+
+| Type | Actions | Emitted subjects | Enumerated `facts` |
+| --- | --- | --- | --- |
+| `demeter.run` | <ul><li><code>queued</code></li><li><code>running</code></li><li><code>waiting_human</code></li><li><code>exported</code></li><li><code>succeeded</code></li><li><code>failed</code></li><li><code>cancelled</code></li><li><code>budget_exceeded</code></li></ul> | <ul><li><code>demeter:run:&lt;ulid&gt;</code></li><li><code>gh:repo:&lt;o&gt;/&lt;r&gt;</code></li><li><code>linear:issue:&lt;KEY&gt;</code></li></ul> | <ul><li><code>run_id</code></li><li><code>exported</code></li><li><code>has_pr</code></li><li><code>error_code</code></li></ul> |
+| `demeter.template` | <ul><li><code>warmed</code></li><li><code>failed</code></li></ul> | <ul><li><code>demeter:template:&lt;ulid&gt;</code></li><li><code>gh:repo:&lt;o&gt;/&lt;r&gt;</code></li></ul> | <ul><li><code>template_id</code></li><li><code>error_code</code></li></ul> |
+
+### Formal Gates, Asks, Mandate & Yaks
+
+Mandate wake events carry IDs only—never handles, claim tokens, scopes, or amounts—and grant no authority on their own. Always claim the request or re-present the mandate before acting.
+
+| Type | Actions | Emitted subjects | Enumerated `facts` |
+| --- | --- | --- | --- |
+| `gates.policy` | `updated` | `gates:policy:<scope>` | `bundle_sha` |
+| `ask` | <ul><li><code>created</code></li><li><code>answered</code></li><li><code>withdrawn</code></li></ul> | <ul><li><code>linear:issue:&lt;KEY&gt;</code></li><li><code>linear:team:&lt;TEAM&gt;</code></li><li><code>gh:pr:&lt;o&gt;/&lt;r&gt;#&lt;n&gt;</code></li></ul> | <ul><li><code>ask_id</code></li><li><code>option</code></li><li><code>door</code></li><li><code>blocking</code></li><li><code>via</code></li></ul> |
+| `yak.checkpoint` | <ul><li><code>triaged</code></li><li><code>fix-started</code></li><li><code>pr-open</code></li><li><code>merged</code></li><li><code>released</code></li><li><code>fixed</code></li><li><code>wont-fix</code></li></ul> | `yak:observation:<ulid>` | — |
+| `mandate.request` | `signed` | <ul><li><code>mandate:request:&lt;ulid&gt;</code></li><li><code>mandate:node:&lt;ulid&gt;</code></li></ul> | <ul><li><code>request_id</code></li><li><code>mandate_id</code></li></ul> |
+| `mandate.node` | `revoked` | `mandate:node:<ulid>` | <ul><li><code>mandate_id</code></li><li><code>root_id</code></li></ul> |
+
+### Observability, Executor MCP Events & Host Notices
+
+| Type | Actions | Emitted subjects | Enumerated `facts` |
+| --- | --- | --- | --- |
+| `logfire.alert` | <ul><li><code>fired</code></li><li><code>cleared</code></li><li><code>errored</code></li></ul> | <ul><li><code>logfire:alert:&lt;uuid&gt;</code></li><li><code>logfire:project:&lt;slug&gt;</code></li></ul> | `rows` (`0..10000`) |
+| `executor.event` | `emitted` | <ul><li><code>executor:event:&lt;app&gt;.&lt;event&gt;</code></li><li><code>executor:app:&lt;app&gt;</code></li></ul> | <ul><li><code>app</code></li><li><code>event</code></li><li><code>event_id</code></li><li><code>subscription_id</code></li></ul> |
+| `host.notice` | <ul><li><code>emitted</code></li><li><code>cleared</code></li></ul> | <ul><li><code>host:notice:&lt;topic&gt;/&lt;host&gt;</code></li><li><code>host:machine:&lt;host&gt;</code></li></ul> | <ul><li><code>source</code></li><li><code>tag</code></li></ul> |
+
+---
+
+## Subject grammar (20 forms across 10 roots)
+
+Subscription patterns must be either an exact subject or a prefix ending in a single trailing `*` rooted at one of the 10 valid prefixes (`linear:`, `gh:`, `ci:`, `demeter:`, `gates:`, `mandate:`, `logfire:`, `executor:`, `yak:`, `host:`). Bare `*` and partial root globs like `g*` are rejected. Prefix an exact subject with `!` to mute it under a broader glob.
+
+| Root | Canonical subject forms | Example |
+| --- | --- | --- |
+| `linear:` | <ul><li><code>linear:issue:&lt;KEY&gt;</code></li><li><code>linear:team:&lt;TEAM&gt;</code></li><li><code>linear:project:&lt;slug&gt;</code></li><li><code>linear:document:&lt;slug&gt;</code></li></ul> | `linear:issue:PAY-42` |
+| `gh:` | <ul><li><code>gh:pr:&lt;owner&gt;/&lt;repo&gt;#&lt;number&gt;</code></li><li><code>gh:repo:&lt;owner&gt;/&lt;repo&gt;</code></li><li><code>gh:check:&lt;owner&gt;/&lt;repo&gt;@&lt;40-hex-sha&gt;</code></li></ul> | `gh:pr:acme/api#128` |
+| `ci:` | `ci:run:<id>` | `ci:run:ci-run-42` |
+| `demeter:` | <ul><li><code>demeter:run:&lt;ulid&gt;</code></li><li><code>demeter:template:&lt;ulid&gt;</code></li></ul> | `demeter:run:01J9RUN...` |
+| `gates:` | `gates:policy:<slug>` | `gates:policy:org` |
+| `mandate:` | <ul><li><code>mandate:request:&lt;ulid&gt;</code></li><li><code>mandate:node:&lt;ulid&gt;</code></li></ul> | `mandate:request:01J9REQ...` |
+| `logfire:` | <ul><li><code>logfire:alert:&lt;uuid&gt;</code></li><li><code>logfire:project:&lt;slug&gt;</code></li></ul> | `logfire:project:api-prod` |
+| `executor:` | <ul><li><code>executor:event:&lt;app&gt;.&lt;event&gt;</code></li><li><code>executor:app:&lt;app&gt;</code></li></ul> | `executor:event:stripe.invoice.paid` |
+| `yak:` | `yak:observation:<ulid>` | `yak:observation:01J9YAK...` |
+| `host:` | <ul><li><code>host:notice:&lt;topic&gt;/&lt;host&gt;</code></li><li><code>host:machine:&lt;host&gt;</code></li></ul> | `host:notice:change/workstation` |
+
+---
+
+## Enumerated `facts` reference
+
+| Fact key | Allowed values / format | Emitted on |
+| --- | --- | --- |
+| <ul><li><code>state_type</code></li><li><code>from_state_type</code></li></ul> | <ul><li><code>triage</code></li><li><code>backlog</code></li><li><code>unstarted</code></li><li><code>started</code></li><li><code>completed</code></li><li><code>canceled</code></li></ul> | `linear.issue` |
+| `changed` | Unique subset of `assignee`, `cycle`, `delegate`, `description`, `due_date`, `estimate`, `labels`, `parent`, `priority`, `project`, `project_milestone`, `state`, `title`, `other` | `linear.issue` (`update`) |
+| `priority` | Integer `0` (none) to `4` (low) | `linear.issue` |
+| `label_ids` | `1..64` Linear label UUIDs (never label names) | `linear.issue` |
+| `comment_kind` | <ul><li><code>gate_receipt</code></li><li><code>doctrine</code></li><li><code>close_ledger</code></li><li><code>claim_notice</code></li><li><code>deploy_wait</code></li><li><code>review_verdict</code></li><li><code>handback</code></li><li><code>socrates_bot</code></li><li><code>ask_mirror</code></li><li><code>evidence</code></li><li><code>train_hold</code></li></ul> | <ul><li><code>linear.comment</code></li><li><code>gh.issue_comment</code> (<code>train_hold</code> only)</li></ul> |
+| `gate_verdict` | <ul><li><code>pass</code></li><li><code>fail</code></li><li><code>blocking</code></li></ul> | `linear.comment` |
+| `container` | <ul><li><code>project</code></li><li><code>team</code></li><li><code>initiative</code></li><li><code>issue</code></li><li><code>workspace</code></li></ul> | `linear.document` |
+| `actor_type` | <ul><li><code>user</code></li><li><code>oauth_client</code></li><li><code>integration</code></li><li><code>external_user</code></li><li><code>unknown</code></li></ul> | `linear.document` |
+| `actor_kind` | <ul><li><code>human</code></li><li><code>bot</code></li></ul> | `gh.*` |
+| <ul><li><code>merged</code></li><li><code>draft</code></li></ul> | Boolean (`true` \| `false`) | `gh.pull_request` |
+| `head_sha` | 40-char lowercase hex commit SHA | <ul><li><code>gh.pull_request</code></li><li><code>gh.check_suite</code></li><li><code>gh.workflow_run</code></li><li><code>gh.push</code></li><li><code>ci.run</code></li></ul> |
+| `status` | <ul><li><code>queued</code></li><li><code>in_progress</code></li><li><code>completed</code></li><li><code>requested</code></li><li><code>waiting</code></li><li><code>pending</code></li></ul> | <ul><li><code>gh.check_suite</code></li><li><code>gh.workflow_run</code></li></ul> |
+| `conclusion` | <ul><li><code>success</code></li><li><code>failure</code></li><li><code>neutral</code></li><li><code>cancelled</code></li><li><code>skipped</code></li><li><code>timed_out</code></li><li><code>action_required</code></li><li><code>stale</code></li><li><code>startup_failure</code></li></ul> | <ul><li><code>gh.check_suite</code></li><li><code>gh.workflow_run</code></li></ul> |
+| `review_state` | <ul><li><code>approved</code></li><li><code>changes_requested</code></li><li><code>commented</code></li><li><code>dismissed</code></li></ul> | `gh.pull_request_review` |
+| `review_request` | <ul><li><code>comment</code></li><li><code>reviewer</code></li></ul> | <ul><li><code>gh.issue_comment</code></li><li><code>gh.pull_request</code></li></ul> |
+| `rows` | Integer `0..10000` | `logfire.alert` |
+| <ul><li><code>app</code></li><li><code>event</code></li><li><code>event_id</code></li><li><code>subscription_id</code></li></ul> | Executor app slug, declared event name, bounded IDs (`1..64` chars) | `executor.event` |
+| <ul><li><code>run_id</code></li><li><code>template_id</code></li><li><code>exported</code></li><li><code>has_pr</code></li><li><code>error_code</code></li></ul> | 26-char ULIDs, booleans, snake_case error code (`1..64` chars) | <ul><li><code>demeter.run</code></li><li><code>demeter.template</code></li></ul> |
+| <ul><li><code>ask_id</code></li><li><code>option</code></li><li><code>door</code></li><li><code>blocking</code></li><li><code>via</code></li></ul> | ULID; option slug; `one-way` \| `two-way`; boolean; `slack` \| `cli` \| `dash` \| `timeout` | `ask` |
+| `bundle_sha` | 12-char lowercase hex Doctrine bundle SHA | `gates.policy` |
+| <ul><li><code>request_id</code></li><li><code>mandate_id</code></li><li><code>root_id</code></li></ul> | 26-char ULIDs | <ul><li><code>mandate.request</code></li><li><code>mandate.node</code></li></ul> |
+| <ul><li><code>source</code></li><li><code>tag</code></li></ul> | Lowercase emitter slug (`1..32` chars) and signal slug (`1..64` chars) | `host.notice` |
+
+---
+
+## Agent Channel kinds (`bus-channel@1`)
+
+Channel subjects (`session:<id>`, `agent:<name>`, `issue:<KEY>`, `repo:<owner/name>`, `lane:<slug>`) are completely separate from `bus-envelope@1` event subjects and carry a 24-hour hub TTL.
+
+| Channel kind | Typical delivery | Purpose |
+| --- | --- | --- |
+| `agent.steer` | `steer` | Mid-run guidance from an operator or `caller_session` |
+| `agent.nudge` | `queue` | Non-urgent check-in delivered at the next turn boundary |
+| `agent.handback` | `queue` | Structured completion report from a child session back to `caller_session` |
+| `duck.context` | `context` *(enforced)* | Strictly non-waking passive repo observation (4-hour active window) |
+
+## Cloud automation trigger presets
+
+[Cloud Agents](/cloud-agents) can start isolated sandbox runs directly from incoming Event Bus envelopes with per-trigger cooldowns (`60s`–`86,400s`, default `900s`):
+
+| Event type | Trigger preset | Key filters |
+| --- | --- | --- |
+| `linear.issue` | `yak-backlog-pickup` | <ul><li><code>--subject</code> (<code>linear:team:*</code>, <code>linear:project:*</code>)</li><li><code>--label</code> / <code>--labels-none</code></li><li><code>--action</code></li></ul> |
+| `logfire.alert` | `logfire-alert-triage` | <ul><li><code>--project-slug</code> (<code>logfire:project:&lt;slug&gt;</code>)</li><li><code>--subject</code> (<code>logfire:alert:*</code>)</li><li><code>--action fired</code></li></ul> |

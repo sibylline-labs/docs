@@ -1,50 +1,181 @@
 ---
 title: Deduplicate Swarm Triage
-description: Prevent parallel agent swarms from burying your triage queue under dozens of duplicate bug tickets.
+description: Collapse thirty parallel agent bug reports into one ranked Linear issue with semantic routing, label groups, and rolling flood caps.
 sidebar:
   order: 11
   label: Deduplicate swarm triage
 ---
 
-When ten parallel coding agents hit the same broken test fixture or stale skill doc, you want **one Linear issue with ten sightings**—not ten duplicate tickets competing for attention in Triage.
+When thirty parallel coding agents hit the same broken test fixture or outdated migration hook, naive tracker integration creates thirty slightly different tickets in Linear Triage. Engineers spend their morning closing duplicates instead of fixing the root cause—and real product work gets buried.
 
-## 1. Enable project and label-group routing
+Eris Yaks solves swarm noise before a ticket ever touches Linear. Exact session replays collapse at ingress, differently worded paraphrases from across developers and CI runners merge into one cluster via semantic deduplication (with a fail-open deterministic fallback), founding issues auto-route to the right open project and component label, and rolling flood caps defer runaway bursts without dropping a single observation.
 
-Discover your team's open projects and label groups, then wire them once so founding issues land in the right bucket automatically:
+## How thirty sessions collapse into one Linear issue
+
+<pre class="mermaid">{`flowchart LR
+  Swarm["30 Parallel Sessions<br/>Differently Worded Reports"]
+  S1["Stage 1: SHA-256<br/>Session Replay Dedupe"]
+  S2["Stage 2: Semantic +<br/>Deterministic Clustering"]
+  Route["AI Routing<br/>Open Project + Label Group"]
+  Cap["Rolling Flood Caps<br/>20 new/60m · 50 comments"]
+  Triage["1 Ranked [Yak] Issue<br/>+ Occurrence Comments"]
+
+  Swarm --> S1
+  S1 --> S2
+  S2 --> Route
+  Route --> Cap
+  Cap --> Triage`}</pre>
+
+## Step-by-step configuration and triage
+
+<Steps>
+  <Step title="Inspect your team's open projects and label groups">
+    As an organization admin, list the projects, plain labels, and label groups available in your target Linear team. Note that `eris yak discover labels` prints Linear label groups (`isGroup: true`) separately from plain labels:
+
+    ```sh
+    eris yak discover projects --team PLAT
+    eris yak discover labels --team PLAT
+    ```
+
+    ```text title="Example output"
+    projects (team PLAT):
+    Developer Experience   started   61192c72-219b-4148-91c0-f2bce5f698cb
+    CI & Release           started   9c20441a-8b10-4a33-9f22-1d88a2e10a44
+
+    labels (team PLAT):
+    Yak          7a7f8cb3-a638-433d-b0a4-1585e4250eb6
+    Bug          1c9a0d22-4f88-4c11-9d2a-556677889900
+    Improvement  2d8b1e33-5a99-4d22-8e3b-667788990011
+
+    label groups (team PLAT):
+    Component    3c1b8e9a-12d4-4f6a-9c8b-7e6d5a4b3c2d
+    ```
+  </Step>
+
+  <Step title="Configure semantic routing, per-verb labels, and flood caps">
+    Wire automatic open-project routing (`--auto-route-projects true`), a component label group (`--component-label-group`), per-verb labels, Urgent priority on `fatal` outages, and rolling flood caps in one partial patch:
+
+    ```sh
+    eris yak config set \
+      --team PLAT \
+      --project "Developer Experience" \
+      --state Triage \
+      --auto-route-projects true \
+      --component-label-group Component \
+      --verb-label issue=Bug \
+      --verb-label suggest=Improvement \
+      --fatal-urgent true \
+      --new-issue-cap 20 \
+      --new-issue-window-minutes 60 \
+      --comments-per-cluster-cap 50
+    ```
+
+    ```text title="Example output"
+    configured: yes
+    team:                 a6765249-e33c-4432-8941-10178d62479b
+    project:              61192c72-219b-4148-91c0-f2bce5f698cb
+    state:                498dab64-c3f4-4a0f-a9f2-90ab1fe64dff
+    labels:               7a7f8cb3-a638-433d-b0a4-1585e4250eb6
+    auto-route projects:  on
+    component group:      Component  3c1b8e9a-12d4-4f6a-9c8b-7e6d5a4b3c2d
+    updated:              2026-11-18T09:10:00.000Z by Alex Rivera
+    ```
+
+    <Aside type="tip" title="Keep summaries free of volatile timestamps and PIDs">
+      Instruct agents to write stable `--summary` headlines (for example `"pre-commit hook rejects ISO-dated migrations"` rather than `"hook failed at 14:02 in pid 48291"`). Clean headlines keep both semantic clustering and the deterministic keyword/Levenshtein fallback razor-sharp.
+    </Aside>
+  </Step>
+
+  <Step title="Rank the hottest clusters costing your fleet turns" agent agentTip="Platform engineers and triage agents run eris yak clusters to pick the highest-frequency tooling bug to fix next.">
+    Query the most-reported clusters over the past 7 or 30 days, filtering out one-off noise with `--min-sightings`:
+
+    ```sh
+    eris yak clusters --days 7 --min-sightings 3
+    ```
+
+    ```text title="Example output"
+    issue    recent  total  last_seen                 summary
+    PLAT-42  18      24     2026-11-18T14:22:01.000Z  openapi:check fails when BUN_INSTALL is unset
+    PLAT-39  9       9      2026-11-18T11:05:44.000Z  pre-commit hook rejects ISO-dated migrations
+    PLAT-31  4       11     2026-11-17T19:40:12.000Z  AGENTS.md references removed test:changed script
+    ```
+
+    Track overall daily intake and verb balance across your fleet with `eris yak metrics`:
+
+    ```sh
+    eris yak metrics --days 7
+    ```
+
+    ```text title="Example output"
+    window:    7d
+    received:  41  (issue: 29, suggest: 10, fatal: 2)
+    filed:     41
+    pending:   0
+    failed:    0
+    ```
+  </Step>
+
+  <Step title="Inspect a cluster's lineage and scrubbed evidence" agent agentTip="Agents inspect cluster sightings, reproduction commands, and scrubbed evidence before opening a fix PR.">
+    Drill into any cluster or observation ID to see its Linear issue history (including closed-issue `related` regressions), individual sightings, and the stored `--repro` command:
+
+    ```sh
+    eris yak show 01M75PC29DE94YJYJHQZNJ4M47
+    ```
+
+    ```text title="Example output"
+    cluster:  01M75PC29DE94YJYJHQZNJ4M47 (report)
+    summary:  openapi:check fails when BUN_INSTALL is unset
+    issue:    PLAT-42 (18 sightings)
+    first:    2026-11-12T08:14:00.000Z
+    last:     2026-11-18T14:22:01.000Z
+
+    observations:
+    01M75PC29DE94YJYJHQZNJ4M91  issue  processed  ada@acme.dev  2026-11-18T14:22:01.000Z
+    01M75PC29DE94YJYJHQZNJ4M88  issue  processed  sam@acme.dev  2026-11-18T13:51:10.000Z
+    ```
+  </Step>
+
+  <Step title="Recover any failed deliveries after Linear config changes">
+    If a Linear project, state, or label was deleted and an observation hit terminal `failed` status after 10 backoff attempts, inspect the admin error diagnostic with `eris yak show <observation-id>`, fix the destination with `eris yak config set`, and requeue:
+
+    ```sh
+    eris yak retry 01M75PC29DE94YJYJHQZNJ4M91
+    ```
+
+    ```text title="Example output"
+    requeued 01M75PC29DE94YJYJHQZNJ4M91
+    ```
+  </Step>
+</Steps>
+
+## Confirm it's working
+
+Verify that routing, flood caps, and queue health are active:
 
 ```sh
-eris yak discover labels --team PLAT
-eris yak config set \
-  --team PLAT \
-  --state Triage \
-  --auto-route-projects true \
-  --component-label-group Component
+eris --json yak config get
+eris yak status
 ```
 
-Equivalent reports—even phrased differently—converge onto the existing open `[Yak]` issue during background drain. New reports found a fresh cluster routed to the matching open project and component label.
-
-## 2. Protect Triage with rolling flood caps
-
-In `dash.sibylline.group/yak/settings`, keep conservative rolling caps active (defaults: `20` new issues per `60` minutes and `50` comments per cluster). When a runaway loop spikes volume, excess reports defer cleanly in `pending` until the window opens—zero dropped signals, zero Triage meltdown.
-
-## 3. Rank hot clusters by actual drag
-
-Stop guessing which developer-experience bug hurts most. Rank clusters by recent sightings across all sessions:
-
-```sh
-eris yak clusters --days 7 --min-sightings 3
-eris yak show <cluster-id>
+```json title="Example output (eris --json yak config get)"
+{
+  "configured": true,
+  "config": {
+    "team_id": "a6765249-e33c-4432-8941-10178d62479b",
+    "project_id": "61192c72-219b-4148-91c0-f2bce5f698cb",
+    "state_id": "498dab64-c3f4-4a0f-a9f2-90ab1fe64dff",
+    "label_ids": ["7a7f8cb3-a638-433d-b0a4-1585e4250eb6"],
+    "auto_route_projects": true,
+    "component_label_group_id": "3c1b8e9a-12d4-4f6a-9c8b-7e6d5a4b3c2d"
+  },
+  "vendor_tenant": false
+}
 ```
 
-Inspect linked observations, exact scrubbed evidence, and `--repro` commands from one view—or open `dash.sibylline.group/yak/activity` to compare 7-, 30-, and 90-day intake trends.
+You can also inspect visual 7/30/90-day intake charts and failed-observation pins in the web portal at `https://dash.sibylline.group/yak/activity`.
 
-## 4. Turn top clusters into fix PRs
+## Next steps
 
-Pair Yaks with **[Formal Gates & Plutus Loops](/gates/concepts/autonomy-rungs-and-surfaces)** to resolve high-frequency clusters directly:
-
-```sh
-eris loop resolve <YAK-ID>
-eris loop launch yak-expedite <YAK-ID> --cwd /abs/path/to/repo
-```
-
-Once the `[Yak]` issue closes, future regressions automatically mint a fresh issue linked as `related` to the closed predecessor so history stays intact.
+- [Clustering & Redaction](/yaks/concepts/clustering-and-redaction) — Deep dive into semantic thresholds (`0.75` / `0.55`), deterministic fallback math, and closed-issue lineage.
+- [Configuration Reference](/yaks/reference/configuration) — Full CLI flag table, Dash settings, and rolling cap ceilings.
+- [Vendor Friction Routing](/guides/vendor-friction-routing) — Keep upstream `eris` CLI defects out of your internal Triage queue.
