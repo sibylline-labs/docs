@@ -107,7 +107,7 @@ When a public method of a Durable Object or a `WorkerEntrypoint` throws without 
 - The message and the stack.
 - Every property of an error that is not one of these classes. In particular, `HeraHttpError` still carries its `cause` and the upstream's `body`.
 
-Answer through [`Hera.rpcMethod`](/hera/workers-routes-and-rpc#callee-herarpcmethod--caller-herarpcclient), or wrap the call in `Hera.entry`, to choose what the caller reads.
+Answer through [`Hera.rpcMethod`](/hera/workers-routes-and-rpc#callee-herarpcmethod--caller-herarpcclient), or wrap the call in [`Hera.entry`](/hera/telemetry-and-authority#durable-object-entries-and-heraentry), to choose what the caller reads.
 
 ### Per-Service Domain Registries (`HeraError.codes`)
 
