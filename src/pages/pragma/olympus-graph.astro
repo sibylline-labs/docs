@@ -1,6 +1,7 @@
 ---
 import BaseLayout from "@/layouts/BaseLayout.astro";
 import Header from "@/components/Header.astro";
+import { OlympusGraphLab } from "@/components/OlympusGraphLab";
 
 export const prerender = true;
 ---
@@ -9,27 +10,38 @@ export const prerender = true;
   title="Olympus Pragma Graph"
   description="An interactive Pragma 2.0 graph of the Olympus estate: every Worker, the doors it exposes, and the calls between them, drawn from the live pragma.ts declarations."
 >
-  <div class="flex flex-col min-h-screen">
+  <div class="flex min-h-dvh flex-col bg-background text-foreground lg:h-dvh lg:overflow-hidden">
     <Header showSidebar={false} />
-    <main id="main-content" tabindex="-1" class="w-full mx-auto max-w-6xl px-4 py-8">
-      <h1>Olympus Pragma Graph</h1>
-      <p>
-        Olympus is a set of Cloudflare Workers, and each one declares its doors, its object and wire types, and the
-        calls it makes in a <code>pragma.ts</code> file. Pragma reads those declarations and draws the estate. Pan,
-        zoom and select a Worker or door to follow what it accepts and who calls it.
-      </p>
-      <iframe
-        src="/pragma/olympus-graph/graph.html"
-        title="Interactive Pragma graph of the Olympus Workers"
-        class="w-full border rounded-md"
-        style="height: 70vh; min-height: 480px;"
-        loading="lazy"></iframe>
-      <p class="text-sm">
-        The graph shows Workers, doors, object and wire types, and the calls between them. Secret names,
-        configuration keys, infrastructure resources and source paths are removed before export. Open the
-        <a href="/pragma/olympus-graph/graph.html">full-screen graph</a> or download the
-        <a href="/pragma/olympus-graph/graph.json">graph data</a>.
-      </p>
+    <main id="main-content" tabindex="-1" class="flex min-h-0 flex-1 flex-col">
+      <section class="shrink-0 border-b border-border bg-background px-4 py-3 sm:px-5">
+        <div class="flex w-full flex-wrap items-baseline justify-between gap-x-6 gap-y-1.5">
+          <div class="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-1">
+            <h1 class="text-xl font-medium tracking-tight text-foreground sm:text-2xl">Olympus Pragma Graph</h1>
+            <p class="text-xs text-muted-foreground sm:text-sm">
+              Live <code>pragma.ts</code> topology of Olympus Workers, doors, objects and wires — secrets and source paths scrubbed.
+            </p>
+          </div>
+          <div class="flex shrink-0 flex-wrap items-center gap-3 font-mono text-xs">
+            <a
+              href="/pragma/olympus-graph/graph.json"
+              class="text-brand underline underline-offset-2 hover:text-brand-hover"
+            >
+              Download graph.json
+            </a>
+            <span aria-hidden="true" class="text-muted-foreground">·</span>
+            <a
+              href="/pragma/guides/code-derived-architecture-graph"
+              class="text-brand underline underline-offset-2 hover:text-brand-hover"
+            >
+              How it's built
+            </a>
+          </div>
+        </div>
+      </section>
+
+      <div class="flex min-h-0 flex-1 flex-col max-lg:h-[78dvh] max-lg:min-h-[560px] max-lg:flex-none">
+        <OlympusGraphLab client:only="react" />
+      </div>
     </main>
   </div>
 </BaseLayout>

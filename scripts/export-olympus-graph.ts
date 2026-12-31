@@ -3,9 +3,10 @@
  *
  * `bun scripts/export-olympus-graph.ts <olympus-checkout>` renders the checkout's `pragma.ts`
  * estate with the pinned `pragma` CLI, keeps only the public structure (Workers, doors, object and
- * wire types, calls between them), and writes the interactive page to
- * `public/pragma/olympus-graph/graph.html` plus the scrubbed `graph.json` it was rendered from.
- * Secret names, config keys, infrastructure resources and source paths never leave the checkout.
+ * wire types, calls between them), and writes the scrubbed JSON snapshot to
+ * `public/pragma/olympus-graph/graph.json`, which `/pragma/olympus-graph` renders natively with
+ * `@sibylline-labs/ui/graph-lab`. Secret names, config keys, infrastructure resources and source
+ * paths never leave the checkout.
  */
 import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -105,20 +106,14 @@ function main(): void {
     pragma(["graph", "--cwd", resolve(checkout), "--format", "json", "--out", rawPath]);
     const scrubbed = scrubGraph(JSON.parse(readFileSync(rawPath, "utf8")) as Graph);
     const scrubbedText = `${JSON.stringify(scrubbed, null, 2)}\n`;
-    const scrubbedPath = join(work, "graph.json");
-    writeFileSync(scrubbedPath, scrubbedText);
-    const htmlPath = join(work, "graph.html");
-    pragma(["graph", "--graph", scrubbedPath, "--format", "html", "--out", htmlPath]);
 
-    const html = readFileSync(htmlPath, "utf8");
-    const findings = [...scanForLeaks(html, "page"), ...scanForLeaks(scrubbedText)];
+    const findings = scanForLeaks(scrubbedText);
     if (findings.length > 0) {
       for (const f of findings) console.error(`  - [${f.rule}] "${f.match}"`);
       throw new Error(`scrub failed with ${findings.length} finding(s); nothing written`);
     }
     const out = join("public", "pragma", "olympus-graph");
     mkdirSync(out, { recursive: true });
-    writeFileSync(join(out, "graph.html"), html);
     writeFileSync(join(out, "graph.json"), scrubbedText);
     const count = (kind: string) => scrubbed.nodes.filter((n) => n.kind === kind).length;
     console.log(
