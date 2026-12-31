@@ -522,3 +522,53 @@ export const billingOpenApi = HeraOpenApi.document({
   ],
 });
 ```
+
+## Signed Tokens (`HeraJws`)
+
+`HeraJws` (exported from `@sibylline-labs/hera` and `@sibylline-labs/hera/core`) signs compact tokens on WebCrypto with zero extra dependencies:
+
+- **`HeraJws.signer(status)`**: Signs compact ES256 JWS tokens under the highest version of a `HeraConfig.keyring` of P-256 keys (`kid` = version) and exposes `signer.jwks` for relying parties.
+- **`HeraJws.rs256JwtSigner(status, { lifetimeSeconds, clockSkewSeconds? })`**: Signs short-lived RS256 JWTs over `{ iat, exp, iss }` with an RSA private key PEM held in a secret, such as a GitHub App's key.
+
+### RS256 JWTs from a PEM (`HeraJws.rs256JwtSigner`)
+
+```ts
+import * as Redacted from "effect/Redacted";
+import * as Schema from "effect/Schema";
+import { Hera, HeraHttp, HeraJws } from "@sibylline-labs/hera";
+
+type Env = { readonly GITHUB_APP_ID: string; readonly GITHUB_APP_PRIVATE_KEY?: string };
+
+const InstallationToken = Schema.Struct({ token: Schema.String });
+
+export const installationToken = Hera.fn("Github.installationToken")(function* (
+  env: Env,
+  installationId: number,
+) {
+  const key = Hera.secret(env, "GITHUB_APP_PRIVATE_KEY", Schema.String);
+  const signer = yield* HeraJws.rs256JwtSigner(key, { lifetimeSeconds: 600 });
+  const jwt = yield* signer.sign({ iss: env.GITHUB_APP_ID });
+  const reply = yield* HeraHttp.post(
+    `https://api.github.com/app/installations/${installationId}/access_tokens`,
+    {
+      headers: {
+        authorization: Redacted.make(`Bearer ${Redacted.value(jwt)}`),
+        accept: "application/vnd.github+json",
+        "user-agent": "my-service",
+      },
+      timeoutMs: 10_000,
+      maxBytes: 65_536,
+      schema: InstallationToken,
+    },
+  );
+  return Redacted.make(reply.data.token);
+});
+```
+
+Key guarantees:
+
+- **Key formats**: Accepts one unencrypted RSA private key PEM of 2048 bits or more (RFC 7518 section 3.3), either PKCS#1 (`BEGIN RSA PRIVATE KEY`) or PKCS#8 (`BEGIN PRIVATE KEY`). Newlines may be LF, CRLF, or literal `\n` sequences from single-line secret stores. The key is re-imported with `extractable: false` so the signing key cannot be exported.
+- **Token shape & secrecy**: Signs the protected header `{ alg: "RS256", typ: "JWT" }` (no `kid`) over `{ iat, exp, iss }`. Because the JWT is a bearer credential until `exp`, `sign` returns `Redacted<string>`.
+- **Clock & expiry window**: Reads Effect's `Clock`. `iat` is `clockSkewSeconds` (default `60`) before now; `exp` is `iat + lifetimeSeconds`, so `exp - iat` never exceeds the issuer's cap (for GitHub Apps, `600` with the default skew stays valid for 9 minutes from now).
+- **Option validation**: Throws `RangeError` when constructing the signer if `lifetimeSeconds` is not a positive safe integer or `clockSkewSeconds` is not a safe integer from `0` to below `lifetimeSeconds`.
+- **Fail-closed errors**: Fails with `HeraConfigError` (`unconfigured` when unset, `invalid` when malformed, under 2048 bits, encrypted, non-RSA, or rejected by WebCrypto). The reason names only the secret slot—never key material or raw runtime error causes. Build the signer where you mint tokens rather than at module scope so rotated secrets take effect immediately.
