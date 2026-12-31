@@ -17,7 +17,7 @@
         "@sibylline-labs/mandate": "0.4.0",
         "@sibylline-labs/mandate-payments": "0.4.0",
         "@sibylline-labs/pragma": "2.0.0-alpha7",
-        "@sibylline-labs/ui": "^0.7.0",
+        "@sibylline-labs/ui": "^0.7.2",
         "astro": "7.3.3",
         "clsx": "^2.1.1",
         "mermaid": "^12.3.0",
@@ -466,7 +466,7 @@
 
     "@sibylline-labs/pragma": ["@sibylline-labs/pragma@2.0.0-alpha7", "", { "dependencies": { "effect": "4.2.1", "yaml": "2.9.1", "zod": "^3.23.0" }, "bin": { "pragma": "bin/pragma.ts", "pragma-v1": "bin/pragma.ts" } }, "sha512-vUjYArli+hdnzSRkSbOKFwCQEd4IZ5dyXIIxCRXpJOmTx09OSYgM/KPDbICROIvXAWgkqHI+3HiTS60Ip8g9gg=="],
 
-    "@sibylline-labs/ui": ["@sibylline-labs/ui@0.7.0", "", { "dependencies": { "@ui-sdk/core": "0.1.0-beta.26", "@ui-sdk/react": "0.1.0-beta.26", "class-variance-authority": "0.7.1", "clsx": "2.1.1", "lucide-react": "1.38.0", "tailwind-merge": "3.7.3" }, "peerDependencies": { "@tanstack/react-table": "^9.3.0", "playwright-core": ">=1.50.0", "react": ">=19", "react-dom": ">=19", "tailwindcss": "^4.1.0" }, "optionalPeers": ["@tanstack/react-table", "playwright-core", "tailwindcss"] }, "sha512-fjzRakSqKsY8HEwLzzCupHZ3eW1xRkaSm0J8yDG4Sw59Oe5tU1iPzWzmopDSplEvZh0ds6tRH2422VxZhy2ZzQ=="],
+    "@sibylline-labs/ui": ["@sibylline-labs/ui@0.7.2", "", { "dependencies": { "@ui-sdk/core": "0.1.0-beta.26", "@ui-sdk/react": "0.1.0-beta.26", "class-variance-authority": "0.7.1", "clsx": "2.1.1", "lucide-react": "1.38.0", "tailwind-merge": "3.7.3" }, "peerDependencies": { "@tanstack/react-table": "^9.3.0", "playwright-core": ">=1.50.0", "react": ">=19", "react-dom": ">=19", "tailwindcss": "^4.1.0" }, "optionalPeers": ["@tanstack/react-table", "playwright-core", "tailwindcss"] }, "sha512-+w/dczYaiUyQAvsveFt6RTEzSq7ieZEwKMxj1yZsk+gxyM+Y0wZ1WjE5l83lsAXXgP0iX82ux/GuIjWvAPDNgg=="],
 
     "@sindresorhus/is": ["@sindresorhus/is@7.2.0", "", {}, "sha512-P1Cz1dWaFfR4IR+U13mqqiGsLFf1KbayybWwdd2vfctdV6hDpUkgCY0nKOLLTMSoRd/jJNjtbqzf13K8DCCXQw=="],
 

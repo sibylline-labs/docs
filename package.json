@@ -38,7 +38,7 @@
     "@sibylline-labs/mandate": "0.4.0",
     "@sibylline-labs/mandate-payments": "0.4.0",
     "@sibylline-labs/pragma": "2.0.0-alpha7",
-    "@sibylline-labs/ui": "^0.7.0",
+    "@sibylline-labs/ui": "^0.7.2",
     "astro": "7.3.3",
     "clsx": "^2.1.1",
     "mermaid": "^12.3.0",
