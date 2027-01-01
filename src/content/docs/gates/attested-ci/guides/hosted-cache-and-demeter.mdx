@@ -79,19 +79,26 @@ Because the control plane holds the signing keyring outside the microVM, the cod
     </Aside>
   </Step>
 
-  <Step title="Enable attest_on_complete for Demeter Tier-A signing">
-    Turn on `attest_on_complete` for your repository in [Cloud Agents](/cloud-agents) so every completed agent run can emit a `tier-a:hermetic-sandbox` attestation:
+  <Step title="Ask a Cloud Agents run for Tier-A signing">
+    Set `attest_on_complete` when you start a [Cloud Agents](/cloud-agents) run. It is off by default:
 
-    ```yaml
-    # repository Cloud Agents configuration
-    repo: acme/payments-api
-    attest_on_complete: true
-    pack: acme-ci@1
+    ```sh
+    curl -sS -X POST \
+      -H "Authorization: Bearer $OLYMPUS_TOKEN" \
+      -H "Content-Type: application/json" \
+      -d '{"repo": "acme/payments-api", "prompt": "Fix the failing test, commit and push.", "attest_on_complete": true}' \
+      "https://api.sibylline.group/v1/demeter/runs"
     ```
 
-    After the agent stops, the control plane executes `fence → quiesce → run` **outside** the microVM on clean `HEAD`. It hashes the resulting `attestation_sha`, signs the compact ES256 JWS using the organization's keyring in the control plane (never mounted inside the VM), and uploads the record to `POST /v1/gates/attestations`.
+    Once the run succeeds, the control plane cuts the agent off and reads which commit it left. It checks that commit out from GitHub in a **fresh** sandbox the agent never had access to, installs from the lockfile, closes the network, and runs the checks your `gates.yaml` requires. Mandate signs each result, pass or fail, outside every sandbox, and the records go to your hosted cache.
 
-    Verifiers validate the signature against `/.well-known/jwks.json`, binding `iss`, `org_id`, and `demeter_run_id` inside the signed claims. Upload failures log a warning and never block the agent's PR push—CI simply runs the check normally.
+    A commit is attested only when:
+
+    - the agent committed everything and pushed it;
+    - the check declares `inputs`, so it has an address a record can match;
+    - the check needs neither the network nor root. Each check runs by itself as an unprivileged user, in a copy of the repository that is thrown away. One that needs more fails there, and CI runs it.
+
+    Your base branch must accept the signer: set `accept_attestation: { min_tier: tier-a }` on the check, and pin the issuer in your `attestation_trust` file. Verifiers validate the signature against `/.well-known/jwks.json`, binding `iss`, `org_id`, and `demeter_run_id` inside the signed claims. If anything goes wrong the run still succeeds and CI runs the check normally. CI that starts on the agent's push can finish before the records arrive.
   </Step>
 
   <Step title="Delegate and revoke ci:attest Mandates" agent>
