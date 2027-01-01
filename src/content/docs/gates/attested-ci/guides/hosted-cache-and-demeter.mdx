@@ -96,7 +96,7 @@ Because the control plane holds the signing keyring outside the microVM, the cod
 
     - the agent committed everything and pushed it;
     - the check declares `inputs`, so it has an address a record can match;
-    - the check needs no network. One that does fails in the closed sandbox, and CI runs it.
+    - the check needs neither the network nor root. Each check runs by itself as an unprivileged user, in a copy of the repository that is thrown away. One that needs more fails there, and CI runs it.
 
     Your base branch must accept the signer: set `accept_attestation: { min_tier: tier-a }` on the check, and pin the issuer in your `attestation_trust` file. Verifiers validate the signature against `/.well-known/jwks.json`, binding `iss`, `org_id`, and `demeter_run_id` inside the signed claims. If anything goes wrong the run still succeeds and CI runs the check normally. CI that starts on the agent's push can finish before the records arrive.
   </Step>
