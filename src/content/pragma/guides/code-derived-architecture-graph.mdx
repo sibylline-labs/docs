@@ -36,7 +36,7 @@ Pragma maps every source file to its owning service deterministically:
   <Step title="Install Pragma and declare your estate in pragma.ts">
     Install `@sibylline-labs/pragma` as a dev dependency (requires Bun `>= 1.2`):
 
-    <PackageManagers pkg="@sibylline-labs/pragma" dev />
+    <PackageManagers pkg="@sibylline-labs/pragma@next" dev />
 
     Declare your estate at the repo root using `ArchPropertyPack`, then name each service in its own `pragma.ts`:
 
@@ -277,7 +277,7 @@ Pragma maps every source file to its owning service deterministically:
             with:
               fetch-depth: 0
           - uses: oven-sh/setup-bun@v2
-          - uses: sibylline-labs/pragma@v1
+          - uses: sibylline-labs/pragma@v2.0.0-alpha14
             with:
               base-ref: ${{ github.event.pull_request.base.sha }}
               comment: "true"

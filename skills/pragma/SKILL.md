@@ -1,22 +1,22 @@
 ---
 name: pragma
-description: Use when authoring, modifying, or verifying @sibylline-labs/pragma 1.0.0-alpha1 typed state-machine primitives (defineObject/@pragma:obj, defineEnvelope/@pragma:wire, @pragma:key, defineDoor, defineClient, verifier/defineTransition, Python @door/@client/@verifier), resolving the six enforcement gates (G-Boundary, G-Mint, G-Trust, G-Contract, G-Posture, G-Coherence), checking cross-repo pins (--strict), or rendering architecture graphs and diffs with pragma lint/graph/check/diff.
+description: Use when authoring, modifying, or verifying @sibylline-labs/pragma 2.0 typed state-machine primitives (defineObject/@pragma:obj, defineEnvelope/@pragma:wire, @pragma:key, defineDoor, defineClient, verifier/defineTransition, Python @door/@client/@verifier), resolving the six enforcement gates (G-Boundary, G-Mint, G-Trust, G-Contract, G-Posture, G-Coherence), checking cross-repo pins (--strict), or rendering architecture graphs and diffs with pragma lint/graph/check/diff.
 metadata:
   kind: guide
 ---
 
-# Pragma (`@sibylline-labs/pragma` `1.0.0-alpha1`)
+# Pragma (`@sibylline-labs/pragma` `2.0.0-alpha14`)
 
-Pragma derives a typed state-machine architecture graph directly from TypeScript and Python source by bounded pure-AST scanning: no `tsc`, no `mypy`, no user-code evaluation, no accounts and no network calls.
+Pragma 2.0 layers cascading `pragma.ts` directory rules over the `1.0.0-alpha1` graph schema. It derives a typed state-machine architecture graph directly from TypeScript and Python source by bounded pure-AST scanning: no `tsc`, no `mypy`, no user-code evaluation, no accounts and no network calls.
 
-Full documentation: `https://docs.sibylline.group/pragma/index.md`, `https://docs.sibylline.group/pragma/pragmas/index.md`, `https://docs.sibylline.group/pragma/boundaries/index.md`, `https://docs.sibylline.group/pragma/graph-and-dash/index.md`, and `https://docs.sibylline.group/pragma/cli-and-errors/index.md`.
+Full documentation: `https://docs.sibylline.group/pragma/index.md`, `https://docs.sibylline.group/pragma/reference/pragmas-syntax/index.md`, `https://docs.sibylline.group/pragma/concepts/boundaries-and-gates/index.md`, `https://docs.sibylline.group/pragma/guides/code-derived-architecture-graph/index.md`, and `https://docs.sibylline.group/pragma/reference/cli-and-errors/index.md`.
 
 ## Install
 
-`1.0.0-alpha1` is published under the `next` dist-tag, so name the version:
+Pragma 2.0 prereleases are published under the `next` dist-tag (`latest` is still `0.8.0`):
 
 ```bash
-bun add -d @sibylline-labs/pragma@1.0.0-alpha1
+bun add -d @sibylline-labs/pragma@next
 ```
 
 ## Flat 8-Scheme SRN Grammar
@@ -62,6 +62,7 @@ Use `verifier` / `defineTransition` (or a door's `mints` + `anchor`) with a trus
 
 ```bash
 pragma lint .                                # five single-snapshot gates (add --json, --strict for pins)
+pragma lint . --observations pragma.observations.json  # external anchor evidence
 pragma check --base origin/main              # G-Posture against a base ref (or <base.json> <dir>)
 pragma graph . --format json                 # or --format mermaid | --format html --out architecture.html
 pragma diff --base origin/main --format md   # or --format text | json | mermaid | html
@@ -72,7 +73,9 @@ pragma scaffold service <name> --archetype DomainWorker|IngestWorker
 
 Prefer `add` and `scaffold` over hand-editing when changing a service's `pragma.ts` doors or clients (available in `@sibylline-labs/pragma@2.0.0-alpha2`+ and `@sibylline-labs/pragma/io`): they refuse bad placement before it reaches disk. Hand-editing `pragma.ts` stays valid. In `@sibylline-labs/pragma@2.0.0-alpha6`+, `pragma graph`, `lint`, `check` and `diff` project `defineService` doors and clients from `pragma.ts` into the graph with `provenance: "declared"` (keep `defineObject`, `defineTransition`, `verifier` and door `mints` in source). Override comments use `// @pragma-allow <slug>: <reason>` in TS/JS and `# @pragma-allow <slug>: <reason>` in Python (`2.0.0-alpha8`+).
 
-`pragma-v1` and `pragma v1 <cmd>` are aliases. Exit codes: `0` pass, `1` blocking findings or refused authoring command (`inspect` not found, `add`/`scaffold` rolled back), `2` usage or runtime error (`wrangler-invalid`, `verbose-fetch-set`). Estates using archetypes with `ast.astGrepRules` (`EdgeGateway`, `OrgPlane`, `DomainWorker`) need `ast-grep` on `PATH`, including in `sibylline-labs/pragma@v1` (the Action does not install it; missing binary fails closed with `ast-grep-failed`). In GitHub Actions use `sibylline-labs/pragma@v1` with `base-ref` and `fetch-depth: 0` on checkout.
+`pragma-v1` and `pragma v1 <cmd>` are aliases. Exit codes: `0` pass, `1` blocking findings or refused authoring command (`inspect` not found, `add`/`scaffold` rolled back), `2` usage or runtime error (`wrangler-invalid`, `verbose-fetch-set`). Estates using archetypes with `ast.astGrepRules` (`EdgeGateway`, `OrgPlane`, `DomainWorker`) need `ast-grep` on `PATH`, including in `sibylline-labs/pragma@v2.0.0-alpha14` (the Action does not install it; missing binary fails closed with `ast-grep-failed`). In GitHub Actions use `sibylline-labs/pragma@v2.0.0-alpha14` with `base-ref` and `fetch-depth: 0` on checkout.
+
+In a `Hera.createWorker` service, `arch-client-binding-mismatch` means a `clients` factory binds a different target from the one `defineService({ clients })` declares for that key.
 
 ## Browser Entry (`@sibylline-labs/pragma/browser`)
 

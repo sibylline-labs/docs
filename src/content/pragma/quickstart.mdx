@@ -8,17 +8,19 @@ sidebar:
 
 Install `@sibylline-labs/pragma` as a dev dependency (requires Bun `>= 1.2` on `PATH` — no account, no network calls, and no `tsc` or `mypy` startup):
 
-<PackageManagers pkg="@sibylline-labs/pragma" dev />
+<PackageManagers pkg="@sibylline-labs/pragma@next" dev />
 
-**End state:** A working `pragma.ts` estate manifest, a live Mermaid architecture graph derived from your source, a failing `G-Boundary` check catching a raw `fetch`, and a clean pass once routed through `defineClient`.
+Pragma 2.0 prereleases publish under the npm `@next` dist-tag. Without the tag you install `0.8.0`, which does not have the `pragma.ts` API used here.
+
+**End state:** A working `pragma.ts` estate manifest, a live Mermaid architecture graph derived from your source, a failing `G-Boundary` check catching a raw binding `fetch`, and a clean pass once routed through `defineClient`.
 
 <Steps>
-  <Step title="Declare an estate, a service, and one door">
-    Create a root `pragma.ts` using the built-in `ArchPropertyPack` and declare a service with one inbound door:
+  <Step title="Declare an estate, two services, and one client">
+    Create a root `pragma.ts` using the built-in `ArchPropertyPack` and declare two services: `acme-orders`, which calls `acme-payments`:
 
     ```ts title="pragma.ts"
-    import { defineEstate, defineService } from "@sibylline-labs/pragma";
-    import { ArchPropertyPack } from "@sibylline-labs/pragma/arch";
+    import { defineClient, defineDoor, defineEstate, defineService } from "@sibylline-labs/pragma";
+    import { ArchPropertyPack, DomainWorker, OrgTenant } from "@sibylline-labs/pragma/arch";
 
     export default defineEstate({
       name: "acme",
@@ -26,7 +28,28 @@ Install `@sibylline-labs/pragma` as a dev dependency (requires Bun `>= 1.2` on `
     });
 
     export const orders = defineService("acme-orders", {
-      archetype: "DomainWorker",
+      archetype: DomainWorker,
+      tenant: OrgTenant,
+      clients: {
+        payments: defineClient({
+          to: "srn:door:acme-payments/charge",
+          via: "https",
+          in: ["srn:obj:acme-orders/Order#created@1"],
+        }),
+      },
+    });
+
+    export const payments = defineService("acme-payments", {
+      archetype: DomainWorker,
+      tenant: OrgTenant,
+      doors: {
+        charge: defineDoor({
+          door: "srn:door:acme-payments/charge",
+          accepts: ["srn:obj:acme-orders/Order#created@1"],
+          returns: [],
+          open: { because: "quickstart charge example" },
+        }),
+      },
     });
     ```
 
@@ -54,27 +77,28 @@ Install `@sibylline-labs/pragma` as a dev dependency (requires Bun `>= 1.2` on `
     bunx pragma graph . --format mermaid --direction LR
     ```
 
-    ```text title="Example output"
+    ```text title="Example output (class definitions omitted)"
     flowchart LR
-      classDef door fill:#3f2a12,stroke:#fb923c,color:#ffedd5
-      classDef svc fill:#1e3a5f,stroke:#60a5fa,color:#f8fafc
       subgraph doors["door"]
-        d0(["acme-orders/http"]):::door
+        srn_door_acme_orders_http[/"acme-orders/http (door · open)"/]:::door
+        srn_door_acme_payments_charge[/"acme-payments/charge (door · open)"/]:::door
       end
       subgraph svcs["svc"]
-        s0["acme-orders"]:::svc
+        srn_svc_acme_orders["acme-orders"]:::svc
+        srn_svc_acme_payments["acme-payments"]:::svc
       end
+      srn_svc_acme_orders -->|"https: Order#created@1 -> void"| srn_door_acme_payments_charge
     ```
 
     Commit this baseline (`git add pragma.ts src/orders.ts && git commit -m "chore: init pragma"`) so you can test base-to-head checks in the next step.
   </Step>
 
-  <Step title="Break G-Boundary with an undeclared raw fetch" agent>
-    Add a raw outbound `fetch` inside `src/orders.ts` bypassing any declared client:
+  <Step title="Break G-Boundary with a raw binding fetch" agent>
+    Add a raw service-binding call inside `src/orders.ts` that bypasses the client boundary:
 
     ```ts title="src/orders.ts"
-    export async function chargeOrder(orderId: string) {
-      return fetch("https://payments.acme.dev/v1/charges", {
+    export async function chargeOrder(env: { PAYMENTS: { fetch: typeof fetch } }, orderId: string) {
+      return env.PAYMENTS.fetch("https://payments.acme.dev/v1/charges", {
         method: "POST",
         body: JSON.stringify({ orderId }),
       });
@@ -88,9 +112,9 @@ Install `@sibylline-labs/pragma` as a dev dependency (requires Bun `>= 1.2` on `
     ```
 
     ```text title="Example output"
-    [ERROR] [G-Boundary/boundary-raw-transport] src/orders.ts:16 (chargeOrder)
-      Raw fetch() call outside a declared client boundary.
-      fix: Wrap the call in defineClient(...) and declare its target.
+    [ERROR] [G-Boundary/boundary-raw-transport] src/orders.ts:16 (env.PAYMENTS.fetch)
+      Raw transport call 'env.PAYMENTS.fetch(...)' bypasses governed client boundary
+      fix: Wrap this call inside defineClient(...), bffClient(...), or rpcBoundary(...)
 
     Summary: 1 error(s), 0 warning(s)
     ```
@@ -99,16 +123,15 @@ Install `@sibylline-labs/pragma` as a dev dependency (requires Bun `>= 1.2` on `
   </Step>
 
   <Step title="Route the call through defineClient and verify green" agent>
-    Replace the raw `fetch` with a declared client targeting the payments resource, then re-run both `pragma lint` and `pragma check`:
+    Replace the raw call with a declared client targeting the payments door, then re-run both `pragma lint` and `pragma check`:
 
     ```ts title="src/orders.ts"
     import { defineClient } from "@sibylline-labs/pragma";
 
     export const paymentsClient = defineClient({
-      to: "srn:res:payments/api",
+      to: "srn:door:acme-payments/charge",
       via: "https",
       in: ["srn:obj:acme-orders/Order#created@1"],
-      open: { because: "quickstart external call example" },
     });
     ```
 
