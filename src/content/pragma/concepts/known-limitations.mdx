@@ -12,6 +12,8 @@ Pragma prioritizes deterministic, millisecond-scale, zero-execution static analy
 
 - **Static literals only.** Arguments to `defineObject`, `defineEnvelope`, `defineDoor`, `defineClient`, `verifier`, `defineTransition`, and `pragma.ts` must be static literals or references to declared `srn:` constants. Dynamic spreads, computed property keys, and runtime-assembled strings fail closed with `pragma-ts-unreadable` or `pragma-ts-unresolved`.
 - **No compiler startup or code execution.** Pragma does not run `tsc`, `mypy`, or your application code. It proves declared contracts, transport boundaries, and custody edges — not business-logic correctness inside handler bodies.
+- **Archetype `ast-grep` rules require `ast-grep` on `PATH`.** When an archetype attaches `ast.astGrepRules` (as `EdgeGateway`, `OrgPlane`, and `DomainWorker` do), `pragma lint` runs the `ast-grep` binary and fails closed with `ast-grep-failed` if it is missing — including in the `sibylline-labs/pragma@v1` GitHub Action, which does not install `ast-grep`.
+- **`EdgeGateway` CORS rules do not follow values.** `sec-no-wildcard-cors` and `sec-no-unvalidated-origin-reflect` inspect local syntax only: a header name built by concatenation, a `RegisteredOrigin` parameter that is reassigned or shadowed, a CORS middleware imported under another name, or a write through a variable that holds the header name after comparing it (for example `if (name === "access-control-allow-origin") headers.set(name, value)`) is not reported. Non-`headers.set` writers such as `setHeader` are flagged even with a `RegisteredOrigin`-typed value unless overridden with `// @pragma-allow arch-ast-rule-violation: <reason>`.
 - **Dynamic code outside scanned patterns.** Code that uses `eval`, dynamic reflection, or HTTP clients constructed dynamically outside scanned transport patterns is not visible to the static graph.
 - **Nested Python Pydantic deserialization.** Direct construction of a foreign `minted` type (`Cls(...)`, `.model_validate*`, `.model_construct`, `.parse_*`, `.from_orm`, `TypeAdapter`, `cast`, `.model_copy`, `__new__`, or foreign subclassing) is blocked by `mint-owner-violation`. Indirect nested Pydantic field deserialization sits outside single-pass pure-AST scope; keep minted states at explicit boundary signatures.
 
@@ -22,7 +24,7 @@ Pragma prioritizes deterministic, millisecond-scale, zero-execution static analy
 
 ## Browser Entry Differences
 
-- **`@sibylline-labs/pragma/browser` (`verifyVirtualRepo`)** runs only the two built-in in-memory `ast-grep` security rules (`sec-empty-secret-compare` and `sec-raw-sql-interpolation` via `IN_MEMORY_AST_GREP_RULES`) unless the host supplies external `astGrepHits`.
+- **`@sibylline-labs/pragma/browser` (`verifyVirtualRepo`)** runs only two of the shipped `ast-grep` security rules in memory (`sec-empty-secret-compare` and `sec-raw-sql-interpolation` via `IN_MEMORY_AST_GREP_RULES`) unless the host supplies external `astGrepHits`. `EdgeGateway`'s `sec-no-wildcard-cors` and `sec-no-unvalidated-origin-reflect` rules are not run in memory.
 - `// ast-grep-ignore` comments have no effect in browser mode; use `// @pragma-allow arch-ast-rule-violation: <reason>` where the enclosing archetype allows overrides.
 - GitHub Actions workflow checks (`verifyVirtualWorkflows` — `ci-unreviewed-tag-deploy`, `ci-unprotected-secret-workflow`, `ci-workflow-unparseable`) run via the browser entry or CI security packs, not inside `pragma lint`.
 
