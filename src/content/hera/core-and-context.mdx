@@ -660,12 +660,13 @@ export const billingOpenApi = HeraOpenApi.document({
 });
 ```
 
-## Signed Tokens (`HeraJws`)
+## Signed Tokens (`HeraJws`, `HeraOidc`)
 
-`HeraJws` (exported from `@sibylline-labs/hera` and `@sibylline-labs/hera/core`) signs compact tokens on WebCrypto with zero extra dependencies:
+`HeraJws` and `HeraOidc` (exported from `@sibylline-labs/hera` and `@sibylline-labs/hera/core`) sign and verify compact tokens on WebCrypto with zero extra dependencies:
 
 - **`HeraJws.signer(status)`**: Signs compact ES256 JWS tokens under the highest version of a `HeraConfig.keyring` of P-256 keys (`kid` = version) and exposes `signer.jwks` for relying parties.
 - **`HeraJws.rs256JwtSigner(status, { lifetimeSeconds, clockSkewSeconds? })`**: Signs short-lived RS256 JWTs over `{ iat, exp, iss }` with an RSA private key PEM held in a secret, such as a GitHub App's key.
+- **`HeraOidc.checkJwt(token, keys, rules)` & `HeraOidc.makeKeySets(options)`**: Verify JWTs signed by another party against pinned algorithms, issuer, audience, and claims, with bounded unknown-`kid` re-lookups.
 
 ### RS256 JWTs from a PEM (`HeraJws.rs256JwtSigner`)
 
@@ -709,3 +710,49 @@ Key guarantees:
 - **Clock & expiry window**: Reads Effect's `Clock`. `iat` is `clockSkewSeconds` (default `60`) before now; `exp` is `iat + lifetimeSeconds`, so `exp - iat` never exceeds the issuer's cap (for GitHub Apps, `600` with the default skew stays valid for 9 minutes from now).
 - **Option validation**: Throws `RangeError` when constructing the signer if `lifetimeSeconds` is not a positive safe integer or `clockSkewSeconds` is not a safe integer from `0` to below `lifetimeSeconds`.
 - **Fail-closed errors**: Fails with `HeraConfigError` (`unconfigured` when unset, `invalid` when malformed, under 2048 bits, encrypted, non-RSA, or rejected by WebCrypto). The reason names only the secret slot—never key material or raw runtime error causes. Build the signer where you mint tokens rather than at module scope so rotated secrets take effect immediately.
+
+### Verifying JWTs (`HeraOidc`)
+
+`HeraOidc` checks a JWT signed by another party—such as an identity provider's token or a client's `private_key_jwt` assertion:
+
+```ts
+import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
+import { HeraHttp, HeraOidc } from "@sibylline-labs/hera";
+
+const issuers = HeraOidc.makeKeySets({
+  lookup: (jwksUri) =>
+    HeraHttp.request({
+      url: jwksUri,
+      schema: HeraOidc.KeySet,
+      redirect: "refuse",
+      timeoutMs: 5_000,
+    }).pipe(Effect.map(({ data }) => data)),
+  ttlMs: 10 * 60_000,
+  againAfterMs: 30_000,
+  maxEntries: 50,
+});
+
+export const signedInAs = (token: string) =>
+  issuers
+    .check("https://login.example/.well-known/jwks.json", token, {
+      claims: Schema.Struct({ email: Schema.String }),
+      algorithms: ["RS256"],
+      issuer: "https://login.example",
+      audience: "https://api.example",
+      required: ["exp", "sub"],
+      toleranceMs: 30_000,
+    })
+    .pipe(
+      Effect.map(({ claims, registered }) => ({
+        userId: registered.sub,
+        email: claims.email,
+      })),
+    );
+```
+
+- **Every rule is required**: `algorithms` accepts only `"ES256"` and `"RS256"` (never `none` or HMAC). An empty `algorithms`, `issuer`, `audience`, or provided `subject`, or a `toleranceMs` outside `0` to 5 minutes, throws `RangeError` so unset config becomes a `503` rather than a skipped check. `makeKeySets` also throws `RangeError` if `againAfterMs` is not a positive finite number.
+- **Claims & bounds**: Tokens longer than `16_384` characters are refused before parsing; `HeraOidc.KeySet` accepts up to `64` public keys and rejects key sets containing private or symmetric keys. `exp` is always required whether or not it appears in `required`; `nbf` is checked when present. `audience` matches one of the token's audiences—inspect `registered.aud` if it must be the only one.
+- **Opaque refusals**: `checkJwt` and `check` fail with `"unknown_key"` or `"refused"` without echoing anything from the token. A failed `lookup` propagates its own error.
+- **Cached key sets & outage safety**: Keep `makeKeySets` at module scope for the isolate's lifetime. An unknown `kid` triggers at most one re-lookup per `againAfterMs` (claimed before the fetch starts so bursts of bogus `kid`s issue one lookup), and a failed lookup leaves the previously held keys intact. Always take the key set URL from configuration (never from the token) and use `https`.
+- **Held keys**: Use `HeraOidc.checkJwt(token, keys, rules)` when you already hold the key set in memory (for example keys registered by a client).

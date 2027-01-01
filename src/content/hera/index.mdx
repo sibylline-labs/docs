@@ -49,7 +49,7 @@ Because `@sibylline-labs/hera` powers V8 edge isolates, stateful Durable Objects
 
   subgraph Planes["Isolated Source Planes"]
     Core["Core Plane<br/>(./core, ./schema, ./config, ./flags, ./authority,<br/>./ctx, ./errors, ./fn, ./logger, ./telemetry,<br/>./http, ./object-store, ./openapi, ./v1/descriptors)"]
-    Server["Server Plane<br/>(./server, ./routes, ./rpc, ./durable-object, ./v1, ./workflow)"]
+    Server["Server Plane<br/>(./server, ./routes, ./edge, ./oauth, ./rpc, ./durable-object, ./v1, ./workflow)"]
     Agents["Durable Agents Plane<br/>(./agent, ./agent/telemetry)"]
     Cli["CLI + TUI Plane<br/>(./cli, ./cli/*, ./tui)"]
     Testing["Testing Plane<br/>(./testing/*)"]
@@ -80,8 +80,8 @@ Import only the plane your runtime needs. Pure libraries and shared packages can
 
 | Subpath | Plane | Ambient Types Needed | Primary Exports |
 | --- | --- | --- | --- |
-| `@sibylline-labs/hera` | Core + Server | `@cloudflare/workers-types` | `Hera` (`fn`, `decode`, `secret`, `hexKey`, `keyring`, `publicRoute`, `authedRoute`, `tenantRoute`, `router`, `prefixRouter`, `bffPassthrough`, `rpcMethod`, `rpcClient`, `queueConsumer`, `queueSend`, `worker`, `entry`, `createWorker`, `verifiedOrg`, `TenantDurableObject`, `KeyedDurableObject`, `getTenantStub`, `getTenantRunStub`, `SyncTx`), `HeraSchema`, `HeraConfig`, `HeraFlags`, `HeraCache`, `HeraRateLimit`, `HeraTelemetry`, `HeraError`, `HeraPublicCtx`, `HeraAuthedCtx`, `HeraTenantCtx`, `HeraLogger`, `HeraHttp`, `HeraJws`, `HeraWebhook`, `HeraMac`, `HeraStateMachine`, `HeraOutbox` |
-| `@sibylline-labs/hera/core` | Core | None | Full runtime-agnostic Core barrel (`HeraCache`, `HeraFlags`, `HeraSchema`, `HeraConfig`, `HeraAuthorityVerifier`, `HeraTelemetry`, `HeraError`, `HeraLogger`, `HeraHttp`, `HeraJws`, `HeraMac`, `HeraMacKey`, `HeraObjectStore`, `HeraOpenApi`) |
+| `@sibylline-labs/hera` | Core + Server | `@cloudflare/workers-types` | `Hera` (`fn`, `decode`, `secret`, `hexKey`, `keyring`, `publicRoute`, `authedRoute`, `tenantRoute`, `router`, `prefixRouter`, `bffPassthrough`, `rpcMethod`, `rpcClient`, `queueConsumer`, `queueSend`, `worker`, `entry`, `createWorker`, `verifiedOrg`, `TenantDurableObject`, `KeyedDurableObject`, `getTenantStub`, `getTenantRunStub`, `SyncTx`), `HeraSchema`, `HeraConfig`, `HeraFlags`, `HeraCache`, `HeraRateLimit`, `HeraTelemetry`, `HeraError`, `HeraPublicCtx`, `HeraAuthedCtx`, `HeraTenantCtx`, `HeraLogger`, `HeraHttp`, `HeraJws`, `HeraOidc`, `HeraWebhook`, `HeraMac`, `HeraStateMachine`, `HeraOutbox` |
+| `@sibylline-labs/hera/core` | Core | None | Full runtime-agnostic Core barrel (`HeraCache`, `HeraFlags`, `HeraSchema`, `HeraConfig`, `HeraAuthorityVerifier`, `HeraTelemetry`, `HeraError`, `HeraLogger`, `HeraHttp`, `HeraJws`, `HeraOidc`, `HeraMac`, `HeraMacKey`, `HeraObjectStore`, `HeraOpenApi`) |
 | `@sibylline-labs/hera/schema` | Core | None | `HeraSchema`, `OrgId`, `ActorId`, `RequestId`, `Ulid`, `Srn`, `parseSrn`, `ServiceName`, `EnvName`, `KeyName`, `GcpProjectId`, `LogfireProject`, `YakId`, `LinearIdentifier`, `ErrorSlug`, `brandedId`, `openStruct`, `decode`, `decodeResult`, `decodeResultStrict` |
 | `@sibylline-labs/hera/config` | Core | None | `HeraConfig`, `HeraEnv`, `HeraConfigError`, `Keyring`, `secret`, `hexKey`, `keyring`, `managedVariables`, `dials`, `dialReaders`, `positiveInt`, `positiveSecondsMs` |
 | `@sibylline-labs/hera/config/positive-int` | Core | None | `positiveInt`, `positiveSecondsMs` (imports nothing, for CLI start-up paths) |
@@ -99,6 +99,8 @@ Import only the plane your runtime needs. Pure libraries and shared packages can
 | `@sibylline-labs/hera/v1` | Core + Server | `@cloudflare/workers-types` | `HeraV1`, all `./v1/descriptors` exports, `verifier`, `doorRouter`, `queueDoor`, `bffClient`, `rpcBoundary`, `queueClient`, `refusalOf`, `decodeBffResponse`, `UNEXPECTED_RESPONSE` |
 | `@sibylline-labs/hera/server` | Server | `@cloudflare/workers-types` | `publicRoute`, `authedRoute`, `tenantRoute`, `router`, `prefixRouter`, `bffPassthrough`, `HeraWebhook`, `rpcMethod`, `rpcClient`, `queueConsumer`, `queueSend`, `worker`, `entry`, `createWorker`, `verifiedOrg`, `HeraRateLimit`, `TenantDurableObject`, `KeyedDurableObject`, `SyncTx` |
 | `@sibylline-labs/hera/routes` | Server | None | `publicRoute`, `authedRoute`, `tenantRoute`, `router`, `prefixRouter`, `bffPassthrough`, `matchRoutePath`, `matchPrefixRoute`, `resolveRequestId`, `HeraWebhook`, `HeraAuthorityRouteSpec`, `HeraAuthorityVerifierDefect` |
+| `@sibylline-labs/hera/edge` | Server | None | `exactOriginCors`, `registeredOrigin`, `withCors`, `originFreeEdgeCache`, `readThrough`, `AppOrigin`, `isLoopbackOrigin` |
+| `@sibylline-labs/hera/oauth` | Server | `@cloudflare/workers-types` | `ClientRegistry` (`configure`, `client`, `originStanding`, `migrations`), `OAuthGrants` (`configure`, `user`, `client`, `migrations`), `ClientAccessCodes` |
 | `@sibylline-labs/hera/rpc` | Server | None | `rpcMethod`, `rpcClient`, `isHeraRpcResult`, `extractTrailingRpcMeta`, `parseTraceparent`, `formatTraceparent`, `propagatingStub`, `HeraFilledStub`, `givenOptional` |
 | `@sibylline-labs/hera/durable-object` | Server | `@cloudflare/workers-types` | `TenantDurableObject`, `KeyedDurableObject`, `SyncTx`, `HeraOutbox`, `HeraJobScheduler`, `AlarmDriver`, `StorageAlarmDriver`, `HeraStateMachine`, `hasSqlTable`, `hasSqlTableTx`, `runDoor`, `runDoorSync`, `getTenantStub`, `orgDoName`, `getTenantRunStub`, `orgRunDoName` (aliased at `./worker`) |
 | `@sibylline-labs/hera/workflow` | Server | `@cloudflare/workers-types` | `Hera` (`fn`, `workflow`, `nonRetryable`), `HeraWorkflowStepError`, `isWorkflowEventType`, `WORKFLOW_EVENT_TYPE_PATTERN`, `WORKFLOW_MAX_BYTES` (imports `cloudflare:workflows`, excluded from root barrel) |
@@ -169,6 +171,11 @@ Import only the plane your runtime needs. Pure libraries and shared packages can
     title="Durable Workflows"
     description="Write Cloudflare Workflows as Effects with Hera.workflow and Hera.nonRetryable, replay-safe error codes, and local 1 MiB and event-type guards."
     href="/hera/workflows"
+  />
+  <LinkCard
+    title="External Clients"
+    description="Serve third-party web origins with exactOriginCors, originFreeEdgeCache, HeraOidc, ClientRegistry, and OAuthGrants Durable Objects."
+    href="/hera/external-clients"
   />
   <LinkCard
     title="Durable Agents & GenAI Telemetry"
