@@ -135,6 +135,18 @@ const playgroundCss = withBase("/mandate/playground/style.css", import.meta.env.
         </section>
 
         <DstSeedLab lab="mandate" />
+
+        <section class="card counterfoil" aria-labelledby="counterfoil-h" data-testid="counterfoil-cta">
+          <div class="eyebrow">Counterfoil · Eris / Sigil</div>
+          <h2 id="counterfoil-h">Five of five held? Join the Order of Battle.</h2>
+          <p class="muted small">
+            The Mandate Mafia keeps a public roll of recruits. Opus is <strong>#001</strong>, Harry is <strong>#002</strong>.
+            Draft codes are handed out at pubs; the roll itself is open to read.
+          </p>
+          <div class="actions wrap">
+            <a class="btn btn-primary" href="https://mafia.fluid.sibylline.group/mafia" rel="noopener noreferrer">See the Order of Battle</a>
+          </div>
+        </section>
       </div>
 
       <footer class="footer small muted">
@@ -173,6 +185,9 @@ const playgroundCss = withBase("/mandate/playground/style.css", import.meta.env.
   [data-attack-lab] summary { cursor: pointer; }
   [data-attack-lab] details ul { margin: 0.5rem 0 0; padding-left: 1.1rem; list-style: disc; }
   [data-attack-lab] details q { display: block; margin: 0.1rem 0 0.4rem; font-style: italic; overflow-wrap: anywhere; }
+  [data-attack-lab] .counterfoil { border-style: dashed; }
+  [data-attack-lab] .counterfoil h2 { margin: 0.25rem 0 0.5rem; }
+  [data-attack-lab] .counterfoil a.btn { text-decoration: none; }
   [data-attack-lab] .forgeries { margin: 0.75rem 0 0; padding: 0; list-style: none; }
   [data-attack-lab] .forgeries li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0.25rem 1rem; padding: 0.5rem 0; border-top: 1px solid var(--nb-border); font-size: 0.875rem; }
 </style>
