@@ -180,8 +180,20 @@ Reported by `G-Archetype` when a service's source uses a vendor, client, or arch
 **Fix:** Declare the vendor, client, key, or `durableObjects` entry in the service's `defineService`, or remove it from the source or Worker config.
 
 ### `arch-declaration-stale`
-Reported by `G-Archetype` when a vendor, client, or key declared in `pragma.ts` has no counterpart left in source, or when a declared `owns.durableObjects` class is no longer bound to itself, exported, or created in a migration in any mode of the service's Worker config. Services with `planned` set, services with no Worker config, and configs whose `exports` are built at run time skip stale `durableObjects` checks.
+Reported by `G-Archetype` when a vendor, client, or key declared in `pragma.ts` has no counterpart left in source, or when a declared `owns.durableObjects` class is no longer bound to itself, exported, or created in a migration in any mode of the service's Worker config. `G-Entrypoint` reports the same slug for a name in a door's `methods` that the entrypoint class does not have. Services with `planned` set, services with no Worker config, and configs whose `exports` are built at run time skip stale `durableObjects` checks.
 **Fix:** Delete the declaration, or restore the source or Worker config that uses it.
+
+### `pragma-allow-unused`
+Warning reported by `G-Manifest` in `pragma lint` when an `@pragma-allow` comment matches no finding on its line or the line below it (the code it excused is gone or the slug is misspelled). Left in place it would silence the next finding of that slug there.
+**Fix:** Delete the comment, or correct its slug or line.
+
+### `arch-method-undeclared`
+Reported by `G-Entrypoint` where an archetype sets `graph.handlerMethods: "declared"` (including `FinancialWorker` and `PciVaultWorker`), and for any class whose door lists `methods`. Any binding holder can call every public method on an exported Worker entrypoint, `durable-object`, or `RpcTarget` class; TypeScript `private` and `protected` do not hide a method at run time. Emits a warning when a single door stands for a whole class of several methods without listing them.
+**Fix:** Declare a door for the method or list it in a door's `methods`, or make it `#private`.
+
+### `finance-money-input-open`
+Reported by `G-Authority` where an archetype sets `graph.moneyDoor.closedInput` (including `FinancialWorker` and `PciVaultWorker`). The method behind a `money: true` door decodes its `Hera.rpcMethod` input with an open `Schema.Struct`, which drops undeclared keys without an error. Only the outermost schema is judged, and one that cannot be followed statically is not reported. No override applies.
+**Fix:** Decode the input with `HeraSchema.closedStruct`, which refuses undeclared keys.
 
 ### `ci-unreviewed-tag-deploy`
 Reported by `verifyVirtualWorkflows` (`@sibylline-labs/pragma/browser`). A workflow triggered on tag pushes deploys without a protected `environment:` or without checking `git merge-base --is-ancestor`.
