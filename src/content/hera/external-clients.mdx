@@ -1,0 +1,291 @@
+---
+title: "External Clients (CORS, Edge Cache, Registry & OAuth Grants)"
+description: "Expose your API safely to third-party web origins with exact-origin CORS, origin-free edge caching, a governed ClientRegistry Durable Object, and an OAuthGrants Durable Object."
+sidebar:
+  order: 12
+  label: "External Clients"
+---
+
+When third parties build front ends for your service, their pages call your API from their own origins, sign users in with OAuth 2.1, and must stay revocable at any moment. Hera ships five primitives for that boundary—keeping the state and safety invariants in the framework while your Worker owns the routes, consent pages, token signing, and mail delivery:
+
+| Export | Subpath | What it does |
+| --- | --- | --- |
+| `exactOriginCors` | `@sibylline-labs/hera/edge` | Reflects a caller's exact `Origin` only once a registry confirms it, on every exit (`200`, `4xx`, `5xx`, defects, `OPTIONS`) |
+| `originFreeEdgeCache` | `@sibylline-labs/hera/edge` | Stores one caller-free copy of public `200` `GET` data in `caches.default`, stripped of origins and cookies |
+| `HeraOidc` | `@sibylline-labs/hera`, `/core` | Verifies JWTs signed by another party against pinned rules and cached key sets ([see Functions, Context & HTTP](/hera/core-and-context#verifying-jwts-heraoidc)) |
+| `ClientRegistry` | `@sibylline-labs/hera/oauth` | One Durable Object per app (`client:<id>`) and origin (`origin:<sha256>`): lifecycle, permanent retirement, contact OTP, daily UTC quotas, and origin standing |
+| `OAuthGrants` | `@sibylline-labs/hera/oauth` | One Durable Object per user (`user:<id>`) and client (`client:<id>`): single-use PKCE `S256` codes, live grants, rotating refresh tokens, and `private_key_jwt` `jti` replay protection |
+
+<Aside type="note" title="Subpath-only exports">
+  `@sibylline-labs/hera/edge` and `@sibylline-labs/hera/oauth` are excluded from the root barrel. `@sibylline-labs/hera/edge` is pure TypeScript with no ambient type requirement and no `cloudflare:workers` import; `@sibylline-labs/hera/oauth` requires `@cloudflare/workers-types`.
+</Aside>
+
+## 1. Configuring the Two Durable Objects
+
+Extend each class with your Worker's choices. Nothing that widens access has a default: the jurisdiction, scopes, quotas, assertion window, and contact-code key are all explicit.
+
+```ts
+import * as Effect from "effect/Effect";
+import * as Redacted from "effect/Redacted";
+import * as Schema from "effect/Schema";
+import { AppOrigin, exactOriginCors, originFreeEdgeCache } from "@sibylline-labs/hera/edge";
+import { ClientRegistry, type HeraClientObjects, OAuthGrants } from "@sibylline-labs/hera/oauth";
+
+interface Env {
+  readonly REGISTRY: DurableObjectNamespace<Registry>;
+  readonly GRANTS: DurableObjectNamespace<Grants>;
+  readonly CONTACT_CODE_KEY?: string;
+}
+
+const Scope = Schema.Literals(["orders:read", "orders:write"]);
+const Details = Schema.Struct({
+  name: Schema.String.check(Schema.isMaxLength(64)),
+  contactEmail: Schema.String.check(Schema.isMaxLength(254)),
+  origins: Schema.Array(AppOrigin).check(Schema.isMaxLength(5)),
+  redirectUris: Schema.Array(Schema.String.check(Schema.isMaxLength(512))).check(
+    Schema.isMaxLength(5),
+  ),
+});
+
+const objects = (env: Env): HeraClientObjects => ({
+  registry: env.REGISTRY,
+  grants: env.GRANTS,
+  jurisdiction: "us",
+});
+
+export class Registry extends ClientRegistry.configure<Env, typeof Details, "read" | "checkout">({
+  service: "clients",
+  details: Details,
+  contactOf: ({ contactEmail }) => contactEmail,
+  originsOf: ({ origins }) => origins,
+  quotas: { read: 10_000, checkout: 200 },
+  objects,
+  otpKey: (env) =>
+    env.CONTACT_CODE_KEY === undefined ? undefined : Redacted.make(env.CONTACT_CODE_KEY),
+  sendNotice: ({ kind, clientId }) => Effect.logInfo("tell the contact", { kind, clientId }),
+}) {}
+
+export class Grants extends OAuthGrants.configure<Env, typeof Scope.Type>({
+  service: "clients",
+  scope: Scope,
+  assertionWindowMs: 6 * 60_000,
+}) {}
+```
+
+Access both objects through the typed clients, which pin the jurisdiction, name the object, execute a single attempt (no automatic retry), and preserve [`ClientAccessCodes`](#6-errors-and-log-events):
+
+```ts
+const app = (env: Env, clientId: string) =>
+  ClientRegistry.client<typeof Details, "read" | "checkout">(objects(env), env, clientId);
+
+const user = (env: Env, userId: string) =>
+  OAuthGrants.user<typeof Scope.Type>({ namespace: env.GRANTS, jurisdiction: "us", env }, userId);
+```
+
+- **Jurisdiction pinning**: Passing an empty or unset `jurisdiction` throws `RangeError` rather than naming an object outside every jurisdiction. On local `workerd` (which does not support jurisdictions), set `HERA_LOCAL_WORKERD=1` in `.dev.vars`—never on a deployed Worker.
+- **Caller authentication**: The IDs you pass become Durable Object names, so derive `userId` from a verified session and never from a request body. The objects enforce what belongs to whom, not who is calling them.
+
+## 2. App Lifecycle (`ClientRegistry`)
+
+`ClientRegistry` uses a closed `HeraStateMachine` where `deleted_retired` is terminal:
+
+<pre class="mermaid">{`stateDiagram-v2
+  [*] --> pending_contact
+  pending_contact --> active: redeemCode
+  active --> pending_contact: update (new contact)
+  active --> suspended: suspend
+  suspended --> active: reinstate
+  pending_contact --> deleted_retired: retire / purge
+  active --> deleted_retired: retire / purge
+  suspended --> deleted_retired: retire / purge
+  deleted_retired --> [*]`}</pre>
+
+| Method | Caller | Behavior |
+| --- | --- | --- |
+| `register`, `read`, `update` | App owner | `update` with a different `contactOf(details)` transitions back to `pending_contact` |
+| `issueCode`, `redeemCode`, `withdrawCode` | App owner | Single-use 6-digit contact verification code (see below) |
+| `standing`, `credentials`, `spend`, `addHolder` | Gateway / auth server | Reading an unknown app stores nothing |
+| `suspend`, `reinstate`, `purge` | Operator | Repeating `suspend`, `reinstate`, or `purge` changes nothing |
+| `retire` | App owner | `evenUnknown: true` permanently reserves an ID whose registration is still in flight |
+
+- **Permanent retirement & holder fan-out**: A retired app retains only its `deleted_retired` status so its ID can never be re-registered. Retiring also schedules a job to call `retireClient` on every user recorded via `addHolder`. Each failing holder backs off for one minute behind the rest so failing objects do not starve others, and the job logs `oauth.retire_failed` with the count of failures.
+- **Encoded vs. decoded details**: `ClientRegistry.configure` and `ClientRegistry.client` accept the schema itself (`typeof Details`). `register` and `update` take the **encoded** form (so an `AppOrigin` is a plain string and `Schema.DateFromString` is an ISO string). `read`, `credentials`, `contactOf`, `originsOf`, `mayReplace`, and `sendNotice` receive the **decoded** form. Details are stored as JSON; values that do not decode back identically (such as `Infinity`) are refused with `400`. Prefer schemas that round-trip cleanly through JSON (for example `Schema.Finite` rather than `Schema.Number`), because changes that still decode are not detected. Decoded values must cross Worker RPC (plain data or `Date`, not custom class instances such as `URL`). If a future schema rejects previously stored details, `purge` and `retire` still terminate the app.
+- **Contact codes**: `issueCode` returns `{ id, code, to }` for your Worker to send—never return `code` to the owner, since knowing it proves control of the contact address. If delivery fails, call `withdrawCode({ id })` so it does not count toward the hourly limit. Codes are HMAC-hashed under `otpKey` (minimum 32 characters; unset or shorter returns `503 secret_unconfigured`), valid for 5 minutes and 5 wrong guesses, and capped at `codesPerHour` (default `10`). Cap how many apps one owner can register so the hourly limit is not multiplied across apps.
+- **Daily UTC quotas**: `spend({ kind })` atomically checks that the app is `active` and increments the counter for the current UTC day. It returns `"ok"`, `"warning"` (at 80% or above), or `"exhausted"` (the final allowed call). Further calls fail with `429 rate_limited` and `retryAfter` set to the seconds until midnight UTC. Crossing 80% enqueues one `quota` notice per 24 hours; `sendNotice` runs from a job retried hourly for a day so mailer outages do not fail API requests.
+
+## 3. Exact-Origin CORS & Origin-Free Edge Cache (`@sibylline-labs/hera/edge`)
+
+```ts
+import * as Effect from "effect/Effect";
+import { exactOriginCors, originFreeEdgeCache } from "@sibylline-labs/hera/edge";
+import { ClientRegistry } from "@sibylline-labs/hera/oauth";
+
+export const door = (env: Env) =>
+  exactOriginCors({
+    isRegistered: (origin) => ClientRegistry.originStanding(objects(env), env, origin),
+    methods: ["GET", "POST"],
+    requestHeaders: ["authorization", "content-type"],
+    exposeHeaders: ["retry-after"],
+  });
+
+export const publicRead = (
+  request: Request,
+  env: Env,
+  ctx: ExecutionContext,
+  upstream: () => Promise<Response>,
+) =>
+  door(env).respond(
+    request,
+    Effect.promise(() =>
+      originFreeEdgeCache.readThrough({ url: request.url, seconds: 60, ctx }, upstream),
+    ),
+  );
+```
+
+### CORS Guarantees (`exactOriginCors`, `registeredOrigin`, `withCors`)
+
+- **Every exit is dressed**: `respond` answers CORS preflights (`OPTIONS` with `Access-Control-Request-Method`) with `204` and applies headers to whatever `serve` returns—including `4xx`, `5xx`, and defects (converted to a closed `503` while notifying `onDefect`). Turn expected Effect errors into `Response` values before handing `serve` to `respond`. WebSocket `101` upgrades pass through unchanged.
+- **Fail-closed & no wildcard**: `Access-Control-Allow-Origin` echoes only an exact `AppOrigin` confirmed by `isRegistered` (never `*`, never an inner response's header). Unregistered origins and registry lookup failures receive the reply without `Access-Control-Allow-Origin`. `Vary: Origin` is appended on every response (allowed or not) for downstream caches. `Access-Control-Allow-Credentials` is always stripped because external apps use bearer tokens, never cookies.
+- **Lookup timeouts & caching**: `exactOriginCors` imposes no timeout on `isRegistered` itself—put a timeout inside `isRegistered` (a timeout counts as failure and fails closed). `ClientRegistry.originStanding` checks the origin's hinted app list and asks each listed app's `standing`, so suspended apps lose access on the very next check; newly activated or reinstated apps appear once the `settle` job lists them. Caching `originStanding` with [`HeraCache`](/hera/core-and-context#per-isolate-caching-heracache) reduces Durable Object calls but delays suspension by the cache TTL—and with `staleIfErrorMs`, a failing registry would serve stale approvals.
+- **Loopback origins & preflight TTL**: `http://localhost` and `http://127.0.0.1` (with optional port) are rejected unless `allowLoopback: true`. `maxAgeSeconds` defaults to `600`.
+
+### Why the Cache Must Stay Origin-Free (`originFreeEdgeCache`)
+
+Cloudflare's `caches.default` ignores `Vary: Origin`: storing a response carrying `Access-Control-Allow-Origin: https://a.example` serves it verbatim to `https://b.example`. `originFreeEdgeCache.readThrough` avoids that leak by sorting query parameters, stripping fragments, storing only `200` responses rebuilt from raw body bytes plus `content-type` (`public, s-maxage=<seconds>`), returning callers `private, max-age=<seconds>` (plus optional `hitHeader: "hit" | "miss"`), and letting `exactOriginCors.respond` attach per-caller headers afterward. Non-`200` responses bypass the cache, and cache read/write errors fall back to `fetchFresh`.
+
+<Aside type="caution" title="Public responses only">
+  `readThrough` cannot tell a user-specific body from a public one. Use it only for `GET` responses whose body is identical for every caller.
+</Aside>
+
+## 4. Signing Users In (`OAuthGrants`)
+
+Your authorization server generates codes and tokens and passes only SHA-256 hex hashes to `OAuthGrants`. Encode the `userId` alongside the secret in both the authorization code and the refresh token so the token endpoint can route directly to the right `user:<id>` Durable Object.
+
+```ts
+import * as Effect from "effect/Effect";
+import { fn, sha256Hex } from "@sibylline-labs/hera/core";
+
+const mintSecret = () => crypto.randomUUID() + crypto.randomUUID();
+
+/** Call after consent, once the request's code_challenge_method is verified to be S256. */
+export const consent = fn("Auth.consent")(function* (
+  env: Env,
+  userId: string,
+  asked: { clientId: string; redirectUri: string; challenge: string },
+) {
+  yield* app(env, asked.clientId).addHolder({ holder: userId });
+  const code = mintSecret();
+  yield* user(env, userId).storeCode({
+    ...asked,
+    code: yield* Effect.promise(() => sha256Hex(code)),
+    scopes: ["orders:read"],
+  });
+  return code;
+});
+
+/** Token endpoint: sign an access token only when outcome is "granted". */
+export const exchange = fn("Auth.exchange")(function* (
+  env: Env,
+  userId: string,
+  form: { code: string; clientId: string; redirectUri: string | null; verifier: string },
+) {
+  const standing = yield* app(env, form.clientId).standing({});
+  if (standing?.status !== "active") return { error: "invalid_grant" as const };
+  const refresh = mintSecret();
+  const [code, next] = yield* Effect.promise(() =>
+    Promise.all([sha256Hex(form.code), sha256Hex(refresh)]),
+  );
+  const answer = yield* user(env, userId).redeem({ ...form, code, next });
+  return answer.outcome === "granted"
+    ? { refresh, scopes: answer.scopes }
+    : { error: "invalid_grant" as const };
+});
+```
+
+- **PKCE `S256` only**: `storeCode` requires a 43-character base64url challenge (`plain` challenges are rejected). `redeem` takes the raw `code_verifier` (RFC 7636) and computes its `S256` digest internally.
+- **Binding before reuse detection**: Both `redeem` and `rotate` verify `clientId` (and, for codes, `redirectUri` when provided and the PKCE verifier) *before* checking whether the code or refresh token was already spent. A wrong binding returns `{ outcome: "refused" }` and ends nothing—even for a previously spent credential. Return `invalid_grant` for both `"refused"` and `"reused"` without distinguishing them.
+- **Replay kills the grant**: A second use of a valid code or refresh token with matching bindings returns `{ outcome: "reused" }` and atomically revokes the entire grant and every token descended from it. Spent refresh tokens remain recorded until the grant expires or is revoked; spent codes remain for roughly one day. Concurrent overlapping refreshes count as reuse, so clients must not retry an ambiguous refresh request.
+- **Always check standing**: Grants do not track whether the app is still active. Call `standing({})` before minting each access token. Access tokens remain valid until expiry, so keep their lifetime short.
+- **Default lifetimes**: `codeTtlMs` defaults to `60_000` (60 s); `refreshTtlMs` defaults to 30 days. Both and `assertionWindowMs` must be positive safe integers (else `RangeError`).
+- **Scope schema**: `scope` must decode and encode identically (`Schema.Codec<Scope, Scope>`). Stored grants are re-read through it.
+- **Connected-app management**: `listGrants({})` returns up to 200 live grants newest first (`{ grantId, clientId, scopes, createdAt }`). `revokeGrant({ grantId })` atomically removes one grant, its refresh tokens, and any unused code for that app. `revokeClient({ clientId })` removes all grants for an app; `close({})` marks an account closed against new grants.
+
+### Server-to-Server Assertions (`private_key_jwt`)
+
+After verifying the assertion JWT with [`HeraOidc.checkJwt`](/hera/core-and-context#verifying-jwts-heraoidc), record its hashed `jti` on the `client:<id>` object:
+
+```ts
+import * as Effect from "effect/Effect";
+import { fn, sha256Hex } from "@sibylline-labs/hera/core";
+import { OAuthGrants } from "@sibylline-labs/hera/oauth";
+
+export const firstUse = fn("Auth.firstUse")(function* (
+  env: Env,
+  clientId: string,
+  assertion: { jti: string; exp: number },
+  toleranceMs: number,
+) {
+  const jti = yield* Effect.promise(() => sha256Hex(assertion.jti));
+  const client = OAuthGrants.client({ namespace: env.GRANTS, jurisdiction: "us", env }, clientId);
+  return (yield* client.spendAssertion({ jti, expiresAt: assertion.exp * 1000 + toleranceMs }))
+    .first;
+});
+```
+
+Assertions whose `expiresAt` extends past `assertionWindowMs` from now are refused, because their `jti` would be swept before the assertion expired. Set `assertionWindowMs` to the maximum assertion lifetime plus clock tolerance.
+
+## 5. Extending Subclasses
+
+Both configured classes are standard [`KeyedDurableObject`s](/hera/durable-objects-and-outbox). Spread `Base.jobs` when adding custom jobs so Hera's built-in jobs continue to run:
+
+```ts
+import * as Effect from "effect/Effect";
+import { OAuthGrants } from "@sibylline-labs/hera/oauth";
+
+const Base = OAuthGrants.configure<Env, typeof Scope.Type>({
+  service: "clients",
+  scope: Scope,
+  assertionWindowMs: 360_000,
+});
+
+export class AuditedGrants extends Base {
+  static override readonly jobs = {
+    ...Base.jobs,
+    audit: (_now: number) => Effect.succeed(null),
+  };
+}
+```
+
+Passing `migrations` replaces Hera's migration list (for attaching to existing storage that already defines the tables of `ClientRegistry.migrations` or `OAuthGrants.migrations` with matching columns). For a new object with extra tables, spread Hera's migrations and append the next version.
+
+## 6. Errors and Log Events
+
+Both objects fail with `ClientAccessCodes` (`urn:hera:error:<code>`). Typed clients (`ClientRegistry.client`, `OAuthGrants.user`, `OAuthGrants.client`) preserve them automatically.
+
+| Code | HTTP Status | When |
+| --- | --- | --- |
+| `invalid_client` | 401 | A call or operator action names an unknown or retired app |
+| `contact_unverified` | 403 | `spend` on an app whose contact address is not yet confirmed |
+| `client_suspended` | 403 | `spend` or `update` on a suspended app |
+| `app_not_found` | 404 | Unknown, retired, or not owned by the caller (indistinguishable) |
+| `app_not_active` | 409 | `addHolder`, or `suspend` / `reinstate` from an invalid state |
+| `client_id_taken` | 409 | `register` under an active, pending, suspended, or retired ID |
+| `details_fixed` | 409 | `mayReplace` rejected an `update` |
+| `contact_confirmed` | 409 | `issueCode` on an app past `pending_contact` |
+| `contact_refused` | 422 | Wrong, spent, expired, or locked contact code |
+| `consent_refused` | 422 | `storeCode` for a retired app or closed account |
+| `wrong_object` | 400 | Method called on the wrong object kind (use the typed clients) |
+
+Exhausting a daily quota or `codesPerHour` returns `rate_limited` (`429`) with `retryAfter`. An unset or under-32-character `otpKey` returns `secret_unconfigured` (`503`). Unexpected store failures return `503` and log `oauth.failed` with `operation` and `error_name` only.
+
+Structured log events carry IDs and never secret values:
+
+- Lifecycle: `client.registered@1`, `client.activated@1`, `client.suspended@1`, `client.reinstated@1`, `client.retired@1`, `client.quota_warned@1`, `client.quota_exhausted@1`
+- Security & operational: `oauth.grant_reused`, `oauth.code_locked`, `oauth.notice_failed`, `oauth.retire_failed`, `oauth.failed`
+
+## 7. Exports
+
+| Subpath | Exports |
+| --- | --- |
+| `@sibylline-labs/hera/edge` | `exactOriginCors`, `registeredOrigin`, `withCors`, `originFreeEdgeCache`, `readThrough`, `AppOrigin`, `isLoopbackOrigin`, `HeraCorsPolicy`, `HeraIsRegisteredOrigin`, `RegisteredOrigin`, `HeraEdgeCacheStore`, `HeraReadThroughOptions` |
+| `@sibylline-labs/hera/oauth` | `ClientRegistry` (`configure`, `client`, `originStanding`, `migrations`), `OAuthGrants` (`configure`, `user`, `client`, `migrations`), `ClientAccessCodes`, `HeraPinnedNamespace`, `HeraClientObjects`, `HeraClientRegistryOptions`, `HeraClientNotice`, `HeraClientNoticeKind`, `HeraClientStatus`, `HeraLiveClientStatus`, `HeraClientStanding`, `HeraOwnedClient`, `HeraQuotaBucket`, `HeraOAuthGrantsOptions`, `HeraStoreCode`, `HeraRedeemCode`, `HeraRotateRefresh`, `HeraSpendAssertion`, `HeraGrantOutcome`, `HeraListedGrant` |
