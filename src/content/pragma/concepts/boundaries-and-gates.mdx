@@ -54,7 +54,7 @@ External trust anchors (`srn:res:...` not held in estate custody) must carry a `
 - `https://<url>` (loopback `http://127.0.0.1`, `localhost`, or `[::1]` allowed for local dev/test)
 - `eth_call:<chain>:<addr>:<calldata>[:<expectedPrefix>]`
 
-Supply live verification results through `pragma.observations.json` (or `--observations <file>`). Each entry records `observed`, `env` (matching `/^[a-z0-9][a-z0-9._-]{0,63}$/`), and optional freshness metadata (`observed_at`, `ttl_seconds` defaulting to `86400` on `https:` and `eth_call:`, `stale`, `deploy_sha`). Observations are **environment-monotonic**: a `dev` observation never satisfies a `prod` service (`env-anchor-mismatch`), and expired observations fail closed.
+Supply live verification results through `pragma.observations.json` (picked up from the scanned directory, or passed with `--observations <file>`). Each entry records `observed`, `env` (matching `/^[a-z0-9][a-z0-9._-]{0,63}$/`), and optional freshness metadata (`observed_at`, `ttl_seconds` defaulting to `86400` on `https:` and `eth_call:`, `stale`, `deploy_sha`). Observations are **environment-monotonic**: a `dev` observation never satisfies a `prod` service (`env-anchor-mismatch`), and expired observations fail closed.
 
 ## Directory Rules (`pragma.ts`) & Property Packs
 

@@ -38,7 +38,22 @@ sidebar:
   Coding agents can call `pragma inspect <service>` to read a service's declared boundaries in under 10 lines, then mutate `pragma.ts` through `pragma add door|client` or `pragma scaffold service`. On refusal, Pragma restores bytes on disk and prints one `refused: <reason>` line naming the right architectural move (for example suggesting `pragma scaffold service <vendor>-ingest --archetype IngestWorker`). The same helpers are exported from `@sibylline-labs/pragma/io` (`addDoor`, `addClient`, `scaffoldService`).
 </Aside>
 
-## GitHub Action (`sibylline-labs/pragma@v1`)
+## Runtime Evidence (`--observations`)
+
+Pragma makes no network calls. To hold external `srn:res:` trust anchors to live evidence, pass `--observations <file>` to `lint`, `graph`, `check` or `diff`, place `pragma.observations.json` in the scanned directory, or set the Action's `observations` input:
+
+```json title="pragma.observations.json"
+{
+  "anchors": [{ "srn": "srn:res:idp/jwks", "observed": true, "env": "prod", "probe": "https://idp.example.com/.well-known/jwks.json" }],
+  "service_envs": { "acme-accounts": "prod" }
+}
+```
+
+An anchor observed `false` blocks with `trust-anchor-unobserved`, and an anchor from another environment blocks with `env-anchor-mismatch`. An anchor with `onStale: "freeze"` that is unobserved or stale blocks with `finance-anchor-frozen`.
+
+## GitHub Action (`sibylline-labs/pragma@v2.0.0-alpha14`)
+
+Pin an explicit `v2.0.0-alpha*` tag while Pragma 2.0 is in prerelease.
 
 | Input | Default | Meaning |
 | --- | --- | --- |
@@ -182,6 +197,10 @@ Reported by `G-Archetype` when a service's source uses a vendor, client, or arch
 ### `arch-declaration-stale`
 Reported by `G-Archetype` when a vendor, client, or key declared in `pragma.ts` has no counterpart left in source, or when a declared `owns.durableObjects` class is no longer bound to itself, exported, or created in a migration in any mode of the service's Worker config. `G-Entrypoint` reports the same slug for a name in a door's `methods` that the entrypoint class does not have. Services with `planned` set, services with no Worker config, and configs whose `exports` are built at run time skip stale `durableObjects` checks.
 **Fix:** Delete the declaration, or restore the source or Worker config that uses it.
+
+### `arch-client-binding-mismatch`
+Reported by `G-Archetype` when a client factory in a `Hera.createWorker` `clients` bag calls `rpcClient` or `httpRpcClient` on a binding whose resolved target is not the service declared for that key in `defineService({ clients })`. With a Worker config that binds the name, the config's target service is compared with the declared one; without it, the binding name must uniquely match the declared client's key or target service name. Services with `planned` set are skipped.
+**Fix:** Wire the client factory to the binding that targets the declared client, or update `defineService`.
 
 ### `pragma-allow-unused`
 Warning reported by `G-Manifest` in `pragma lint` when an `@pragma-allow` comment matches no finding on its line or the line below it (the code it excused is gone or the slug is misspelled). Left in place it would silence the next finding of that slug there.

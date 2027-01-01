@@ -24,11 +24,11 @@ Architecture diagrams rot within weeks of being drawn, and trust boundaries erod
   </LinkButton>
 </div>
 
-<PackageManagers pkg="@sibylline-labs/pragma" dev />
+<PackageManagers pkg="@sibylline-labs/pragma@next" dev />
 
 <CopyPrompt
   label="Copy agent setup prompt"
-  text="Install @sibylline-labs/pragma as a dev dependency (`bun add -d @sibylline-labs/pragma`), read https://docs.sibylline.group/pragma/quickstart/index.md, declare directory rules in `pragma.ts` and this repository's objects, keys, doors, clients, and verifiers, run `pragma lint .`, and add `.github/workflows/pragma.yml`."
+  text="Install @sibylline-labs/pragma as a dev dependency (`bun add -d @sibylline-labs/pragma@next`), read https://docs.sibylline.group/pragma/quickstart/index.md, declare directory rules in `pragma.ts` and this repository's objects, keys, doors, clients, and verifiers, run `pragma lint .`, and add `.github/workflows/pragma.yml`."
 />
 
 ## What Pragma Guarantees
@@ -52,6 +52,24 @@ Architecture diagrams rot within weeks of being drawn, and trust boundaries erod
   Engine --> Gates
   Engine --> Out
   Gates --> Out`}</pre>
+
+## Graph IR and `pragma.ts` Layers
+
+The `1.0.0-alpha1` graph IR and Pragma 2.0 `pragma.ts` files are one layered architecture, not competing API generations:
+
+- **Graph IR (`1.0.0-alpha1`, `GraphV1`):** the frozen intermediate representation (`srn:` nodes, `calls` and `reads` edges, and verifier transitions) and the six gates, extracted from TypeScript and Python source. The `./v1`, `./v1/contracts` and `./v1/io` export aliases and the `pragma-v1` CLI alias keep existing graph tooling working.
+- **Directory layer (`pragma.ts`):** cascading TypeScript files (`defineEstate`, `defineService`, `defineArchetype`, `defineZone`) and property packs (`./arch`, `./finance`) that replace YAML manifests and enforce whole-service boundaries, ownership, zones and simulation-test obligations. Doors and clients declared in `defineService` project into `GraphV1`, so one `pragma lint` or `pragma check` run verifies both layers.
+
+## Compatibility
+
+| Component | Supported version | Notes |
+| --- | --- | --- |
+| `@sibylline-labs/pragma` | `2.0.0-alpha14` (`@next`) | npm `latest` stays on `0.8.0` until 2.0 GA |
+| `@sibylline-labs/hera` | `>= 0.4.1` (optional) | `Hera.createWorker` consumes `defineService(...)` structurally; Pragma does not depend on Hera |
+| Effect | `^4.0.0` | Used only by the GitHub Action runner; the `.`, `./contracts`, `./arch`, `./finance` and `./browser` entries are Effect-free and do no I/O |
+| Bun | `>= 1.2` | Required for the CLI |
+| TypeScript | `>= 5.8`, including `6.x` | Public exports typecheck under `exactOptionalPropertyTypes: true` |
+| Python | Static `.py` scan | No Python runtime or `mypy` needed |
 
 ## Start Here
 
