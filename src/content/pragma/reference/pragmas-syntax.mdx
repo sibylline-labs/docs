@@ -232,7 +232,7 @@ apps/orders/src/adapters/pragma.ts   defineZone: extra limits for this subtree
 - Every source file belongs to the service in the nearest enclosing `pragma.ts`, plus every enclosing `defineZone` (nested zones only add limits; they cannot relax enclosing rules).
 - Archetype names, object IDs, service names, and door SRNs must be unique across the repository (`pragma-ts-duplicate`).
 - Spreads, computed keys, dynamic variables, and unknown fields fail `pragma-ts-unreadable`; unresolved symbols or packs fail `pragma-ts-unresolved`.
-- Inline overrides use `// @pragma-allow <slug>: <reason>` (`# @pragma-allow ...` in `.py` files) on the line or the line above it. Standard archetypes default to `overrides: { mode: "warn-and-log" }`; zones default to `"deny"`.
+- Inline overrides use `// @pragma-allow <slug>: <reason>` (`# @pragma-allow ...` in `.py` files) on the line or the line above it. Standard archetypes default to `overrides: { mode: "warn-and-log" }`; zones default to `"deny"`. A comment that matches nothing is a `pragma-allow-unused` warning in `pragma lint`, and a marker inside a string literal is not a comment.
 
 ### Property Packs
 
@@ -268,6 +268,21 @@ Define `RegisteredOrigin` in your gateway and mint it after looking the origin u
 ### Reconciling `owns.durableObjects`
 
 `pragma lint` compares `owns.durableObjects` against each service's `cloudflare.config.ts` or `wrangler.*` by class name, with no source graph required. A class the Worker config binds to itself or exports as a live `durable-object` (excluding `deleted`, `renamed`, and `transferred` tombstones) must appear in `owns.durableObjects` (`arch-declaration-missing`), under every archetype including `durableObjects: "owned-only"` and `"forbidden"`. A binding to another Worker's class is not ownership. A declared class that no mode of the Worker config binds to itself, exports, or creates in a migration is reported as `arch-declaration-stale`. Services with `planned` set or no Worker config are skipped; when `exports` is built at run time (for example via `Object.fromEntries`), bound classes are still checked for missing declarations, nothing is called stale, and unbound exports are not seen.
+
+### Handler Methods and Money Door Inputs
+
+A binding holder can call every public method of an exported Worker entrypoint, `durable-object`, or `RpcTarget` class. Where an archetype sets `graph.handlerMethods: "declared"` (as `FinancialWorker` and `PciVaultWorker` do in `FinancePropertyPack`), each method needs a door (`arch-method-undeclared`):
+
+| Door declaration | Methods covered |
+| --- | --- |
+| `entrypoint: "Till", methods: ["charge", "refund"]` | Those named methods of the class exported as `Till` |
+| `entrypoint: "Till"` | Every method of `Till` (emits a warning when the class has several methods, because a new one would pass) |
+| No `entrypoint` | Names listed in `methods`, or the single method matching its key or SRN tail (`write-key` maps to `writeKey`); set `entrypoint` if two entrypoints share the name |
+
+- Only doors whose `exposure` is absent or `"binding"` count. A door that lists `methods` is held to its list under any archetype, and a listed name the class lacks is `arch-declaration-stale`.
+- TypeScript `private`, getters, and accessors count because RPC serves them. `#private`, static and arrow-function members, `override`, and runtime-reserved handlers (`fetch`, `alarm`, `webSocketMessage`, etc.) do not.
+- A class declared in `owns.durableObjects` is treated as internal to its service, because `arch-do-ownership-violation` refuses a binding from another service with a `pragma.ts`.
+- Archetypes can also set `graph.moneyDoor: { requireMandate, forbidOpen, closedInput }`. When `closedInput` is `true` (as on `FinancialWorker` and `PciVaultWorker`), the entrypoint method behind a `money: true` door may not decode its `Hera.rpcMethod` input with an open `Schema.Struct` (`finance-money-input-open`); decode it with `HeraSchema.closedStruct`.
 
 ### Moving from Legacy YAML Manifests
 
