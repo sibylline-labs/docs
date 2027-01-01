@@ -17,6 +17,7 @@ This page tracks the current operational caps, retention boundaries, and deliber
 ## Concurrency, payload, and lease bounds
 
 - **Concurrent WebSocket sockets:** Up to **64** concurrent WebSocket connections per organization on paid plans (**6** on the Free Tier). Multiplexing multiple local sessions through one `eris bus run` daemon consumes a single socket per machine.
+- **Local daemon session cap:** One `eris bus run` daemon holds up to **64** attached local sessions (keyed and keyless together) by default, configurable from **1** to **256** with `eris bus run --max-sessions <n> --detach`. The bus directory remembers the value across restarts, auto-starts, and upgrades, and forgets it when copied to another machine.
 - **Fleet roster cap:** Live presence (`roster`) tracks up to **256** attached sessions per organization.
 - **Subscription & frame limits:** Each session or `obl_` lease can hold up to **32** channel subscription patterns. Channel message bodies cap at **2,048 UTF-8 bytes** inside a `16,384`-byte wire frame. Replay pages return up to **100** envelopes per request.
 - **Lease TTL ceiling:** Sandbox `obl_` leases are bounded between **60 seconds** and **86,400 seconds (24 hours)**.

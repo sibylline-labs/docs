@@ -14,8 +14,8 @@ Every command supports the global `--output json` (or `--json`) flag for machine
 
 | Command | Key flags | Purpose |
 | --- | --- | --- |
-| `eris bus run` | <ul><li><code>--detach</code></li><li><code>--replace</code></li><li><code>--new-machine-id</code></li></ul> | Start or replace the local Event Bus daemon (one per bus directory; exits `0` if already running) |
-| `eris bus status` | — | Show daemon PID, version, uptime, hub connection state, attached sessions, and active patterns |
+| `eris bus run` | <ul><li><code>--detach</code></li><li><code>--replace</code></li><li><code>--new-machine-id</code></li><li><code>--max-sessions &lt;n&gt;</code></li></ul> | Start or replace the local Event Bus daemon (one per bus directory; exits `0` if already running). `--max-sessions` takes over and remembers the per-directory session cap (`1`–`256`, default `64`) across restarts and upgrades |
+| `eris bus status` | — | Show daemon PID, version, uptime, hub connection state, attached sessions against the session cap (`max_sessions` in JSON), and active patterns |
 | `eris bus subscribe` | <ul><li><code>--from-now</code></li><li><code>--backlog</code></li><li><code>--preset tpm\|tpm-intake</code></li><li><code>--where &lt;clause&gt;</code></li><li><code>--exclude &lt;clause&gt;</code></li><li><code>--type &lt;t,...&gt;</code></li><li><code>--exclude-type &lt;t,...&gt;</code></li><li><code>--session &lt;pid&gt;</code></li><li><code>--session-key &lt;key&gt;</code></li></ul> | Subscribe a session to exact subjects, prefix globs, or `!subject` exclusions with optional filter clauses |
 | `eris bus unwatch` | <ul><li><code>--all</code></li><li><code>--session &lt;pid&gt;</code></li><li><code>--session-key &lt;key&gt;</code></li></ul> | Remove subscribed patterns (or all patterns with `--all`) from a session |
 | `eris bus pending` | <ul><li><code>--channel-session &lt;id&gt;</code></li><li><code>--new</code></li><li><code>--wakes</code></li><li><code>--wait</code></li><li><code>--session &lt;pid&gt;</code></li><li><code>--session-key &lt;key&gt;</code></li></ul> | List unhandled subscribed events and, with `--channel-session`, channel messages |
