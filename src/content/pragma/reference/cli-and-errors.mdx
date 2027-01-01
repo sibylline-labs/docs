@@ -175,6 +175,14 @@ A `pragma.ts` file uses spreads, computed keys, dynamic variables, or unknown fi
 A legacy `pragma.yaml`, `eris.yaml`, or `pragma.boundaries.yaml` manifest was found on HEAD.
 **Fix:** Migrate service declarations to `pragma.ts` (`defineEstate` / `defineService`) and delete the legacy YAML files.
 
+### `arch-declaration-missing`
+Reported by `G-Archetype` when a service's source uses a vendor, client, or archetype-limited key that its `pragma.ts` does not declare, or when its `cloudflare.config.ts` or `wrangler.*` binds to itself or exports a live `durable-object` class that `owns.durableObjects` omits. The `owns.durableObjects` check requires no source graph, sits at line 1 of the Worker config, and skips services with `planned` set. Bindings to another Worker's `durable-object` class are not ownership.
+**Fix:** Declare the vendor, client, key, or `durableObjects` entry in the service's `defineService`, or remove it from the source or Worker config.
+
+### `arch-declaration-stale`
+Reported by `G-Archetype` when a vendor, client, or key declared in `pragma.ts` has no counterpart left in source, or when a declared `owns.durableObjects` class is no longer bound to itself, exported, or created in a migration in any mode of the service's Worker config. Services with `planned` set, services with no Worker config, and configs whose `exports` are built at run time skip stale `durableObjects` checks.
+**Fix:** Delete the declaration, or restore the source or Worker config that uses it.
+
 ### `ci-unreviewed-tag-deploy`
 Reported by `verifyVirtualWorkflows` (`@sibylline-labs/pragma/browser`). A workflow triggered on tag pushes deploys without a protected `environment:` or without checking `git merge-base --is-ancestor`.
 **Fix:** Add a protected `environment:` to each deploy job and verify the tagged commit is on `main`.

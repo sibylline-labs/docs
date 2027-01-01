@@ -265,6 +265,10 @@ Define `RegisteredOrigin` in your gateway and mint it after looking the origin u
 - If both `pragma.ts` and source declare the same door or call, it appears once using the source declaration.
 - Services with `planned` set emit nothing. `defineObject`, `defineTransition`, `verifier`, and door `mints` stay in source files.
 
+### Reconciling `owns.durableObjects`
+
+`pragma lint` compares `owns.durableObjects` against each service's `cloudflare.config.ts` or `wrangler.*` by class name, with no source graph required. A class the Worker config binds to itself or exports as a live `durable-object` (excluding `deleted`, `renamed`, and `transferred` tombstones) must appear in `owns.durableObjects` (`arch-declaration-missing`), under every archetype including `durableObjects: "owned-only"` and `"forbidden"`. A binding to another Worker's class is not ownership. A declared class that no mode of the Worker config binds to itself, exports, or creates in a migration is reported as `arch-declaration-stale`. Services with `planned` set or no Worker config are skipped; when `exports` is built at run time (for example via `Object.fromEntries`), bound classes are still checked for missing declarations, nothing is called stale, and unbound exports are not seen.
+
 ### Moving from Legacy YAML Manifests
 
 1. For each `pragma.yaml` or `eris.yaml` naming a `service:`, add a `pragma.ts` in the same directory with `defineService("<name>", { archetype })`.
