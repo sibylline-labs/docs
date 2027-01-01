@@ -241,6 +241,13 @@ apps/orders/src/adapters/pragma.ts   defineZone: extra limits for this subtree
 | `@sibylline-labs/pragma/arch` | <ul><li><code>ArchPropertyPack</code></li><li><code>EdgeGateway</code></li><li><code>OrgPlane</code></li><li><code>DomainWorker</code></li><li><code>IngestWorker</code></li><li><code>Bff</code></li><li><code>LiquidZone</code></li><li><code>OrgTenant</code></li></ul> | `warn-and-log` (`deny` on `LiquidZone`) |
 | `@sibylline-labs/pragma/finance` | <ul><li><code>FinancePropertyPack</code></li><li><code>FinancialWorker</code></li><li><code>PciVaultWorker</code></li><li><code>LiquidAdapter</code></li><li><code>CUSTODY_FIELDS</code></li></ul> | `deny` (all archetypes) |
 
+In `ArchPropertyPack`, `OrgPlane` and `DomainWorker` attach `sec-empty-secret-compare` and `sec-raw-sql-interpolation`. `EdgeGateway` attaches two CORS rules over `src/**/*.ts` and `.tsx` (TSX matches report under `-tsx` rule IDs; `Bff` does not run them):
+
+- **`sec-no-wildcard-cors`:** Flags `*` in `Access-Control-Allow-Origin` and `cors()` / `middlewareCors()` calls with no named origin list (`origin` / `allowedOrigins`), an empty array, or `*`.
+- **`sec-no-unvalidated-origin-reflect`:** Allows writing `Access-Control-Allow-Origin` only via `headers.set` from a parameter typed `RegisteredOrigin`. Deleting, reading, or comparing the header name is allowed. Every call named `cors` or `middlewareCors` (even with named origins), every cast (`as`, `satisfies`, or `<RegisteredOrigin>` in `.ts`) to `RegisteredOrigin`, and other writers such as `setHeader` (even with a typed value) are flagged and need `// @pragma-allow arch-ast-rule-violation: <reason>`.
+
+Define `RegisteredOrigin` in your gateway and mint it after looking the origin up (with a schema brand or type guard, since casts are reported); Pragma matches the type name. Because these archetypes attach `ast.astGrepRules`, `pragma lint` requires `ast-grep` on `PATH` (including in the GitHub Action, which does not install it) and fails closed with `ast-grep-failed` if missing.
+
 ### Doors and Clients Declared in `pragma.ts`
 
 `pragma graph`, `lint`, `check`, and `diff` add doors and clients declared inside `defineService` to the `1.0.0-alpha1` graph with `provenance: "declared"`, so a service can declare its boundaries in `pragma.ts` alone without duplicating source wrappers:
@@ -270,5 +277,5 @@ YAML manifests fail HEAD checks with `yaml-manifest-deprecated` (accepted on `--
 
 `@sibylline-labs/pragma/browser` runs zero-I/O verification over an in-memory `Record<string, string>` (`path -> source`) with no Node, Bun, or network APIs:
 
-- **`verifyVirtualRepo(files, opts?)`:** Parses and verifies `pragma.ts` rules and source files in memory. Archetypes listing `sec-empty-secret-compare` or `sec-raw-sql-interpolation` in `ast.astGrepRules` execute those two built-in rules via `IN_MEMORY_AST_GREP_RULES` unless external `{ astGrepHits }` are supplied. Pass `{ base }` for base-to-head comparison.
+- **`verifyVirtualRepo(files, opts?)`:** Parses and verifies `pragma.ts` rules and source files in memory. Archetypes listing `sec-empty-secret-compare` or `sec-raw-sql-interpolation` in `ast.astGrepRules` execute those two built-in rules via `IN_MEMORY_AST_GREP_RULES` unless external `{ astGrepHits }` are supplied; `EdgeGateway`'s `sec-no-wildcard-cors` and `sec-no-unvalidated-origin-reflect` rules are not run in memory. Pass `{ base }` for base-to-head comparison.
 - **`verifyVirtualWorkflows(files)`:** Checks in-memory `.github/workflows/*.{yml,yaml}` files and returns `WorkflowFinding` entries (`slug`, `file`, `line`, `message`, `fix`) for `ci-unreviewed-tag-deploy`, `ci-unprotected-secret-workflow`, and `ci-workflow-unparseable`.
