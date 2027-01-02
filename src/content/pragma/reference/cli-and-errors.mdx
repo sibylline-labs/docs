@@ -205,8 +205,8 @@ A service holds a key whose category or name prefix its archetype forbids.
 **Fix:** Move the key to a service whose archetype allows it.
 
 ### `arch-ingest-must-queue`
-A service whose archetype sets `mustTerminateOn: "queue"` publishes to no queue, or calls another service synchronously.
-**Fix:** Publish to a queue client (`via: "queue:push"`) in place of a synchronous call.
+A service whose archetype sets `mustTerminateOn: "queue"` publishes to no queue, or calls another service synchronously outside a queue door.
+**Fix:** Publish to a queue client (`via: "queue:push"`) in place of a synchronous call. A call made while consuming a queue stays synchronous when the client names that `exposure: "queue"` door in `from` (see [Queue-consumer doors](/pragma/reference/pragmas-syntax#queue-consumer-doors)).
 
 ### `arch-isolated-call`
 A service has a client to a service it lists in `isolatedFrom`.

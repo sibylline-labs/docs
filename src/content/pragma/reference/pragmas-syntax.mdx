@@ -288,6 +288,29 @@ A binding holder can call every public method of an exported Worker entrypoint, 
 - A class declared in `owns.durableObjects` is treated as internal to its service, because `arch-do-ownership-violation` refuses a binding from another service with a `pragma.ts`.
 - Archetypes can also set `graph.moneyDoor: { requireMandate, forbidOpen, closedInput }`. When `closedInput` is `true` (as on `FinancialWorker` and `PciVaultWorker`), the entrypoint method behind a `money: true` door may not decode its `Hera.rpcMethod` input with an open `Schema.Struct` (`finance-money-input-open`); decode it with `HeraSchema.closedStruct`.
 
+### Queue-consumer doors
+
+A Worker that ingests into a queue may also consume from one. Under `graph.mustTerminateOn: "queue"`, a synchronous client passes when its `from` is the `door` of a door of the same service with `exposure: "queue"`:
+
+```ts
+doors: {
+  drain: defineDoor({
+    door: "srn:door:acme-ingest/drain",
+    exposure: "queue",
+    accepts: ["srn:obj:acme/event#recorded"],
+  }),
+},
+clients: {
+  settle: defineClient({
+    to: "srn:door:acme-billing/rpc",
+    from: "srn:door:acme-ingest/drain",
+    via: "binding",
+  }),
+},
+```
+
+Where the service uses `Hera.createWorker`, the claim is checked. The client is refused with `arch-ingest-must-queue` if a handler of another door reads it, passes on the client bag or the context, or is not written inline (a reference, a wrapper, or a spread). Calls made outside the handler map, dispatches to the queue door, and clients built from `env` are not followed. Without `createWorker`, the declaration is taken as written.
+
 ### Moving from Legacy YAML Manifests
 
 1. For each `pragma.yaml` or `eris.yaml` naming a `service:`, add a `pragma.ts` in the same directory with `defineService("<name>", { archetype })`.
