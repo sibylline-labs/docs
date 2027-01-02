@@ -51,7 +51,7 @@ Use `verifier` / `defineTransition` (or a door's `mints` + `anchor`) with a trus
 
 | Gate | Enforces | Blocking slugs |
 |---|---|---|
-| `G-Boundary` | No raw `.fetch` / `.send` bypasses; boundary types resolve to `@pragma:obj` / `@pragma:wire`; infra alignment | `boundary-raw-transport`, `boundary-type-missing`, `obj-type-unresolvable`, `via-config-mismatch` |
+| `G-Boundary` | No raw `.fetch` / `.send` bypasses; boundary types resolve to `@pragma:obj` / `@pragma:wire`; infra alignment; no account-subdomain or Version URL backdoor | `boundary-raw-transport`, `boundary-type-missing`, `obj-type-unresolvable`, `via-config-mismatch`, `ingress-backdoor-url` |
 | `G-Mint` | Only the owning service mints a `minted` state; non-null anchor; external `srn:res:` anchors declare `probe` | `mint-owner-violation`, `mint-unanchored`, `anchor-unprobed`, `anchor-probe-invalid` |
 | `G-Trust` | No unanchored external path to a non-open target or `public-web`; no `observed: false` anchor; no self-forgeable formula on an `independent` state | `trust-unanchored-path`, `trust-anchor-unobserved`, `trust-self-forgeable` |
 | `G-Contract` | Caller `in` / `out` / `@ver` / `envelope` match the door (sync and queue); cross-repo pins verified | `contract-target-missing`, `contract-in-mismatch`, `contract-out-mismatch`, `contract-version-mismatch`, `contract-envelope-mismatch`, `contract-pin-unmeasured` (`--strict`) |

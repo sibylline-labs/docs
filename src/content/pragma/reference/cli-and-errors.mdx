@@ -90,6 +90,15 @@ Bounded AST resolution could not resolve a boundary type to a `@pragma:obj` or `
 A door's `exposure` or queue consumer binding, or a client's `via` or queue producer binding, contradicts (error) or redundantly restates (warning) `cloudflare.config.ts` or `wrangler.{json,jsonc,toml}`.
 **Fix:** Align Worker config with the declared transport, or omit redundant `exposure` / `via` fields.
 
+### `ingress-backdoor-url`
+A `cloudflare.config.ts` or `wrangler.{json,jsonc,toml}` scope leaves an account-subdomain (`workers_dev`) or Version URL that reaches the Worker outside its zone's WAF and rate limits. Reported per scope, `env.<name>`, or `mode <name>`, whatever doors the Worker declares:
+
+- A scope with a route or custom domain must state both `workers_dev: false` and `preview_urls: false` (`workersDev` / `previewUrls` in `cloudflare.config.ts`). An `env` that explicitly sets `routes: []` replaces the top-level routes.
+- A scope with `workers_dev: false` and no route must state `preview_urls: false`.
+
+Omitting `preview_urls` keeps whatever Version URL setting the deployed Worker already has, and `workers_dev: false` does not change it. An omitted `workers_dev` leaves the dashboard able to turn the URL on between deploys. A Worker with no route that is served from its account subdomain is not reported. Only configs Pragma finds and reads are checked: one it cannot read is skipped unless a `pragma.ts` declares the service.
+**Fix:** Set `workers_dev: false` and `preview_urls: false` (`workersDev: false` and `previewUrls: false` in `cloudflare.config.ts`) in the named scope.
+
 ### `mint-owner-violation`
 A transition, verifier, or direct Python construction (`Cls(...)`, `.model_validate*`, `.model_construct`, `.parse_*`, `.from_orm`, `TypeAdapter`, `cast`, `.model_copy`, `__new__`, or foreign subclass) in one service constructs or mints a `minted` state owned by another service.
 **Fix:** Move the transition into the state's owning service, or obtain the state via `defineClient` / `@client`.
