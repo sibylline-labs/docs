@@ -6,7 +6,7 @@ sidebar:
   label: Pragmas Syntax
 ---
 
-Pragma reads declarations statically from TypeScript (`.ts`, `.tsx`, `.mts`), Python (`.py`), and directory-level `pragma.ts` files by bounded pure-AST scanning. Nothing is imported, type-checked, or executed: every argument a primitive reads must be a static literal (strings, arrays, object or dict literals) or a reference to a declared constant (`srn:` constants, and in TypeScript source primitives also constant handler maps, spreads up to 256 per map or list, constant SRN lists, string-literal bracket access, and non-null assertions). Unreadable dynamic forms warn with `obj-type-unresolvable` in source primitives and fail `pragma-ts-unreadable` in `pragma.ts`.
+Pragma reads declarations statically from TypeScript (`.ts`, `.tsx`, `.mts`), Python (`.py`), and directory-level `pragma.ts` files by bounded pure-AST scanning. Nothing is imported, type-checked, or executed: every argument a primitive reads must be a static literal (strings, arrays, object or dict literals) or a reference to a declared constant (`srn:` constants; in TypeScript source primitives, also constant handler maps, computed handler-map keys, spreads in handler maps and `defineDoor` / `defineClient` configs up to 256 per map or list, route factories with one unconditional `return`, constant SRN lists, string-literal bracket access, and non-null assertions; in Python, also constant lists and tuples including starred items, locals, class attributes, and imported lists). Unreadable dynamic forms warn with `obj-type-unresolvable` in source primitives and fail `pragma-ts-unreadable` in `pragma.ts`.
 
 ## Primitive Overview
 
