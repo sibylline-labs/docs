@@ -381,6 +381,10 @@ Reported by `G-Archetype` when a vendor, client, or key declared in `pragma.ts` 
 Reported by `G-Archetype` when a client factory in a `Hera.createWorker` `clients` bag calls `rpcClient` or `httpRpcClient` on a binding whose resolved target is not the service declared for that key in `defineService({ clients })`. With a Worker config that binds the name, the config's target service is compared with the declared one; without it, the binding name must uniquely match the declared client's key or target service name. Services with `planned` set are skipped.
 **Fix:** Wire the client factory to the binding that targets the declared client, or update `defineService`.
 
+### `arch-ingress-forbidden`
+Reported by `G-Archetype` when a service's `wrangler.{json,jsonc,toml}` or `cloudflare.config.ts` opens a way in that its archetype's `graph.ingress` rule forbids. Judged from the Worker config alone, so doors that omit or declare `exposure` — or having no doors at all — do not change it, and a service with no Worker config is not judged. Under both rules every scope (top level, `env.<name>`, or `mode <name>`) must state `workers_dev: false` and `preview_urls: false` (`workersDev: false` and `previewUrls: false` in `cloudflare.config.ts`); an omitted flag fails. `binding-only` also forbids routes and custom domains; `custom-domain-only` requires at least one route or custom domain across the service's configs. Respects the archetype's override mode (`deny` on `FinancePropertyPack` archetypes).
+**Fix:** State both flags as `false` in every scope, then remove routes and custom domains (`binding-only`) or add a route or custom domain (`custom-domain-only`).
+
 ### `pragma-allow-unused`
 Warning reported by `G-Manifest` in `pragma lint` when an `@pragma-allow` comment matches no finding on its line or the line below it (the code it excused is gone or the slug is misspelled). Left in place it would silence the next finding of that slug there.
 **Fix:** Delete the comment, or correct its slug or line.
