@@ -158,7 +158,7 @@ When multiple engineers and coding agents ship concurrently, a single raw `fetch
             with:
               fetch-depth: 0
           - uses: oven-sh/setup-bun@v2
-          - uses: sibylline-labs/pragma@v2.0.0-alpha14
+          - uses: sibylline-labs/pragma@v2.0.0-alpha15
             with:
               base-ref: ${{ github.event.pull_request.base.sha }}
               observations: pragma.observations.json
@@ -196,7 +196,7 @@ When multiple engineers and coding agents ship concurrently, a single raw `fetch
 
     Restoring the guard flips `pragma check --base origin/main` back to exit `0` (`"ok": true, "blocking": 0`).
 
-    If your estate uses an archetype that attaches `ast-grep` rule files (such as `EdgeGateway`, `OrgPlane`, or `DomainWorker`), install `ast-grep` on `PATH` in the job before running `sibylline-labs/pragma@v2.0.0-alpha14`. The Action does not install `ast-grep`, and `pragma lint` fails closed with `ast-grep-failed` when it is absent.
+    If your estate uses an archetype that attaches `ast-grep` rule files (such as `EdgeGateway`, `OrgPlane`, or `DomainWorker`), install `ast-grep` on `PATH` in the job before running `sibylline-labs/pragma@v2.0.0-alpha15`. The Action does not install `ast-grep`, and `pragma lint` fails closed with `ast-grep-failed` when it is absent.
   </Step>
 
   <Step title="Teach your coding agents to self-check before opening PRs" agent>

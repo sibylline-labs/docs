@@ -14,7 +14,7 @@ sidebar:
 | --- | --- | --- |
 | `pragma lint [dir]` | <ul><li><code>--cwd &lt;dir&gt;</code></li><li><code>--json</code> / <code>--format text\|json</code></li><li><code>--strict</code></li><li><code>--observations &lt;file&gt;</code></li><li><code>--pin-cache &lt;file&gt;</code></li><li><code>--graph &lt;file&gt;</code></li><li><code>--only &lt;dirs&gt;</code></li><li><code>--include-tests</code></li><li><code>--github-annotations</code></li></ul> | Run the five single-snapshot gates (`G-Boundary`, `G-Mint`, `G-Trust`, `G-Contract`, `G-Coherence`) and `pragma.ts` directory rules. |
 | `pragma graph [dir]` | <ul><li><code>--cwd &lt;dir&gt;</code></li><li><code>--graph &lt;file&gt;</code></li><li><code>--format json\|mermaid\|html</code></li><li><code>--direction LR\|TB</code></li><li><code>--out &lt;file&gt;</code></li><li><code>--with-findings</code></li><li><code>--include-reads</code></li><li><code>--observations &lt;file&gt;</code></li><li><code>--pin-cache &lt;file&gt;</code></li><li><code>--strict</code></li><li><code>--only &lt;dirs&gt;</code></li><li><code>--include-tests</code></li></ul> | Assemble a deterministic `1.0.0-alpha1` graph or re-render a saved JSON graph via `--graph`. |
-| `pragma check` | <ul><li><code>&lt;base-graph.json&gt; &lt;head-dir&gt;</code></li><li><code>--base &lt;ref\|file&gt;</code></li><li><code>--cwd &lt;dir&gt;</code></li><li><code>--json</code> / <code>--format text\|json</code></li><li><code>--observations &lt;file&gt;</code></li><li><code>--only &lt;dirs&gt;</code></li><li><code>--include-tests</code></li></ul> | Run `G-Posture` comparing a base git ref (detached worktree inside `.git/`) or saved graph JSON against head. |
+| `pragma check` | <ul><li><code>&lt;base-graph.json&gt; &lt;head-dir&gt;</code></li><li><code>--base &lt;ref\|file&gt;</code></li><li><code>--cwd &lt;dir&gt;</code></li><li><code>--json</code> / <code>--format text\|json</code></li><li><code>--observations &lt;file&gt;</code></li><li><code>--only &lt;dirs&gt;</code></li><li><code>--include-tests</code></li></ul> | Run `G-Posture` comparing a base git ref (its merge-base with `HEAD`, in a detached worktree inside `.git/`) or saved graph JSON against head. |
 | `pragma diff` | <ul><li><code>&lt;base-graph.json&gt; &lt;head-dir&gt;</code></li><li><code>--base &lt;ref\|file&gt;</code></li><li><code>--cwd &lt;dir&gt;</code></li><li><code>--format md\|text\|json\|mermaid\|html</code></li><li><code>--out &lt;file&gt;</code></li><li><code>--observations &lt;file&gt;</code></li><li><code>--only &lt;dirs&gt;</code></li><li><code>--include-tests</code></li></ul> | Render the base-to-head architecture diff (Markdown PR comment, text, JSON, Mermaid, or standalone HTML). |
 | `pragma inspect <target>` | <ul><li><code>--cwd &lt;dir&gt;</code></li></ul> | Print a compact slice (≤ 10 lines) for a `pragma.ts` service name, door SRN / `<service>/<key>`, or object symbol/ID. |
 | `pragma add door <service>` | <ul><li><code>--key &lt;k&gt;</code> (required)</li><li><code>--accepts &lt;srn,...&gt;</code> (required)</li><li><code>--door &lt;srn&gt;</code></li><li><code>--entrypoint &lt;E&gt;</code></li><li><code>--exposure public\|webhook\|binding\|queue\|cron</code></li><li><code>--callers &lt;svc,...&gt;</code></li><li><code>--guards &lt;g,...&gt;</code></li><li><code>--cwd &lt;dir&gt;</code></li></ul> | Insert a `defineDoor` entry into `<service>`'s `pragma.ts`, verify, and roll back byte-for-byte on any new error. |
@@ -51,7 +51,7 @@ Pragma makes no network calls. To hold external `srn:res:` trust anchors to live
 
 An anchor observed `false` blocks with `trust-anchor-unobserved`, and an anchor from another environment blocks with `env-anchor-mismatch`. An anchor with `onStale: "freeze"` that is unobserved or stale blocks with `finance-anchor-frozen`.
 
-## GitHub Action (`sibylline-labs/pragma@v2.0.0-alpha14`)
+## GitHub Action (`sibylline-labs/pragma@v2.0.0-alpha15`)
 
 Pin an explicit `v2.0.0-alpha*` tag while Pragma 2.0 is in prerelease.
 
@@ -143,7 +143,7 @@ A pinned cross-repo call could not verify the remote door contract and has no ob
 **Fix:** Refresh `pragma.pins.json` so the pinned door contract or object digests are verified, or run locally without `--strict`.
 
 ### `posture-trust-lost`
-Between base and head, a `calls` edge or transition dropped a mandatory trust anchor or became self-forgeable by estate-held secrets.
+Between base and head, a `calls` edge or transition dropped a mandatory trust anchor or became self-forgeable by estate-held secrets. A head transition is compared with the base transitions of the same name and target state; one with no such match is compared with any base mint of that state.
 **Fix:** Restore the mandatory anchors on the path or transition.
 
 ### `posture-state-widened`
@@ -210,6 +210,21 @@ Warning reported by `G-Manifest` in `pragma lint` when an `@pragma-allow` commen
 Reported by `G-Entrypoint` where an archetype sets `graph.handlerMethods: "declared"` (including `FinancialWorker` and `PciVaultWorker`), and for any class whose door lists `methods`. Any binding holder can call every public method on an exported Worker entrypoint, `durable-object`, or `RpcTarget` class; TypeScript `private` and `protected` do not hide a method at run time. Emits a warning when a single door stands for a whole class of several methods without listing them.
 **Fix:** Declare a door for the method or list it in a door's `methods`, or make it `#private`.
 
+### `arch-order-violated`
+Reported by `G-Value` when a call an archetype's `mustPrecede` rule names as `target` is not certain to run after the `before` call. A `before` call does not cover:
+
+- code after a branch, loop body, short-circuit or ternary operand, optional call, `switch` case or arrow function that holds it;
+- the arguments beside it, as in `Promise.all([before(), target()])` (`pipe`, `flow`, `andThen`, `flatMap` and `tap` run in order and do count);
+- code after a call it is passed into without `await`, unless that call is a known sequencing or transaction operator such as `then`, `runPromise` or `transaction`;
+- later statements, when it is handed to an operator that is not awaited, or its statement recovers from failure (`.catch`, `catchAll`, `orElse`, `ignore` and similar).
+
+The check reads tokens, so it can refuse correct code, and it does not see a promise that is never awaited or an effect that is never yielded.
+**Fix:** Call `before` in its own awaited or yielded statement ahead of `target`, in the same or an enclosing block.
+
+### `finance-amount-unminted`
+Reported by `G-Value` when a call an archetype's `mintedArgs` rule names (`executePaymentRail` on `FinancialWorker`) is handed a number or a literal that could state an amount, arithmetic, a spread, a cast, `.apply`, or a value that is not minted in its own scope. The call is found by what its name refers to, so an import or `const` alias, a bound name, a bracket index, a call inside a template substitution, or handing the function by name to an operator such as `flatMap` all count. A literal such as `currency: "usd"` may sit beside a minted value when it has no digit and no key around it names an amount. No override applies.
+**Fix:** Pass the payment call a `Minted<...>` value from the mint, with no cast. Where the value is minted and the check cannot see it, annotate the name `Minted<...>`.
+
 ### `finance-money-input-open`
 Reported by `G-Authority` where an archetype sets `graph.moneyDoor.closedInput` (including `FinancialWorker` and `PciVaultWorker`). The method behind a `money: true` door decodes its `Hera.rpcMethod` input with an open `Schema.Struct`, which drops undeclared keys without an error. Only the outermost schema is judged, and one that cannot be followed statically is not reported. No override applies.
 **Fix:** Decode the input with `HeraSchema.closedStruct`, which refuses undeclared keys.
@@ -219,7 +234,7 @@ Reported by `verifyVirtualWorkflows` (`@sibylline-labs/pragma/browser`). A workf
 **Fix:** Add a protected `environment:` to each deploy job and verify the tagged commit is on `main`.
 
 ### `ci-unprotected-secret-workflow`
-Reported by `verifyVirtualWorkflows`. A workflow triggered on pull requests or non-main branch pushes reads a secret other than `GITHUB_TOKEN` without a protected `environment:`.
+Reported by `verifyVirtualWorkflows`. A workflow triggered on pull requests, or on pushes to branches other than `main` and `master`, has a job without a protected `environment:` that reads a secret other than `GITHUB_TOKEN`. Any expression that reads the `secrets` context counts, including `secrets['NAME']` and `toJSON(secrets)`.
 **Fix:** Add a protected `environment:` or restrict the trigger to pushes on `main`.
 
 ### `ci-workflow-unparseable`
