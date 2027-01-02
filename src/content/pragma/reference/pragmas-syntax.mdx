@@ -248,7 +248,7 @@ In `ArchPropertyPack`, `OrgPlane` and `DomainWorker` attach `sec-empty-secret-co
 
 Define `RegisteredOrigin` in your gateway and mint it after looking the origin up (with a schema brand or type guard, since casts are reported); Pragma matches the type name. Because these archetypes attach `ast.astGrepRules`, `pragma lint` requires `ast-grep` on `PATH` (including in the GitHub Action, which does not install it) and fails closed with `ast-grep-failed` if missing.
 
-Shipped archetypes also set `graph.ingress` (enforced by `G-Archetype` as `arch-ingress-forbidden`; services with no Worker config are not judged):
+Shipped archetypes also set `graph.ingress` (enforced by `G-Archetype` as `arch-ingress-forbidden` for route/custom-domain presence and the non-waivable `arch-ingress-backdoor-open` for open or omitted flags; services with no Worker config are not judged):
 
 | Rule | Shipped archetypes | Worker config requirement |
 | --- | --- | --- |
@@ -256,7 +256,7 @@ Shipped archetypes also set `graph.ingress` (enforced by `G-Archetype` as `arch-
 | `custom-domain-only` | `EdgeGateway`, `Bff` | `workers_dev: false` and `preview_urls: false` in every scope; at least one route or custom domain across the service's configs (ignores doors) |
 | `custom-domain-if-public` | `IngestWorker` | `workers_dev: false` and `preview_urls: false` in every scope; `custom-domain-only` when the service declares a `public` or `webhook` door, else `binding-only` (pull, cron, queue, binding, omitted exposure, or no doors) |
 
-In `cloudflare.config.ts` the keys are `workersDev`, `previewUrls`, and `domains`. An omitted flag fails, and inline `// @pragma-allow arch-ingress-forbidden: <reason>` follows the archetype's override mode (`deny` on `FinancePropertyPack`).
+In `cloudflare.config.ts` the keys are `workersDev`, `previewUrls`, and `domains`. An open or omitted flag always fails with `arch-ingress-backdoor-open` (no override applies). Inline `// @pragma-allow arch-ingress-forbidden: <reason>` covers route/custom-domain presence only, follows the archetype's override mode (`deny` on `FinancePropertyPack`), and never waives open or omitted `workers_dev` / `preview_urls` flags.
 
 ### Doors and Clients Declared in `pragma.ts`
 
