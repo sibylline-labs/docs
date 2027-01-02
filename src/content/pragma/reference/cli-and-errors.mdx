@@ -83,8 +83,8 @@ A boundary method parameter or return type omits an explicit type annotation (in
 **Fix:** Annotate parameters and return types with registered `@pragma:obj` types (and a parameterized `@pragma:wire` envelope, or `-> None` for void/queue doors).
 
 ### `obj-type-unresolvable`
-Bounded AST resolution could not resolve a boundary type to a `@pragma:obj` or `@pragma:wire` declaration (missing import/export or cyclic barrel re-export past the depth cap).
-**Fix:** Annotate the type with `@pragma:obj` / `@pragma:wire` and export it along a non-cyclic module path.
+Bounded AST resolution could not resolve a boundary type to a `@pragma:obj` or `@pragma:wire` declaration (missing import/export or cyclic barrel re-export past the depth cap). Also reported as a warning when a handler map or member constant passed by name cannot be resolved to a single constant, or when a curried client's envelope type argument cannot be resolved (and is not a generic type parameter).
+**Fix:** Annotate the type with `@pragma:obj` / `@pragma:wire` and export it along a non-cyclic module path. For unresolved handler constants, declare the constant once in a scanned source file or inline the handlers. For curried client envelopes, pass `typeof <defineEnvelope constant>`, a wire type, or a quoted `srn:wire:` SRN.
 
 ### `via-config-mismatch`
 A door's `exposure` or queue consumer binding, or a client's `via` or queue producer binding, contradicts (error) or redundantly restates (warning) `cloudflare.config.ts` or `wrangler.{json,jsonc,toml}`.
@@ -98,6 +98,10 @@ A `cloudflare.config.ts` or `wrangler.{json,jsonc,toml}` scope leaves an account
 
 Omitting `preview_urls` keeps whatever Version URL setting the deployed Worker already has, and `workers_dev: false` does not change it. An omitted `workers_dev` leaves the dashboard able to turn the URL on between deploys. A Worker with no route that is served from its account subdomain is not reported. Only configs Pragma finds and reads are checked: one it cannot read is skipped unless a `pragma.ts` declares the service.
 **Fix:** Set `workers_dev: false` and `preview_urls: false` (`workersDev: false` and `previewUrls: false` in `cloudflare.config.ts`) in the named scope.
+
+### `srn-kind-invalid`
+A source primitive names an SRN of a kind its field does not accept (such as `accepts: ["srn:svc:pay"]`), or a string that is not a valid SRN. `G-Boundary` reports it as an error and leaves the value out of the graph. A bad `anchor` operand voids the whole anchor, and a client, transition, or mint with a bad `from` or `to` is left out.
+**Fix:** Name an SRN of the kind the field accepts: `srn:obj:` for `accepts`, `returns`, `in`, `out`, `mints`, `mints.from`, and transition `from`/`to`; `srn:wire:` for `envelope`; `srn:secret:` or `srn:res:` for `anchor`; or a valid v1 SRN for `guards`, door `from`, client `from`/`to`, and `derived_from`.
 
 ### `mint-owner-violation`
 A transition, verifier, or direct Python construction (`Cls(...)`, `.model_validate*`, `.model_construct`, `.parse_*`, `.from_orm`, `TypeAdapter`, `cast`, `.model_copy`, `__new__`, or foreign subclass) in one service constructs or mints a `minted` state owned by another service.
@@ -198,7 +202,7 @@ A transition or `calls` edge mixes anchors from different environments, or carri
 Findings from the kernel that reads `pragma.ts`. Unless an entry says otherwise, `// @pragma-allow` downgrades a finding to a warning where the archetype or zone allows overrides.
 
 ### `source-unreadable`
-A scanned TypeScript or Python file has an unclosed string, comment or bracket, so none of its declarations could be read. `G-Boundary` reports it as an error. `G-Manifest` also reports a source file governed by a zone or by archetype source rules, and any Python file below a directory with a `pragma.ts`: an error inside a zone and under an archetype with `overrides: { mode: "deny" }`, a warning elsewhere.
+A scanned TypeScript or Python file has an unclosed string, comment or bracket, or mismatched brackets, so none of its declarations could be read. `G-Boundary` reports it as an error. `G-Manifest` also reports a source file governed by a zone or by archetype source rules, and any Python file below a directory with a `pragma.ts`: an error inside a zone and under an archetype with `overrides: { mode: "deny" }`, a warning elsewhere.
 **Fix:** Fix the unbalanced string, comment or bracket so the file can be read statically.
 
 ### `arch-vendor-forbidden`
