@@ -86,6 +86,8 @@ Prefer `add` and `scaffold` over hand-editing when changing a service's `pragma.
 
 In a `Hera.createWorker` service, `arch-client-binding-mismatch` means a `clients` factory binds a different target from the one `defineService({ clients })` declares for that key.
 
+Shipped archetypes enforce `graph.ingress` (`binding-only` on `OrgPlane`, `DomainWorker`, `FinancialWorker`, `PciVaultWorker`; `custom-domain-only` on `EdgeGateway`, `Bff`, `IngestWorker`) directly on Worker configs whatever doors declare (`arch-ingress-forbidden`): both require `workers_dev: false` and `preview_urls: false` (`workersDev` / `previewUrls` in `cloudflare.config.ts`) in every scope. `pragma scaffold service <name> --archetype IngestWorker` writes a placeholder `domains: ["<name>.example.com"]` alongside both flags set `false`.
+
 ## Browser Entry (`@sibylline-labs/pragma/browser`)
 
 For in-memory checks with no Node, Bun or network APIs (`@sibylline-labs/pragma@2.0.0-alpha7`+):

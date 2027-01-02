@@ -248,6 +248,15 @@ In `ArchPropertyPack`, `OrgPlane` and `DomainWorker` attach `sec-empty-secret-co
 
 Define `RegisteredOrigin` in your gateway and mint it after looking the origin up (with a schema brand or type guard, since casts are reported); Pragma matches the type name. Because these archetypes attach `ast.astGrepRules`, `pragma lint` requires `ast-grep` on `PATH` (including in the GitHub Action, which does not install it) and fails closed with `ast-grep-failed` if missing.
 
+Shipped archetypes also set `graph.ingress` (enforced by `G-Archetype` as `arch-ingress-forbidden`, whatever doors declare; services with no Worker config are not judged):
+
+| Rule | Shipped archetypes | Worker config requirement |
+| --- | --- | --- |
+| `binding-only` | `OrgPlane`, `DomainWorker`, `FinancialWorker`, `PciVaultWorker` | `workers_dev: false` and `preview_urls: false` in every scope; no routes or custom domains |
+| `custom-domain-only` | `EdgeGateway`, `Bff`, `IngestWorker` | `workers_dev: false` and `preview_urls: false` in every scope; at least one route or custom domain across the service's configs |
+
+In `cloudflare.config.ts` the keys are `workersDev`, `previewUrls`, and `domains`. An omitted flag fails, and inline `// @pragma-allow arch-ingress-forbidden: <reason>` follows the archetype's override mode (`deny` on `FinancePropertyPack`).
+
 ### Doors and Clients Declared in `pragma.ts`
 
 `pragma graph`, `lint`, `check`, and `diff` add doors and clients declared inside `defineService` to the `1.0.0-alpha1` graph with `provenance: "declared"`, so a service can declare its boundaries in `pragma.ts` alone without duplicating source wrappers:
