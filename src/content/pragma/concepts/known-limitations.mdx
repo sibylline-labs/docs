@@ -26,7 +26,7 @@ Pragma prioritizes deterministic, millisecond-scale, zero-execution static analy
 
 ## Browser Entry Differences
 
-- **`@sibylline-labs/pragma/browser` (`verifyVirtualRepo`)** runs four shipped `ast-grep` security rules in memory (`sec-empty-secret-compare`, `sec-raw-sql-interpolation`, `sec-no-wildcard-cors`, and `sec-no-unvalidated-origin-reflect` via `IN_MEMORY_AST_GREP_RULES`) unless the host supplies external `astGrepHits`. The built-in matchers read tokens rather than a syntax tree: they agree with `ast-grep` on every case in `rule-tests/` (over `src/**/*.ts` and `.tsx`, excluding tests and builds, with `-tsx` IDs for TSX CORS matches), and unusual code outside those cases can differ. Other rule files are not run in memory.
+- **`@sibylline-labs/pragma/browser` (`verifyVirtualRepo`)** runs five shipped `ast-grep` rules in memory (`sec-empty-secret-compare`, `sec-raw-sql-interpolation`, `sec-no-wildcard-cors`, `sec-no-unvalidated-origin-reflect`, and `finance-no-custody-cast` via `IN_MEMORY_AST_GREP_RULES`) unless the host supplies external `astGrepHits`. The built-in matchers read tokens rather than a syntax tree: they agree with `ast-grep` on every case in `rule-tests/` (over `src/**/*.ts`, plus `.tsx` with `-tsx` IDs for the CORS rules, excluding tests and builds), and unusual code outside those cases can differ. Other rule files are not run in memory.
 - `// ast-grep-ignore` comments have no effect in browser mode; use `// @pragma-allow arch-ast-rule-violation: <reason>` where the enclosing archetype allows overrides.
 - GitHub Actions workflow checks (`verifyVirtualWorkflows` — `ci-unreviewed-tag-deploy`, `ci-unprotected-secret-workflow`, `ci-workflow-unparseable`) run via the browser entry or CI security packs, not inside `pragma lint`.
 
