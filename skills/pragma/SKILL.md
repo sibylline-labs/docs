@@ -5,7 +5,7 @@ metadata:
   kind: guide
 ---
 
-# Pragma (`@sibylline-labs/pragma` `2.0.0-alpha14`)
+# Pragma (`@sibylline-labs/pragma` `2.0.0-alpha15`)
 
 Pragma 2.0 layers cascading `pragma.ts` directory rules over the `1.0.0-alpha1` graph schema. It derives a typed state-machine architecture graph directly from TypeScript and Python source by bounded pure-AST scanning: no `tsc`, no `mypy`, no user-code evaluation, no accounts and no network calls.
 
@@ -73,7 +73,7 @@ pragma scaffold service <name> --archetype DomainWorker|IngestWorker
 
 Prefer `add` and `scaffold` over hand-editing when changing a service's `pragma.ts` doors or clients (available in `@sibylline-labs/pragma@2.0.0-alpha2`+ and `@sibylline-labs/pragma/io`): they refuse bad placement before it reaches disk. Hand-editing `pragma.ts` stays valid. In `@sibylline-labs/pragma@2.0.0-alpha6`+, `pragma graph`, `lint`, `check` and `diff` project `defineService` doors and clients from `pragma.ts` into the graph with `provenance: "declared"` (keep `defineObject`, `defineTransition`, `verifier` and door `mints` in source). Override comments use `// @pragma-allow <slug>: <reason>` in TS/JS and `# @pragma-allow <slug>: <reason>` in Python (`2.0.0-alpha8`+).
 
-`pragma-v1` and `pragma v1 <cmd>` are aliases. Exit codes: `0` pass, `1` blocking findings or refused authoring command (`inspect` not found, `add`/`scaffold` rolled back), `2` usage or runtime error (`wrangler-invalid`, `verbose-fetch-set`). Estates using archetypes with `ast.astGrepRules` (`EdgeGateway`, `OrgPlane`, `DomainWorker`) need `ast-grep` on `PATH`, including in `sibylline-labs/pragma@v2.0.0-alpha14` (the Action does not install it; missing binary fails closed with `ast-grep-failed`). In GitHub Actions use `sibylline-labs/pragma@v2.0.0-alpha14` with `base-ref` and `fetch-depth: 0` on checkout.
+`pragma-v1` and `pragma v1 <cmd>` are aliases. Exit codes: `0` pass, `1` blocking findings or refused authoring command (`inspect` not found, `add`/`scaffold` rolled back), `2` usage or runtime error (`wrangler-invalid`, `verbose-fetch-set`). Estates using archetypes with `ast.astGrepRules` (`EdgeGateway`, `OrgPlane`, `DomainWorker`) need `ast-grep` on `PATH`, including in `sibylline-labs/pragma@v2.0.0-alpha15` (the Action does not install it; missing binary fails closed with `ast-grep-failed`). In GitHub Actions use `sibylline-labs/pragma@v2.0.0-alpha15` with `base-ref` and `fetch-depth: 0` on checkout.
 
 In a `Hera.createWorker` service, `arch-client-binding-mismatch` means a `clients` factory binds a different target from the one `defineService({ clients })` declares for that key.
 
