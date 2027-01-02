@@ -94,6 +94,10 @@ A door's `exposure` or queue consumer binding, or a client's `via` or queue prod
 A transition, verifier, or direct Python construction (`Cls(...)`, `.model_validate*`, `.model_construct`, `.parse_*`, `.from_orm`, `TypeAdapter`, `cast`, `.model_copy`, `__new__`, or foreign subclass) in one service constructs or mints a `minted` state owned by another service.
 **Fix:** Move the transition into the state's owning service, or obtain the state via `defineClient` / `@client`.
 
+### `obj-state-owner-conflict`
+Two or more `defineObject` / `@pragma:obj` declarations of one object id name different owners for the same state. The graph pins the state to the first owner by code point, and `mint-owner-violation` is judged against every declared owner, so the result never depends on file order.
+**Fix:** Declare one owner for the state across every declaration of the object id.
+
 ### `mint-unanchored`
 A transition or verifier mints a state with a `null` or missing trust anchor.
 **Fix:** Declare a cryptographic `srn:secret:...` or probed external `srn:res:...` anchor formula (`allOf` / `anyOf`).
@@ -180,6 +184,168 @@ A transition or `calls` edge mixes anchors from different environments, or carri
 
 ---
 
+## Directory Rule Slugs
+
+Findings from the kernel that reads `pragma.ts`. Unless an entry says otherwise, `// @pragma-allow` downgrades a finding to a warning where the archetype or zone allows overrides.
+
+### `source-unreadable`
+A scanned TypeScript or Python file has an unclosed string, comment or bracket, so none of its declarations could be read. `G-Boundary` reports it as an error. `G-Manifest` also reports a source file governed by a zone or by archetype source rules, and any Python file below a directory with a `pragma.ts`: an error inside a zone and under an archetype with `overrides: { mode: "deny" }`, a warning elsewhere.
+**Fix:** Fix the unbalanced string, comment or bracket so the file can be read statically.
+
+### `arch-vendor-forbidden`
+A service reaches an external vendor (`vendors`, or a client to a non-Cloudflare `srn:res:`) its archetype does not allow.
+**Fix:** Move the integration into a service whose archetype allows that vendor.
+
+### `arch-vendor-limit-exceeded`
+A service reaches more external vendors than its archetype's `vendors: { max }`.
+**Fix:** Split the service so each one reaches at most the allowed number of vendors.
+
+### `arch-key-forbidden`
+A service holds a key whose category or name prefix its archetype forbids.
+**Fix:** Move the key to a service whose archetype allows it.
+
+### `arch-ingest-must-queue`
+A service whose archetype sets `mustTerminateOn: "queue"` publishes to no queue, or calls another service synchronously.
+**Fix:** Publish to a queue client (`via: "queue:push"`) in place of a synchronous call.
+
+### `arch-isolated-call`
+A service has a client to a service it lists in `isolatedFrom`.
+**Fix:** Remove the client or the `isolatedFrom` entry.
+
+### `arch-call-denied`
+A client targets a service or archetype outside the archetype's `calls` rules. A target the repository does not declare never satisfies `allowArchetypes`.
+**Fix:** Route the call through a service this archetype may call.
+
+### `arch-ast-rule-violation`
+An ast-grep rule listed in the service's archetype `ast.astGrepRules` matched a source file under the service. The finding names the rule id and the line; the archetype's override mode decides whether `// @pragma-allow arch-ast-rule-violation: <reason>` downgrades it.
+**Fix:** Rewrite the flagged code the way the rule's message says.
+
+### `arch-impure-call`
+A file under the archetype's `ast.purePaths` calls `Date.now`, `Math.random`, `fetch`, `crypto.randomUUID` or `Effect.run*`, calls a chain the archetype adds in `ast.forbidImpureCalls`, reads `process.env`, or imports `fs` / `node:fs`. The rule is off unless `purePaths` is declared.
+**Fix:** Move the impure call out of the pure module, or pass its result in as an argument.
+
+### `dst-negative-mutants-missing`
+An archetype that declares `dstEvidence` lists a `dst` kind with no entry or with an empty `negativeMutants`.
+**Fix:** List at least one negative mutant for the obligation kind in `dstEvidence`.
+
+### `dst-projection-missing`
+A `dstEvidence` entry's `projectionModule` is not a source file under the service directory.
+**Fix:** Point `projectionModule` at a source file under the service directory.
+
+### `arch-import-forbidden`
+A source file imports a module or symbol its service's archetype lists in `forbidImports`.
+**Fix:** Remove the import.
+
+### `arch-ownership-conflict`
+Two services list the same object in `owns.objects`. No override applies.
+**Fix:** Leave the object in one service's `owns.objects`.
+
+### `arch-ownership-violation`
+A service owns something its archetype's `owns` rule excludes, or mints a state of an object another service owns.
+**Fix:** Move the object into the service that owns its domain.
+
+### `arch-tenant-required`
+The archetype requires a tenant and the service declares none.
+**Fix:** Declare `tenant` on the service.
+
+### `arch-wrapper-required`
+A member of an owned Durable Object binding is called directly, without the wrapper the archetype's `requireWrapper` names. Calls through a renamed variable are not seen.
+**Fix:** Wrap the binding with the helper the archetype names.
+
+### `arch-do-ownership-violation`
+A Worker config binds a Durable Object class that belongs to another Worker.
+**Fix:** Call a door of the service that owns the Durable Object.
+
+### `arch-entrypoint-caller-denied`
+A Worker binds, or declares a client to, a door whose `allowedCallers` leaves it out. A Worker with no `pragma.ts` is judged by its directory name. No override applies.
+**Fix:** Remove the binding, or add the caller to the door's `allowedCallers`.
+
+### `arch-entrypoint-undeclared`
+A Worker binds an entrypoint that no door of the target service declares, while the target restricts callers on another door. No override applies.
+**Fix:** Declare a door for the bound entrypoint, or bind a declared one.
+
+### `arch-entrypoint-stale-caller`
+A door's `allowedCallers` names a service that no `pragma.ts` declares.
+**Fix:** Remove the caller from `allowedCallers`.
+
+### `custody-scope-violation`
+A service holds an object, key or Durable Object tagged with custody data its archetype excludes. No override applies.
+**Fix:** Move the tagged data into a service whose archetype may hold it.
+
+### `custody-sink-violation`
+A field listed in the archetype's `forbidSinkTags` is passed to one of the listed sinks. `FinancialWorker` and `PciVaultWorker` list the fields in `CUSTODY_FIELDS` and the sinks `Demeter`, `LlmPrompt`, `BusEnvelope` and `LogfireSpan`; both refuse `// @pragma-allow`.
+**Fix:** Drop or redact the field before the call.
+
+### `finance-money-door-open`
+A door with `money: true` declares `open`. No override applies.
+**Fix:** Remove `open` from the money door.
+
+### `finance-mandate-required`
+A door with `money: true` does not accept a `.../mandate#verified` state or declares no `mandateScope`. No override applies.
+**Fix:** Accept a verified mandate state and declare `mandateScope`.
+
+### `finance-authority-widened`
+Between base and head, a door's `mandateScope` lost its family, a predicate, `directRootOnly` or the whole scope. Compared only when `--base` is a git ref. No override applies.
+**Fix:** Restore the scope the base declares.
+
+### `finance-retry-forbidden`
+A client with `paymentRail: true` does not set `maxRetries: 0`. No override applies.
+**Fix:** Set `maxRetries: 0`.
+
+### `finance-amount-contract-missing`
+A client with `paymentRail: true` does not name a `#reserved` object state in `amountFrom`. No override applies.
+**Fix:** Set `amountFrom` to a `#reserved` object state.
+
+### `finance-anchor-frozen`
+An anchor with `onStale: "freeze"` is unobserved, marked stale or older than its TTL. Checked only when observations are supplied. No override applies.
+**Fix:** Refresh the anchor observation before relying on it.
+
+### `finance-hal-door-missing`
+A `defineHalHydrator` link targets a door no `pragma.ts` declares. No override applies.
+**Fix:** Point the link at a declared door.
+
+### `finance-hal-guard-missing`
+A `defineHalHydrator` link leaves out a guard of its target door. A door with a `mandateScope` also needs `mandate:<family>`. No override applies.
+**Fix:** Add the door's guards to the link's `requiredGuards`.
+
+### `zone-import-forbidden`
+A file inside a zone imports a module or symbol the zone archetype forbids.
+**Fix:** Remove the import, or move the code out of the zone.
+
+### `zone-mint-forbidden`
+A file inside a zone with `forbidMinting` calls `verifier` or `defineTransition`.
+**Fix:** Mint the state outside the zone.
+
+### `zone-client-forbidden`
+A file inside a zone with `forbidClients` declares an outbound client.
+**Fix:** Call out from code outside the zone.
+
+### `zone-emit-disallowed`
+A file inside a zone emits a state outside `mayEmit`, or one that is not a string literal.
+**Fix:** Emit only the literal states the zone allows.
+
+### `zone-declaration-forbidden`
+A `pragma.ts` at or below a zone's directory declares something other than a zone.
+**Fix:** Move the declaration to a `pragma.ts` outside the zone.
+
+### `sec-dynamic-host-credential`
+A client sets both `dynamicHost: true` and `serviceIdentity: true`, so the service's own credentials would go to a host taken from user input. No override applies.
+**Fix:** Drop `serviceIdentity`, or pin the client to a configured host.
+
+### `sec-default-admin-inherited`
+A door with `admin: true` has no guard of the form `<domain>:<permission>`. A bare `admin`, a `default:`, `global:` or `*:` prefix and an SRN do not count.
+**Fix:** Add a guard of the form `<domain>:<permission>`.
+
+### `sec-deprecated-door-expired`
+The current date has reached a door's `deprecated.sunsetBefore`.
+**Fix:** Delete the door.
+
+### `sec-private-field-queryable`
+A door lists one of its `queryObject`'s `privateFields`, or a path inside one, in `filterableFields` or `sortableFields`. Filtering and sorting reveal a value the response hides.
+**Fix:** Remove the private field from the door's filterable and sortable fields.
+
+---
+
 ## Manifest, Workflow & Runtime Slugs
 
 ### `pragma-ts-unreadable` / `pragma-ts-unresolved` / `pragma-ts-duplicate`
@@ -244,6 +410,10 @@ Reported by `verifyVirtualWorkflows`. A workflow YAML file is invalid, not a map
 ### `wrangler-invalid`
 A service's `wrangler.{json,jsonc,toml}` or `cloudflare.config.ts` could not be read statically.
 **Fix:** Write the named field as a static literal.
+
+### `ast-grep-failed`
+An archetype lists `ast.astGrepRules` and pragma could not run them: `ast-grep` is not on `PATH`, a rule file is missing or points outside the repository, or the scan failed or printed output pragma cannot read. `pragma lint` stops rather than skip a rule it was told to enforce.
+**Fix:** Install ast-grep, correct the rule path, or fix the rule file; the message says which.
 
 ### `verbose-fetch-set`
 `BUN_CONFIG_VERBOSE_FETCH` is set, which causes Bun to print HTTP headers (including bearer tokens) to stderr.
