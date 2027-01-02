@@ -1,6 +1,6 @@
 ---
 name: pragma
-description: Use when authoring, modifying, or verifying @sibylline-labs/pragma 2.0 typed state-machine primitives (defineObject/@pragma:obj, defineEnvelope/@pragma:wire, @pragma:key, defineDoor, defineClient, verifier/defineTransition, Python @door/@client/@verifier), resolving the six enforcement gates (G-Boundary, G-Mint, G-Trust, G-Contract, G-Posture, G-Coherence), checking cross-repo pins (--strict), or rendering architecture graphs and diffs with pragma lint/graph/check/diff.
+description: Use when authoring, modifying, or verifying @sibylline-labs/pragma 2.0 typed state-machine primitives (defineObject/@pragma:obj, defineEnvelope/@pragma:wire, @pragma:key, defineDoor, defineClient, verifier/defineTransition, Python @door/@client/@verifier), directory-level pragma.ts files (defineEstate, defineService, defineArchetype, defineZone, packs from @sibylline-labs/pragma/arch and /finance, // @pragma-allow), the agent verbs pragma inspect|add|scaffold, the browser entry @sibylline-labs/pragma/browser, resolving the six enforcement gates (G-Boundary, G-Mint, G-Trust, G-Contract, G-Posture, G-Coherence), checking cross-repo pins (--strict), or rendering architecture graphs and diffs with pragma lint/graph/check/diff.
 metadata:
   kind: guide
 ---
@@ -57,6 +57,15 @@ Use `verifier` / `defineTransition` (or a door's `mints` + `anchor`) with a trus
 | `G-Contract` | Caller `in` / `out` / `@ver` / `envelope` match the door (sync and queue); cross-repo pins verified | `contract-target-missing`, `contract-in-mismatch`, `contract-out-mismatch`, `contract-version-mismatch`, `contract-envelope-mismatch`, `contract-pin-unmeasured` (`--strict`) |
 | `G-Posture` | Base to head: no lost anchors, no `minted` to `entry` or partial-order widening, no removed guards, no new unanchored paths, no unjustified `open` | `posture-trust-lost`, `posture-state-widened`, `posture-guard-removed`, `posture-new-unanchored-path`, `posture-open-unjustified` (`posture-exposure-widened` is an advisory warning) |
 | `G-Coherence` | No orphaned non-terminal minted states; every `derived_from` parameter read via `@pragma:key`; anchor environments match | `obj-state-orphaned`, `derived-param-missing`, `env-anchor-mismatch` |
+
+## Directory Rules (`pragma.ts`)
+
+A `pragma.ts` declares a service (`defineService`), the archetype it must obey (`defineArchetype`), or limits on a subtree (`defineZone`). Rules cascade from the root to the service to every enclosing zone.
+
+- Write literals and declared symbols only. A spread, variable, or unknown field fails as `pragma-ts-unreadable`.
+- Fix a finding by moving the code to the service that may do it. Use `// @pragma-allow <slug>: <reason>` (`# @pragma-allow ...` in `.py` files) on the line or the line above only for a real exception, and only where the archetype allows overrides.
+- `ArchPropertyPack` (`@sibylline-labs/pragma/arch`) and `FinancePropertyPack` (`@sibylline-labs/pragma/finance`) are listed in `defineEstate({ packs })`; those two ship with the package, and the linter loads no other pack from `node_modules`. `verifyVirtualRepo` (`@sibylline-labs/pragma/browser`, see below) runs the same check on a `path -> source` map with no Node API.
+- Never add a `pragma.yaml`, `eris.yaml`, or `pragma.boundaries.yaml`; they fail as `yaml-manifest-deprecated`.
 
 ## Verify Before Opening a PR
 
