@@ -63,7 +63,7 @@ Use `verifier` / `defineTransition` (or a door's `mints` + `anchor`) with a trus
 A `pragma.ts` declares a service (`defineService`), the archetype it must obey (`defineArchetype`), or limits on a subtree (`defineZone`). Rules cascade from the root to the service to every enclosing zone.
 
 - Write literals and declared symbols only. A spread, variable, or unknown field fails as `pragma-ts-unreadable`.
-- Fix a finding by moving the code to the service that may do it. Use `// @pragma-allow <slug>: <reason>` (`# @pragma-allow ...` in `.py` files) on the line or the line above only for a real exception, and only where the archetype allows overrides.
+- Fix a finding by moving the code to the service that may do it. Use `// @pragma-allow <slug>: <reason>` (`# @pragma-allow ...` in `.py` files) on the line or in a contiguous stack of `@pragma-allow` lines immediately above it (no blank line or non-allow gap) only for a real exception, and only where the archetype allows overrides; for duplicate slugs, the nearest matching comment wins and any higher duplicate warns as `pragma-allow-unused`.
 - `ArchPropertyPack` (`@sibylline-labs/pragma/arch`) and `FinancePropertyPack` (`@sibylline-labs/pragma/finance`) are listed in `defineEstate({ packs })`; those two ship with the package, and the linter loads no other pack from `node_modules`. `verifyVirtualRepo` (`@sibylline-labs/pragma/browser`, see below) runs the same check on a `path -> source` map with no Node API.
 - Never add a `pragma.yaml`, `eris.yaml`, or `pragma.boundaries.yaml`; they fail as `yaml-manifest-deprecated`.
 
@@ -86,7 +86,7 @@ Prefer `add` and `scaffold` over hand-editing when changing a service's `pragma.
 
 In a `Hera.createWorker` service, `arch-client-binding-mismatch` means a `clients` factory binds a different target from the one `defineService({ clients })` declares for that key.
 
-Shipped archetypes enforce `graph.ingress` (`binding-only` on `OrgPlane`, `DomainWorker`, `FinancialWorker`, `PciVaultWorker`; `custom-domain-only` on `EdgeGateway`, `Bff`, `IngestWorker`) directly on Worker configs whatever doors declare (`arch-ingress-forbidden`): both require `workers_dev: false` and `preview_urls: false` (`workersDev` / `previewUrls` in `cloudflare.config.ts`) in every scope. `pragma scaffold service <name> --archetype IngestWorker` writes a placeholder `domains: ["<name>.example.com"]` alongside both flags set `false`.
+Shipped archetypes enforce `graph.ingress` (`binding-only` on `OrgPlane`, `DomainWorker`, `FinancialWorker`, `PciVaultWorker`; `custom-domain-only` on `EdgeGateway`, `Bff`; `custom-domain-if-public` on `IngestWorker`) directly on Worker configs (`arch-ingress-forbidden`): all three require `workers_dev: false` and `preview_urls: false` (`workersDev` / `previewUrls` in `cloudflare.config.ts`) in every scope. `binding-only` and `custom-domain-only` ignore doors; `custom-domain-if-public` enforces `custom-domain-only` when the service declares a `public` or `webhook` door and `binding-only` otherwise (pull, cron, queue, binding, omitted exposure, or no doors). `pragma scaffold service <name> --archetype IngestWorker` writes a placeholder `domains: ["<name>.example.com"]` alongside both flags set `false`.
 
 ## Browser Entry (`@sibylline-labs/pragma/browser`)
 

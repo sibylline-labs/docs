@@ -232,7 +232,7 @@ apps/orders/src/adapters/pragma.ts   defineZone: extra limits for this subtree
 - Every source file belongs to the service in the nearest enclosing `pragma.ts`, plus every enclosing `defineZone` (nested zones only add limits; they cannot relax enclosing rules).
 - Archetype names, object IDs, service names, and door SRNs must be unique across the repository (`pragma-ts-duplicate`).
 - Spreads, computed keys, dynamic variables, and unknown fields fail `pragma-ts-unreadable`; unresolved symbols or packs fail `pragma-ts-unresolved`.
-- Inline overrides use `// @pragma-allow <slug>: <reason>` (`# @pragma-allow ...` in `.py` files) on the line or the line above it. Standard archetypes default to `overrides: { mode: "warn-and-log" }`; zones default to `"deny"`. A comment that matches nothing is a `pragma-allow-unused` warning in `pragma lint`, and a marker inside a string literal is not a comment.
+- Inline overrides use `// @pragma-allow <slug>: <reason>` (`# @pragma-allow ...` in `.py` files) on the line or in a contiguous stack of `@pragma-allow` lines immediately above it (no blank line or non-allow gap). Standard archetypes default to `overrides: { mode: "warn-and-log" }`; zones default to `"deny"`. For duplicate slugs, the nearest matching comment wins and any higher duplicate warns. A comment that matches nothing is a `pragma-allow-unused` warning in `pragma lint`, and a marker inside a string literal is not a comment.
 
 ### Property Packs
 
@@ -248,12 +248,13 @@ In `ArchPropertyPack`, `OrgPlane` and `DomainWorker` attach `sec-empty-secret-co
 
 Define `RegisteredOrigin` in your gateway and mint it after looking the origin up (with a schema brand or type guard, since casts are reported); Pragma matches the type name. Because these archetypes attach `ast.astGrepRules`, `pragma lint` requires `ast-grep` on `PATH` (including in the GitHub Action, which does not install it) and fails closed with `ast-grep-failed` if missing.
 
-Shipped archetypes also set `graph.ingress` (enforced by `G-Archetype` as `arch-ingress-forbidden`, whatever doors declare; services with no Worker config are not judged):
+Shipped archetypes also set `graph.ingress` (enforced by `G-Archetype` as `arch-ingress-forbidden`; services with no Worker config are not judged):
 
 | Rule | Shipped archetypes | Worker config requirement |
 | --- | --- | --- |
-| `binding-only` | `OrgPlane`, `DomainWorker`, `FinancialWorker`, `PciVaultWorker` | `workers_dev: false` and `preview_urls: false` in every scope; no routes or custom domains |
-| `custom-domain-only` | `EdgeGateway`, `Bff`, `IngestWorker` | `workers_dev: false` and `preview_urls: false` in every scope; at least one route or custom domain across the service's configs |
+| `binding-only` | `OrgPlane`, `DomainWorker`, `FinancialWorker`, `PciVaultWorker` | `workers_dev: false` and `preview_urls: false` in every scope; no routes or custom domains (ignores doors) |
+| `custom-domain-only` | `EdgeGateway`, `Bff` | `workers_dev: false` and `preview_urls: false` in every scope; at least one route or custom domain across the service's configs (ignores doors) |
+| `custom-domain-if-public` | `IngestWorker` | `workers_dev: false` and `preview_urls: false` in every scope; `custom-domain-only` when the service declares a `public` or `webhook` door, else `binding-only` (pull, cron, queue, binding, omitted exposure, or no doors) |
 
 In `cloudflare.config.ts` the keys are `workersDev`, `previewUrls`, and `domains`. An omitted flag fails, and inline `// @pragma-allow arch-ingress-forbidden: <reason>` follows the archetype's override mode (`deny` on `FinancePropertyPack`).
 
