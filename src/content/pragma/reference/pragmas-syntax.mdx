@@ -162,7 +162,7 @@ export const verifySession = verifier({
   - `infra:<check>`
   - `https://<url>` (loopback `http://127.0.0.1`, `localhost`, or `[::1]` allowed for local dev/test)
   - `eth_call:<chain>:<addr>:<calldata>[:<expectedPrefix>]`
-- Optional freshness fields on leaves and `pragma.observations.json`: `observed_at` (ISO-8601 date-time with `Z` or offset), `ttl_seconds` (positive integer; default `86400` on `https:` / `eth_call:`, none on `deploy:` / `infra:`), `stale` (boolean, fail-closed past TTL), and `deploy_sha` (40-hex lowercase commit SHA).
+- Optional freshness fields on leaves and `pragma.observations.json`: `observed_at` (ISO-8601 date-time with `Z` or offset), `ttl_seconds` (positive integer; default `86400` on `https:` / `eth_call:`, none on `deploy:` / `infra:`), `stale` (boolean; a stale declared client or door anchor warns with `trust-anchor-stale`, or blocks with `finance-anchor-frozen` when `onStale: "freeze"` is set), and `deploy_sha` (40-hex lowercase commit SHA).
 - A transition with `anchor: null` fails `mint-unanchored`. A door may also mint directly with `mints` and `anchor`.
 
 ## Python (FastAPI / Pydantic)

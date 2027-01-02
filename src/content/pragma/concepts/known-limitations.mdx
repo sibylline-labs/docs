@@ -22,7 +22,7 @@ Pragma prioritizes deterministic, millisecond-scale, zero-execution static analy
 ## Cross-Repo Pins & Observations
 
 - **Degraded pins require `--strict` to block.** When a remote repository is unreachable, a pinned client with matching cached object digests (`unchanged-at-pin`) passes locally and an unmeasured pin (`unmeasured`) emits a warning. Pass `--strict` (or `strict: "true"` in `sibylline-labs/pragma@v2.0.0-alpha15`) in CI to fail closed with `contract-pin-unmeasured`.
-- **Observations are point-in-time.** `pragma.observations.json` entries on `https:` and `eth_call:` probes default to `ttl_seconds: 86400` (24 hours; no default TTL on `deploy:` or `infra:`). Expired observations fail closed rather than silently trusting stale probe results.
+- **Observations are point-in-time.** `pragma.observations.json` entries on `https:` and `eth_call:` probes default to `ttl_seconds: 86400` (24 hours; no default TTL on `deploy:` or `infra:`). A stale or expired declared client or door anchor warns with `trust-anchor-stale` (still counting as anchored); set `onStale: "freeze"` to block with `finance-anchor-frozen`.
 
 ## Browser Entry Differences
 

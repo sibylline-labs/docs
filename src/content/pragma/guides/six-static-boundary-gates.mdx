@@ -136,7 +136,7 @@ When multiple engineers and coding agents ship concurrently, a single raw `fetch
     }
     ```
 
-    If an anchor is observed `false`, stale past `ttl_seconds`, or observed in `dev` while `acme-payments` targets `prod`, `pragma lint` fails closed with `trust-anchor-unobserved` or `env-anchor-mismatch`.
+    If an anchor is observed `false`, `pragma lint` reports `trust-anchor-unobserved` (an error on a transition, a warning on a declared client or door anchor). A declared client or door anchor that is marked `stale` or past `ttl_seconds` warns with `trust-anchor-stale` (or blocks with `finance-anchor-frozen` when `onStale: "freeze"` is set). An observation from `dev` while `acme-payments` targets `prod` fails closed with `env-anchor-mismatch`.
   </Step>
 
   <Step title="Block posture regressions in GitHub Actions">

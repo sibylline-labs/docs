@@ -49,7 +49,7 @@ Pragma makes no network calls. To hold external `srn:res:` trust anchors to live
 }
 ```
 
-An anchor observed `false` blocks with `trust-anchor-unobserved`, and an anchor from another environment blocks with `env-anchor-mismatch`. An anchor with `onStale: "freeze"` that is unobserved or stale blocks with `finance-anchor-frozen`.
+An anchor observed `false` is `trust-anchor-unobserved` (an error on a transition, a warning on a declared client or door anchor), a stale declared client or door anchor warns with `trust-anchor-stale`, and an anchor from another environment blocks with `env-anchor-mismatch`. An anchor with `onStale: "freeze"` that is unobserved, stale, or past its TTL blocks with `finance-anchor-frozen`.
 
 ## GitHub Action (`sibylline-labs/pragma@v2.0.0-alpha15`)
 
@@ -124,8 +124,12 @@ An external (`public` or `webhook`) door reaches a non-open internal door, servi
 **Fix:** Require a minted state from an anchored verifier before this hop, or declare `open: { because }` if intentionally unauthenticated.
 
 ### `trust-anchor-unobserved`
-An external `srn:res:...` trust anchor has `observed: false` (or is stale past `ttl_seconds`) in the supplied observations.
-**Fix:** Run the registered probe and record a fresh `observed: true` entry in `pragma.observations.json`.
+An external `srn:res:...` trust anchor has `observed: false` in the supplied observations. On a transition this is an error. On an anchor a client or door declares it is a warning: the call still counts as anchored, and only `onStale: "freeze"` blocks it (`finance-anchor-frozen`).
+**Fix:** Run the registered probe and record an `observed: true` entry in `pragma.observations.json`.
+
+### `trust-anchor-stale`
+An external `srn:res:...` trust anchor a client or door declares is marked `stale`, is older than its `ttl_seconds`, or is observed with a TTL and no `observed_at`. Warning only: the call still counts as anchored, and only `onStale: "freeze"` blocks it (`finance-anchor-frozen`). A stale anchor named by a transition too still warns on the call, because no transition gate judges staleness. An anchor observed `false` reports `trust-anchor-unobserved` instead.
+**Fix:** Re-run the registered probe and supply a fresh observation in `pragma.observations.json`.
 
 ### `trust-self-forgeable`
 A state marked `independent: true` is backed by a `trust_anchors` formula that estate-held secrets alone can satisfy (such as an `anyOf` branch containing a secret a service reads).
