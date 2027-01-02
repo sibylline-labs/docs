@@ -56,7 +56,7 @@ When multiple engineers and coding agents ship concurrently, a single raw `fetch
     });
     ```
 
-    `FinancialWorker` and `LiquidAdapter` both set `overrides: { mode: "deny" }`, so no inline `// @pragma-allow` comment can bypass them. `EdgeGateway`, `OrgPlane`, and `DomainWorker` in `ArchPropertyPack` also attach shipped `ast-grep` security rules (`sec-no-wildcard-cors` and `sec-no-unvalidated-origin-reflect` on `EdgeGateway`; `sec-empty-secret-compare` and `sec-raw-sql-interpolation` on `OrgPlane` and `DomainWorker`). `Bff` does not run the CORS rules. Shipped archetypes also enforce `graph.ingress` directly from Worker configs regardless of doors (`arch-ingress-forbidden`): `custom-domain-only` on `EdgeGateway`, `Bff`, and `IngestWorker`, and `binding-only` on `OrgPlane`, `DomainWorker`, `FinancialWorker`, and `PciVaultWorker`, with both `workers_dev: false` and `preview_urls: false` (`workersDev` / `previewUrls` in `cloudflare.config.ts`) stated in every scope.
+    `FinancialWorker` and `LiquidAdapter` both set `overrides: { mode: "deny" }`, so no inline `// @pragma-allow` comment can bypass them. `EdgeGateway`, `OrgPlane`, and `DomainWorker` in `ArchPropertyPack` also attach shipped `ast-grep` security rules (`sec-no-wildcard-cors` and `sec-no-unvalidated-origin-reflect` on `EdgeGateway`; `sec-empty-secret-compare` and `sec-raw-sql-interpolation` on `OrgPlane` and `DomainWorker`). `Bff` does not run the CORS rules. Shipped archetypes also enforce `graph.ingress` on Worker configs (`arch-ingress-forbidden`): `custom-domain-only` on `EdgeGateway` and `Bff`, `custom-domain-if-public` on `IngestWorker` (`custom-domain-only` with a `public` or `webhook` door, `binding-only` otherwise), and `binding-only` on `OrgPlane`, `DomainWorker`, `FinancialWorker`, and `PciVaultWorker`, with both `workers_dev: false` and `preview_urls: false` (`workersDev` / `previewUrls` in `cloudflare.config.ts`) stated in every scope.
   </Step>
 
   <Step title="Catch real G-Boundary and G-Trust violations locally" agent>
@@ -219,7 +219,7 @@ When multiple engineers and coding agents ship concurrently, a single raw `fetch
 </Steps>
 
 <Aside type="tip" title="Auditable inline overrides with @pragma-allow">
-  When an archetype uses `overrides: { mode: "warn-and-log" }`, you can document a scoped exception with `// @pragma-allow <slug>: <reason>` (`# @pragma-allow ...` in Python) on the line or the line above it. Zones and `FinancePropertyPack` archetypes default to `overrides: { mode: "deny" }`, rejecting inline suppressions outright.
+  When an archetype uses `overrides: { mode: "warn-and-log" }`, you can document a scoped exception with `// @pragma-allow <slug>: <reason>` (`# @pragma-allow ...` in Python) on the line or in a contiguous stack of `@pragma-allow` lines immediately above it (no blank line or non-allow gap). For duplicate slugs, the nearest matching comment wins and any higher duplicate warns as `pragma-allow-unused`. Zones and `FinancePropertyPack` archetypes default to `overrides: { mode: "deny" }`, rejecting inline suppressions outright.
 </Aside>
 
 ## How to Confirm It Is Working
