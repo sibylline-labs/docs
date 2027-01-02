@@ -249,12 +249,12 @@ The archetype requires a tenant and the service declares none.
 **Fix:** Declare `tenant` on the service.
 
 ### `arch-wrapper-required`
-A member of an owned Durable Object binding is called directly, without the wrapper the archetype's `requireWrapper` names. Calls through a renamed variable are not seen.
+A member of an owned `durable-object` binding is called directly, without the wrapper the archetype's `requireWrapper` names. Calls through a renamed variable are not seen.
 **Fix:** Wrap the binding with the helper the archetype names.
 
 ### `arch-do-ownership-violation`
-A Worker config binds a Durable Object class that belongs to another Worker.
-**Fix:** Call a door of the service that owns the Durable Object.
+A Worker config binds a `durable-object` class that belongs to another Worker.
+**Fix:** Call a door of the service that owns the `durable-object` class.
 
 ### `arch-entrypoint-caller-denied`
 A Worker binds, or declares a client to, a door whose `allowedCallers` leaves it out. A Worker with no `pragma.ts` is judged by its directory name. No override applies.
@@ -269,7 +269,7 @@ A door's `allowedCallers` names a service that no `pragma.ts` declares.
 **Fix:** Remove the caller from `allowedCallers`.
 
 ### `custody-scope-violation`
-A service holds an object, key or Durable Object tagged with custody data its archetype excludes. No override applies.
+A service holds an object, key or `durable-object` class tagged with custody data its archetype excludes. No override applies.
 **Fix:** Move the tagged data into a service whose archetype may hold it.
 
 ### `custody-sink-violation`
